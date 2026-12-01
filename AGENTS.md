@@ -4,3 +4,4 @@
 - Connect the desktop app to the browser extension only through a token-protected loopback bridge bound to `127.0.0.1`.
 - Show safe, concrete work activity to users; never expose private model chain-of-thought or raw reasoning tokens.
 - Account measured provider usage in a user-scoped MythosAI ledger across clients; check quotas only when admitting a task so continuations can finish.
+- Route chat through the shared AI helper with Offload Cloud attempted before existing providers; store its admin-managed key only in service-role-only app_secrets so all clients share routing without receiving credentials.

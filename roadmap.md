@@ -10,4 +10,7 @@
 - [x] Speed/streaming: immediate stream + pings, parallel Google fallback, larger output limits (tab-leave recovery still open).
 - [ ] MythosAI token usage per USER (not per API key) visible in web, app and CLI; hourly/weekly/monthly token limits; never stop an admitted running task at the limit.
 - [ ] Continue all seven phases in order, including remaining stability, builders, integrations and practical verification; report blockers honestly.
-- [x] AI routing: Lovable first, Google fallback (already in place).
+- [x] AI routing: Offload first when configured; existing providers remain fallback (source implemented).
+
+- [x] Offload Cloud: secure admin key entry, shared routing and four fallback/identity tests.
+- [ ] Offload activation and live verification: blocked by paused Cloud backend and missing admin-provided Offload key; deployment attempted, none deployed.

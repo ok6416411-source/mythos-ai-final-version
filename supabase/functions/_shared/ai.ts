@@ -8,6 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
+import { OFFLOAD_BASE, offloadBody, offloadFirst } from "./offload.ts";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -268,6 +269,30 @@ export async function aiChat(
   body: Record<string, any>,
   lovableKey?: string,
 ): Promise<Response> {
+  // Cloud key is read server-side only; no cache so admin changes apply immediately.
+  return offloadFirst(async () => {
+    if (body.modalities?.includes("image")) return null;
+    const url = Deno.env.get("SUPABASE_URL"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !service) return null;
+    const { data } = await createClient(url, service).from("app_secrets").select("value").eq("name", "OFFLOAD_CLOUD_KEY").maybeSingle();
+    if (!data?.value) return null;
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const response = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
+        method: "POST", signal: ctrl.signal,
+        headers: { Authorization: `Bearer ${data.value}`, "Content-Type": "application/json" },
+        body: JSON.stringify(offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) })),
+      });
+      return response.ok && body.stream === true ? await firstContent(response, ctrl.signal) : response;
+    } finally { clearTimeout(timeout); }
+  }, () => existingAiChat(body, lovableKey));
+}
+
+async function existingAiChat(
+  body: Record<string, any>,
+  lovableKey?: string,
+): Promise<Response> {
   // Interner Hinweis (nie an Anbieter weitergeben): diese Anfrage braucht das stärkste Modell, z. B. Dateien/Code.
   const hint = body.mythos_tier === "strong" ? "strong" as Tier : null;
   // "alt": bewusst die andere Modell-Familie fragen (zweite Meinung / Gegenprüfung).
@@ -314,7 +339,7 @@ export async function aiChat(
   if (resp && resp.ok) return resp;
 
   // Auch das hat nicht geklappt: Gateway doch wieder versuchen (vielleicht wurde Guthaben nachgeladen).
-  if (skippedGateway) { gatewayEmptyUntil = 0; return aiChat(hint ? { ...body, mythos_tier: hint } : body, lovableKey); }
+  if (skippedGateway) { gatewayEmptyUntil = 0; return existingAiChat(hint ? { ...body, mythos_tier: hint } : body, lovableKey); }
   return resp ?? new Response(JSON.stringify({ error: "AI unavailable: kein Anbieter erreichbar" }), { status: 503, headers: { "Content-Type": "application/json" } });
 }
 
