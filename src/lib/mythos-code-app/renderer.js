@@ -289,11 +289,7 @@ const withImages = (m, content) => m.images && m.images.length
   ? { role: m.role, content: [{ type: "text", text: content }].concat(m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }))) }
   : { role: m.role, content: content };
 function compact(h, level) {
-  const keep = [12, 8, 4][level], recentMax = [26000, 3000, 1500][level], oldMax = [3000, 800, 400][level];
-  const cut = Math.max(0, h.length - keep);
-  const older = level === 0 ? h.slice(0, cut) : h.slice(0, Math.min(1, cut));
-  return older.map((m) => ({ role: m.role, content: shorten(m.content, oldMax) }))
-    .concat(h.slice(cut).map((m) => withImages(m, shorten(m.content, recentMax))));
+  return compactCodingHistory(h, level).map((m) => withImages(m, m.content));
 }
 /** Steckt Mythos fest, schaut ein ANDERES Modell auf den Verlauf und gibt einen Rat (wie ein Kollege, der kurz drüberschaut). */
 async function secondOpinion(run, hist) {
@@ -650,11 +646,15 @@ async function runAgent(c, opts) {
         if (takeInject()) { interim(); continue; }
         // Offene Punkte in der Aufgabenliste -> nicht mittendrin aufhören.
         const open = openTodos();
-        if (open.length && nudges >= 2) { open.forEach((x) => { x.done = true; }); const td = todoEls.get(run.todoItem); if (td && td.isConnected) renderTodo(td, run.todoItem); }
-        else if (open.length && nudges < 2) { interim(); nudges++; c.history.push({ role: "user", content: "Es sind noch " + open.length + " Punkte offen: " + open.map((x) => x.text).join("; ") + ". Mach direkt weiter mit dem nächsten Werkzeug. Wenn etwas unmöglich ist, markiere es erledigt und erkläre warum." }); saveChat(c); continue; }
+        if (open.length && nudges < 4) { interim(); nudges++; c.history.push({ role: "user", content: "Es sind noch " + open.length + " Punkte offen: " + open.map((x) => x.text).join("; ") + ". Mach mit dem nächsten Werkzeug weiter. Hake nur wirklich erledigte Punkte ab; blockierte Punkte bleiben offen und werden erklärt." }); saveChat(c); continue; }
         // Selbstprüfung nach Änderungen (gegen oberflächliche Arbeit): verify, bei Webseiten zusätzlich check.
         const vn = tracker.nudge(text, question);
         if (vn) { interim(); activityPush(run, "🔎", "Arbeit selbst prüfen"); c.history.push({ role: "user", content: vn + PRUEF_HINWEIS(tracker) }); saveChat(c); continue; }
+        if (tracker.pending() || open.length) {
+          if (text) addTo(c, "interim", text);
+          noteTo(c, "⚠ Noch nicht fertig: Prüfungen oder Aufgaben sind offen. Mit /weiter fortsetzen.");
+          break;
+        }
         // /goal: Mythos hat aufgehört, ohne das Ziel als erreicht zu melden -> weiter antreiben.
         if (goal && !/ZIEL ERREICHT/.test(out)) {
           if (text) addTo(c, "a", text);
@@ -744,7 +744,6 @@ async function runAgent(c, opts) {
   if (run.els.activity) { run.els.activity.classList.add("done"); run.els.actTitle.textContent = run.stopped ? "Gestoppt" : (run.activity || []).length + " Schritte erledigt"; run.els.actTime.textContent = fmtLong(Date.now() - run.t0); run.els.activity.open = false; }
   if (run.els.activity && run.els.box && run.els.box.isConnected) run.els.box.parentNode.insertBefore(run.els.activity, run.els.box);
   runs.delete(c.id); Object.values(run.els).forEach((x) => { if (x && x !== run.els.activity && x.remove) x.remove(); });
-  if (finished && run.todoItem && run.todoItem.items) { run.todoItem.items.forEach((x) => x.done = true); const td = todoEls.get(run.todoItem); if (td && td.isConnected) renderTodo(td, run.todoItem); }
   const took = fmt(Date.now() - run.t0); c.lastTook = took;
   if (run.stopped && c.history[c.history.length - 1].role === "user") c.history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" });
   if (reached) { noteTo(c, "🎯 Ziel erreicht nach " + (c.goalStep || 1) + " Schritten: " + goal); c.goal = ""; c.goalStep = 0; }

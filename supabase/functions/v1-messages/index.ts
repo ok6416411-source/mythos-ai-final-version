@@ -125,15 +125,16 @@ Deno.serve(async (req) => {
   const isPro = !!roleRows?.some((r: any) => r.role === "admin") ||
     (subRow?.tier === "pro" && (!subRow.expires_at || new Date(subRow.expires_at) > new Date()));
 
+  let body: any;
+  try { body = await req.json(); } catch { return err("invalid_request_error", "Invalid JSON", 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return err("invalid_request_error", "Request body must be an object", 400);
+  const { model, messages = [], system, max_tokens = 1024, stream = false, temperature } = body;
+
   // Mythos Code (App/CLI) nur mit Pro: Schlüssel aus der Geräte-Anmeldung heißen „Mythos Code“.
   // Auch alte, vor der Sperre angelegte Anmeldungen von Free-Konten funktionieren damit nicht mehr.
   if ((keyRow.name === "Mythos Code" || /^(?:app|cli)$/i.test(req.headers.get("x-mythos-client") || "")) && !isPro) return err("permission_error", "Mythos Code und die CLI gibt es mit Mythos Pro. Dein Konto hat kein Pro – hol es dir auf der Website unter /dashboard.", 403);
   { const pk = pickModel(model); if (!isPro && (pk.family.minTier === "pro" || pk.effort.minTier === "pro")) return err("permission_error", `${familyLabel(pk.family)} gibt es mit Mythos Pro.`, 403); }
 
-  let body: any;
-  try { body = await req.json(); } catch { return err("invalid_request_error", "Invalid JSON", 400); }
-
-  const { model, messages = [], system, max_tokens = 1024, stream = false, temperature } = body;
   // Aufwand aus der Code-App (wie bei Claude): low | normal | high | max
   const effort = ["low", "normal", "high", "max"].includes(body.effort) ? body.effort as string : "";
   if (!Array.isArray(messages) || messages.length === 0) return err("invalid_request_error", "messages required", 400);
@@ -179,8 +180,8 @@ Deno.serve(async (req) => {
   // Erst voller Verlauf, dann gekürzt, dann schnelles Ausweichmodell mit stark gekürztem Verlauf.
   const attempts = [
     { model: primary, msgs: conv },
-    { model: primary, msgs: compact(conv, 12, 6000) },
-    { model: FALLBACK_MODEL, msgs: compact(conv, 8, 3000) },
+    { model: primary, msgs: compact(conv, 16, 18000) },
+    { model: FALLBACK_MODEL, msgs: compact(conv, 12, 12000) },
   ];
 
   const gatewayBodyFor = (a: { model: string; msgs: any[] }, streamFlag: boolean) => {

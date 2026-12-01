@@ -288,11 +288,7 @@ const withImages = (m, content) => m.images && m.images.length
   ? { role: m.role, content: [{ type: "text", text: content }].concat(m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }))) }
   : { role: m.role, content };
 function compact(history, level) {
-  const keep = [12, 8, 4][level], recentMax = [26000, 3000, 1500][level], oldMax = [3000, 800, 400][level];
-  const cut = Math.max(0, history.length - keep);
-  const older = level === 0 ? history.slice(0, cut) : history.slice(0, Math.min(1, cut));
-  return older.map((m) => ({ role: m.role, content: shorten(m.content, oldMax) }))
-    .concat(history.slice(cut).map((m) => withImages(m, shorten(m.content, recentMax))));
+  return compactCodingHistory(history, level).map((m) => withImages(m, m.content));
 }
 
 let tokens = { in: 0, out: 0 };
@@ -501,6 +497,7 @@ async function turnInner(history) {
     if (!pb.tool && !pb.error) {
       const nudge = tracker.nudge(out, question);
       if (nudge) { say(C.d + "🔎 Mythos prüft seine Arbeit …" + C.x); history.push({ role: "user", content: nudge + (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") + "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“ – ob es gut aussieht und funktioniert, siehst du am Screenshot und Tastatur-Test. Danach KEIN neuer langer Abschlussbericht, nur 1–3 Sätze, was sich geändert hat." }); continue; }
+      if (tracker.pending()) { say(C.y + "⚠ Prüfungen noch offen – nicht fertig. Mit /weiter fortsetzen." + C.x); return "unverified"; }
       if (!goal || /ZIEL ERREICHT/.test(out)) return goal ? "reached" : "done";
       if (++nudges > 40) { say(C.y + "🎯 Mythos kommt beim Ziel nicht weiter – schau es dir bitte an (/weiter macht weiter)." + C.x); return "stuck"; }
       history.push({ role: "user", content: GOAL_NUDGE });

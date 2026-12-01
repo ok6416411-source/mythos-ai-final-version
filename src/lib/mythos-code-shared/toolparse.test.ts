@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import TOOL_PARSE from "./toolparse.js?raw";
 
 // toolparse.js wird roh in CLI und App eingefügt – hier genauso auswerten.
-const lib = new Function(TOOL_PARSE + "; return { looksLikeServer, verifyTracker, toolProblem, looksLikeTutorial };")();
+const lib = new Function(TOOL_PARSE + "; return { looksLikeServer, verifyTracker, toolProblem, looksLikeTutorial, compactCodingHistory };")();
 
 describe("looksLikeServer", () => {
   it("erkennt Befehle, die nicht von selbst enden", () => {
@@ -21,7 +21,10 @@ describe("verifyTracker", () => {
     expect(t.nudge()).toBe("");
     t.note({ name: "write", path: "index.html" }, "OK geschrieben: index.html");
     expect(t.nudge()).toMatch(/verify/);
+    expect(t.nudge()).toMatch(/verify/);
+    t.note({ name: "verify" }, "ERGEBNIS: ✓");
     expect(t.nudge()).toMatch(/check/);
+    t.note({ name: "check" }, "ERGEBNIS: ✓ Seite lädt ohne Fehler und zeigt Inhalt.");
     expect(t.nudge()).toBe("");
   });
   it("ist zufrieden, wenn geprüft wurde", () => {
@@ -37,6 +40,43 @@ describe("verifyTracker", () => {
     t.note({ name: "verify" }, "ERGEBNIS: ✓");
     t.note({ name: "check" }, "ERGEBNIS: ✗ Probleme gefunden");
     expect(t.nudge()).toMatch(/check/);
+  });
+  it("zählt fehlgeschlagene und nicht erkannte Prüfungen niemals als Erfolg", () => {
+    for (const result of ["ERGEBNIS: ✗", "Keine automatischen Prüfungen erkannt", "Geprüfter Ordner: Spiel\nFEHLER: npm fehlt", "⚠ SYNTAXFEHLER"]) {
+      const t = lib.verifyTracker();
+      t.note({ name: "write", path: "main.py" }, "OK geschrieben");
+      t.note({ name: "verify" }, result);
+      expect(t.pending()).toBe(true);
+      expect(t.nudge()).toMatch(/verify/);
+    }
+  });
+  it("hält fehlgeschlagene Tests und reine HTTP-Prüfung offen", () => {
+    const t = lib.verifyTracker();
+    t.note({ name: "write", path: "index.html" }, "OK geschrieben");
+    t.note({ name: "run", cmd: "npm test" }, "Exit: 1\nfailed");
+    expect(t.nudge()).toMatch(/verify/);
+    t.note({ name: "run", cmd: "npm test" }, "Exit: 0\npassed");
+    t.note({ name: "check" }, "ERGEBNIS: ✓ Seite antwortet, alle Dateien laden.");
+    expect(t.nudge()).toMatch(/check/);
+    expect(t.pending()).toBe(true);
+  });
+  it("bleibt nach ausgeschöpften Erinnerungen ungeprüft", () => {
+    const t = lib.verifyTracker();
+    t.note({ name: "write", path: "main.py" }, "OK geschrieben");
+    for (let i = 0; i < 8; i++) t.nudge();
+    expect(t.pending()).toBe(true);
+  });
+});
+
+describe("coding context", () => {
+  it("behält die Nutzeranforderung und aktuelle Dateien auch bei Wiederholungen", () => {
+    const request = "Baue ein 3D-Spiel mit Neustart und Punktestand";
+    const file = "const scene = new THREE.Scene();\n".repeat(600);
+    const history = [{ role: "user", content: request }, ...Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "Werkzeug-Ergebnis:\n" + i })), { role: "user", content: "Werkzeug-Ergebnis:\n" + file }];
+    const compact = lib.compactCodingHistory(history, 2);
+    expect(compact[0].content).toBe(request);
+    expect(compact.at(-1).content).toContain(file);
+    expect(compact.length).toBe(9);
   });
 });
 

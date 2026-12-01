@@ -149,7 +149,9 @@ function verifyTracker() {
         else if (st.fails === 4) hint = "\n\n(Hinweis: 4 Fehlschläge in Folge. Halte kurz an: Was genau sagt die Fehlermeldung? Welche Annahme ist falsch? Lies die betroffene Datei frisch mit read, such die Fehlermeldung ggf. per websearch und wähle einen grundlegend anderen Weg.)";
       } catch { /* nie stören */ }
       st.lastHint = hint;
-      const ok = !/^(?:FEHLER|BLOCKIERT|Vom Nutzer)/.test(String(result || ""));
+      const report = String(result || "");
+      const failed = /(?:^|\n)(?:FEHLER|BLOCKIERT|Vom Nutzer|Exit: [1-9])|ERGEBNIS: ✗|⚠ SYNTAXFEHLER/.test(report);
+      const ok = !!report.trim() && !failed;
       if ((t.name === "write" || t.name === "edit") && ok) {
         st.changed = true; st.verified = false; if (WEB_FILE_RE.test(String(t.path || ""))) { st.web = true; st.checked = false; }
         const p = String(t.path || ""); st.lastPath = p;
@@ -161,12 +163,13 @@ function verifyTracker() {
           if (n === 6) hint += "\n\n(STOPP mit dem Zahlen-Raten: 6 Versuche. Ändere jetzt den Ansatz grundlegend – z. B. Werte aus den echten Daten berechnen (Bounding-Box, Kartengröße) statt fester Zahlen – oder frag den Nutzer mit einem Screenshot, was genau nicht stimmt.)";
         }
       }
-      if (t.name === "verify") st.verified = true;
-      if (t.name === "run" && /\b(?:build|test|tsc|lint|pytest|cargo|go\s+(?:build|test)|mvn)\b/i.test(String(t.cmd || ""))) st.verified = true;
-      if (t.name === "check" && /ERGEBNIS: ✓/.test(String(result || ""))) st.checked = true;
+      if (t.name === "verify") st.verified = ok && /ERGEBNIS: ✓/.test(report);
+      if (t.name === "run" && /\b(?:build|test|tsc|lint|pytest|cargo|go\s+(?:build|test)|mvn)\b/i.test(String(t.cmd || ""))) st.verified = ok && /(?:^|\n)Exit: 0\b/.test(report);
+      if (t.name === "check") st.checked = ok && /ERGEBNIS: ✓/.test(report) && /Browser-Test \(echt gerendert\)|Seite lädt ohne Fehler und zeigt Inhalt/.test(report);
       return hint;
     },
-    /** Hinweis fürs Modell, falls noch nicht geprüft – oder "". Höchstens 3-mal. */
+    pending() { return st.changed && !st.verified || st.web && !st.checked; },
+    /** Hinweise sind keine bestandenen Prüfungen. */
     nudge(answer, question) {
       // Anleitung statt Tat: Antwort ohne ein einziges Werkzeug, die dem Nutzer Befehle/Schritte zum Selbermachen gibt
       // (außer der Nutzer hat ausdrücklich nach einer Erklärung gefragt).
@@ -175,10 +178,24 @@ function verifyTracker() {
         st.tutorNudged = true;
         return "Du hast eine Anleitung geschrieben, statt es selbst zu tun. Der Nutzer will das ERGEBNIS, keine Anleitung – du hast vollen Zugriff auf seinen PC. Führe die Schritte jetzt selbst mit deinen Werkzeugen aus (Dateien anlegen, Pakete installieren, bauen, z. B. die .exe erzeugen), prüfe das Ergebnis (Datei existiert, startet) und antworte dann im Antwortformat mit dem Pfad zum fertigen Ergebnis.";
       }
-      if (st.nudges >= 2) return "";
-      if (st.changed && !st.verified) { st.nudges++; st.verified = true; return "Bevor du fertig bist: Du hast Dateien geändert, aber noch nicht geprüft. Führe jetzt verify aus (oder passende Build-/Test-Befehle), behebe jedes ✗ und antworte erst danach."; }
-      if (st.web && !st.checked) { st.nudges++; st.checked = true; return "Bevor du fertig bist: Du hast an einer Webseite gearbeitet, sie aber nicht im Browser geprüft. Starte sie (serve für statische Seiten, start für Dev-Server/Backends) und prüfe sie mit check. Behebe alles, was check als ✗ meldet (weiße Seite, Konsolenfehler, fehlende Dateien, „Cannot GET /“), prüfe erneut und antworte dann im Antwortformat mit der Adresse."; }
+      if (st.nudges >= 6) return "";
+      if (st.changed && !st.verified) { st.nudges++; return "Bevor du fertig bist: Du hast Dateien geändert, aber keine erfolgreiche Prüfung vorgelegt. Führe jetzt verify aus (oder passende Build-/Test-Befehle), behebe jedes ✗ und prüfe erneut. Fehlende Tests oder ein Prüfhinweis sind kein Erfolg."; }
+      if (st.web && !st.checked) { st.nudges++; return "Bevor du fertig bist: Die Webseite wurde noch nicht erfolgreich im Browser geprüft. Starte sie (serve für statische Seiten, start für Dev-Server) und prüfe mit check. Nur HTTP 200 reicht nicht. Prüfe Screenshot, Hauptinteraktion und bei Spielen Start, Steuerung, Neustart; bei 3D Kamera, sichtbares Objekt und Bewegung. Ohne Browser oder bei Fehlern ehrlich als ungeprüft melden."; }
       return "";
     },
   };
+}
+
+/** Same context policy in app and CLI: keep the request and actual recent evidence. */
+function compactCodingHistory(history, level) {
+  const keep = [16, 12, 8][Math.min(2, level || 0)];
+  const cut = Math.max(0, history.length - keep);
+  const pinned = history.slice(0, cut).filter((m) => m.role === "user" && !/^(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Die Tests|Es sind noch|\(|ZWISCHENNACHRICHT)/.test(String(m.content || ""))).slice(-3);
+  const selected = pinned.concat(history.slice(cut));
+  return selected.map((m, i) => {
+    const max = i >= selected.length - 4 || pinned.includes(m) ? 32000 : 12000;
+    const text = String(m.content || "");
+    const content = text.length <= max ? text : text.slice(0, Math.floor(max * 0.65)) + "\n…[gekürzt – fehlenden Dateiausschnitt vor Änderungen erneut mit read laden]…\n" + text.slice(-Math.floor(max * 0.35));
+    return { ...m, content };
+  });
 }
