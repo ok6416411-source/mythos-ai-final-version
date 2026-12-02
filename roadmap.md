@@ -13,6 +13,9 @@
 - [x] AI routing: Offload first when configured; existing providers remain fallback (source implemented).
 
 - [x] Offload Cloud: secure admin key entry, shared routing and four fallback/identity tests.
-- [ ] Offload activation and live verification: blocked by paused Cloud backend and missing admin-provided Offload key; deployment attempted, none deployed.
+- [ ] Offload live verification: deployed; waits on admin-provided Offload key.
 
-- [ ] Current request: execute real web tools independently of model support; repair shared coding verification and context loss in app/CLI; run regression tests and package checks.
+- [x] Current request (code done, deployed; live signed-in test open): execute real web tools independently of model support; repair shared coding verification and context loss in app/CLI; run regression tests and package checks.
+
+- [x] Wake Cloud backend first (done, healthy).
+- [ ] Full backend migration and Lovable removal: verify destination access, data export/import and cutover before removing anything.

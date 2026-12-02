@@ -1,4 +1,5 @@
 import { aiFetch } from "../_shared/ai.ts";
+import { webSearch, readPage } from "../_shared/web.ts";
 import { resolveModelId, familyLabel, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
 import { explainErrors, generateImage, PROVIDER_LABEL } from "../_shared/image.ts";
 import { classifyImageRequest, isImageRequest, maybeImageRequest, resolveImagePrompt } from "../_shared/imageIntent.ts";
@@ -22,7 +23,13 @@ const sse = (obj: unknown) => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
 const sseDone = () => enc.encode("data: [DONE]\n\n");
 
 async function webResearch(query: string, apiKey: string): Promise<string> {
-  // Use Lovable AI with google_search tool for grounded research
+  // Echte Suche + Seiten lesen, unabhängig davon, ob das Modell Werkzeuge kann.
+  const hits = await webSearch(query, 6);
+  if (hits.length) {
+    const pages = await Promise.all(hits.slice(0, 3).map((h) => readPage(h.url, 2500)));
+    return hits.map((h, i) => `### ${i + 1}. ${h.title}\n${h.url}\n${h.snippet}${pages[i]?.text ? `\n\nAuszug: ${pages[i]!.text}` : ""}`).join("\n\n");
+  }
+  // Fallback: Modell-gestützte Recherche
   const r = await aiFetch("gateway", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
