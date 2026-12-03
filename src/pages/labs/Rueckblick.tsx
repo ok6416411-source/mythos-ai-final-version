@@ -54,7 +54,7 @@ export default function Rueckblick() {
 
   const share = async () => {
     if (!recap) return;
-    const text = `📅 ${recap.title}\n\n` + recap.panels.map((p, i) => `${i + 1}. ${p.caption}`).join("\n");
+    const text = `${recap.title}\n\n` + recap.panels.map((p, i) => `${i + 1}. ${p.caption}`).join("\n");
     try {
       if (navigator.share) await navigator.share({ title: recap.title, text });
       else { await navigator.clipboard.writeText(text); toast.success("Text kopiert"); }

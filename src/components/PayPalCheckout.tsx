@@ -73,7 +73,7 @@ export default function PayPalCheckout({ tier, onDone }: { tier: "light" | "pro"
                 : (res?.error || err?.message || "Freischalten fehlgeschlagen. Melde dich beim Support, die Zahlung ist nicht verloren."));
               return;
             }
-            toast.success(`🎉 ${tier === "pro" ? "Pro" : "Light"} ist aktiv. Danke!`);
+            toast.success(`${tier === "pro" ? "Pro" : "Light"} ist aktiv. Danke!`);
             doneRef.current?.();
             setTimeout(() => window.location.reload(), 1200);
           },

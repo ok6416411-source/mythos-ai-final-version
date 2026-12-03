@@ -22,17 +22,17 @@ const USES = [
   "Videos & Content", "Arbeit & Organisation", "Recherche", "Einfach quatschen",
 ];
 const STYLES = [
-  { v: "kurz", l: "Kurz & direkt", e: "⚡", mem: "Möchte kurze, direkte Antworten ohne viel Drumherum." },
-  { v: "ausfuehrlich", l: "Ausführlich erklärt", e: "📚", mem: "Möchte Dinge ausführlich und Schritt für Schritt erklärt bekommen." },
-  { v: "locker", l: "Locker wie ein Kumpel", e: "😎", mem: "Mag einen lockeren, freundschaftlichen Ton." },
-  { v: "profi", l: "Sachlich & professionell", e: "🧑‍💼", mem: "Mag einen sachlichen, professionellen Ton." },
+  { v: "kurz", l: "Kurz & direkt", e: "", mem: "Möchte kurze, direkte Antworten ohne viel Drumherum." },
+  { v: "ausfuehrlich", l: "Ausführlich erklärt", e: "", mem: "Möchte Dinge ausführlich und Schritt für Schritt erklärt bekommen." },
+  { v: "locker", l: "Locker wie ein Kumpel", e: "", mem: "Mag einen lockeren, freundschaftlichen Ton." },
+  { v: "profi", l: "Sachlich & professionell", e: "", mem: "Mag einen sachlichen, professionellen Ton." },
 ];
 
 const PLAYSTYLES = [
-  { v: "casual", l: "Chill & Casual", e: "🌿" },
-  { v: "competitive", l: "Sweat & Competitive", e: "⚔️" },
-  { v: "social", l: "Social Butterfly", e: "🎉" },
-  { v: "explorer", l: "Explorer & Builder", e: "🗺️" },
+  { v: "casual", l: "Chill & Casual", e: "" },
+  { v: "competitive", l: "Sweat & Competitive", e: "" },
+  { v: "social", l: "Social Butterfly", e: "" },
+  { v: "explorer", l: "Explorer & Builder", e: "" },
 ];
 
 export default function Onboarding() {
@@ -96,7 +96,7 @@ export default function Onboarding() {
     if (mems.length) await supabase.from("user_memories").insert(mems.map(m => ({ ...m, user_id: user.id, source: "onboarding" })));
     setSaving(false);
     if (error) { toast.error(error.message); return; }
-    toast.success("Willkommen bei Mythos AI ✨");
+    toast.success("Willkommen bei Mythos AI ");
     await refreshProfile();
     nav("/app", { replace: true });
   };

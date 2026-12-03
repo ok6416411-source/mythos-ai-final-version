@@ -57,7 +57,7 @@ const AgentTool = () => {
               <span className="flex items-center gap-1 text-sm">
                 {a.status === "running" && <Loader2 className="h-4 w-4 animate-spin" />}
                 {a.status === "done" && <span className="text-primary">✓</span>}
-                {a.status === "pending" && <span className="text-muted-foreground">⏳</span>}
+                {a.status === "pending" && <span className="text-muted-foreground"></span>}
               </span>
             </Card>
           ))}

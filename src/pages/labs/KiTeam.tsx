@@ -14,9 +14,9 @@ import { APP_RULES, askAI, extractHtml, extractJson, listMyApps, saveMyApp, type
 // mehrere Agenten mit eigener Rolle, deren Fortschritt live sichtbar ist.
 type Role = "designer" | "coder" | "tester";
 const ROLES: Record<Role, { name: string; job: string; emoji: string; color: string }> = {
-  designer: { name: "Dana", job: "Designerin", emoji: "🎨", color: "from-pink-500/30 to-rose-500/20" },
-  coder: { name: "Kai", job: "Programmierer", emoji: "💻", color: "from-sky-500/30 to-indigo-500/20" },
-  tester: { name: "Tom", job: "Tester", emoji: "🧪", color: "from-emerald-500/30 to-teal-500/20" },
+  designer: { name: "Dana", job: "Designerin", emoji: "", color: "from-pink-500/30 to-rose-500/20" },
+  coder: { name: "Kai", job: "Programmierer", emoji: "", color: "from-sky-500/30 to-indigo-500/20" },
+  tester: { name: "Tom", job: "Tester", emoji: "", color: "from-emerald-500/30 to-teal-500/20" },
 };
 type Status = "wartet" | "arbeitet" | "fertig";
 type Msg = { role: Role | "user"; text: string; html?: string };
@@ -72,14 +72,14 @@ export default function KiTeam() {
     stopped();
     set("coder", "fertig");
     if (!fixed) return html;
-    add({ role: "coder", text: "Erledigt, ich habe Toms Punkte behoben. 👍", html: fixed });
+    add({ role: "coder", text: "Erledigt, ich habe Toms Punkte behoben. ", html: fixed });
     return fixed;
   };
 
   const finish = (title: string, html: string, id?: string) => {
     const saved = saveMyApp({ id, title, html, source: "team" });
     setApp(saved); setRefresh((n) => n + 1);
-    toast.success("Das Team ist fertig 🎉", { action: { label: "Öffnen", onClick: () => setPreview(saved) } });
+    toast.success("Das Team ist fertig ", { action: { label: "Öffnen", onClick: () => setPreview(saved) } });
   };
 
   const run = async () => {

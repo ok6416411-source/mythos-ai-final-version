@@ -242,7 +242,7 @@ function BoostsTab() {
 
   const copyCode = async (c: BoostCode, withLink = false) => {
     const link = `${window.location.origin}/redeem?code=${c.code}`;
-    const text = withLink ? `🎁 **Mythos AI Boost Code**\nCode: \`${c.code}\`\nEinlösen: ${link}` : c.code;
+    const text = withLink ? `**Mythos AI Boost Code**\nCode: \`${c.code}\`\nEinlösen: ${link}` : c.code;
     await navigator.clipboard.writeText(text);
     setCopied(c.id + (withLink ? "L" : "C"));
     setTimeout(() => setCopied(null), 1500);

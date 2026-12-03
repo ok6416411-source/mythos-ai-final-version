@@ -29,7 +29,7 @@ export default function PublishDialog({ open, onOpenChange, item, onDone }: Prop
         ...item, title: title.trim() || item.title, description: desc.trim(),
         author: profile?.mc_username || profile?.display_name || user?.email?.split("@")[0],
       });
-      toast.success("Im Marktplatz veröffentlicht 🎉", { action: { label: "Ansehen", onClick: () => nav("/marktplatz") } });
+      toast.success("Im Marktplatz veröffentlicht ", { action: { label: "Ansehen", onClick: () => nav("/marktplatz") } });
       onOpenChange(false);
       onDone?.();
     } catch (e) {

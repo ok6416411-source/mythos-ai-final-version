@@ -52,7 +52,7 @@ export default function Games() {
         user_id: user.id, title: title.trim() || "Mein Spiel", prompt: prompt.trim(), genre, html: data.html,
       }).select().single();
       if (insErr) throw insErr;
-      toast.success("Spiel ist fertig! 🎮");
+      toast.success("Spiel ist fertig! ");
       setPrompt(""); setTitle("");
       setGames((g) => [inserted as any, ...g]);
       setPlaying(inserted as any);
@@ -141,7 +141,7 @@ export default function Games() {
                     <div className="text-[10px] uppercase tracking-wider text-fuchsia-400">{g.genre}</div>
                     <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{g.prompt}</p>
                   </div>
-                  <div className="text-[10px] text-muted-foreground">🎮 {g.play_count}× gespielt</div>
+                  <div className="text-[10px] text-muted-foreground">{g.play_count}× gespielt</div>
                   <div className="flex gap-1.5">
                     <Button size="sm" onClick={() => play(g)} className="flex-1 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><Play className="h-3.5 w-3.5 mr-1" />Spielen</Button>
                     <Button size="icon" variant="outline" onClick={() => openFull(g)} title="In neuem Tab"><Maximize2 className="h-4 w-4" /></Button>
@@ -157,7 +157,7 @@ export default function Games() {
           <DialogContent className="max-w-5xl w-[95vw] h-[85vh] p-0 gap-0 overflow-hidden glass-strong">
             <DialogHeader className="px-4 py-2.5 border-b border-border/50">
               <DialogTitle className="flex items-center justify-between gap-2 text-base">
-                <span className="truncate">🎮 {playing?.title}</span>
+                <span className="truncate">{playing?.title}</span>
                 {playing && <Button size="sm" variant="outline" onClick={() => openFull(playing)}><Maximize2 className="h-3.5 w-3.5 mr-1.5" />Vollbild-Tab</Button>}
               </DialogTitle>
             </DialogHeader>

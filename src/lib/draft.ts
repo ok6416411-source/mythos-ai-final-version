@@ -1,17 +1,17 @@
 // 20-€-Draft: Start und Kartenstapel – unabhängig davon, ob das Modell den Baustein von selbst kennt.
 const THEMES: { title: string; emoji: string; text: string }[] = [
-  { title: "Fußball-Startelf", emoji: "⚽", text: "Die besten Spieler aller Zeiten" },
-  { title: "Bester Burger", emoji: "🍔", text: "5 Zutaten, ein Traum" },
-  { title: "Traumgarten", emoji: "🌳", text: "Pool, Grill, Baumhaus …" },
-  { title: "Minecraft-Base", emoji: "⛏️", text: "Blöcke, Farmen, Mobs" },
-  { title: "Rapper-Crew", emoji: "🎤", text: "Deutschrap-Legenden" },
-  { title: "Traumauto", emoji: "🏎️", text: "Motor, Felgen, Extras" },
-  { title: "Gaming-Setup", emoji: "🖥️", text: "PC, Stuhl, Monitor …" },
-  { title: "Pizza", emoji: "🍕", text: "Teig, Soße, Beläge" },
-  { title: "Superhelden-Team", emoji: "🦸", text: "Wer rettet die Welt?" },
-  { title: "Urlaubstag", emoji: "🏝️", text: "Ort, Hotel, Aktivitäten" },
-  { title: "NBA-Starting-Five", emoji: "🏀", text: "Basketball-Größen" },
-  { title: "YouTuber-Team", emoji: "📹", text: "Wer macht das beste Video?" },
+  { title: "Fußball-Startelf", emoji: "", text: "Die besten Spieler aller Zeiten" },
+  { title: "Bester Burger", emoji: "", text: "5 Zutaten, ein Traum" },
+  { title: "Traumgarten", emoji: "", text: "Pool, Grill, Baumhaus …" },
+  { title: "Minecraft-Base", emoji: "", text: "Blöcke, Farmen, Mobs" },
+  { title: "Rapper-Crew", emoji: "", text: "Deutschrap-Legenden" },
+  { title: "Traumauto", emoji: "", text: "Motor, Felgen, Extras" },
+  { title: "Gaming-Setup", emoji: "", text: "PC, Stuhl, Monitor …" },
+  { title: "Pizza", emoji: "", text: "Teig, Soße, Beläge" },
+  { title: "Superhelden-Team", emoji: "", text: "Wer rettet die Welt?" },
+  { title: "Urlaubstag", emoji: "", text: "Ort, Hotel, Aktivitäten" },
+  { title: "NBA-Starting-Five", emoji: "", text: "Basketball-Größen" },
+  { title: "YouTuber-Team", emoji: "", text: "Wer macht das beste Video?" },
 ];
 
 /** „Lass uns das 20-€-Spiel spielen“ & Co. */
@@ -23,7 +23,7 @@ export function isDraftStart(text: string): boolean {
 /** Themenwahl als fertiger Baustein (3 zufällige Themen). */
 export function draftThemesReply(): string {
   const pick = [...THEMES].sort(() => Math.random() - 0.5).slice(0, 3);
-  return "Lass uns spielen! 💶 Such dir ein Thema aus – oder gib unten ein eigenes ein.\n\n```mythos-ui\n" + JSON.stringify({ type: "draft", themes: pick }) + "\n```";
+  return "Lass uns spielen! Such dir ein Thema aus – oder gib unten ein eigenes ein.\n\n```mythos-ui\n" + JSON.stringify({ type: "draft", themes: pick }) + "\n```";
 }
 
 /** Thema aus „Starte das 20-€-Draft mit dem Thema „X“.“ */

@@ -1,3 +1,4 @@
+const noEmoji = (s) => String(s == null ? "" : s).replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
 // @@FX_ENGINE@@
 const CFG = { site: "__SITE__", fn: "__FN__" };
 const $ = (id) => document.getElementById(id);
@@ -75,7 +76,7 @@ function thinkBox(think) {
   const b = el("div", "body"); b.style.whiteSpace = "pre-wrap"; b.textContent = think;
   d.append(sm, b); return d;
 }
-function activityPush(run, icon, text) { if (!run || !text) return; const last = run.activity && run.activity[run.activity.length - 1]; if (last && last.text === text) return; (run.activity = run.activity || []).push({ icon, text, at: Date.now() }); run.activity = run.activity.slice(-80); schedulePaint(run); }
+function activityPush(run, icon, text) { icon = "•"; text = noEmoji(text); if (!run || !text) return; const last = run.activity && run.activity[run.activity.length - 1]; if (last && last.text === text) return; (run.activity = run.activity || []).push({ icon, text, at: Date.now() }); run.activity = run.activity.slice(-80); schedulePaint(run); }
 function draw(it, i) {
   let d;
   if (it.cls === "sum") {
@@ -160,6 +161,7 @@ function adDue(tier) {
   const n = (+localStorage.getItem("mythos_ad_n") || 0) + 1; localStorage.setItem("mythos_ad_n", String(n)); return n % every === 0;
 }
 function addTo(c, cls, text, extra) {
+  text = noEmoji(text);
   c.view.push(Object.assign({ cls: cls, text: text }, extra || {}));
   if ((cls === "a" || cls === "sum") && runs.has(c.id)) runs.get(c.id).lastText = text;
   if (c !== chat) return null;

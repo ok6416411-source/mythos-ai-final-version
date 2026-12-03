@@ -96,7 +96,7 @@ const McServers = () => {
                     Kopieren
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    👉 Trag diesen Key in der <code className="text-accent">config.yml</code> deines Plugins ein. Anleitung: <Link to="/docs#minecraft-plugin" className="text-accent hover:underline">/docs</Link>
+                    Trag diesen Key in der <code className="text-accent">config.yml</code> deines Plugins ein. Anleitung: <Link to="/docs#minecraft-plugin" className="text-accent hover:underline">/docs</Link>
                   </p>
                 </div>
               ) : (

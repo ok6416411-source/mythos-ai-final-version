@@ -209,7 +209,8 @@ async function maybeAd() {
     if (due) console.log("\x1b[2m📣 Werbung\x1b[0m  \x1b[1m@at\x1b[0m – dein Feed voller Vibes: https://at-feed-vibes.lovable.app/\n\x1b[2m   Buche deine eigene Werbung: __SITE__/werbung\x1b[0m\n");
   } catch {}
 }
-const say = (s) => { const was = !!tick; stopTick(); console.log(s); if (was) startTick(); };
+const noEmoji = (s) => String(s == null ? "" : s).replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
+const say = (s) => { const was = !!tick; stopTick(); console.log(noEmoji(s)); if (was) startTick(); };
 
 // ---------- Stoppen mit Strg+C ----------
 let working = false, stopped = false, ctl = null, child = null;

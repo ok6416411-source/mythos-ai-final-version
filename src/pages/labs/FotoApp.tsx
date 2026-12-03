@@ -43,7 +43,7 @@ export default function FotoApp() {
       const title = html.match(/<title>([^<]{1,60})<\/title>/i)?.[1]?.trim() || "Foto-App";
       const app = saveMyApp({ title, html, source: "foto" });
       setPreview(app); setRefresh((n) => n + 1);
-      toast.success("Deine App ist fertig ✨");
+      toast.success("Deine App ist fertig ");
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
   };

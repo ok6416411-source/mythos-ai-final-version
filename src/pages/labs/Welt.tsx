@@ -18,8 +18,8 @@ const TILT = (50 * Math.PI) / 180;
 const COS = Math.cos(TILT);
 // Bäume und Steine als Deko, damit man das Drehen sieht.
 const DECOR = [
-  { x: 250, y: 40, emoji: "🌳" }, { x: -240, y: -90, emoji: "🌲" }, { x: 60, y: -265, emoji: "🌳" }, { x: -120, y: 250, emoji: "🌴" },
-  { x: 180, y: 190, emoji: "🪨" }, { x: -280, y: 60, emoji: "🌷" }, { x: 210, y: -180, emoji: "🌲" },
+  { x: 250, y: 40, emoji: "" }, { x: -240, y: -90, emoji: "" }, { x: 60, y: -265, emoji: "" }, { x: -120, y: 250, emoji: "" },
+  { x: 180, y: 190, emoji: "" }, { x: -280, y: 60, emoji: "" }, { x: 210, y: -180, emoji: "" },
 ];
 
 /** Punkt auf der Insel (x, y) gedreht und schräg von oben projiziert. Hinten = kleiner und weiter unten im Stapel. */
@@ -152,7 +152,7 @@ export default function Welt() {
                   <img src={o.url} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
                 </span>
               ) : o.kind === "chat" ? (
-                <span className="text-4xl drop-shadow-lg group-hover:scale-110 transition-transform">🏠</span>
+                <span className="text-4xl drop-shadow-lg group-hover:scale-110 transition-transform"></span>
               ) : (
                 <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 shadow-[0_0_24px_rgba(217,70,239,0.6)] group-hover:scale-110 transition-transform">
                   <AppWindow className="h-6 w-6 text-white" />
@@ -164,7 +164,7 @@ export default function Welt() {
         ))}
         {/* Mitte: Mythos-Kristall */}
         <div className="absolute pointer-events-none text-5xl drop-shadow-[0_0_18px_rgba(217,70,239,0.8)]"
-          style={{ left: "50%", top: "58%", transform: `translate(-50%, -100%) scale(${Math.max(0.7, zoom)})`, transformOrigin: "50% 100%", zIndex: 1000, animation: "world-bob 3s ease-in-out infinite" }}>🔮</div>
+          style={{ left: "50%", top: "58%", transform: `translate(-50%, -100%) scale(${Math.max(0.7, zoom)})`, transformOrigin: "50% 100%", zIndex: 1000, animation: "world-bob 3s ease-in-out infinite" }}></div>
         {objs && objs.length === 0 && (
           <div className="absolute inset-x-4 bottom-4 z-[2000] rounded-xl bg-black/60 p-3 text-center text-sm">Deine Insel ist noch leer. Chatte mit Mythos, lass Bilder malen oder bau Apps, dann tauchen sie hier auf.</div>
         )}

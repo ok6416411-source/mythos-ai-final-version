@@ -705,7 +705,7 @@ const Chat = () => {
         localReply("So geht's:\n```\n/goal <dein Ziel>\n```\nBeispiel: `/goal Schreib mir einen kompletten Businessplan für einen Minecraft-Server`\n\nMythos macht dann einen Plan und arbeitet Schritt für Schritt selbstständig weiter, bis das Ziel erreicht ist. Oben siehst du das Ziel, mit **Stopp** hältst du es jederzeit an.");
         return;
       }
-      text = `🎯 Ziel: ${goalText}`;
+      text = `Ziel: ${goalText}`;
     }
     // /film — Mythos Filmstudio öffnen, optional direkt mit Idee
     const filmMatch = text.match(/^\/(?:film|filmstudio|kurzfilm)\b\s*([\s\S]*)$/i);
@@ -734,7 +734,7 @@ const Chat = () => {
     followRef.current = true;
     const fileAtts = attachments.filter(a => typeof a.text !== "string");
     const displayContent = fileAtts.length
-      ? text + "\n" + fileAtts.map(a => `📎 ${a.name}`).join("\n")
+      ? text + "\n" + fileAtts.map(a => `${a.name}`).join("\n")
       : text;
     setMessages(prev => [...prev, { role: "user", content: displayContent, attachments: [...attachments] }]);
 
@@ -762,7 +762,7 @@ const Chat = () => {
       const userMsg: Msg = { role: "user", content: text };
       const aiMsg: Msg = {
         role: "assistant",
-        content: "🧩 **Browser Control** — ich steuere deinen echten Browser: klicken, tippen, Seiten öffnen. Beim ersten Mal einmalig die Erweiterung installieren, danach reicht `/browser <anweisung>`.",
+        content: "**Browser Control** — ich steuere deinen echten Browser: klicken, tippen, Seiten öffnen. Beim ersten Mal einmalig die Erweiterung installieren, danach reicht `/browser <anweisung>`.",
         ext: { task: t },
       };
       setMessages(prev => [...prev, aiMsg]);
@@ -796,7 +796,7 @@ const Chat = () => {
       const userMsg: Msg = { role: "user", content: text };
       const aiMsg: Msg = {
         role: "assistant",
-        content: `🎵 **Song wird erzeugt:** _${prompt}_\n\nEchter Track mit Gesang, ${Math.round(song.duration! / 6) / 10} Minuten.`,
+        content: `**Song wird erzeugt:** _${prompt}_\n\nEchter Track mit Gesang, ${Math.round(song.duration! / 6) / 10} Minuten.`,
         song,
       };
       setMessages(prev => [...prev, aiMsg]);
@@ -815,7 +815,7 @@ const Chat = () => {
       const userMsg: Msg = { role: "user", content: text };
       const aiMsg: Msg = {
         role: "assistant",
-        content: `🎬 **AI-Video wird vorbereitet:** _${prompt}_\n\nKlick „Generieren" — die KI erstellt ein Schlüsselbild und animiert es zu einem kurzen Clip. Komplett im Browser, kostenlos.`,
+        content: `**AI-Video wird vorbereitet:** _${prompt}_\n\nKlick „Generieren" — die KI erstellt ein Schlüsselbild und animiert es zu einem kurzen Clip. Komplett im Browser, kostenlos.`,
         video,
       };
       setMessages(prev => [...prev, aiMsg]);
@@ -953,7 +953,7 @@ const Chat = () => {
         if (resp.status === 429 && resp.headers.get("x-mythos-limit")) {
           const info = await resp.json().catch(() => null) as { error?: string } | null;
           const text = info?.error || "Dein MythosAI-Token-Limit ist erreicht. Neue Aufgaben gehen wieder, sobald das Zeitfenster frei wird.";
-          setLast({ content: "⏳ " + text });
+          setLast({ content: "" + text });
           toast.error("Limit erreicht", { description: text, action: { label: "Nutzung ansehen", onClick: () => setUsageOpen(true) } });
           return { full: "", thinking: "", aborted: true };
         } else if (resp.status === 429) {
@@ -1277,7 +1277,7 @@ const Chat = () => {
     if (!messages.length) { toast.error("Nichts zu exportieren"); return; }
     const conv = convs.find(c => c.id === activeId);
     const md = `# ${conv?.title || "Mythos AI Chat"}\n\n_Exportiert: ${new Date().toLocaleString("de-DE")}_\n\n---\n\n` +
-      messages.map(m => `## ${m.role === "user" ? "🧑 Du" : "🤖 Mythos AI"}\n\n${m.content}${m.image ? `\n\n![${m.image.prompt}](${m.image.url})` : ""}`).join("\n\n---\n\n");
+      messages.map(m => `## ${m.role === "user" ? "Du" : "Mythos AI"}\n\n${m.content}${m.image ? `\n\n![${m.image.prompt}](${m.image.url})` : ""}`).join("\n\n---\n\n");
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1294,6 +1294,7 @@ const Chat = () => {
   const [usageOpen, setUsageOpen] = useState(false);
   const chatFiles = useMemo(() => filesOfChat(messages), [messages]);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const openChatFile = (f: { name: string; content: string; base64: boolean }) => {
     const p = prepareFile(f.name, f.content, f.base64);
     setFilesOpen(false);
@@ -1570,7 +1571,7 @@ const Chat = () => {
               <div className="flex-1 min-w-0 text-left">
                 <div className="text-sm font-medium truncate">{profile?.mc_username || displayName}</div>
                 <div className="text-[11px] text-muted-foreground truncate">
-                  {sub.tier === "pro" ? "✨ Pro" : sub.tier === "light" ? "· Light" : "Free"}
+                  {sub.tier === "pro" ? "Pro" : sub.tier === "light" ? "· Light" : "Free"}
                 </div>
               </div>
             </button>
@@ -1659,7 +1660,7 @@ const Chat = () => {
         >
           {dragging && (
             <div className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-violet-400/70 bg-background/70 backdrop-blur-sm">
-              <div className="glass-strong rounded-2xl px-6 py-4 text-sm">⬇ Dateien oder Bilder hier ablegen</div>
+              <div className="glass-strong rounded-2xl px-6 py-4 text-sm">Dateien oder Bilder hier ablegen</div>
             </div>
           )}
           {/* Top bar */}
@@ -1700,23 +1701,6 @@ const Chat = () => {
 
             <div className="flex-1" />
 
-            {personas.length > 0 && (
-              <Select value={personaId} onValueChange={setPersonaId}>
-                <SelectTrigger className="w-[130px] sm:w-[160px] h-9 text-xs border-white/10 bg-white/5">
-                  <Drama className="h-3.5 w-3.5 mr-1" />
-                  <SelectValue placeholder="Persona" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none"><span className="text-muted-foreground">Standard</span></SelectItem>
-                  {personas.map(p => (
-                    <SelectItem key={p.id} value={p.id}>
-                      <span className="flex items-center gap-1.5">{p.avatar_emoji || "🎭"} {p.name}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1744,6 +1728,29 @@ const Chat = () => {
                 </TooltipTrigger>
                 <TooltipContent side="bottom">{voiceMode ? "Voice-Modus aus" : "Voice-Modus an"}</TooltipContent>
               </Tooltip>
+            )}
+
+            <Button variant="ghost" size="icon" className={`h-9 w-9 ${moreOpen ? "bg-white/10" : ""}`} onClick={() => setMoreOpen(o => !o)} aria-label="Weitere Optionen" aria-expanded={moreOpen}>
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </header>
+          {moreOpen && (personas.length > 0 || chatFiles.length > 0 || messages.length > 0) && (
+            <div className="shrink-0 flex flex-wrap items-center gap-2 px-2 sm:px-3 py-2 border-b border-white/5">
+            {personas.length > 0 && (
+              <Select value={personaId} onValueChange={setPersonaId}>
+                <SelectTrigger className="w-[130px] sm:w-[160px] h-9 text-xs border-white/10 bg-white/5">
+                  <Drama className="h-3.5 w-3.5 mr-1" />
+                  <SelectValue placeholder="Persona" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none"><span className="text-muted-foreground">Standard</span></SelectItem>
+                  {personas.map(p => (
+                    <SelectItem key={p.id} value={p.id}>
+                      <span className="flex items-center gap-1.5">{p.name}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
 
             {chatFiles.length > 0 && (
@@ -1775,7 +1782,8 @@ const Chat = () => {
                 <TooltipContent side="bottom">Als Markdown exportieren</TooltipContent>
               </Tooltip>
             )}
-          </header>
+            </div>
+          )}
 
           {goal && (
             <div className="shrink-0 border-b border-violet-400/15 bg-violet-500/[0.06] animate-fade-in">
@@ -1850,7 +1858,7 @@ const Chat = () => {
                             {m.attachments.map((a, j) => a.mime.startsWith("video/")
                               ? <button key={j} type="button" onClick={() => openAttachment(a)} title="Video ansehen" className="relative h-20 w-32 overflow-hidden rounded-xl border border-white/10 bg-black">
                                   <video src={a.url + "#t=0.5"} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-                                  <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white text-lg">▶</span>
+                                  <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white text-lg"></span>
                                   <span className="absolute bottom-1 left-1 max-w-[90%] truncate rounded bg-black/70 px-1.5 text-[10px] text-white">{a.name}</span>
                                 </button>
                               : a.mime.startsWith("image/")
@@ -1869,10 +1877,10 @@ const Chat = () => {
                           <div className="prose-mythos text-[15px] break-words">
                             {m.agents && m.agents.length > 0 && (
                               <div className="not-prose mb-3 rounded-xl border border-violet-400/20 bg-violet-500/5 px-3 py-2 text-xs">
-                                <div className="mb-1 font-semibold text-violet-300">🧩 Multi-Agent: {m.agents.length} Agenten parallel</div>
+                                <div className="mb-1 font-semibold text-violet-300">Multi-Agent: {m.agents.length} Agenten parallel</div>
                                 {m.agents.map(a => (
                                   <div key={a.i} className="flex items-center gap-2 py-0.5">
-                                    <span className="w-4 text-center">{a.status === "fertig" ? "✓" : a.status === "fehler" ? "⚠" : <Loader2 className="inline h-3 w-3 animate-spin" />}</span>
+                                    <span className="w-4 text-center">{a.status === "fertig" ? "✓" : a.status === "fehler" ? "" : <Loader2 className="inline h-3 w-3 animate-spin" />}</span>
                                     <span className="flex-1 truncate text-foreground/90">Agent {a.i + 1}: {a.title}</span>
                                     {a.phase && <span className="max-w-[45%] truncate text-muted-foreground">{a.phase}</span>}
                                   </div>
@@ -1977,7 +1985,7 @@ const Chat = () => {
                     <LogoOrb status={voice.status} getLevel={() => (voice.status === "speaking" ? voice.speechLevel() : 0.25)} />
                   </span>
                   <span>
-                    {voice.status === "speaking" ? "🔊 spricht..." : voice.interim || "👂 höre zu... (sprich einfach drauf los)"}
+                    {voice.status === "speaking" ? "spricht..." : voice.interim || "höre zu... (sprich einfach drauf los)"}
                   </span>
                 </div>
               )}
@@ -2006,7 +2014,7 @@ const Chat = () => {
                   {attachments.map((a, i) => (
                     <div key={i} className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs">
                       <button type="button" onClick={() => openAttachment(a)} className="flex items-center gap-1.5" title="Ansehen">
-                        {a.mime.startsWith("video/") ? <span className="flex h-5 w-7 items-center justify-center rounded bg-black text-[10px] text-white">▶</span>
+                        {a.mime.startsWith("video/") ? <span className="flex h-5 w-7 items-center justify-center rounded bg-black text-[10px] text-white"></span>
                           : a.mime.startsWith("image/") ? <img src={a.url} alt={a.name} className="h-5 w-5 rounded object-cover" />
                           : <Paperclip className="h-3 w-3" />}
                         <span className="max-w-[120px] truncate">{a.name}</span>

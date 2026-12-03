@@ -141,7 +141,7 @@ function SvgDrawing({ code }: { code: string }) {
       </div>
       <div className="flex items-center gap-2 border-t border-white/5 px-3 py-2 text-[12px] text-muted-foreground">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        <span>🎨 Zeichnet … {shapes} {shapes === 1 ? "Form" : "Formen"}</span>
+        <span>Zeichnet … {shapes} {shapes === 1 ? "Form" : "Formen"}</span>
         <div className="ml-auto h-1 w-24 overflow-hidden rounded-full bg-white/10">
           <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-sky-400 transition-all duration-500" style={{ width: Math.min(95, 8 + shapes * 1.6) + "%" }} />
         </div>
@@ -201,7 +201,10 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export default function MarkdownMessage({ content }: { content: string }) {
+export const stripEmoji = (s: string) => String(s || "").replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
+
+export default function MarkdownMessage({ content: raw }: { content: string }) {
+  const content = useMemo(() => stripEmoji(raw), [raw]);
   const split = useMemo(() => splitFiles(content), [content]);
   const [viewing, setViewing] = useState<ViewFile | null>(null);
   const blocks = useMemo(() => extractBlocks(content), [content]);

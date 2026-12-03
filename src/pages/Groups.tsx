@@ -254,7 +254,7 @@ const Groups = () => {
     if (error) return toast.error(`Hochladen fehlgeschlagen: ${error.message}`);
     const url = supabase.storage.from("chat-uploads").getPublicUrl(path).data.publicUrl;
     const name = file.name.replace(/[[\]()]/g, "") || safe;
-    await post(`📎 Datei geteilt: [${name}](${url})`, { file: { name, url, type: file.type, size: file.size } });
+    await post(`Datei geteilt: [${name}](${url})`, { file: { name, url, type: file.type, size: file.size } });
   };
   const shareFiles = async (list: FileList | File[] | null) => {
     const files = Array.from(list || []);
@@ -373,7 +373,7 @@ const Groups = () => {
                       return (
                         <div key={m.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
                           <span className="text-[10px] text-muted-foreground mb-0.5">
-                            {m.role === "assistant" ? "✨ Mythos" : m.sender_name}
+                            {m.role === "assistant" ? "Mythos" : m.sender_name}
                           </span>
                           <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${
                             m.role === "assistant" ? "glass" : mine ? "bg-primary/20 border border-primary/30" : "bg-secondary/40"

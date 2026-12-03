@@ -55,7 +55,7 @@ const Preview = ({ app }: { app: AppDownload }) => (
         <div className="text-muted-foreground">$ mythos</div>
         <div className="text-primary">✦ Mythos Code · bereit</div>
         <div className="text-foreground/80">› Bau mir eine Login-Seite</div>
-        <div className="text-muted-foreground">⚙ write src/pages/Login.tsx</div>
+        <div className="text-muted-foreground">write src/pages/Login.tsx</div>
         <div className="text-emerald-400">✓ fertig in 38s</div>
       </div>
     ) : (

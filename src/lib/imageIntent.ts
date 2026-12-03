@@ -13,7 +13,7 @@ const NOT = /^\s*(wie|warum|wieso|weshalb|was ist|what is|how|why)\b|\b(was ist 
 
 export function isImageRequest(text: string): boolean {
   const t = (text || "").trim();
-  if (!t || t.startsWith("/") || t.startsWith("🎯") || t.length > 600) return false;
+  if (!t || t.startsWith("/") || t.startsWith("") || t.length > 600) return false;
   if (NOT.test(t)) return false;
   return STRONG.some((r) => r.test(t));
 }

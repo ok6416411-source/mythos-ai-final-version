@@ -81,7 +81,7 @@ const Auth = () => {
       <div className="glass-strong rounded-2xl p-8 w-full max-w-md animate-fade-in">
         {invited && (
           <div className="mb-5 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm text-center">
-            🎁 Du wurdest eingeladen! Registriere dich und bekomme <b>7 Tage Light gratis</b>.
+            Du wurdest eingeladen! Registriere dich und bekomme <b>7 Tage Light gratis</b>.
           </div>
         )}
         <Tabs defaultValue={invited ? "signup" : "signin"} className="w-full">

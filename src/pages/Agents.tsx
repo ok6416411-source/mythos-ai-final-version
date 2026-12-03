@@ -42,7 +42,7 @@ const Agents = () => {
     });
     setCreating(false);
     if (error) return toast.error(error.message);
-    toast.success("🤖 Auto-Agent geplant!");
+    toast.success("Auto-Agent geplant!");
     setTitle(""); setPrompt(""); setWhen(""); setRecurrence("once");
     load();
   };
@@ -105,7 +105,7 @@ const Agents = () => {
                   {t.recurrence !== "once" && <Badge variant="outline" className="text-[10px]"><RefreshCw className="h-2.5 w-2.5 mr-1" />{t.recurrence}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.prompt}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">📅 {new Date(t.schedule_at).toLocaleString("de-DE")}</p>
+                <p className="text-[10px] text-muted-foreground mt-1">{new Date(t.schedule_at).toLocaleString("de-DE")}</p>
               </div>
               <Button size="icon" variant="ghost" onClick={() => remove(t.id)}>
                 <Trash2 className="h-4 w-4 text-destructive" />

@@ -63,7 +63,7 @@ export default function ImageGeneration({ pending, image }: Props) {
               className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-white shadow-lg"
               style={{ animation: "mg-pulse 1.2s ease-in-out infinite" }}
             >
-              ✨ Dein Bild ist fertig, ansehen
+              Dein Bild ist fertig, ansehen
             </button>
           )}
         </div>
@@ -292,9 +292,9 @@ function PaintCatcher({ onExit }: { onExit: () => void }) {
     <div className="relative aspect-square w-full touch-none select-none overflow-hidden rounded-2xl border border-white/10">
       <canvas ref={canvasRef} className="h-full w-full cursor-none" />
       <div className="pointer-events-none absolute left-3 top-3 text-xs font-semibold text-white/90">
-        🎨 {score} <span className="text-white/50">· Best {Math.max(best, score)}</span>
+        {score} <span className="text-white/50">· Best {Math.max(best, score)}</span>
       </div>
-      <div className="pointer-events-none absolute right-10 top-3 text-xs">{"❤️".repeat(Math.max(lives, 0))}</div>
+      <div className="pointer-events-none absolute right-10 top-3 text-xs">{"".repeat(Math.max(lives, 0))}</div>
       <button onClick={onExit} className="absolute right-2 top-2 rounded-full bg-black/40 p-1 text-white/80 hover:bg-black/60" title="Spiel beenden">
         <X className="h-3.5 w-3.5" />
       </button>

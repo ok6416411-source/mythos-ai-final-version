@@ -47,7 +47,7 @@ export default function Werbung() {
       });
       if (!r.ok) throw new Error();
       setState("done");
-      setMsgs((m) => [...m, { role: "ai", text: "Danke! Deine Anfrage ist raus. Wir melden uns per E-Mail bei dir, sobald deine Werbung geprüft ist. Bezahlt wird monatlich – die Details bekommst du per Mail. 🚀" }]);
+      setMsgs((m) => [...m, { role: "ai", text: "Danke! Deine Anfrage ist raus. Wir melden uns per E-Mail bei dir, sobald deine Werbung geprüft ist. Bezahlt wird monatlich – die Details bekommst du per Mail. " }]);
     } catch {
       setState("ask");
       setMsgs((m) => [...m, { role: "ai", text: "Senden hat nicht geklappt. Schick deine E-Mail-Adresse bitte nochmal." }]);

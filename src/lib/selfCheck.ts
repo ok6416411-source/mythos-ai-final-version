@@ -53,5 +53,5 @@ export async function checkAnswer(content: string): Promise<string[]> {
 }
 
 export const repairPrompt = (problems: string[]) =>
-  "🔧 Automatische Prüfung hat Probleme gefunden:\n" + problems.map((p) => "- " + p).join("\n") +
+  "Automatische Prüfung hat Probleme gefunden:\n" + problems.map((p) => "- " + p).join("\n") +
   "\n\nBitte behebe ALLE Punkte und schicke die betroffene(n) Datei(en) komplett und verbessert neu (am Ende der Antwort). Kurz sagen, was du geändert hast.";

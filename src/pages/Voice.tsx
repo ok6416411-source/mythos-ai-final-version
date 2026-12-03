@@ -147,7 +147,7 @@ export default function Voice() {
       let id = convRef.current;
       if (!id) {
         const { data, error } = await supabase.from("conversations")
-          .insert({ user_id: user.id, title: `📞 ${q}`.slice(0, 50), mode: modeRef.current }).select("id").single();
+          .insert({ user_id: user.id, title: `${q}`.slice(0, 50), mode: modeRef.current }).select("id").single();
         if (error || !data) { console.error("[call] Chat konnte nicht angelegt werden", error); return; }
         id = convRef.current = (data as { id: string }).id;
       }

@@ -20,7 +20,7 @@ type Persona = {
   system_prompt: string; avatar_emoji: string | null; is_public: boolean; use_count: number; created_at: string;
 };
 
-const EMPTY = { name: "", description: "", system_prompt: "", avatar_emoji: "🤖", is_public: false };
+const EMPTY = { name: "", description: "", system_prompt: "", avatar_emoji: "", is_public: false };
 
 const Personas = () => {
   const { user } = useAuth();
@@ -46,7 +46,7 @@ const Personas = () => {
     setEditing(p);
     setForm({
       name: p.name, description: p.description || "", system_prompt: p.system_prompt,
-      avatar_emoji: p.avatar_emoji || "🤖", is_public: p.is_public,
+      avatar_emoji: p.avatar_emoji || "", is_public: p.is_public,
     });
     setOpen(true);
   };
@@ -60,7 +60,7 @@ const Personas = () => {
       name: form.name.trim().slice(0, 60),
       description: form.description.trim().slice(0, 200) || null,
       system_prompt: form.system_prompt.trim().slice(0, 4000),
-      avatar_emoji: form.avatar_emoji.trim().slice(0, 8) || "🤖",
+      avatar_emoji: form.avatar_emoji.trim().slice(0, 8) || "",
       is_public: form.is_public,
     };
     if (editing) {
@@ -85,7 +85,7 @@ const Personas = () => {
   const PersonaCard = ({ p, mine }: { p: Persona; mine: boolean }) => (
     <div className="glass rounded-2xl p-4 flex flex-col gap-2">
       <div className="flex items-start gap-3">
-        <div className="text-3xl shrink-0">{p.avatar_emoji || "🤖"}</div>
+        <div className="text-3xl shrink-0">{p.avatar_emoji || ""}</div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-display font-semibold truncate">{p.name}</span>

@@ -79,7 +79,7 @@ console.log(msg);`} />
         </section>
 
         <section id="minecraft-plugin" className="glass-strong rounded-2xl p-6 mt-12 border border-accent/20">
-          <h2 className="font-display text-2xl font-bold mb-2">🎮 Minecraft-Plugin Integration</h2>
+          <h2 className="font-display text-2xl font-bold mb-2">Minecraft-Plugin Integration</h2>
           <p className="text-sm text-muted-foreground mb-4">
             Verbinde deinen Bukkit/Spigot/Paper-Server mit Mythos AI. Die AI begrüßt Spieler, kommentiert Tode und antwortet im Ingame-Chat auf <code className="text-accent">!ai</code>.
           </p>

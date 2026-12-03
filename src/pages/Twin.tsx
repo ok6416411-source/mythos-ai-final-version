@@ -25,7 +25,7 @@ type Twin = {
   last_trained_at: string | null;
 };
 
-const EMOJIS = ["👤", "🧙", "🤖", "👾", "🦊", "🐉", "👻", "🎭", "🌟", "⚡", "🔥", "💀"];
+const EMOJIS = ["", "", "", "", "", "", "", "", "", "", "", ""];
 
 export default function Twin() {
   const { user } = useAuth();
@@ -92,7 +92,7 @@ export default function Twin() {
         else toast.error("Training fehlgeschlagen");
         return;
       }
-      toast.success("Twin trainiert ✨");
+      toast.success("Twin trainiert ");
       load();
     } catch (e: any) {
       toast.error(e?.message || "Fehler");

@@ -46,7 +46,7 @@ export default function Arena() {
   const share = async () => {
     if (!fight || !voted) return;
     const win = voted === "tie" ? "Unentschieden" : (voted === "a" ? fight.a.label : fight.b.label) + " gewinnt";
-    const text = `⚔️ Mythos Live-Arena: „${fight.prompt.slice(0, 80)}“ – ${fight.a.label} gegen ${fight.b.label}: ${win}! Probier es selbst:`;
+    const text = `Mythos Live-Arena: „${fight.prompt.slice(0, 80)}“ – ${fight.a.label} gegen ${fight.b.label}: ${win}! Probier es selbst:`;
     const url = `${window.location.origin}/arena`;
     try {
       if (navigator.share) await navigator.share({ title: "Mythos Live-Arena", text, url });
@@ -82,7 +82,7 @@ export default function Arena() {
                 <div key={k} className={`glass rounded-2xl p-4 flex flex-col gap-3 min-w-0 border ${won ? "border-fuchsia-400" : "border-transparent"}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-display text-lg">Modell {k.toUpperCase()}</span>
-                    {voted && <span className="text-xs rounded-full bg-white/10 px-2 py-1 truncate">{side.label}{won ? " 🏆" : ""}</span>}
+                    {voted && <span className="text-xs rounded-full bg-white/10 px-2 py-1 truncate">{side.label}{won ? " " : ""}</span>}
                   </div>
                   <div className="text-sm min-w-0 overflow-x-auto max-h-[50vh] md:max-h-[420px] overflow-y-auto"><MarkdownMessage content={side.text} /></div>
                   {!voted && (

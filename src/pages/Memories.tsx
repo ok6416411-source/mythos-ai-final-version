@@ -112,7 +112,7 @@ const Memories = () => {
                 </span>
                 <p className="text-sm flex-1 break-words">{m.content}</p>
                 <span className="text-[10px] text-muted-foreground shrink-0">
-                  {m.source === "auto" ? "🤖" : "✋"}
+                  {m.source === "auto" ? "" : ""}
                 </span>
                 <button
                   onClick={() => remove(m.id)}

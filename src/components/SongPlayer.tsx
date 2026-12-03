@@ -229,7 +229,7 @@ export default function SongPlayer({ request }: { request: SongRequest }) {
     <div className="my-3 rounded-2xl border border-white/10 bg-gradient-to-br from-primary/10 via-background/40 to-accent/10 p-4 backdrop-blur-md">
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="min-w-0">
-          <div className="font-display text-base truncate">🎵 {spec?.title || request.title || "AI Song"}</div>
+          <div className="font-display text-base truncate">{spec?.title || request.title || "AI Song"}</div>
           <div className="text-xs text-muted-foreground truncate">{request.prompt}</div>
           {spec && (
             <div className="text-[10px] text-muted-foreground mt-0.5">

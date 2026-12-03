@@ -63,7 +63,7 @@ const Analytics = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Card className="glass-strong p-4">
-            <h2 className="font-semibold text-sm mb-3">🔥 Top-Themen aus Memories</h2>
+            <h2 className="font-semibold text-sm mb-3">Top-Themen aus Memories</h2>
             <div className="space-y-2">
               {topTopics.map(t => (
                 <div key={t.category}>
@@ -77,7 +77,7 @@ const Analytics = () => {
             </div>
           </Card>
           <Card className="glass-strong p-4">
-            <h2 className="font-semibold text-sm mb-3">🕒 Letzte Chats</h2>
+            <h2 className="font-semibold text-sm mb-3">Letzte Chats</h2>
             <div className="space-y-2">
               {recent.map((r, i) => (
                 <div key={i} className="flex justify-between text-xs gap-2">
