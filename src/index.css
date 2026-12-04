@@ -3,79 +3,52 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Mythos AI — Liquid Milky Glass. Monochrome (black/white) with subtle iridescent shimmer. */
+/* Mythos AI — Liquid Milky Glass. Warm terracotta and amber palette. */
 
 @layer base {
   :root {
-    --background: 0 0% 98%;
-    --foreground: 0 0% 7%;
-
-    --card: 0 0% 7%;
-    --card-foreground: 0 0% 98%;
-
-    --popover: 0 0% 6%;
-    --popover-foreground: 0 0% 98%;
-
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 4%;
-    --primary-glow: 0 0% 100%;
-
-    --secondary: 0 0% 12%;
-    --secondary-foreground: 0 0% 98%;
-
-    --muted: 0 0% 10%;
-    --muted-foreground: 0 0% 60%;
-
-    --accent: 0 0% 90%;
-    --accent-foreground: 0 0% 4%;
-    --accent-glow: 0 0% 100%;
-
-    --destructive: 0 70% 55%;
-    --destructive-foreground: 0 0% 98%;
-
-    --border: 0 0% 100% / 0.08;
-    --input: 0 0% 100% / 0.06;
-    --ring: 0 0% 100%;
-
+    --background: 30 15% 8%; --foreground: 35 30% 94%;
+    --card: 28 14% 11%; --card-foreground: 35 30% 94%;
+    --popover: 28 14% 10%; --popover-foreground: 35 30% 94%;
+    --primary: 15 70% 58%; --primary-foreground: 0 0% 100%; --primary-glow: 32 90% 62%;
+    --secondary: 28 12% 16%; --secondary-foreground: 35 30% 94%;
+    --muted: 28 10% 15%; --muted-foreground: 32 12% 64%;
+    --accent: 38 85% 58%; --accent-foreground: 25 40% 10%; --accent-glow: 45 95% 65%;
+    --destructive: 0 70% 55%; --destructive-foreground: 0 0% 98%;
+    --border: 30 15% 22%; --input: 30 15% 20%; --ring: 15 70% 58%;
     --radius: 1.25rem;
-
-    --gradient-primary: linear-gradient(135deg, hsl(0 0% 100%), hsl(0 0% 80%));
-    --gradient-cosmic: linear-gradient(135deg, hsl(0 0% 100% / 0.15), hsl(0 0% 100% / 0.02), hsl(0 0% 100% / 0.08));
-    --gradient-iridescent: conic-gradient(from 180deg at 50% 50%, hsl(0 0% 100% / 0.18), hsl(0 0% 100% / 0.04), hsl(0 0% 100% / 0.14), hsl(0 0% 100% / 0.02), hsl(0 0% 100% / 0.18));
-
-    --shadow-glow: 0 0 80px hsl(0 0% 100% / 0.12);
-    --shadow-glow-cyan: 0 0 60px hsl(0 0% 100% / 0.1);
-    --shadow-elevated: 0 30px 80px -20px hsl(0 0% 0% / 0.8), 0 0 0 1px hsl(0 0% 100% / 0.04);
-    --shadow-glass: 0 8px 32px hsl(0 0% 0% / 0.6), inset 0 1px 0 hsl(0 0% 100% / 0.06);
-
-    --sidebar-background: 0 0% 5%;
-    --sidebar-foreground: 0 0% 80%;
-    --sidebar-primary: 0 0% 98%;
-    --sidebar-primary-foreground: 0 0% 4%;
-    --sidebar-accent: 0 0% 10%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 0 0% 100% / 0.06;
-    --sidebar-ring: 0 0% 100%;
+    --gradient-primary: linear-gradient(135deg, hsl(15 75% 58%), hsl(35 90% 60%));
+    --gradient-cosmic: linear-gradient(135deg, hsl(15 75% 58% / 0.18), hsl(35 90% 60% / 0.06), hsl(48 90% 60% / 0.12));
+    --gradient-iridescent: conic-gradient(from 180deg at 50% 50%, hsl(15 75% 58% / 0.25), hsl(35 90% 60% / 0.1), hsl(48 90% 60% / 0.2), hsl(15 75% 58% / 0.25));
+    --shadow-glow: 0 0 80px hsl(20 85% 58% / 0.25);
+    --shadow-glow-cyan: 0 0 60px hsl(38 90% 60% / 0.2);
+    --shadow-elevated: 0 30px 80px -20px hsl(20 30% 3% / 0.7);
+    --shadow-glass: 0 8px 32px hsl(20 30% 3% / 0.5), inset 0 1px 0 hsl(35 60% 90% / 0.06);
+    --sidebar-background: 30 14% 7%; --sidebar-foreground: 35 20% 82%;
+    --sidebar-primary: 15 70% 58%; --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 28 12% 14%; --sidebar-accent-foreground: 35 30% 94%;
+    --sidebar-border: 30 15% 18%; --sidebar-ring: 15 70% 58%;
   }
 
-  .dark {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 98%;
+   .dark {
+    --background: 30 15% 8%;
+    --foreground: 35 30% 94%;
   }
   :root:not(.dark) {
-    --card: 0 0% 100%; --card-foreground: 0 0% 7%;
-    --popover: 0 0% 100%; --popover-foreground: 0 0% 7%;
-    --primary: 0 0% 9%; --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 93%; --secondary-foreground: 0 0% 7%;
-    --muted: 0 0% 94%; --muted-foreground: 0 0% 40%;
-    --accent: 0 0% 92%; --accent-foreground: 0 0% 9%;
-    --border: 0 0% 86%; --input: 0 0% 86%; --ring: 0 0% 9%;
-    --sidebar-background: 0 0% 96%; --sidebar-foreground: 0 0% 7%;
-    --sidebar-primary: 0 0% 9%; --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 91%; --sidebar-accent-foreground: 0 0% 7%;
-    --sidebar-border: 0 0% 88%;
-    --gradient-primary: linear-gradient(135deg, hsl(0 0% 12%), hsl(0 0% 4%));
-    --shadow-glow: none;
+    --background: 40 40% 97%; --foreground: 25 25% 12%;
+    --card: 0 0% 100%; --card-foreground: 25 25% 12%;
+    --popover: 0 0% 100%; --popover-foreground: 25 25% 12%;
+    --primary: 15 68% 52%; --primary-foreground: 0 0% 100%;
+    --secondary: 38 45% 92%; --secondary-foreground: 25 25% 14%;
+    --muted: 38 35% 93%; --muted-foreground: 25 12% 42%;
+    --accent: 38 90% 88%; --accent-foreground: 22 50% 22%;
+    --border: 35 25% 85%; --input: 35 25% 85%; --ring: 15 68% 52%;
+    --sidebar-background: 38 40% 95%; --sidebar-foreground: 25 25% 14%;
+    --sidebar-primary: 15 68% 52%; --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 38 45% 90%; --sidebar-accent-foreground: 25 25% 14%;
+    --sidebar-border: 35 25% 86%;
+    --gradient-primary: linear-gradient(135deg, hsl(15 72% 54%), hsl(34 90% 56%));
+    --shadow-glow: 0 0 60px hsl(20 85% 55% / 0.15);
   }
 }
 
@@ -149,12 +122,12 @@
     animation: shimmer 8s ease-in-out infinite;
   }
   .gradient-text {
-    background: linear-gradient(180deg, hsl(0 0% 100%), hsl(0 0% 70%));
+    background: var(--gradient-primary);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
   }
-  .glow-primary { box-shadow: 0 0 60px hsl(0 0% 100% / 0.15); }
+  .glow-primary { box-shadow: var(--shadow-glow); }
   .glow-cyan { box-shadow: 0 0 40px hsl(0 0% 100% / 0.1); }
 
   .blob {
@@ -274,10 +247,7 @@ html:not(.dark) .glass, html:not(.dark) .glass-strong, html:not(.dark) .glass-li
   border-color: hsl(var(--border));
   box-shadow: none;
 }
-html:not(.dark) .gradient-text {
-  background: none;
-  -webkit-text-fill-color: currentColor;
-}
+
 @media (max-width: 767px) {
   .glass, .glass-strong, .glass-liquid { backdrop-filter: none; background: hsl(var(--card)); box-shadow: none; }
   .glass-liquid::before { display: none; }
@@ -378,7 +348,7 @@ html:not(.dark) .gradient-text {
 
 /* ---- Observe überall: Glas-Flächen bekommen den Liquid-Glass-Rand (nur dunkel) ---- */
 .dark .glass, .dark .glass-strong {
-  background: rgba(10, 10, 10, 0.35);
+  background: hsl(28 14% 11% / 0.55);
   background-blend-mode: luminosity;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -399,7 +369,7 @@ html:not(.dark) .gradient-text {
   pointer-events: none;
 }
 /* Keine bunten Verlaufs-Texte und Leuchteffekte mehr */
-.dark .gradient-text { background: none; -webkit-text-fill-color: currentColor; color: hsl(var(--foreground)); }
+
 .glow-primary, .glow-cyan, .shadow-glow { box-shadow: none !important; }
 
 /* ===================== Modell-Animationseffekte ===================== */
