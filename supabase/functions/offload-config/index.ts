@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
       const { error: deleteError } = await db.from("app_secrets").delete().eq("name", "OFFLOAD_CLOUD_KEY");
       return deleteError ? json({ error: "Entfernen fehlgeschlagen." }, 500) : json({ configured: false });
     }
-    if (body?.action !== "save" || typeof body.value !== "string" || !/^ofk_[A-Za-z0-9_-]{8,512}$/.test(body.value.trim())) {
+    if (body?.action !== "save" || typeof body.value !== "string" || !/^ofk_\S{8,1024}$/.test(body.value.trim())) {
       return json({ error: "Bitte einen gültigen Offload-Cloud-Schlüssel eingeben." }, 400);
     }
     const value = body.value.trim();
