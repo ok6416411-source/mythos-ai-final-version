@@ -61,9 +61,9 @@ const LoggedInHome = () => {
   const name = profile?.display_name || user?.email?.split("@")[0] || "";
 
   return (
-    <div className="dark bg-black text-white min-h-[100dvh] relative overflow-x-hidden selection:bg-white selection:text-black">
+    <div className="bg-background text-foreground min-h-[100dvh] relative overflow-x-hidden selection:bg-primary/30">
       {/* Gleicher Hintergrund und Stil wie die Startseite für Abgemeldete (Observe) */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 bg-black">
+      <div aria-hidden className="pointer-events-none fixed inset-0 bg-background">
         <HeroVideo />
       </div>
 
@@ -74,23 +74,23 @@ const LoggedInHome = () => {
             <span className="font-semibold text-lg tracking-tight">Mythos AI</span>
             <div className="hidden md:flex gap-7 ml-8">
               {[["/app", "Chat"], ["/build", "Erstellen"], ["/entdecken", "Entdecken"], ["/downloads", "Downloads"]].map(([to, label]) => (
-                <Link key={to} to={to} className="text-white/80 hover:text-white text-sm font-medium transition-colors">{label}</Link>
+                <Link key={to} to={to} className="text-foreground/80 hover:text-foreground text-sm font-medium transition-colors">{label}</Link>
               ))}
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Link to="/dashboard" className="hidden sm:flex items-center gap-2 text-sm font-medium text-white/80 hover:text-white">
-              <span className="h-7 w-7 rounded-full bg-white text-black text-xs font-semibold flex items-center justify-center">{name.slice(0, 2).toUpperCase()}</span>
+            <Link to="/dashboard" className="hidden sm:flex items-center gap-2 text-sm font-medium text-foreground/80 hover:text-foreground">
+              <span className="h-7 w-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold flex items-center justify-center">{name.slice(0, 2).toUpperCase()}</span>
               <span className="max-w-[140px] truncate">{name}</span>
             </Link>
-            <Link to="/app" className="bg-white rounded-full px-5 py-2 text-black text-sm font-medium whitespace-nowrap">Zum Chat</Link>
+            <Link to="/app" className="bg-primary rounded-full px-5 py-2 text-primary-foreground text-sm font-medium whitespace-nowrap">Zum Chat</Link>
           </div>
         </div>
       </nav>
 
       <main className="relative z-10 mx-auto max-w-3xl px-6 pt-10 sm:pt-20 pb-16">
         <h1 className="font-serif-instrument text-5xl sm:text-6xl md:text-7xl tracking-tight text-center mb-10"
-          style={{ textShadow: "0 0 72px rgba(0, 0, 0, 0.42), 0 4px 28px rgba(0, 0, 0, 0.28)" }}>
+>
           {greeting()}{name ? <>, <em className="italic">{name}</em></> : null}
         </h1>
 
@@ -103,13 +103,13 @@ const LoggedInHome = () => {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); start(); } }}
             placeholder="Wie kann ich dir heute helfen?"
             rows={2}
-            className="resize-none border-0 bg-transparent px-0 text-white placeholder:text-white/70 focus-visible:ring-0 focus-visible:ring-offset-0 text-base"
+            className="resize-none border-0 bg-transparent px-0 text-foreground placeholder:text-foreground/70 focus-visible:ring-0 focus-visible:ring-offset-0 text-base"
           />
           <div className="flex items-center justify-between gap-2 pt-1">
-            <Link to="/voice" aria-label="Mythos anrufen" className="liquid-glass-circle h-10 w-10 rounded-full flex items-center justify-center text-white/80 hover:text-white">
+            <Link to="/voice" aria-label="Mythos anrufen" className="liquid-glass-circle h-10 w-10 rounded-full flex items-center justify-center text-foreground/80 hover:text-foreground">
               <Phone className="h-4 w-4" />
             </Link>
-            <button onClick={start} className="bg-white rounded-full px-6 py-2.5 text-black text-sm font-medium hover:scale-105 transition-transform duration-300">
+            <button onClick={start} className="bg-primary rounded-full px-6 py-2.5 text-primary-foreground text-sm font-medium hover:scale-105 transition-transform duration-300">
               Loslegen
             </button>
           </div>
@@ -120,7 +120,7 @@ const LoggedInHome = () => {
             <button
               key={q.label}
               onClick={() => { setInput(q.prefix); inputRef.current?.focus(); }}
-              className="liquid-glass rounded-full px-4 py-2 text-sm text-white/80 hover:text-white transition-colors inline-flex items-center gap-2"
+              className="liquid-glass rounded-full px-4 py-2 text-sm text-foreground/80 hover:text-foreground transition-colors inline-flex items-center gap-2"
             >
               <q.icon className="h-4 w-4" /> {q.label}
             </button>
@@ -129,22 +129,22 @@ const LoggedInHome = () => {
 
         <section className="mt-14">
           <div className="flex items-center justify-between mb-3 px-1">
-            <h2 className="text-sm font-medium text-white/70">Letzte Chats</h2>
-            <Link to="/app" className="text-sm text-white/70 hover:text-white inline-flex items-center gap-1">
+            <h2 className="text-sm font-medium text-foreground/70">Letzte Chats</h2>
+            <Link to="/app" className="text-sm text-foreground/70 hover:text-foreground inline-flex items-center gap-1">
               Alle Chats <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
           {recent === null ? (
-            <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-white/60" /></div>
+            <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-foreground/60" /></div>
           ) : recent.length === 0 ? (
-            <p className="text-sm text-white/60 text-center py-6">Noch keine Chats. Schreib oben einfach los.</p>
+            <p className="text-sm text-foreground/60 text-center py-6">Noch keine Chats. Schreib oben einfach los.</p>
           ) : (
             <div className="grid sm:grid-cols-2 gap-2">
               {recent.map(c => (
-                <Link key={c.id} to={`/app/c/${c.id}`} className="liquid-glass rounded-full px-5 py-3 hover:bg-white/5 transition-colors flex items-center gap-3 min-w-0">
-                  <MessageSquare className="h-4 w-4 text-white/60 shrink-0" />
+                <Link key={c.id} to={`/app/c/${c.id}`} className="liquid-glass rounded-full px-5 py-3 hover:bg-foreground/5 transition-colors flex items-center gap-3 min-w-0">
+                  <MessageSquare className="h-4 w-4 text-foreground/60 shrink-0" />
                   <span className="truncate flex-1 text-sm">{c.title}</span>
-                  <span className="text-xs text-white/50 shrink-0">{timeAgo(c.updated_at)}</span>
+                  <span className="text-xs text-foreground/50 shrink-0">{timeAgo(c.updated_at)}</span>
                 </Link>
               ))}
             </div>
@@ -158,12 +158,12 @@ const LoggedInHome = () => {
             { to: "/dashboard", icon: LayoutDashboard, label: "Konto" },
           ].map(l => (
             <Link key={l.to} to={l.to} title={l.label} aria-label={l.label}
-              className="liquid-glass-circle w-14 h-14 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/5 transition-all">
+              className="liquid-glass-circle w-14 h-14 rounded-full flex items-center justify-center text-foreground/80 hover:text-foreground hover:bg-foreground/5 transition-all">
               <l.icon className="h-5 w-5" />
             </Link>
           ))}
         </section>
-        <LegalLinks className="mt-10 [&_a]:text-white/50 [&_a:hover]:text-white" />
+        <LegalLinks className="mt-10 [&_a]:text-foreground/50 [&_a:hover]:text-foreground" />
       </main>
     </div>
   );
