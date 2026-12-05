@@ -70,19 +70,47 @@ function resolveMythos(id: unknown): Resolved {
 }
 
 
-function needsWeb(text: string): { need: boolean; query: string } {
+/** Heutiges Datum für den System-Prompt, damit die KI Zeiträume richtig einordnet (und nicht ihren Trainingsstand für „heute“ hält). */
+function todayBlock(lean: boolean): string {
+  const now = new Date();
+  const day = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
+  const time = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" }).format(now);
+  const head = `## Heutiges Datum\nHeute ist ${day}, ${time} Uhr (Europa/Berlin). Rechne „vergangen“ und „zukünftig“ immer von diesem Datum aus: Ein Ereignis, das vor heute stattfand, ist vorbei – auch wenn dein Training davor endet.`;
+  if (lean) return head;
+  return `${head}
+
+## Aktuelles Wissen
+Dein Trainingswissen endet früher als heute. Was seitdem passiert ist, kennst du nur aus den „Frischen Web-Ergebnissen“ weiter unten (falls vorhanden).
+- Bei Turnieren, Wahlen, Ergebnissen, Siegern, Preisen, Versionen, Produkten und Nachrichten: stütze dich auf die Web-Ergebnisse und nenne die Quelle kurz. Vergleiche mehrere Treffer, bevor du etwas als sicher darstellst.
+- Gibt es keine Web-Ergebnisse oder klären sie die Frage nicht: sag knapp, dass du dazu gerade keine Live-Daten hast, gib nur an, was du sicher weißt, und rate nicht. Erfinde nie Ergebnisse, Tabellen oder Zitate.
+- Nenne keinen eigenen „Wissensstand“ mit Monat und Jahr als Ausrede und behaupte nie, ein Ereignis liege noch in der Zukunft, wenn das Datum schon vorbei ist.`;
+}
+
+function needsWeb(text: string, prev = ""): { need: boolean; query: string } {
   const t = text.toLowerCase();
   if (t.startsWith("/")) return { need: false, query: "" };
   // Automatische Rückmeldungen aus klickbaren Bausteinen (Quiz, Auswahl, Fragen) brauchen nie das Internet.
   if (/^(quiz[- ](ergebnis|geschafft)|antwort auf „|gewählt:|meine antworten)/i.test(t.trim())) return { need: false, query: "" };
+  const thisYear = new Date().getFullYear();
+  const recentYear = new RegExp(`\\b(${thisYear - 1}|${thisYear}|${thisYear + 1})\\b`);
   const patterns = [
-    /\b(aktuell|aktuelle|aktuellen|heute|gestern|neueste|neuste|news|nachrichten|gerade eben|momentan)\b/,
-    /\b(wetter|preis|preise|kurs|aktie|bitcoin|ergebnis|spielstand|tabelle|release|version|update)\b/,
+    /\b(aktuell|aktuelle|aktuellen|aktueller|heute|gestern|vorgestern|neueste|neuste|neuesten|news|nachrichten|gerade eben|momentan|derzeit|zurzeit|diese woche|dieses jahr|letzte woche|letztes jahr|vor kurzem|kürzlich)\b/,
+    /\b(wetter|preis|preise|kurs|aktie|aktien|bitcoin|ergebnis|ergebnisse|spielstand|tabelle|release|version|update|rekord)\b/,
+    /\b(weltmeister|weltmeisterschaft|europameister|europameisterschaft|wm|em|olympia|olympische|champions league|europa league|bundesliga|dfb|pokal|finale|halbfinale|viertelfinale|sieger|gewonnen|gewinner|meister|transfer|spielplan|turnier|grand prix|formel 1|super bowl|nba|nfl)\b/,
+    /\b(wahl|wahlen|wahlergebnis|bundestag|kanzler|kanzlerin|präsident|präsidentin|regierung|minister|ministerin|koalition)\b/,
     /\b(suche|google|recherchier|recherchiere|schau nach|im internet|online nach)\b/,
-    /\b(wann (kommt|ist|war)|wer ist|wer hat|wieviel kostet|wie viel kostet)\b/,
+    /\b(wann (kommt|ist|war|startet|erscheint)|wer ist|wer hat|wer wird|wer war|wieviel kostet|wie viel kostet|wie viele (tore|punkte)|wie lief|wie ist es ausgegangen|was ist passiert)\b/,
     /https?:\/\//,
   ];
-  if (patterns.some(r => r.test(t))) return { need: true, query: text.slice(0, 300) };
+  if (patterns.some(r => r.test(t)) || recentYear.test(t)) {
+    // Kurze Nachfragen („und wer hat gewonnen?“) brauchen das Thema der Frage davor, sonst findet die Suche nichts.
+    const query = text.trim().length < 45 && prev ? `${prev.slice(0, 160)} ${text}` : text;
+    return { need: true, query: query.slice(0, 300) };
+  }
+  // Kurze Nachfrage zu einem Thema, das schon Live-Daten brauchte („und wer wurde zweiter?“).
+  if (prev && text.trim().length < 45 && /^(und|aber|also|wer|wie|was|wann|wo|welche|welcher|welches|warum|wieso)\b/i.test(text.trim()) && needsWeb(prev).need) {
+    return { need: true, query: `${prev.slice(0, 160)} ${text}`.slice(0, 300) };
+  }
   return { need: false, query: "" };
 }
 
@@ -458,13 +486,15 @@ Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memo
 
     // Spar-Modus (Instant/Low): Katalog- und Datei-Blöcke weglassen -> viel kleinerer Prompt.
     system = resolved.lean
-      ? `${mythosIdentity(identityOpts)}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}`
-      : `${mythosIdentity(identityOpts)}\n\n${MYTHOS_CATALOG}\n\n${MYTHOS_FILES}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
+      ? `${mythosIdentity(identityOpts)}\n\n${todayBlock(true)}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}`
+      : `${mythosIdentity(identityOpts)}\n\n${todayBlock(false)}\n\n${MYTHOS_CATALOG}\n\n${MYTHOS_FILES}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
 
 
     // ---- optional live web search (streamed status first) ----
     // Instant/Low suchen nie im Web -> keine Extra-Latenz.
-    const web = needsWeb(lastText);
+    const prevUser = [...messages].reverse().filter((m: any) => m?.role === "user").slice(1, 2)[0];
+    const prevText: string = typeof prevUser?.content === "string" ? prevUser.content.trim() : Array.isArray(prevUser?.content) ? (prevUser.content.find((p: any) => p?.type === "text")?.text || "").trim() : "";
+    const web = needsWeb(lastText, prevText);
     let webContext = "";
     let searchQuery = "";
     if (web.need && resolved.web !== false) {
@@ -518,7 +548,7 @@ Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memo
           if (webContext) {
             outMessages[0] = {
               role: "system",
-              content: `${system}\n\n## Frische Web-Ergebnisse (gerade recherchiert)\n${webContext.slice(0, 6000)}\n\nNutze diese Ergebnisse für deine Antwort und nenne die Quellen kurz.`,
+              content: `${system}\n\n## Frische Web-Ergebnisse (gerade recherchiert)\n${webContext.slice(0, 6000)}\n\nBeantworte die Frage vor allem aus diesen Ergebnissen (sie sind neuer als dein Training) und nenne die Quellen kurz. Widersprechen sie sich oder klären sie die Frage nicht, sag das ehrlich, statt zu raten.`,
             };
             body.messages = outMessages;
           }

@@ -12,6 +12,8 @@ type Props = {
   onOpenChange: (o: boolean) => void;
   /** Neuer Connector; bei authMode "now" startet der Aufrufer danach sofort den Login. */
   onAdd: (s: McpServer) => void;
+  /** Name und Adresse vorausfüllen (z. B. aus dem Connector-Verzeichnis). */
+  initial?: { name: string; url: string } | null;
 };
 
 type AuthMode = "now" | "ondemand" | "none";
@@ -50,7 +52,7 @@ function Options<T extends string>({ opts, value, onChange, found }: { opts: Opt
 const WARN = "Verwende nur Connectors von Entwicklern, denen du vertraust. Mythos hat keine Kontrolle darüber, welche Tools Entwickler bereitstellen, und kann nicht garantieren, dass sie wie vorgesehen funktionieren oder sich nicht verändern.";
 
 /** "Benutzerdefinierten Connector hinzufügen" wie bei Claude: Name + URL, Server prüfen, dann Anmeldung wählen. */
-export default function McpConnectorDialog({ open, onOpenChange, onAdd }: Props) {
+export default function McpConnectorDialog({ open, onOpenChange, onAdd, initial }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -66,9 +68,9 @@ export default function McpConnectorDialog({ open, onOpenChange, onAdd }: Props)
 
   useEffect(() => {
     if (!open) return;
-    setStep(1); setName(""); setUrl(""); setErr(""); setFound(null); setBusy(false);
+    setStep(1); setName(initial?.name ?? ""); setUrl(initial?.url ?? ""); setErr(""); setFound(null); setBusy(false);
     setClientId(""); setClientSecret(""); setHeaders([]); setAdvanced(false);
-  }, [open]);
+  }, [open, initial]);
 
   const next = async () => {
     const u = url.trim();

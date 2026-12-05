@@ -5,7 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Brain, Drama, KeyRound, Loader2, LogOut, Plug, Plus, Trash2, Wrench, Puzzle } from "lucide-react";
+import { Brain, Drama, KeyRound, Loader2, LogOut, Plug, Plus, Store, Trash2, Wrench, Puzzle } from "lucide-react";
 import { toast } from "sonner";
 import {
   getInstructions, getMcpServers, setInstructions, setMcpServers, type McpServer,
@@ -13,6 +13,7 @@ import {
 import { listTools } from "@/lib/mcpClient";
 import { login, openLoginPopup } from "@/lib/mcpOauth";
 import McpConnectorDialog from "@/components/chat/McpConnectorDialog";
+import ConnectorStore from "@/components/chat/ConnectorStore";
 
 type Props = { open: boolean; onOpenChange: (o: boolean) => void };
 
@@ -22,6 +23,8 @@ export default function CustomizeDialog({ open, onOpenChange }: Props) {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<Record<string, string[] | "err" | "auth" | "load">>({});
   const [adding, setAdding] = useState(false);
+  const [store, setStore] = useState(false);
+  const [prefill, setPrefill] = useState<{ name: string; url: string } | null>(null);
   const [instr, setInstr] = useState("");
 
   useEffect(() => {
@@ -126,7 +129,10 @@ export default function CustomizeDialog({ open, onOpenChange }: Props) {
                 </div>
               );
             })}
-            <Button size="sm" variant="secondary" className="w-full" onClick={() => setAdding(true)}><Plus className="h-4 w-4 mr-1" /> Eigenen Connector hinzufügen</Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button size="sm" className="w-full" onClick={() => setStore(true)}><Store className="h-4 w-4 mr-1" /> Connector-Verzeichnis</Button>
+              <Button size="sm" variant="secondary" className="w-full" onClick={() => { setPrefill(null); setAdding(true); }}><Plus className="h-4 w-4 mr-1" /> Eigenen hinzufügen</Button>
+            </div>
             <p className="text-[11px] text-muted-foreground">Wird nur in diesem Browser gespeichert.</p>
           </TabsContent>
 
@@ -151,7 +157,11 @@ export default function CustomizeDialog({ open, onOpenChange }: Props) {
           </TabsContent>
         </Tabs>
       </DialogContent>
-      <McpConnectorDialog open={adding} onOpenChange={setAdding} onAdd={add} />
+      <ConnectorStore open={store} onOpenChange={setStore} servers={servers}
+        onAdd={(s) => { setStore(false); add(s); }}
+        onCustom={(init) => { setStore(false); setPrefill(init); setAdding(true); }}
+        onBlank={() => { setStore(false); setPrefill(null); setAdding(true); }} />
+      <McpConnectorDialog open={adding} onOpenChange={setAdding} onAdd={add} initial={prefill} />
     </Dialog>
   );
 }
