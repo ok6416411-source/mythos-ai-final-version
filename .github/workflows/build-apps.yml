@@ -74,6 +74,7 @@ jobs:
       - name: Quellordner zusammenbauen
         id: src
         run: |
+          npm install --prefix scripts --no-save --no-audit --no-fund esbuild
           node scripts/build-desktop.mjs build/desktop
           echo "hash=$(cd build/desktop/app && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
@@ -122,6 +123,7 @@ jobs:
       - name: Paket zusammenbauen
         id: src
         run: |
+          npm install --prefix scripts --no-save --no-audit --no-fund esbuild
           node scripts/build-desktop.mjs build/desktop
           echo "hash=$(cd build/desktop/cli && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
