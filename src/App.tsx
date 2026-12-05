@@ -13,6 +13,7 @@ import MythosBackground from "@/components/MythosBackground";
 import SplashScreen from "@/components/SplashScreen";
 import { Loader2 } from "lucide-react";
 import Home from "./pages/Home";
+import Settings from "./pages/Settings";
 import CookieConsent from "./components/CookieConsent";
 import { ThemeProvider } from "next-themes";
 
@@ -116,6 +117,7 @@ const App = () => (
             <Route path="/app/*" element={<RequireAuth><Chat /></RequireAuth>} />
             <Route path="/create" element={<RequireAuth><Create /></RequireAuth>} />
             <Route path="/voice" element={<RequireAuth><Voice /></RequireAuth>} />
+            <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
             <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
             <Route path="/admin" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />
             <Route path="/redeem" element={<Redeem />} />

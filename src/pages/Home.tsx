@@ -1,4 +1,3 @@
-import ColorThemePicker from "@/components/ColorThemePicker";
 import { useEffect, useRef, useState } from "react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { Link, Navigate, useNavigate } from "react-router-dom";
@@ -80,7 +79,6 @@ const LoggedInHome = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <ColorThemePicker className="hidden md:flex" />
             <Link to="/dashboard" className="hidden sm:flex items-center gap-2 text-sm font-medium text-foreground/80 hover:text-foreground">
               <span className="h-7 w-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold flex items-center justify-center">{name.slice(0, 2).toUpperCase()}</span>
               <span className="max-w-[140px] truncate">{name}</span>

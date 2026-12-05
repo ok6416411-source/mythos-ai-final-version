@@ -1,4 +1,4 @@
-import ColorThemePicker from "@/components/ColorThemePicker";
+import { Settings2 } from "lucide-react";
 import { copyText } from "@/lib/copyText";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
@@ -1581,18 +1581,8 @@ const Chat = () => {
             <DropdownMenuLabel className="text-xs text-muted-foreground truncate">{user?.email}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setUsageOpen(true)}><BarChart3 className="h-4 w-4 mr-2" /> Nutzung</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/dashboard")}><Key className="h-4 w-4 mr-2" /> Dashboard</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/dashboard?tab=profile")}><UserIcon className="h-4 w-4 mr-2" /> Profil & Skin</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/memories")}><Brain className="h-4 w-4 mr-2" /> Memories</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/personas")}><Drama className="h-4 w-4 mr-2" /> Personas</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/twin")}><Crown className="h-4 w-4 mr-2 text-fuchsia-400" /> AI Twin <span className="ml-auto text-[9px] uppercase text-fuchsia-400">Pro</span></DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/games")}><Gamepad2 className="h-4 w-4 mr-2 text-fuchsia-400" /> Game Coder <span className="ml-auto text-[9px] uppercase text-fuchsia-400">Pro</span></DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/agents")}><Bot className="h-4 w-4 mr-2" /> Auto-Agents</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/raeume")}><Users className="h-4 w-4 mr-2" /> Gemeinsame Räume</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/analytics")}><BarChart3 className="h-4 w-4 mr-2" /> Analytics</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/mc-servers")}><Server className="h-4 w-4 mr-2" /> Minecraft-Server</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/redeem")}><Ticket className="h-4 w-4 mr-2" /> Boost Code einlösen</DropdownMenuItem>
-            {isAdmin && <DropdownMenuItem onClick={() => nav("/admin")}><Shield className="h-4 w-4 mr-2" /> Admin</DropdownMenuItem>}
+            <DropdownMenuItem onClick={() => nav("/dashboard?tab=profile")}><UserIcon className="h-4 w-4 mr-2" /> Profil</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => nav("/settings")}><Settings2 className="h-4 w-4 mr-2" /> Einstellungen</DropdownMenuItem>
             <DropdownMenuSeparator />
             {sub.tier === "free" && (
               <DropdownMenuItem onClick={() => setPaywall({ open: true, reason: "Upgrade auf Pro für alle Features." })}>
@@ -1737,7 +1727,6 @@ const Chat = () => {
           </header>
           {moreOpen && (
             <div className="shrink-0 flex flex-wrap items-center gap-2 px-2 sm:px-3 py-2 border-b border-border">
-            <ColorThemePicker />
             {personas.length > 0 && (
               <Select value={personaId} onValueChange={setPersonaId}>
                 <SelectTrigger className="w-[130px] sm:w-[160px] h-9 text-xs border-white/10 bg-white/5">

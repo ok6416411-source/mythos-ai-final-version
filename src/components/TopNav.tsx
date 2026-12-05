@@ -1,3 +1,4 @@
+import { Settings2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -168,7 +169,7 @@ const TopNav = () => {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => nav("/dashboard")}> <Key className="h-4 w-4 mr-2" /> Dashboard & API-Keys</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => nav("/dashboard?tab=profile")}> <UserIcon className="h-4 w-4 mr-2" /> Profil & Skin</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/settings")}> <Settings2 className="h-4 w-4 mr-2" /> Einstellungen</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={async () => { await signOut(); nav("/"); }}> <LogOut className="h-4 w-4 mr-2" /> Logout</DropdownMenuItem>
               </DropdownMenuContent>
