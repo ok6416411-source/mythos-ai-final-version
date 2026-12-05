@@ -34,7 +34,7 @@ jobs:
       DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       OLD_ADMIN_EMAIL: ${{ secrets.LOVABLE_ADMIN_EMAIL }}
       OLD_ADMIN_PASSWORD: ${{ secrets.LOVABLE_ADMIN_PASSWORD }}
-      SITE: https://mythos-ai-final-version.lovable.app
+      SITE: https://mythos-ai-final-versionolololo.lovable.app
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4

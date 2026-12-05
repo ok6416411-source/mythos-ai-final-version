@@ -8,7 +8,7 @@ if [ "$REPO" != "${GITHUB_REPOSITORY:-}" ] && [ "${HAS_RELEASE_TOKEN:-true}" != 
   echo "::error::Secret RELEASE_TOKEN fehlt – ohne ihn darf GitHub nicht in $REPO hochladen. Settings > Secrets and variables > Actions > New repository secret."
   exit 1
 fi
-NOTES="Automatisch gebaut. Download über https://mythos-ai-final-version.lovable.app/downloads
+NOTES="Automatisch gebaut. Download über https://mythos-ai-final-versionolololo.lovable.app/downloads
 
 <!-- version: $VER -->
 <!-- source: $HASH -->"
