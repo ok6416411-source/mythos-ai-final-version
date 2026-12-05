@@ -19,3 +19,5 @@
 
 - [x] Wake Cloud backend first (done, healthy).
 - [ ] Full backend migration and Lovable removal: verify destination access, data export/import and cutover before removing anything.
+
+- [done] Default olive green, theme picker on website, app and CLI colours

@@ -1,3 +1,4 @@
+import ColorThemePicker from "@/components/ColorThemePicker";
 import { copyText } from "@/lib/copyText";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
@@ -1734,8 +1735,9 @@ const Chat = () => {
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </header>
-          {moreOpen && (personas.length > 0 || chatFiles.length > 0 || messages.length > 0) && (
-            <div className="shrink-0 flex flex-wrap items-center gap-2 px-2 sm:px-3 py-2 border-b border-white/5">
+          {moreOpen && (
+            <div className="shrink-0 flex flex-wrap items-center gap-2 px-2 sm:px-3 py-2 border-b border-border">
+            <ColorThemePicker />
             {personas.length > 0 && (
               <Select value={personaId} onValueChange={setPersonaId}>
                 <SelectTrigger className="w-[130px] sm:w-[160px] h-9 text-xs border-white/10 bg-white/5">

@@ -1,3 +1,4 @@
+import { applyColorTheme, getColorTheme } from "@/lib/colorTheme";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 // Schriften lokal ausliefern statt von Google Fonts (keine IP-Übertragung an Google, DSGVO).
@@ -72,4 +73,5 @@ if (isPreviewHost || isInIframe) {
     .catch(() => {});
 }
 
+applyColorTheme(getColorTheme());
 createRoot(document.getElementById("root")!).render(<App />);

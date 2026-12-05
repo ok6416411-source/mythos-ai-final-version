@@ -66,7 +66,7 @@ async function autoUpdate(force = false) {
 // Farben aus dem Mythos-Logo (Magenta → Violett → Blau → Türkis), 24-Bit-Farbe wenn möglich.
 const TRUE = process.env.COLORTERM === "truecolor" || process.env.COLORTERM === "24bit" || process.platform === "win32" || !!process.env.WT_SESSION;
 const rgb = (r, g, b) => (TRUE ? `\x1b[38;2;${r};${g};${b}m` : "\x1b[35m");
-const BASE_GRAD = [[201, 84, 52], [224, 122, 79], [240, 166, 58], [246, 200, 90]];
+const BASE_GRAD = [[92, 110, 48], [128, 146, 70], [176, 182, 92], [214, 206, 130]];
 let GRAD = BASE_GRAD;
 // Modell-Animationseffekte: Farben der CLI folgen dem zuletzt gewählten Modell (kontoweit, wie Website & App).
 const hexRgb = (h) => { const n = parseInt(String(h).replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };

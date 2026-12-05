@@ -433,3 +433,16 @@ html.mfx-on ::-webkit-scrollbar-thumb { background: var(--mfx-a); }
 
 /* Tastatur offen: Hinweiszeile ausblenden, damit das Eingabefeld direkt auf der Tastatur sitzt */
 html.kb-open .kb-hide { display: none; }
+
+/* ---- Farbthemen: data-theme auf <html>; Standard = Olivgrün ---- */
+:root, :root[data-theme="olive"] { --primary: 78 32% 48%; --primary-glow: 70 40% 58%; --accent: 52 45% 55%; --ring: 78 32% 48%; --sidebar-primary: 78 32% 48%; --sidebar-ring: 78 32% 48%;
+  --gradient-primary: linear-gradient(135deg, hsl(80 32% 44%), hsl(62 40% 54%)); --shadow-glow: 0 0 70px hsl(78 35% 48% / 0.22); }
+:root:not(.dark), :root[data-theme="olive"]:not(.dark) { --primary: 80 34% 36%; --ring: 80 34% 36%; --sidebar-primary: 80 34% 36%; --accent: 70 40% 88%; --accent-foreground: 80 35% 18%; }
+:root[data-theme="terracotta"] { --primary: 15 70% 58%; --accent: 38 85% 58%; --ring: 15 70% 58%; --sidebar-primary: 15 70% 58%; --gradient-primary: linear-gradient(135deg, hsl(15 75% 58%), hsl(35 90% 60%)); --shadow-glow: 0 0 70px hsl(20 85% 58% / 0.22); }
+:root[data-theme="terracotta"]:not(.dark) { --primary: 15 68% 52%; --ring: 15 68% 52%; --accent: 38 90% 88%; --accent-foreground: 22 50% 22%; }
+:root[data-theme="christmas"] { --primary: 355 70% 50%; --accent: 140 45% 38%; --ring: 355 70% 50%; --sidebar-primary: 355 70% 50%; --gradient-primary: linear-gradient(135deg, hsl(355 72% 50%), hsl(140 45% 36%)); --shadow-glow: 0 0 70px hsl(355 70% 50% / 0.22); }
+:root[data-theme="christmas"]:not(.dark) { --primary: 355 70% 44%; --ring: 355 70% 44%; --accent: 140 40% 88%; --accent-foreground: 140 45% 18%; }
+:root[data-theme="ocean"] { --primary: 215 70% 56%; --accent: 205 60% 60%; --ring: 215 70% 56%; --sidebar-primary: 215 70% 56%; --gradient-primary: linear-gradient(135deg, hsl(220 70% 54%), hsl(200 70% 58%)); --shadow-glow: 0 0 70px hsl(215 70% 56% / 0.22); }
+:root[data-theme="ocean"]:not(.dark) { --primary: 215 70% 46%; --ring: 215 70% 46%; --accent: 210 70% 92%; --accent-foreground: 215 50% 20%; }
+:root[data-theme="rose"] { --primary: 345 65% 60%; --accent: 20 80% 65%; --ring: 345 65% 60%; --sidebar-primary: 345 65% 60%; --gradient-primary: linear-gradient(135deg, hsl(345 65% 58%), hsl(20 80% 64%)); --shadow-glow: 0 0 70px hsl(345 65% 60% / 0.22); }
+:root[data-theme="rose"]:not(.dark) { --primary: 345 60% 48%; --ring: 345 60% 48%; --accent: 345 70% 93%; --accent-foreground: 345 50% 22%; }
