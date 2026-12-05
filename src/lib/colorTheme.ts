@@ -1,9 +1,10 @@
 export const COLOR_THEMES = [
-  { id: "olive", label: "Olivgrün", swatch: "hsl(78 32% 48%)" },
-  { id: "terracotta", label: "Terrakotta", swatch: "hsl(15 70% 58%)" },
+  { id: "olive", label: "Olivgrün", swatch: "linear-gradient(135deg, hsl(80 32% 44%), hsl(62 40% 54%))" },
+  { id: "terracotta", label: "Terrakotta", swatch: "linear-gradient(135deg, hsl(15 75% 58%), hsl(35 90% 60%))" },
   { id: "christmas", label: "Weihnachten", swatch: "linear-gradient(135deg, hsl(355 70% 50%), hsl(140 45% 38%))" },
-  { id: "ocean", label: "Blau", swatch: "hsl(215 70% 56%)" },
-  { id: "rose", label: "Rosé", swatch: "hsl(345 65% 60%)" },
+  { id: "ocean", label: "Blau", swatch: "linear-gradient(135deg, hsl(220 70% 54%), hsl(200 70% 58%))" },
+  { id: "rose", label: "Rosé", swatch: "linear-gradient(135deg, hsl(345 65% 58%), hsl(20 80% 64%))" },
+  { id: "violet", label: "Violett", swatch: "linear-gradient(135deg, hsl(258 65% 60%), hsl(280 75% 72%))" },
 ] as const;
 export type ColorThemeId = (typeof COLOR_THEMES)[number]["id"];
 const KEY = "mythos_color_theme";

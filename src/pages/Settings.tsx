@@ -28,7 +28,7 @@ export default function Settings() {
         <section className="mt-8 rounded-2xl border border-border bg-card p-5">
           <h2 className="font-medium">Farbthema</h2>
           <p className="text-sm text-muted-foreground mb-4">Gilt für die ganze Website.</p>
-          <ColorThemePicker className="gap-3 [&>button]:h-9 [&>button]:w-9" />
+          <ColorThemePicker />
         </section>
         <section className="mt-6 rounded-2xl border border-border bg-card p-2">
           {links.map(l => (

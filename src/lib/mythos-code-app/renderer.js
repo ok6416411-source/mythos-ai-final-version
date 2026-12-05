@@ -424,6 +424,7 @@ function profileMenu(anchor) {
   const item = (label, fn) => { const b = el("button", "", label); b.type = "button"; b.style.cssText = "border:0;background:none;color:inherit;font:inherit;font-size:14px;text-align:left;padding:9px 10px;border-radius:9px;cursor:pointer"; b.onmouseenter = () => { b.style.background = "rgba(255,255,255,.07)"; }; b.onmouseleave = () => { b.style.background = "none"; }; b.onclick = () => { m.remove(); fn(); }; m.appendChild(b); };
   item("📊  Nutzung", showUsage);
   item("⚙  Anpassungen", () => $("navCust").click());
+  item("🎨  Farbdesign", () => window.openThemePanel());
   item("◐  Helles / dunkles Design", () => $("btnTheme").click());
   item("⬆  Nach Updates suchen", () => { window.mythos.update.check().catch(() => {}); note("Suche nach Updates …"); });
   item("↪  Abmelden", () => $("btnOut").click());
@@ -712,7 +713,7 @@ async function runAgent(c, opts) {
         try { r = await runTool(t, run.folder, run.id); }
         catch (e) { r = { result: "FEHLER beim Ausführen: " + e.message + " – probiere einen anderen Weg." }; }
         finally { run.out = null; paintRun(run); }
-        (r.hooks || []).filter((h) => h.out || h.code).forEach((h) => noteTo(c, "🪝 " + h.event + ": " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : "")));
+        (r.hooks || []).filter((h) => h.out || h.code).forEach((h) => noteTo(c, "⚓ " + h.event + ": " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : "")));
         if (t.name === "run" || t.name === "start" || t.name === "verify") addTo(c, "out", r.result.slice(-4000), { cmd: t.cmd || "Projektprüfung" });
         if (t.name === "start" || t.name === "serve") { const u = (String(r.result || "").match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?[^\s"')<>]*/) || [])[0]; if (u) addTo(c, "link", u.replace("0.0.0.0", "localhost")); }
         if (t.name === "check") showCheck(c, r);
@@ -760,7 +761,7 @@ async function runAgent(c, opts) {
   if (run.folder === cfg.folder) { refreshGit(); if (treeOpen()) renderTree(); }
   const status = run.stopped ? "stopped" : reached ? "reached" : finished ? "done" : "interrupted";
   window.mythos.hooks.run("Stop", { status: status, chat: c.title, took: took, summary: summary }, run.folder).then((hs) =>
-    hs.filter((h) => h.out || h.code).forEach((h) => noteTo(c, "🪝 Stop: " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : ""))));
+    hs.filter((h) => h.out || h.code).forEach((h) => noteTo(c, "⚓ Stop: " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : ""))));
   const title = run.stopped ? "■ Gestoppt nach " + took : reached ? "🎯 Ziel erreicht" : finished ? "✓ Fertig nach " + took : "⚠ Unterbrochen – Mythos braucht dich";
   window.mythos.notify("Mythos Code – " + c.title, title);
   if (cfg.notify && (goal || Date.now() - run.t0 > 60000)) window.mythos.push(cfg.notify, "Mythos Code – " + (run.folder ? base(run.folder) : c.title), title + (summary ? "\n\n" + summary.slice(0, 1500) : "") +
@@ -796,7 +797,7 @@ async function goalCompact(run, c) {
       { role: "assistant", content: "Verstanden – ich arbeite auf Basis dieser Zusammenfassung am Ziel weiter." },
     ].concat(tail);
     c.compactedAt = c.view ? c.view.length : c.compactedAt;
-    noteTo(c, "🗜 Langer Verlauf automatisch zusammengefasst – Mythos arbeitet weiter am Ziel.");
+    noteTo(c, "📦 Langer Verlauf automatisch zusammengefasst – Mythos arbeitet weiter am Ziel.");
   } catch (e) { /* nicht schlimm: dann eben mit gekürztem Verlauf weiter */ }
   finally { run.phase = ""; }
 }
@@ -1013,6 +1014,7 @@ const COMMANDS = [
   ["/suche", "<text>", "Alle Chats durchsuchen"],
   ["/tokens", "", "Gemessenen MythosAI-Verbrauch dieses Chats anzeigen"],
   ["/design", "hell|dunkel", "Helles oder dunkles Design"],
+  ["/farbe", "[olive|terracotta|christmas|ocean|rose|violet]", "Farbdesign der App wählen (ohne Namen: Auswahl öffnen)"],
   ["/umbenennen", "<name>", "Aktuellen Chat umbenennen"],
   ["/vollzugriff", "an|aus", "Vollzugriff ein- oder ausschalten"],
   ["/hilfe", "", "Alle Befehle anzeigen"],
@@ -1362,12 +1364,12 @@ async function command(q) {
   if (cmd === "/plugins") return openConnections();
   if (cmd === "/browser") { if (!arg) return openConnections(); const r = await window.mythos.browser.task(arg); return note(r.ok ? "◎ Browser-Aufgabe gestartet: " + arg : "⚠ " + r.error); }
   if (cmd === "/hooks") {
-    if (/^bearbeiten/i.test(arg)) { if (needFolder()) return; const f = await window.mythos.openConfig("hooks-project", cfg.folder); return note("🪝 Geöffnet: " + f); }
-    if (/^global/i.test(arg)) { const f = await window.mythos.openConfig("hooks-global", cfg.folder); return note("🪝 Geöffnet: " + f); }
+    if (/^bearbeiten/i.test(arg)) { if (needFolder()) return; const f = await window.mythos.openConfig("hooks-project", cfg.folder); return note("⚓ Geöffnet: " + f); }
+    if (/^global/i.test(arg)) { const f = await window.mythos.openConfig("hooks-global", cfg.folder); return note("⚓ Geöffnet: " + f); }
     const h = await window.mythos.hooks.list(cfg.folder || null), lines = [];
     Object.entries(h).forEach(([ev, list]) => list.filter((x) => !x.disabled).forEach((x) => lines.push(ev + (x.matcher ? " [" + x.matcher + "]" : "") + ": " + x.command)));
-    return note(lines.length ? "🪝 Aktive Hooks:\n" + lines.join("\n") + "\n\n/hooks bearbeiten · /hooks global"
-      : "🪝 Keine Hooks aktiv.\nHooks sind Befehle, die automatisch laufen: PreToolUse (vor einem Werkzeug, Exit-Code 2 blockiert), PostToolUse (danach, z. B. Formatter), Stop (wenn eine Aufgabe endet).\n/hooks bearbeiten – für dieses Projekt · /hooks global – für alle");
+    return note(lines.length ? "⚓ Aktive Hooks:\n" + lines.join("\n") + "\n\n/hooks bearbeiten · /hooks global"
+      : "⚓ Keine Hooks aktiv.\nHooks sind Befehle, die automatisch laufen: PreToolUse (vor einem Werkzeug, Exit-Code 2 blockiert), PostToolUse (danach, z. B. Formatter), Stop (wenn eine Aufgabe endet).\n/hooks bearbeiten – für dieses Projekt · /hooks global – für alle");
   }
   if (cmd === "/handy") {
     if (/^(aus|off)$/i.test(arg)) { delete cfg.notify; window.mythos.setCfg(cfg); return note("📱 Handy-Benachrichtigung aus."); }
@@ -1383,6 +1385,7 @@ async function command(q) {
   }
   if (cmd === "/suche") { $("csearch").value = arg; searchQ = arg; renderSide(); return $("csearch").focus(); }
   if (cmd === "/tokens") { const t = chat.tokens || { in: 0, out: 0 }; return note(fmtTok(t.in) + " Eingabe + " + fmtTok(t.out) + " Ausgabe = " + fmtTok(t.in + t.out) + " MythosAI Tokens" + (t.unknown ? " · " + t.unknown + " Aufrufe ohne Anbieterwerte" : "")); }
+  if (cmd === "/farbe") { const q = (arg || "").trim().toLowerCase(); if (!q) { window.openThemePanel(); return; } const t = window.MythosThemes.find((x) => x.id === q || x.label.toLowerCase() === q); if (t) { window.setColorTheme(t.id); flash("Farbdesign: " + t.label); } else flash("Unbekannte Farbe. Möglich: " + window.MythosThemes.map((x) => x.id).join(", ")); return; }
   if (cmd === "/design") { setTheme(/^hell|light/i.test(arg) ? "light" : /^dunkel|dark/i.test(arg) ? "dark" : cfg.theme === "light" ? "dark" : "light"); return; }
   if (cmd === "/umbenennen") {
     if (!arg) return note("So geht's: /umbenennen <neuer Name>");
@@ -2656,16 +2659,16 @@ function checkSchedule() {
 }
 setInterval(checkSchedule, 20000);
 
-// ---------- 🗜 Chat komprimieren ----------
+// ---------- 📦 Chat komprimieren ----------
 const COMPACT_PROMPT = "Fasse den bisherigen Verlauf dieses Coding-Chats so zusammen, dass ein Agent nahtlos weiterarbeiten kann: " +
   "**Ziel**, **Stand** (was ist erledigt), **Wichtige Dateien & Entscheidungen**, **Offene Punkte**. Maximal 25 Zeilen, ohne Werkzeuge.\n\nVERLAUF:\n";
 async function compactChat() {
   if (isBusy(chat)) return note("Dieser Chat arbeitet gerade – erst danach komprimieren.");
-  if (chat.history.length < 4) return note("🗜 Der Chat ist noch kurz – Komprimieren lohnt sich erst später.");
+  if (chat.history.length < 4) return note("📦 Der Chat ist noch kurz – Komprimieren lohnt sich erst später.");
   const transcript = chat.history.map((m) => (m.role === "user" ? "NUTZER/WERKZEUG: " : "MYTHOS: ") + String(m.content).slice(0, 3000)).join("\n\n").slice(-60000);
   const before = Math.ceil(chat.history.reduce((a, m) => a + String(m.content).length, 0) / 4);
-  if (before < 1500) return note("🗜 Der Verlauf hat erst ≈ " + fmtTok(before) + " Tokens – Komprimieren lohnt sich ab etwa 1,5k.");
-  const n = flash("🗜 Fasse den Chat zusammen …");
+  if (before < 1500) return note("📦 Der Verlauf hat erst ≈ " + fmtTok(before) + " Tokens – Komprimieren lohnt sich ab etwa 1,5k.");
+  const n = flash("📦 Fasse den Chat zusammen …");
   try {
     const sum = (await quickCall(COMPACT_PROMPT + transcript, "Du fasst Coding-Chats präzise zusammen.")).replace(TOOL_BLOCK_RE, "").trim();
     if (!sum) throw new Error("Leere Zusammenfassung");
@@ -2674,7 +2677,7 @@ async function compactChat() {
       { role: "assistant", content: "Verstanden – ich arbeite auf Basis dieser Zusammenfassung weiter." },
     ];
     const after = Math.ceil((sum.length + 120) / 4);
-    note("🗜 Chat komprimiert: ≈ " + fmtTok(before) + " → ≈ " + fmtTok(after) + " Tokens Verlauf. Ältere Nachrichten bleiben sichtbar, Mythos arbeitet aber mit der Zusammenfassung weiter.");
+    note("📦 Chat komprimiert: ≈ " + fmtTok(before) + " → ≈ " + fmtTok(after) + " Tokens Verlauf. Ältere Nachrichten bleiben sichtbar, Mythos arbeitet aber mit der Zusammenfassung weiter.");
     add("sum", sum);
     chat.compactedAt = chat.view.length;
     saveChat(chat);
@@ -2773,19 +2776,56 @@ window.addEventListener("unhandledrejection", (e) => showError((e.reason && e.re
     panels: '<rect x="3" y="3" width="18" height="18" rx="2"/>' + P("M12 3v18"),
     waves: P("M2 10v3") + P("M6 6v11") + P("M10 3v18") + P("M14 8v7") + P("M18 5v13") + P("M22 10v3"),
     upload: P("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4") + P("m17 8-5-5-5 5") + P("M12 3v12"),
+    alert: "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
+    flask: "<path d=\"M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2\"/><path d=\"M8.5 2h7\"/><path d=\"M7 16h10\"/>",
+    puzzle: "<path d=\"M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z\"/>",
+    shield: "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>",
+    hook: "<path d=\"M12 22V8\"/><path d=\"M5 12H2a10 10 0 0 0 20 0h-3\"/><circle cx=\"12\" cy=\"5\" r=\"3\"/>",
+    compress: "<path d=\"m15 15 6 6m-6-6v4.8m0-4.8h4.8\"/><path d=\"M9 19.8V15m0 0H4.2M9 15l-6 6\"/><path d=\"M15 4.2V9m0 0h4.8M15 9l6-6\"/><path d=\"M9 4.2V9m0 0H4.2M9 9 3 3\"/>",
+    phone: "<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\"/><path d=\"M12 18h.01\"/>",
+    clip: "<path d=\"m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48\"/>",
+    hourglass: "<path d=\"M5 22h14\"/><path d=\"M5 2h14\"/><path d=\"M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22\"/><path d=\"M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2\"/>",
+    brain: "<path d=\"M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z\"/><path d=\"M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z\"/><path d=\"M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4\"/><path d=\"M17.599 6.5a3 3 0 0 0 .399-1.375\"/><path d=\"M6.003 5.125A3 3 0 0 0 6.401 6.5\"/><path d=\"M3.477 10.896a4 4 0 0 1 .585-.396\"/><path d=\"M19.938 10.5a4 4 0 0 1 .585.396\"/><path d=\"M6 18a4 4 0 0 1-1.967-.516\"/><path d=\"M19.967 17.484A4 4 0 0 1 18 18\"/>",
+    clipboard: "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>",
+    globe: "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/><path d=\"M2 12h20\"/>",
+    search: "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>",
+    pin: "<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>",
+    check: "<path d=\"M20 6 9 17l-5-5\"/>",
+    palette: "<circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><path d=\"M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z\"/>",
+    megaphone: "<path d=\"m3 11 18-5v12L3 14v-3z\"/><path d=\"M11.6 16.8a3 3 0 1 1-5.8-1.6\"/>",
+    key: "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>",
+    bell: "<path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/><path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/>",
+    bellOff: "<path d=\"M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5\"/><path d=\"M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7\"/><path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/><path d=\"m2 2 20 20\"/>",
+    image: "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>",
+    file: "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>",
+    save: "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\"/><path d=\"M7 3v4a1 1 0 0 0 1 1h7\"/>",
+    chart: "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M18 17V9\"/><path d=\"M13 17V5\"/><path d=\"M8 17v-3\"/>",
+    wrench: "<path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\"/>",
+    book: "<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>",
+    cloud: "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\"/>",
+    command: "<path d=\"M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3\"/>",
+    download: "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/>",
+    zap: "<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>",
+    mapPin: "<path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>",
+    refresh: "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>",
+    contrast: "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 18a6 6 0 0 0 0-12v12z\"/>",
   };
   // Emoji/Zeichen → Icon. „solo“ = nur ersetzen, wenn das Zeichen allein steht (sonst wäre es normaler Text).
   const MAP = {
     "📁": "folder", "🗀": "folder", "⎇": "branch", "🔌": "plug", "◫": "panels", "⏰": "clock", "◷": "clock", "⏱": "clock", "👂": "mic", "🎙": "mic", "👁": "eye", "🗂": "tree", "⌨": "terminal",
     "⬆": "upload", "☀": "sun", "☾": "moon", "🌙": "moon", "＋": "plus", "🖥": "monitor", "🎬": "film", "👥": "users", "◇": "box", "⚙": "sliders", "💬": "message", "⟳": "redo", "↻": "redo", "↗": "external",
     "⏸": "pause", "▶": "play", "🎯": "target", "✕": "x", "✎": "pencil", "↩": "undo", "✨": "sparkles", "📷": "camera", "🗣": "waves", "🔊": "volume",
+    "⚠": "alert", "🧪": "flask", "🧩": "puzzle", "🛡": "shield", "⚓": "hook", "⚓": "hook", "📦": "compress", "📦": "box", "📱": "phone", "📎": "clip", "⏳": "hourglass", "🧠": "brain", "◎": "target",
+    "📋": "clipboard", "🌐": "globe", "🔍": "search", "🔎": "search", "📌": "pin", "✅": "check", "🎨": "palette", "📣": "megaphone", "🔑": "key", "🔔": "bell", "🔕": "bellOff",
+    "🖼": "image", "📄": "file", "📜": "book", "📖": "book", "💾": "save", "📊": "chart", "🔧": "wrench", "☁": "cloud", "⌘": "command", "📥": "download", "⬇": "download",
+    "⚡": "zap", "📍": "mapPin", "🔄": "refresh", "✍": "pencil", "◐": "contrast", "✦": "sparkles",
   };
   const SOLO = { "+": "plus", "×": "x", "↑": "up", "↓": "down", "←": "left", "→": "right", "■": "stop" };
   const keys = Object.keys(MAP).sort((a, b) => b.length - a.length);
   const svg = (name) => { const t = document.createElement("template"); t.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + "</svg>"; return t.content.firstChild; };
-  const SEL = "button, .chip, .nav > .ic, .nav > .plus, .itab > .ix, .under.bar";
+  const SEL = "button, .chip, .nav > .ic, .nav > .plus, .itab > .ix, .under.bar, .activity .step > .ic";
   function iconize(el) {
-    if (!el || el.nodeType !== 1 || el.closest("#log .body, pre, code, textarea")) return;
+    if (!el || el.nodeType !== 1 || el.closest("pre, code, textarea") || (el.closest("#log .body") && !el.closest(".activity"))) return;
     let node = null;
     for (const c of el.childNodes) { if (c.nodeType === 3 && c.nodeValue.trim()) { node = c; break; } if (c.nodeType === 1) break; }
     if (!node) return;
@@ -2825,4 +2865,81 @@ window.addEventListener("unhandledrejection", (e) => showError((e.reason && e.re
   }, true);
   document.addEventListener("mouseout", (e) => { if (cur && !(e.relatedTarget && cur.contains(e.relatedTarget))) hide(); }, true);
   ["mousedown", "keydown", "wheel", "blur"].forEach((ev) => window.addEventListener(ev, hide, true));
+})();
+
+// ---------- Farbdesign: Fenster mit Vorschau, wirkt sofort in der ganzen App ----------
+(function themePanel() {
+  const THEMES = [
+    { id: "olive", label: "Olivgrün", c1: "#6b7a3a", c3: "#c9bd6a", rgb: "107,122,58" },
+    { id: "terracotta", label: "Terrakotta", c1: "#d9653b", c3: "#f2b35e", rgb: "217,101,59" },
+    { id: "christmas", label: "Weihnachten", c1: "#c8323c", c3: "#2f7a45", rgb: "200,50,60" },
+    { id: "ocean", label: "Ozeanblau", c1: "#3a73d9", c3: "#58c6f0", rgb: "58,115,217" },
+    { id: "rose", label: "Rosé", c1: "#d9507a", c3: "#f4a07c", rgb: "217,80,122" },
+    { id: "violet", label: "Violett", c1: "#7c5cdb", c3: "#c8a6ff", rgb: "124,92,219" },
+  ];
+  window.MythosThemes = THEMES;
+  const KEY = "mythos_color_theme";
+  const panel = $("themePanel"), btn = $("btnPalette");
+  if (!panel || !btn) return;
+  const NS = (name, cls) => { const t = document.createElement("template"); t.innerHTML = '<svg class="' + (cls || "ic") + '" viewBox="0 0 24 24" aria-hidden="true">' + SVGS[name] + "</svg>"; return t.content.firstChild; };
+  const SVGS = {
+    palette: "<circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><path d=\"M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z\"/>", check: "<path d=\"M20 6 9 17l-5-5\"/>", x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  };
+  let cur = "olive";
+  try { const v = localStorage.getItem(KEY); if (THEMES.some((t) => t.id === v)) cur = v; } catch (e) { /* ignore */ }
+  const paint = () => {
+    panel.querySelectorAll(".tp-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.t === cur)));
+    panel.querySelectorAll(".tp-mode button").forEach((b) => b.setAttribute("aria-checked", String((b.dataset.m === "light") === (cfg.theme === "light"))));
+  };
+  function setColorTheme(id) {
+    if (!THEMES.some((t) => t.id === id)) return;
+    cur = id; document.documentElement.dataset.theme = id;
+    try { localStorage.setItem(KEY, id); } catch (e) { /* ignore */ }
+    paint();
+  }
+  window.setColorTheme = setColorTheme;
+  document.documentElement.dataset.theme = cur;
+
+  panel.textContent = "";
+  const head = el("div", "tp-head"), titles = el("div", "");
+  titles.append(el("h3", "serif", "Farbdesign"), el("div", "tp-sub", "Wirkt sofort in der ganzen App"));
+  const x = el("button", "tp-x"); x.type = "button"; x.title = "Schließen"; x.setAttribute("aria-label", "Schließen"); x.appendChild(NS("x"));
+  head.append(titles, x);
+  const grid = el("div", "tp-grid"); grid.setAttribute("role", "radiogroup"); grid.setAttribute("aria-label", "Farbdesign");
+  THEMES.forEach((t) => {
+    const c = el("button", "tp-card"); c.type = "button"; c.dataset.t = t.id; c.setAttribute("role", "radio");
+    c.style.cssText = "--c1:" + t.c1 + ";--c3:" + t.c3 + ";--c-rgb:" + t.rgb;
+    const prev = el("div", "tp-prev"); prev.append(document.createElement("i"), document.createElement("i"));
+    const chk = document.createElement("b"); chk.appendChild(NS("check")); prev.appendChild(chk);
+    c.append(prev, el("div", "tp-name", t.label));
+    c.onclick = () => setColorTheme(t.id);
+    grid.appendChild(c);
+  });
+  const mode = el("div", "tp-mode"); mode.setAttribute("role", "radiogroup"); mode.setAttribute("aria-label", "Hell oder dunkel");
+  [["dark", "Dunkel", "moon"], ["light", "Hell", "sun"]].forEach(([m, label, ic]) => {
+    const b = el("button", ""); b.type = "button"; b.dataset.m = m; b.setAttribute("role", "radio"); b.append(NS(ic), document.createTextNode(label));
+    b.onclick = () => { setTheme(m); paint(); };
+    mode.appendChild(b);
+  });
+  panel.append(head, grid, mode, el("div", "tp-tip", "Tipp: /farbe ocean wechselt direkt – Esc schließt"));
+  btn.appendChild(NS("palette"));
+
+  const close = () => { panel.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); };
+  const open = () => { paint(); panel.classList.add("open"); btn.setAttribute("aria-expanded", "true"); const on = panel.querySelector('.tp-card[aria-checked="true"]'); if (on) on.focus({ preventScroll: true }); };
+  window.openThemePanel = () => (panel.classList.contains("open") ? close() : open());
+  btn.onclick = (e) => { e.stopPropagation(); window.openThemePanel(); };
+  x.onclick = close;
+  document.addEventListener("mousedown", (e) => { if (panel.classList.contains("open") && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
+  document.addEventListener("keydown", (e) => {
+    if (!panel.classList.contains("open")) return;
+    if (e.key === "Escape") { close(); btn.focus(); return; }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const i = THEMES.findIndex((t) => t.id === cur), step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+      setColorTheme(THEMES[(i + step + THEMES.length) % THEMES.length].id);
+      const on = panel.querySelector('.tp-card[aria-checked="true"]'); if (on) on.focus({ preventScroll: true }); e.preventDefault();
+    }
+  });
+  paint();
 })();

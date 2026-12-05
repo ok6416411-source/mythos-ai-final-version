@@ -446,3 +446,5 @@ html.kb-open .kb-hide { display: none; }
 :root[data-theme="ocean"]:not(.dark) { --primary: 215 70% 46%; --ring: 215 70% 46%; --accent: 210 70% 92%; --accent-foreground: 215 50% 20%; }
 :root[data-theme="rose"] { --primary: 345 65% 60%; --accent: 20 80% 65%; --ring: 345 65% 60%; --sidebar-primary: 345 65% 60%; --gradient-primary: linear-gradient(135deg, hsl(345 65% 58%), hsl(20 80% 64%)); --shadow-glow: 0 0 70px hsl(345 65% 60% / 0.22); }
 :root[data-theme="rose"]:not(.dark) { --primary: 345 60% 48%; --ring: 345 60% 48%; --accent: 345 70% 93%; --accent-foreground: 345 50% 22%; }
+:root[data-theme="violet"] { --primary: 258 65% 62%; --accent: 275 70% 72%; --ring: 258 65% 62%; --sidebar-primary: 258 65% 62%; --gradient-primary: linear-gradient(135deg, hsl(258 65% 60%), hsl(280 75% 72%)); --shadow-glow: 0 0 70px hsl(258 65% 62% / 0.22); }
+:root[data-theme="violet"]:not(.dark) { --primary: 258 60% 52%; --ring: 258 60% 52%; --accent: 262 80% 94%; --accent-foreground: 258 45% 24%; }
