@@ -245,13 +245,14 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "1.0.0";
+export const HANDY_VERSION = "1.1.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number): Promise<ArrayBuffer> {
   const bitmap = await createImageBitmap(new Blob([buf], { type: "image/png" }));
   const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error("App-Symbol konnte nicht erzeugt werden.");
   ctx.drawImage(bitmap, 0, 0, size, size);
   const blob = await canvas.convertToBlob({ type: "image/png" });
   return blob.arrayBuffer();
@@ -305,7 +306,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
     appicon.file(`icon-${size}.png`, await resizePng(icon, size));
   }
   root.file(".gitignore", "MythosHandy.xcodeproj/\nbuild/\nipa/\nDerivedData/\nGenerated-Info.plist\n");
-  root.file("README.md", "# Mythos-Handy-App\n\nDünne iOS-Hülle um die Mythos-Website (Chat- und Code-Tab). Wird per GitHub Actions zu einer unsignierten `Mythos.ipa` gebaut – Installation über AltStore/AltServer.\n");
+  root.file("README.md", "# Mythos AI iPhone\n\nGemeinsamer Website-Chat mit nativer Tastaturanpassung und Mythos-Logo. Wird per GitHub Actions zu einer unsignierten `Mythos.ipa` gebaut. Installation über AltStore Classic und AltServer; kostenlose Apple-IDs müssen alle sieben Tage erneut signieren. Keine App-Store-Signatur.\n");
   root.folder(".github")!.folder("workflows")!.file("build-ipa.yml", handyWorkflow());
   return zip.generateAsync({ type: "blob", platform: "UNIX" });
 }
@@ -330,15 +331,11 @@ Danach kann jeder mit **/handyapp** die Anleitung zum Installieren bekommen.
 
 export const HANDY_USER_GUIDE = (url: string) => `## ✦ Mythos-Handy-App installieren
 
-Die App ist eine schlanke Hülle um die Website: **Chat** funktioniert wie hier, dazu ein **Code**-Tab, mit dem du die Mythos-Code-App auf deinem PC von unterwegs fernsteuern kannst.
+Die App verwendet denselben Chat und dieselben Themes wie die Website, mit kompakter Eingabe über der Tastatur. Weitere Bereiche erreichst du über das Menü.
 
-**In der EU (z. B. Deutschland) – der einfachste Weg, ohne ständiges Neu-Signieren:**
-1. **AltStore PC** installieren: https://altstore.io (dein iPhone muss auf **Region: EU-Land** stehen, ab iOS 17.4).
-2. Mit einer **kostenlosen Apple-ID** anmelden (keine Kreditkarte, kein Entwicklerkonto nötig).
-3. Die \`.ipa\`-Datei herunterladen: ${url}
-4. In AltStore PC über **„+“ / Datei installieren** die \`.ipa\` auswählen.
+**Installation mit AltStore Classic und AltServer:**
+Die IPA ist unsigniert. AltStore PAL kann diese Datei nicht direkt installieren.
 
-**Außerhalb der EU – klassischer AltStore + AltServer:**
 1. AltServer auf einem Windows/Mac-PC installieren: https://altstore.io
 2. iPhone per Kabel verbinden, in AltServer **„Install AltStore“** wählen, mit kostenloser Apple-ID anmelden.
 3. Die \`.ipa\` (${url}) auf das iPhone übertragen (AirDrop/Dateien) und über AltStore installieren.

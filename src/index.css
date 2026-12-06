@@ -433,6 +433,17 @@ html.mfx-on ::-webkit-scrollbar-thumb { background: var(--mfx-a); }
 
 /* Tastatur offen: Hinweiszeile ausblenden, damit das Eingabefeld direkt auf der Tastatur sitzt */
 html.kb-open .kb-hide { display: none; }
+html[data-native-app="ios"] .kb-hide { display: none; }
+@media (max-width: 767px) {
+  html.kb-open .chat-composer { padding-bottom: 6px; }
+  html.kb-open .chat-composer-box { display: flex; align-items: flex-end; }
+  html.kb-open .chat-composer-box > textarea {
+    flex: 1; min-width: 0; min-height: 52px; max-height: 120px;
+    padding: 15px 4px 12px 14px;
+  }
+  html.kb-open .chat-composer-box > div { gap: 4px; padding: 4px 6px 4px 0; }
+  html.kb-open .chat-composer-box > div > :not(:nth-last-child(-n+2)) { display: none; }
+}
 
 /* ---- Farbthemen: data-theme auf <html>; Standard = Olivgrün ---- */
 :root, :root[data-theme="olive"] { --primary: 78 32% 48%; --primary-glow: 70 40% 58%; --accent: 52 45% 55%; --ring: 78 32% 48%; --sidebar-primary: 78 32% 48%; --sidebar-ring: 78 32% 48%;

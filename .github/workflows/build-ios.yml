@@ -1,0 +1,66 @@
+name: Build Mythos AI iPhone
+
+on:
+  push:
+    branches: [main, neu]
+    paths:
+      - 'src/lib/mythos-handy/**'
+      - 'src/lib/mythosCli.ts'
+      - 'public/icon.png'
+      - 'scripts/build-ios.py'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mythos-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: App mit Mythos-Logo vorbereiten
+        env:
+          MYTHOS_SITE_URL: ${{ vars.MYTHOS_SITE_URL || 'https://mythos-ai-final-versionolololo.lovable.app' }}
+        run: |
+          python -m pip install 'Pillow==11.3.0'
+          python scripts/build-ios.py build/ios --site "$MYTHOS_SITE_URL"
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+      - name: Xcode-Projekt erzeugen
+        working-directory: build/ios
+        run: xcodegen generate
+      - name: iPhone-App kompilieren
+        working-directory: build/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -project MythosHandy.xcodeproj -scheme MythosHandy \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath output CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" build
+      - name: IPA packen
+        working-directory: build/ios
+        run: |
+          set -euo pipefail
+          mkdir -p ipa/Payload
+          test -d output/Build/Products/Release-iphoneos/Mythos.app
+          cp -R output/Build/Products/Release-iphoneos/Mythos.app ipa/Payload/
+          cd ipa && zip -qr ../MythosAI.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MythosAI-ipa
+          path: build/ios/MythosAI.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Installationshinweis
+        run: |
+          echo '### Mythos AI iPhone' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Unter Artifacts: MythosAI-ipa herunterladen und entpacken. Die IPA ist unsigniert; Installation über AltStore Classic und AltServer. Eine kostenlose Apple-ID erfordert alle 7 Tage eine erneute Signierung. Kein App-Store- oder TestFlight-Build.' >> "$GITHUB_STEP_SUMMARY"

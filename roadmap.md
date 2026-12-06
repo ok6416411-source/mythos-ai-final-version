@@ -1,4 +1,5 @@
 # Upgrade roadmap
+- [ ] Current iPhone request: shared web experience, compact keyboard input and existing logo; GitHub Actions IPA packaging. Native compilation/install verification requires the GitHub macOS runner and an iPhone.
 - [ ] 1. Stability: immediate send, auth refresh without chat reset, partial response recovery, controlled scrolling; test core flow.
 - [ ] 2. Mobile: remove expensive effects, input sizing, light/dark tokens and switch; inspect mobile.
 - [ ] 3. AI: consistent model names (done), complete HTML continuation (tested), inline interactive UI and quiz (exists, tested); tests.

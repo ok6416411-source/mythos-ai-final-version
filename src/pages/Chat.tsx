@@ -237,16 +237,33 @@ const Chat = () => {
     const vv = window.visualViewport;
     if (!vv) return;
     const root = document.documentElement;
+    let frame = 0;
+    let fullHeight = vv.height;
     const fit = () => {
-      root.style.setProperty("--app-h", vv.height + "px");
-      root.classList.toggle("kb-open", vv.height < window.innerHeight * 0.8);
-      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
-      const box = scrollRef.current;
-      if (box && followRef.current) box.scrollTop = box.scrollHeight;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Ignore pinch zoom; keep accessibility zoom available without shrinking the chat.
+        if (Math.abs(vv.scale - 1) > 0.05) return;
+        fullHeight = Math.max(fullHeight, vv.height);
+        const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]') ?? false;
+        const keyboardOpen = editing && fullHeight - vv.height > 100;
+        if (!editing) fullHeight = vv.height;
+        root.style.setProperty("--app-h", `${vv.height}px`);
+        root.style.setProperty("--app-top", `${vv.offsetTop}px`);
+        root.classList.toggle("kb-open", keyboardOpen);
+        const box = scrollRef.current;
+        if (box && followRef.current) box.scrollTop = box.scrollHeight;
+      });
     };
     fit();
     vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
-    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); root.style.removeProperty("--app-h"); root.classList.remove("kb-open"); };
+    document.addEventListener("focusin", fit); document.addEventListener("focusout", fit);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit);
+      document.removeEventListener("focusin", fit); document.removeEventListener("focusout", fit);
+      root.style.removeProperty("--app-h"); root.style.removeProperty("--app-top"); root.classList.remove("kb-open");
+    };
   }, []);
   // Unsichtbare KI-Anfrage für interaktive Bausteine (z. B. Mitspieler in Spielen): erscheint nicht im Chat.
   useEffect(() => {
@@ -1618,7 +1635,7 @@ const Chat = () => {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="fixed inset-x-0 top-0 flex overflow-hidden bg-background" style={{ height: "var(--app-h, 100dvh)" }}>
+      <div className="fixed inset-x-0 flex overflow-hidden bg-background" style={{ height: "var(--app-h, 100dvh)", top: "var(--app-top, 0px)" }}>
         {/* Desktop sidebar */}
         <aside
           className={`hidden md:flex shrink-0 flex-col h-full transition-[width] duration-200 ease-out border-r border-white/5 bg-sidebar text-sidebar-foreground ${
@@ -1968,7 +1985,7 @@ const Chat = () => {
           </div>
 
           {/* Composer */}
-          <div className="shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+          <div className="chat-composer shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
             <div className="max-w-3xl mx-auto">
               {voiceMode && (voice.status === "listening" || voice.status === "speaking") && (
                 <div className="flex items-center justify-center gap-2 mb-2 text-xs text-foreground/70 animate-fade-in">
@@ -2071,7 +2088,7 @@ const Chat = () => {
               <FileViewer file={viewAtt} onClose={() => setViewAtt(null)} />
               <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
 
-              <div className="rounded-lg border border-input bg-card focus-within:border-ring transition-colors">
+              <div className="chat-composer-box rounded-lg border border-input bg-card focus-within:border-ring transition-colors">
                 <Textarea ref={textareaRef}
                   value={input}
                   onPaste={(e) => {

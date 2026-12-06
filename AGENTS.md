@@ -7,3 +7,4 @@
 - Route chat through the shared AI helper with Offload Cloud attempted before existing providers; store its admin-managed key only in service-role-only app_secrets so all clients share routing without receiving credentials.
 
 Themes: colour themes are CSS data-theme overrides on <html> (src/lib/colorTheme.ts); components use semantic tokens so themes apply everywhere.
+- Preserve the existing Swift/WKWebView iOS shell under `src/lib/mythos-handy`; both ZIP export and GitHub Actions use these sources, and UIKit's keyboardLayoutGuide alone resizes native content to avoid double keyboard insets.
