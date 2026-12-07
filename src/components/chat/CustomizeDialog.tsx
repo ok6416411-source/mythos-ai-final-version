@@ -15,10 +15,10 @@ import { login, openLoginPopup } from "@/lib/mcpOauth";
 import McpConnectorDialog from "@/components/chat/McpConnectorDialog";
 import ConnectorStore from "@/components/chat/ConnectorStore";
 
-type Props = { open: boolean; onOpenChange: (o: boolean) => void };
+type Props = { open: boolean; onOpenChange: (o: boolean) => void; /** Beim Öffnen gleich das Connector-Verzeichnis zeigen. */ openStore?: boolean };
 
 /** "Anpassungen" wie bei Claude: Connectoren (MCP), eigene Anweisungen, Personas & Erinnerungen. */
-export default function CustomizeDialog({ open, onOpenChange }: Props) {
+export default function CustomizeDialog({ open, onOpenChange, openStore }: Props) {
   const nav = useNavigate();
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<Record<string, string[] | "err" | "auth" | "load">>({});
@@ -31,7 +31,8 @@ export default function CustomizeDialog({ open, onOpenChange }: Props) {
     if (!open) return;
     setServers(getMcpServers());
     setInstr(getInstructions());
-  }, [open]);
+    if (openStore) setStore(true);
+  }, [open, openStore]);
 
   const save = (next: McpServer[]) => { setServers(next); setMcpServers(next); };
   // Token-Erneuerung schreibt direkt in den Speicher – Liste danach neu lesen.

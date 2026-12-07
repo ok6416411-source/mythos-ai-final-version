@@ -522,6 +522,11 @@ html[data-theme=rose]{--acc:#d9507a;--acc-hi:#ec7096;--acc2:#f4a07c;--acc-rgb:21
 html[data-theme=violet]{--acc:#7c5cdb;--acc-hi:#9a7df0;--acc2:#c8a6ff;--acc-rgb:124,92,219}
 body.light #btnSend,body.light .btn{background:#141414}
 .nav .plus{color:var(--acc-hi);background:rgba(var(--acc-rgb),.18)}
+.activity.empty .chev,.activity.empty .steps,.activity.empty .safe{display:none}
+.activity.empty summary{cursor:default}
+.activity.empty summary>span:nth-child(2){background:linear-gradient(90deg,var(--muted) 30%,var(--fg) 50%,var(--muted) 70%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:tpShimmer 1.8s linear infinite}
+@keyframes tpShimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+@media (prefers-reduced-motion:reduce){.activity.empty summary>span:nth-child(2){animation:none;color:var(--muted);-webkit-text-fill-color:currentColor}}
 /* ---- Farbdesign-Fenster ---- */
 #themePanel{position:fixed;top:54px;right:14px;z-index:1600;width:352px;max-width:calc(100vw - 28px);padding:16px;border-radius:20px;opacity:0;visibility:hidden;transform:translateY(-8px) scale(.96);transform-origin:top right;transition:opacity .18s var(--ease),transform .22s var(--ease),visibility 0s .22s;box-shadow:var(--pop)}
 #themePanel.open{opacity:1;visibility:visible;transform:none;transition-delay:0s}

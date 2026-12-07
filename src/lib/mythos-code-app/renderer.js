@@ -240,9 +240,9 @@ function paintRun(run) {
   if (root.lastElementChild !== e.box) root.appendChild(e.box);
   const col = { appendChild(x) { const kids = e.box.children; if (kids[col.i] !== x) e.box.insertBefore(x, kids[col.i] || null); col.i++; }, i: 0 };
   const vis = visibleText(run.stream).trim();
-  if (!e.activity || !e.activity.isConnected) { e.activity = el("details", "activity"); e.activity.open = true; e.actSum = el("summary"); e.actSpin = el("span", "dots"); for (let k = 0; k < 4; k++) e.actSpin.appendChild(el("i")); e.actTitle = el("span", "", "Mythos arbeitet"); e.actTime = el("span", "elapsed"); e.actChev = el("span", "chev", "›"); e.actSteps = el("div", "steps"); e.actSafe = el("div", "safe", "Live-Aktivitäten zeigen sichere Arbeitsschritte, keine privaten internen Gedanken."); e.actSum.append(e.actSpin, e.actTitle, e.actTime, e.actChev); e.activity.append(e.actSum, e.actSteps, e.actSafe); }
-  e.actTime.textContent = fmtLong(Date.now() - run.t0); const lastAct = (run.activity || [])[(run.activity || []).length - 1]; e.actTitle.textContent = run.phase || (lastAct ? lastAct.text : "Arbeitet …");
-  const acts = run.activity || []; if (e.activityCount !== acts.length) { e.actSteps.textContent = ""; acts.forEach((a, k) => { const row = el("div", "step" + (k === acts.length - 1 ? " now" : "")); const ic = el("span", "ic", a.icon || "•"); const tx = el("span", "txt", a.text); tx.title = a.text; const tm = el("time", "", a.at ? new Date(a.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""); row.append(ic, tx, tm); e.actSteps.appendChild(row); }); e.actSteps.scrollTop = 1e9; e.activityCount = acts.length; }
+  if (!e.activity || !e.activity.isConnected) { e.activity = el("details", "activity"); e.activity.open = true; e.actSum = el("summary"); e.actSpin = el("span", "dots"); for (let k = 0; k < 4; k++) e.actSpin.appendChild(el("i")); e.actTitle = el("span", "", "Denkt nach …"); e.actTime = el("span", "elapsed"); e.actChev = el("span", "chev", "›"); e.actSteps = el("div", "steps"); e.actSafe = el("div", "safe", "Live-Aktivitäten zeigen sichere Arbeitsschritte, keine privaten internen Gedanken."); e.actSum.append(e.actSpin, e.actTitle, e.actTime, e.actChev); e.activity.append(e.actSum, e.actSteps, e.actSafe); }
+  e.actTime.textContent = fmtLong(Date.now() - run.t0); const lastAct = (run.activity || [])[(run.activity || []).length - 1]; e.actTitle.textContent = run.phase || (lastAct ? lastAct.text : "Denkt nach …");
+  const acts = run.activity || []; e.activity.classList.toggle("empty", !acts.length); if (e.activityCount !== acts.length) { e.actSteps.textContent = ""; acts.forEach((a, k) => { const row = el("div", "step" + (k === acts.length - 1 ? " now" : "")); const ic = el("span", "ic", a.icon || "•"); const tx = el("span", "txt", a.text); tx.title = a.text; const tm = el("time", "", a.at ? new Date(a.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""); row.append(ic, tx, tm); e.actSteps.appendChild(row); }); e.actSteps.scrollTop = 1e9; e.activityCount = acts.length; }
   col.appendChild(e.activity);
   if (vis) {
     if (!e.stream || !e.stream.isConnected) { e.stream = el("div", "m a streaming"); const img = el("img"); img.src = "icon.png"; e.body = el("div", "body"); e.stream.append(img, e.body); e.drawn = null; }
@@ -257,8 +257,8 @@ function paintRun(run) {
   if (!e.live || !e.live.isConnected) e.live = el("div", "t live");
   const act = run.phase || (run.out == null && run.asking ? streamActivity(run.stream) : "");
   // Das Arbeits-Protokoll zeigt Schritt und Zeit schon – die Extra-Zeile nur, solange es noch keine Schritte gibt.
-  e.live.textContent = "Arbeitet … " + fmtLong(Date.now() - run.t0) + (act ? " · " + act : "");
-  if (acts.length) e.live.remove(); else col.appendChild(e.live);
+  e.live.textContent = "Denkt nach … " + fmtLong(Date.now() - run.t0) + (act ? " · " + act : "");
+  if (acts.length || !act) e.live.remove(); else col.appendChild(e.live);
   if (stick) scrollDown();
 }
 function fmtLong(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + " Sek." : Math.floor(s / 60) + " Min. " + (s % 60) + " Sek."; }
@@ -586,7 +586,6 @@ async function runAgent(c, opts) {
   const run = { id: "run-" + c.id + "-" + Date.now(), chat: c, stopped: false, ctl: null, t0: Date.now(), stream: "", out: null, els: {}, phase: "", activity: [],
     folder: c.folder || cfg.folder || "", model: normModel(cfg.model) };
   runs.set(c.id, run); c.unfinished = true; c.folder = run.folder;
-  activityPush(run, "◎", "Aufgabe verstanden und Arbeitskontext vorbereitet");
   window.mythos.working(true);
   if (c === chat) setBusyUI();
   renderSide(); saveChat(c);
@@ -613,7 +612,7 @@ async function runAgent(c, opts) {
     return inj.length; };
   const ask = async () => {
     const sys = await systemPrompt(run);
-    run.asking = true; activityPush(run, "◇", run.phase || "Nächsten Arbeitsschritt bestimmen");
+    run.asking = true; if (run.phase) activityPush(run, "◇", run.phase);
     try { return await call(run, c.history, sys, (full) => { run.stream = full; schedulePaint(run); }); }
     finally { run.stream = ""; run.asking = false; paintRun(run); }
   };

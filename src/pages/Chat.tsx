@@ -30,7 +30,7 @@ import {
   PanelLeftClose, PanelLeft, LogOut, Key, Shield, Bot, Users, BarChart3,
   Crown, Gamepad2, Server, Ticket, User as UserIcon, Search, Puzzle,
   ArrowLeft, ArrowRight, FolderOpen, Shapes, Clock, Briefcase, Target, Square, Code2, Wrench, ChevronRight,
-  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, Phone, Pencil,
+  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, Phone, Pencil, Plug, Store,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, TimelineRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
@@ -53,7 +53,8 @@ import CustomizeDialog from "@/components/chat/CustomizeDialog";
 import ArtifactsDialog from "@/components/chat/ArtifactsDialog";
 import ProjectsDialog from "@/components/chat/ProjectsDialog";
 import StarterPrompts from "@/components/chat/StarterPrompts";
-import { getInstructions, getMcpServers, getProjects, projectOfChat, setProjects, type Project } from "@/lib/chatPrefs";
+import { getInstructions, getMcpServers, getProjects, projectOfChat, setMcpServers, setProjects, type McpServer, type Project } from "@/lib/chatPrefs";
+import { Switch } from "@/components/ui/switch";
 import { callTool, collectTools, connectorStates } from "@/lib/mcpClient";
 import { FILE_PROMPT } from "@/lib/chatFiles";
 import { defaultChatMode } from "@/lib/entry";
@@ -319,6 +320,9 @@ const Chat = () => {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projects, setProjectsState] = useState<Project[]>(() => getProjects());
   const [dialog, setDialog] = useState<null | "projects" | "artifacts" | "customize">(null);
+  const [customizeStore, setCustomizeStore] = useState(false);
+  const [mcpList, setMcpList] = useState<McpServer[]>(() => getMcpServers());
+  const toggleMcp = (id: string, enabled: boolean) => { const next = getMcpServers().map(x => x.id === id ? { ...x, enabled } : x); setMcpServers(next); setMcpList(next); };
   const searchRef = useRef<HTMLInputElement>(null);
   // /goal
   const [goal, setGoal] = useState<GoalState | null>(null);
@@ -1502,7 +1506,8 @@ const Chat = () => {
         <NavItem icon={AppWindow} label="App-Builder" onClick={() => nav("/build")} badge="Neu" />
         <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
         <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
-        <NavItem icon={Briefcase} label="Anpassungen" onClick={() => setDialog("customize")} />
+        <NavItem icon={Plug} label="Connectoren" onClick={() => { setCustomizeStore(true); setDialog("customize"); }} />
+        <NavItem icon={Briefcase} label="Anpassungen" onClick={() => { setCustomizeStore(false); setDialog("customize"); }} />
         <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
         <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} badge="Neu" />
         <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} badge="Neu" />
@@ -2135,20 +2140,38 @@ const Chat = () => {
                 />
                 {/* Aktionszeile wie bei Lovable: + · … · Modus links, Mikro und Senden rechts */}
                 <div className="flex items-center gap-2 px-3 pb-3 pt-1">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={uploading || sending}
-                        aria-label="Datei anhängen"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 transition-colors"
-                      >
+                  <DropdownMenu onOpenChange={(o) => { if (o) setMcpList(getMcpServers()); }}>
+                    <DropdownMenuTrigger asChild>
+                      <button type="button" aria-label="Hinzufügen" title="Dateien, Connectoren und mehr"
+                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] data-[state=open]:bg-white/[0.14] transition-colors">
                         {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
                       </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Datei oder Bild anhängen</TooltipContent>
-                  </Tooltip>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top" className="glass-strong w-72">
+                      <DropdownMenuItem disabled={uploading || sending} onSelect={() => setTimeout(() => fileInputRef.current?.click(), 0)}>
+                        <Paperclip className="h-4 w-4 mr-2" /> Dateien oder Bilder hinzufügen
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { setInput("/research "); setTimeout(() => textareaRef.current?.focus(), 0); }}>
+                        <Globe className="h-4 w-4 mr-2" /> Im Internet recherchieren
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">Connectoren</DropdownMenuLabel>
+                      {mcpList.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch nichts verbunden. Verbinde Canva, GitHub, Notion und mehr.</div>}
+                      {mcpList.map(m => (
+                        <DropdownMenuItem key={m.id} onSelect={(e) => e.preventDefault()} className="gap-2">
+                          <Plug className="h-4 w-4 shrink-0" />
+                          <span className="flex-1 truncate">{m.name}</span>
+                          <Switch checked={m.enabled} onCheckedChange={(v) => toggleMcp(m.id, v)} aria-label={`${m.name} ein- oder ausschalten`} />
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuItem onSelect={() => { setCustomizeStore(true); setDialog("customize"); }}>
+                        <Store className="h-4 w-4 mr-2" /> Connectoren hinzufügen
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { setCustomizeStore(false); setDialog("customize"); }}>
+                        <Briefcase className="h-4 w-4 mr-2" /> Anpassungen verwalten
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
 
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -2257,7 +2280,7 @@ const Chat = () => {
           onOpenProject={(id) => { setProjectId(id); newChat(); }}
         />
         <ArtifactsDialog open={dialog === "artifacts"} onOpenChange={(o) => setDialog(o ? "artifacts" : null)} onOpenChat={openChat} />
-        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => setDialog(o ? "customize" : null)} />
+        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => { setDialog(o ? "customize" : null); if (!o) { setCustomizeStore(false); setMcpList(getMcpServers()); } }} openStore={customizeStore} />
         <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
