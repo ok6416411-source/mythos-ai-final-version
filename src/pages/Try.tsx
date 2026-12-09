@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import Logo, { LogoMark } from "@/components/Logo";
@@ -126,6 +126,18 @@ const Try = () => {
       setBusy(false);
     }
   };
+
+  // Von der Startseite: /try?q=… schickt die Frage gleich ab (einmal, dann aus der Adresse entfernen).
+  const [params, setParams] = useSearchParams();
+  const sentFromLanding = useRef(false);
+  useEffect(() => {
+    const q = params.get("q")?.trim();
+    if (!q || sentFromLanding.current) return;
+    sentFromLanding.current = true;
+    setParams({}, { replace: true });
+    void send(q.slice(0, 800));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
 
   return (
     <div className="min-h-[100dvh] flex flex-col" style={{ paddingTop: "env(safe-area-inset-top)" }}>

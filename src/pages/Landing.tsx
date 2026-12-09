@@ -94,7 +94,8 @@ const Landing = () => {
   useEffect(() => { if (hash) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView(), 50); }, [hash]);
 
   const start = (text = q.trim()) => {
-    if (!user) { nav(`/auth${text ? `?next=${encodeURIComponent(`/app?q=${encodeURIComponent(text)}`)}` : ""}`); return; }
+    // Ohne Konto: Frage sofort im Gast-Modus beantworten statt erst zur Registrierung zu schicken.
+    if (!user) { nav(text ? `/try?q=${encodeURIComponent(text)}` : "/auth?mode=signup"); return; }
     nav(text ? `/app?q=${encodeURIComponent(text)}` : "/app");
   };
   const families = MODEL_FAMILIES.filter(f => f.kind === "chat" || f.kind === "code");
@@ -155,7 +156,7 @@ const Landing = () => {
               </button>
             ))}
           </div>
-          <p className="mt-6 text-xs text-foreground/70">Kostenlos · Keine Kreditkarte · Made in Germany</p>
+          <p className="mt-6 text-xs text-foreground/70">Sofort ausprobieren, ohne Anmeldung · Kostenlos · Made in Germany</p>
         </div>
 
         <a href="#funktionen" aria-label="Weiter nach unten" className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 text-foreground/50 transition-colors hover:text-foreground">
