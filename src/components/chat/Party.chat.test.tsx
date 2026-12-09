@@ -1,5 +1,5 @@
 // Imposter & Wer bin ich laufen komplett im Baustein: keine Chat-Nachrichten, Mitspieler über versteckte KI.
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, act } from "@testing-library/react";
 import MarkdownMessage from "@/components/MarkdownMessage";
 import { SMART_UI_SEND } from "@/components/chat/SmartUI";
@@ -10,6 +10,7 @@ const flush = async () => { for (let i = 0; i < 30; i++) await act(async () => {
 
 describe("Party-Spiele im Baustein", () => {
   beforeEach(() => { localStorage.clear(); document.body.innerHTML = ""; });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("Imposter: startet lokal, Bots fragen dich, Abstimmung und Auflösung – ohne Chat-Nachricht", async () => {
     const sent: string[] = [];
@@ -20,6 +21,8 @@ describe("Party-Spiele im Baustein", () => {
       if (/JSON/.test(p)) return '{"to":"Du","q":"Wo findet man das?"}';
       return "Meistens draußen, würde ich sagen.";
     };
+    // Wer zuerst fragt, entscheidet der Zufall – hier fest ein Bot, damit „fragt dich“ sicher kommt.
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
     render(<MarkdownMessage content={block({ type: "gamesetup", game: "imposter", players: 4 })} />);
     await act(async () => { btn(/Imposter starten/)!.click(); });
     await flush();
