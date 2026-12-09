@@ -3,6 +3,18 @@
 import SwiftUI
 
 #if compiler(>=6.2)
+extension View {
+    /// Leiste unten (Eingabe): ab iOS 26 mit weicher Scroll-Kante wie bei Apple, sonst normaler Sicherheitsbereich.
+    @ViewBuilder
+    func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if #available(iOS 26.0, *) {
+            self.safeAreaBar(edge: .bottom, spacing: 0, content: content)
+        } else {
+            self.safeAreaInset(edge: .bottom, spacing: 0, content: content)
+        }
+    }
+}
+
 @available(iOS 26.0, *)
 private func mythosGlass(tint: Color?, interactive: Bool) -> Glass {
     var glass = Glass.regular
@@ -38,6 +50,10 @@ struct GlassGroup<Content: View>: View {
 }
 #else
 extension View {
+    func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0, content: content)
+    }
+
     func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         glassFallback(shape, tint: tint)
     }

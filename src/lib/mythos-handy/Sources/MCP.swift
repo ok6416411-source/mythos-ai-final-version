@@ -521,7 +521,7 @@ struct ConnectorLogo: View {
     var size: CGFloat = 32
 
     var body: some View {
-        AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(connector.brandDomain).ico")) { phase in
+        AsyncImage(url: URL(string: "https://www.google.com/s2/favicons?domain=\(connector.brandDomain)&sz=128")) { phase in
             if let image = phase.image {
                 image.resizable().interpolation(.high).scaledToFit().padding(size * 0.14)
             } else {

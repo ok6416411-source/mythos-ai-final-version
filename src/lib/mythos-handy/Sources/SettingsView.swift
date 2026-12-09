@@ -274,9 +274,11 @@ struct ConnectorsView: View {
                                 Text(p.note).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "plus").foregroundStyle(Theme.accent)
+                            Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Theme.accent)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -312,19 +314,27 @@ private struct ConnectorRow: View {
             ConnectorLogo(connector: connector, size: 36)
             VStack(alignment: .leading, spacing: 3) {
                 Text(connector.name).lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle().fill(statusColor).frame(width: 7, height: 7)
-                    Text(connector.statusText).lineLimit(1)
+                if connector.status == .needsLogin {
+                    Button { Task { await connectors.login(connector.url) } } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(statusColor).frame(width: 7, height: 7)
+                            Text("Jetzt anmelden").fontWeight(.semibold)
+                            Image(systemName: "chevron.right").font(.caption2.bold())
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Color.orange)
+                    }
+                    .buttonStyle(.borderless)
+                } else {
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
+                        Text(connector.statusText).lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
-            if connector.status == .needsLogin {
-                Button("Anmelden") { Task { await connectors.login(connector.url) } }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-            }
             Toggle("", isOn: Binding(get: { connector.enabled }, set: { on in Task { await connectors.setEnabled(connector.url, on) } }))
                 .labelsHidden()
         }

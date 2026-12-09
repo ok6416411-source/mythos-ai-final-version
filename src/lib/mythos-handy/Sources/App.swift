@@ -160,6 +160,7 @@ struct MainView: View {
                 .environmentObject(connectors)
                 .environmentObject(remote)
                 .environment(\.locale, Locale(identifier: "de_DE"))
+                .tint(Theme.accent)
         }
         .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
         .onChange(of: nav.screen) { _, value in if value == .remote { remote.unread = 0 } }
@@ -197,6 +198,9 @@ struct MainView: View {
         case "connectors": nav.sheet = .connectors
         case "memories": nav.sheet = .memories
         case "remote": nav.screen = .remote
+        case "weather":
+            await chat.open("demo-0")
+            chat.messages = Array(chat.messages.prefix(2))
         default:
             await chat.open("demo-0")
             chat.suggestions = Demo.suggestions

@@ -16,6 +16,14 @@ struct ChatView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        NavigationStack {
+            chatBody
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { toolbarContent }
+        }
+    }
+
+    private var chatBody: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
@@ -36,7 +44,7 @@ struct ChatView: View {
                         .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 76)
+                .padding(.top, 8)
                 .padding(.bottom, 12)
                 .animation(.snappy(duration: 0.25), value: chat.messages.count)
             }
@@ -75,10 +83,9 @@ struct ChatView: View {
             }
         }
         // Einziger Besitzer der Tastatur-Ausweichung: SwiftUI schiebt die Eingabe mit.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .bottomBar {
             Composer(text: $draft, pending: $pending, focused: $focused, onSend: { send(draft) }, onVoice: { voiceMode = true })
         }
-        .overlay(alignment: .top) { topBar }
         .background(Theme.background.ignoresSafeArea())
         .alert("Hinweis", isPresented: Binding(get: { chat.error != nil }, set: { if !$0 { chat.error = nil } })) {
             Button("OK", role: .cancel) {}
@@ -107,14 +114,19 @@ struct ChatView: View {
         return word.count >= 2 ? word.prefix(1).uppercased() + word.dropFirst() : ""
     }
 
-    // MARK: Leiste oben (schwebendes Glas)
+    // MARK: Leiste oben (ab iOS 26 automatisch Liquid Glass mit weicher Kante)
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            GlassIconButton(systemImage: "line.3.horizontal", label: "Seitenleiste") { nav.toggleDrawer() }
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
+                .accessibilityLabel("Seitenleiste")
+        }
+        ToolbarItem(placement: .principal) { titleMenu }
+        ToolbarItem(placement: .topBarTrailing) { moreMenu }
+    }
 
-            Spacer(minLength: 0)
-
+    private var titleMenu: some View {
             Menu {
                 Section("Modell") {
                     Picker("Modell", selection: $chat.model) {
@@ -137,15 +149,15 @@ struct ChatView: View {
                 }
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 18)
-                .frame(height: 46)
-                .frame(maxWidth: 220)
+                .frame(height: 44)
+                .frame(maxWidth: 230)
                 .contentShape(Capsule())
             }
             .glass(Capsule(), interactive: true)
             .accessibilityLabel("Modell: \(chat.modelName)")
+    }
 
-            Spacer(minLength: 0)
-
+    private var moreMenu: some View {
             Menu {
                 Button {
                     chat.newChat()
@@ -167,23 +179,8 @@ struct ChatView: View {
                 }
             } label: {
                 Image(systemName: chat.currentId == nil ? "square.and.pencil" : "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 46, height: 46)
-                    .contentShape(Circle())
             }
-            .glass(Circle(), interactive: true)
             .accessibilityLabel("Mehr")
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .background(alignment: .top) {
-            // Sanfter Verlauf, damit Text unter den Knöpfen nicht stört.
-            LinearGradient(colors: [Theme.background, Theme.background.opacity(0.85), Theme.background.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 110)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
     }
 
     // MARK: Aktionen

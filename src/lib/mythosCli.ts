@@ -26,6 +26,7 @@ const HANDY_SOURCES = import.meta.glob("./mythos-handy/Sources/*.swift", { query
 import HANDY_LOGO_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Logo.imageset/Contents.json?raw";
 import HANDY_ASSETS_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Contents.json?raw";
 import HANDY_APPICON_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json?raw";
+import HANDY_ACCENT_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/AccentColor.colorset/Contents.json?raw";
 
 /** base64-kodiertes gzip entpacken (im Browser beim ZIP-Bau). */
 async function gunzipB64(b64: string): Promise<string> {
@@ -329,6 +330,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   for (const [path, text] of Object.entries(HANDY_SOURCES)) sources.file(path.split("/").pop()!, fill(text, backend));
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);
+  assets.folder("AccentColor.colorset")!.file("Contents.json", HANDY_ACCENT_CONTENTS);
   const appicon = assets.folder("AppIcon.appiconset")!;
   appicon.file("Contents.json", HANDY_APPICON_CONTENTS);
   for (const size of [40, 60, 58, 87, 80, 120, 180, 1024]) {
