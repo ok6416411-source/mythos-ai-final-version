@@ -11,6 +11,7 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
   { keys: [MOD, "Umschalt", "O"], label: "Neuer Chat" },
   { keys: [MOD, "."], label: "Vorschau ein- und ausblenden" },
   { keys: [MOD, "/"], label: "Diese Übersicht" },
+  { keys: ["Esc"], label: "Dialog oder Menü schließen" },
 ];
 
 export default function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
