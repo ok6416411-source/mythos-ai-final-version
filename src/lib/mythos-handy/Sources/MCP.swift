@@ -514,13 +514,6 @@ final class LoginPresenter: NSObject, ASWebAuthenticationPresentationContextProv
     }
 }
 
-extension Data {
-    var base64URL: String {
-        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-}
-
 /// Logo eines Connectors (Website-Symbol der Marke), sonst der Anfangsbuchstabe.
 struct ConnectorLogo: View {
     let connector: Connector
