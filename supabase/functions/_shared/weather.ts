@@ -149,19 +149,40 @@ export function placeFromMemories(memories: { content: string }[]): string | nul
 
 type Geo = { name: string; lat: number; lon: number; region?: string; country?: string; timezone?: string };
 
+/** JSON holen; bei kurzem Netzwerkfehler oder 5xx genau einmal neu versuchen (nicht bei Zeitüberschreitung). */
+async function getJson(url: string, ms: number): Promise<unknown> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) });
+      if (r.ok) return await r.json();
+      if (r.status < 500) return null;
+    } catch (e) {
+      if ((e as Error)?.name === "TimeoutError") return null;
+    }
+    await new Promise((res) => setTimeout(res, 250));
+  }
+  return null;
+}
+
+// Orte ändern sich nicht – pro Server-Instanz merken, spart bei jeder Nachfrage eine Anfrage.
+const geoCache = new Map<string, Geo>();
+
 async function geocode(place: string): Promise<Geo | null> {
   // Komma-Angaben („Neustadt, Sachsen“) – erst den Ort suchen, dann nach Region filtern.
   const [name, hint] = place.split(/\s*,\s*/, 2);
-  try {
-    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=8&language=de&format=json`, { headers: UA, signal: AbortSignal.timeout(6000) });
-    if (!r.ok) return null;
-    type Hit = { name: string; latitude: number; longitude: number; admin1?: string; admin2?: string; country?: string; country_code?: string; timezone?: string };
-    const list = ((await r.json())?.results ?? []) as Hit[];
-    if (!list.length) return null;
-    const h = hint?.toLowerCase();
-    const pick = (h && list.find((x) => [x.admin1, x.admin2, x.country, x.country_code].some((v: unknown) => String(v || "").toLowerCase().includes(h)))) || list[0];
-    return { name: pick.name, lat: pick.latitude, lon: pick.longitude, region: pick.admin1 || undefined, country: pick.country || undefined, timezone: pick.timezone };
-  } catch { return null; }
+  const key = place.trim().toLowerCase();
+  const cached = geoCache.get(key);
+  if (cached) return cached;
+  type Hit = { name: string; latitude: number; longitude: number; admin1?: string; admin2?: string; country?: string; country_code?: string; timezone?: string };
+  const j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=8&language=de&format=json`, 5000) as { results?: Hit[] } | null;
+  const list = j?.results ?? [];
+  if (!list.length) return null;
+  const h = hint?.toLowerCase();
+  const pick = (h && list.find((x) => [x.admin1, x.admin2, x.country, x.country_code].some((v: unknown) => String(v || "").toLowerCase().includes(h)))) || list[0];
+  const geo: Geo = { name: pick.name, lat: pick.latitude, lon: pick.longitude, region: pick.admin1 || undefined, country: pick.country || undefined, timezone: pick.timezone };
+  if (geoCache.size > 200) geoCache.delete(geoCache.keys().next().value as string);
+  geoCache.set(key, geo);
+  return geo;
 }
 
 /** Ortsname zu Koordinaten (für Standort-Freigabe im Browser). */
@@ -193,9 +214,8 @@ export async function fetchWeather(target: { place?: string | null; lat?: number
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,uv_index_max,sunrise,sunset",
   });
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { headers: UA, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const j = await r.json();
+    const j = await getJson(`https://api.open-meteo.com/v1/forecast?${q}`, 7000) as Awaited<ReturnType<Response["json"]>>;
+    if (!j) return null;
     const c = j.current ?? {};
     const localTime = String(c.time || "");
     const hTimes: string[] = j.hourly?.time ?? [];
