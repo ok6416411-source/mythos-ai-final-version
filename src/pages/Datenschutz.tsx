@@ -99,7 +99,7 @@ const Datenschutz = () => (
 
     <H>8. Speicherdauer</H>
     <p>
-      Kontodaten, Chats und erzeugte Inhalte speichern wir, bis du sie löschst oder die Löschung deines Kontos verlangst (formlos per E-Mail). Danach werden sie innerhalb von 30 Tagen entfernt,
+      Kontodaten, Chats und erzeugte Inhalte speichern wir, bis du sie löschst, dein Konto unter Einstellungen → „Konto löschen“ selbst löschst oder die Löschung formlos per E-Mail verlangst. Danach werden sie innerhalb von 30 Tagen entfernt,
       soweit keine gesetzlichen Aufbewahrungspflichten bestehen (z. B. bis zu 10 Jahre für Buchhaltungsunterlagen nach § 147 AO und § 257 HGB).
     </p>
 

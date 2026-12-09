@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import DeleteAccountCard from "@/components/DeleteAccountCard";
 import { getWeatherPlace, requestWeatherLocation, setWeatherPlace } from "@/lib/weatherHint";
 
 type L = { to: string; icon: typeof Key; label: string; hint?: string };
@@ -175,6 +176,8 @@ export default function Settings() {
             </Card>
           </div>
         ))}
+
+        <DeleteAccountCard />
       </div>
     </div>
   );
