@@ -1,8 +1,16 @@
 import type { Config } from "tailwindcss";
-import twColors from "tailwindcss/colors";
 
-// Observe-Design: schwarz/weiß. Alte Lila-/Violett-Akzente werden zu neutralem Grau.
-const mono = twColors.neutral;
+// Alte Lila-/Violett-Akzente (fuchsia, violet, purple, indigo) folgen dem gewählten Farbthema statt fest
+// eingetragener Farben: alles leitet sich aus --primary ab, gemischt mit Hintergrund bzw. Schrift.
+// Helle Stufen (200–400) werden so in Hell- und Dunkelmodus gut lesbarer Text, dunkle Stufen (800–950)
+// dezente getönte Flächen, 500–700 kräftige Flächen für weiße Schrift.
+const mix = (pct: number, other: string) => `color-mix(in srgb, hsl(var(--primary) / <alpha-value>) ${pct}%, ${other})`;
+const BG = "hsl(var(--background) / <alpha-value>)", FG = "hsl(var(--foreground) / <alpha-value>)", DARK = "rgb(0 0 0 / <alpha-value>)";
+const themed = {
+  50: mix(10, BG), 100: mix(18, BG), 200: mix(45, FG), 300: mix(62, FG), 400: mix(80, FG),
+  500: "hsl(var(--primary) / <alpha-value>)", 600: mix(84, DARK), 700: mix(68, DARK),
+  800: mix(32, BG), 900: mix(22, BG), 950: mix(14, BG),
+};
 
 export default {
   darkMode: ["class"],
@@ -17,7 +25,7 @@ export default {
         display: ['Space Grotesk', 'Inter', 'sans-serif'],
       },
       colors: {
-        violet: mono, purple: mono, fuchsia: mono, indigo: mono,
+        violet: themed, purple: themed, fuchsia: themed, indigo: themed,
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

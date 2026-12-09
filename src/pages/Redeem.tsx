@@ -59,7 +59,7 @@ const Redeem = () => {
         {result ? (
           <div className="glass-strong rounded-2xl p-6 text-center space-y-4">
             <div className="inline-flex h-12 w-12 rounded-full bg-accent/20 items-center justify-center">
-              <Sparkles className="h-6 w-6 text-accent" />
+              <Sparkles className="h-6 w-6 text-primary" />
             </div>
             <h2 className="font-display text-xl font-bold">Boost aktiviert!</h2>
             <p className="text-sm text-muted-foreground">

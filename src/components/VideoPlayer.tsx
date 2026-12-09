@@ -231,7 +231,7 @@ export default function VideoPlayer({ request }: { request: VideoRequest }) {
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="min-w-0">
           <div className="font-display text-base truncate flex items-center gap-1.5">
-            <Film className="h-4 w-4 text-accent" /> {request.title || "AI Video"}
+            <Film className="h-4 w-4 text-primary" /> {request.title || "AI Video"}
           </div>
           <div className="text-xs text-muted-foreground truncate">{request.prompt}</div>
         </div>

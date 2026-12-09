@@ -89,7 +89,7 @@ const Personas = () => {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-display font-semibold truncate">{p.name}</span>
-            {p.is_public && <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/20 text-accent flex items-center gap-1"><Globe className="h-2.5 w-2.5" />public</span>}
+            {p.is_public && <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/20 text-primary flex items-center gap-1"><Globe className="h-2.5 w-2.5" />public</span>}
           </div>
           {p.description && <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{p.description}</p>}
         </div>

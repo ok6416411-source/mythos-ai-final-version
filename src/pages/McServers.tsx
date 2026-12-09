@@ -96,7 +96,7 @@ const McServers = () => {
                     Kopieren
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    Trag diesen Key in der <code className="text-accent">config.yml</code> deines Plugins ein. Anleitung: <Link to="/docs#minecraft-plugin" className="text-accent hover:underline">/docs</Link>
+                    Trag diesen Key in der <code className="text-primary">config.yml</code> deines Plugins ein. Anleitung: <Link to="/docs#minecraft-plugin" className="text-primary hover:underline">/docs</Link>
                   </p>
                 </div>
               ) : (
@@ -116,13 +116,13 @@ const McServers = () => {
           </Dialog>
         </div>
         <p className="text-muted-foreground text-sm mb-6">
-          Verbinde deinen MC-Server mit Mythos AI. Sie kann Spieler begrüßen, Tode kommentieren und im Chat auf <code className="text-accent">!ai</code> antworten.
+          Verbinde deinen MC-Server mit Mythos AI. Sie kann Spieler begrüßen, Tode kommentieren und im Chat auf <code className="text-primary">!ai</code> antworten.
         </p>
 
         {servers.length === 0 ? (
           <div className="glass rounded-2xl p-10 text-center">
             <Server className="h-10 w-10 mx-auto mb-3 text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground mb-4">Noch kein Server verbunden. <Link to="/docs#minecraft-plugin" className="text-accent hover:underline">Anleitung lesen</Link></p>
+            <p className="text-sm text-muted-foreground mb-4">Noch kein Server verbunden. <Link to="/docs#minecraft-plugin" className="text-primary hover:underline">Anleitung lesen</Link></p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -148,7 +148,7 @@ const McServers = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="flex items-center justify-between glass rounded-lg p-3">
-                    <div className="flex items-center gap-2 text-sm"><MessageCircle className="h-4 w-4 text-foreground/70" />Ingame-Chat (<code className="text-accent text-xs">{s.chat_trigger}</code>)</div>
+                    <div className="flex items-center gap-2 text-sm"><MessageCircle className="h-4 w-4 text-foreground/70" />Ingame-Chat (<code className="text-primary text-xs">{s.chat_trigger}</code>)</div>
                     <Switch checked={s.ingame_chat_enabled} onCheckedChange={v => update(s.id, { ingame_chat_enabled: v })} />
                   </div>
                   <div className="flex items-center justify-between glass rounded-lg p-3">

@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import TopNav from "@/components/TopNav";
+import { EFFORTS, MODEL_FAMILIES, familyLabel } from "../../supabase/functions/_shared/modelCatalog";
 
 const Block = ({ lang = "bash", code }: { lang?: string; code: string }) => (
   <pre className="glass rounded-xl p-4 overflow-x-auto text-xs my-3"><code className={`language-${lang} text-foreground`}>{code}</code></pre>
@@ -7,6 +9,7 @@ const Block = ({ lang = "bash", code }: { lang?: string; code: string }) => (
 const Docs = () => {
   const base = `${typeof window !== "undefined" ? window.location.origin : ""}`;
   const apiUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/v1-messages`;
+  useEffect(() => { document.title = "API-Doku – Mythos AI"; }, []);
   return (
     <div className="min-h-screen">
       <TopNav />
@@ -16,8 +19,8 @@ const Docs = () => {
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">1. API-Key erstellen</h2>
-          <p className="text-sm text-muted-foreground mb-2">Gehe ins <a href="/dashboard" className="text-accent hover:underline">Dashboard</a> und erstelle einen Key. Format:</p>
-          <code className="font-mono text-xs text-accent">sk-ant-mythos-XXXXXXXXXXXXXXXXX</code>
+          <p className="text-sm text-muted-foreground mb-2">Gehe ins <a href="/dashboard" className="text-primary hover:underline">Dashboard</a> und erstelle einen Key. Format:</p>
+          <code className="font-mono text-xs text-primary">sk-ant-mythos-XXXXXXXXXXXXXXXXX</code>
         </section>
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
@@ -30,13 +33,36 @@ content-type: application/json`} />
         </section>
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
+          <h2 className="font-display text-xl font-semibold mb-3">Modelle</h2>
+          <p className="text-sm text-muted-foreground mb-3">Im Feld <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">model</code> gibst du <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">familie:aufwand</code> an, z. B. <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">v1:normal</code>. Ohne Aufwand gilt der Standard der Familie.</p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-muted-foreground">
+                <tr><th className="py-2 pr-4 font-medium">Modell</th><th className="py-2 pr-4 font-medium">ID</th><th className="py-2 pr-4 font-medium">Plan</th><th className="py-2 font-medium">Aufwände</th></tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {MODEL_FAMILIES.map(f => (
+                  <tr key={f.id}>
+                    <td className="py-2 pr-4"><span className="font-medium">{familyLabel(f)}</span><span className="block text-xs text-muted-foreground">{f.desc}</span></td>
+                    <td className="py-2 pr-4"><code className="font-mono text-xs text-primary">{f.id}</code></td>
+                    <td className="py-2 pr-4 text-xs">{f.minTier === "free" ? "Free" : f.minTier === "light" ? "Light" : "Pro"}</td>
+                    <td className="py-2 text-xs text-muted-foreground">{f.efforts.map(e => <code key={e.id} className="mr-1 inline-block font-mono">{e.id}{e.minTier !== f.minTier ? ` (${e.minTier === "pro" ? "Pro" : "Light"})` : ""}</code>)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Aufwände: {Object.values(EFFORTS).map(e => `${e.label} (${e.hint})`).join(" · ")}</p>
+        </section>
+
+        <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">3. Beispiel cURL</h2>
           <Block code={`curl ${apiUrl} \\
   -H "x-api-key: sk-ant-mythos-..." \\
   -H "anthropic-version: 2023-06-01" \\
   -H "content-type: application/json" \\
   -d '{
-    "model": "claude-3-5-sonnet-20241022",
+    "model": "v1:normal",
     "max_tokens": 1024,
     "messages": [{"role": "user", "content": "Hallo Mythos!"}]
   }'`} />
@@ -52,7 +78,7 @@ const client = new Anthropic({
 });
 
 const msg = await client.messages.create({
-  model: "claude-3-5-sonnet-20241022",
+  model: "code15:high",
   max_tokens: 1024,
   messages: [{ role: "user", content: "Hallo!" }],
 });
@@ -61,15 +87,15 @@ console.log(msg);`} />
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">5. Streaming</h2>
-          <p className="text-sm text-muted-foreground mb-2">Setze <code className="bg-secondary px-1.5 py-0.5 rounded text-accent text-[0.9em]">"stream": true</code> im Body. Antworten kommen als Server-Sent Events im Anthropic-Format (<code className="bg-secondary px-1.5 py-0.5 rounded text-accent text-[0.9em]">message_start</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-accent text-[0.9em]">content_block_delta</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-accent text-[0.9em]">message_stop</code>).</p>
+          <p className="text-sm text-muted-foreground mb-2">Setze <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">"stream": true</code> im Body. Antworten kommen als Server-Sent Events im Anthropic-Format (<code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">message_start</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">content_block_delta</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">message_stop</code>).</p>
         </section>
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">6. Limits</h2>
           <ul className="text-sm text-muted-foreground space-y-1 list-disc pl-5">
             <li>Standard: <strong className="text-foreground">100 Requests / Tag</strong> pro Key (kostenlos)</li>
-            <li>Höhere Limits: Im <a href="https://discord.gg" className="text-accent">Discord</a> anfragen</li>
-            <li>Bei <code className="bg-secondary px-1.5 py-0.5 rounded text-accent text-[0.9em]">429</code>: Tageslimit erreicht oder zu viele parallele Requests</li>
+            <li>Höhere Limits: Im <a href="https://discord.gg/MewpPph3aw" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Discord</a> anfragen</li>
+            <li>Bei <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">429</code>: Tageslimit erreicht oder zu viele parallele Requests</li>
           </ul>
         </section>
 
@@ -81,14 +107,14 @@ console.log(msg);`} />
         <section id="minecraft-plugin" className="glass-strong rounded-2xl p-6 mt-12 border border-accent/20">
           <h2 className="font-display text-2xl font-bold mb-2">Minecraft-Plugin Integration</h2>
           <p className="text-sm text-muted-foreground mb-4">
-            Verbinde deinen Bukkit/Spigot/Paper-Server mit Mythos AI. Die AI begrüßt Spieler, kommentiert Tode und antwortet im Ingame-Chat auf <code className="text-accent">!ai</code>.
+            Verbinde deinen Bukkit/Spigot/Paper-Server mit Mythos AI. Die AI begrüßt Spieler, kommentiert Tode und antwortet im Ingame-Chat auf <code className="text-primary">!ai</code>.
           </p>
 
           <h3 className="font-display text-lg font-semibold mt-5 mb-2">1. Key generieren</h3>
           <p className="text-sm text-muted-foreground mb-2">
-            Gehe zu <a href="/mc-servers" className="text-accent hover:underline">/mc-servers</a> und erstelle einen neuen Server. Du bekommst einen Key:
+            Gehe zu <a href="/mc-servers" className="text-primary hover:underline">/mc-servers</a> und erstelle einen neuen Server. Du bekommst einen Key:
           </p>
-          <code className="font-mono text-xs text-accent">sk-mc-XXXXXXXXXXXXXXXX</code>
+          <code className="font-mono text-xs text-primary">sk-mc-XXXXXXXXXXXXXXXX</code>
 
           <h3 className="font-display text-lg font-semibold mt-5 mb-2">2. Plugin-Endpoint</h3>
           <Block code={`POST ${import.meta.env.VITE_SUPABASE_URL}/functions/v1/mc-bridge
@@ -162,7 +188,7 @@ private void sendEvent(String type, String player, String content) {
           <Block lang="yaml" code={`mythos-key: "sk-mc-XXXXXXXXXXXXXXXX"`} />
 
           <p className="text-sm text-muted-foreground mt-4">
-            Steuere alles (Trigger, On/Off-Schalter, Persona) im <a href="/mc-servers" className="text-accent hover:underline">Server-Dashboard</a>.
+            Steuere alles (Trigger, On/Off-Schalter, Persona) im <a href="/mc-servers" className="text-primary hover:underline">Server-Dashboard</a>.
           </p>
         </section>
       </main>
