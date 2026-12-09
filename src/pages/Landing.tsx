@@ -32,7 +32,7 @@ const FEATURES: Feature[] = [
   { icon: Palette, title: "Grafiken & 3D", text: "Logos, Poster, Texturen und 3D-Szenen, direkt im Chat gezeichnet. Dazu Minecraft-Modelle." },
   { icon: Music, title: "Musik & Film", text: "Songs mit Gesang, kurze Videos und ganze Kurzfilme mit Sprecher aus einer einzigen Idee." },
   { icon: Mic, title: "Anrufen", text: "Sprich mit Mythos wie am Telefon, mit natürlicher Stimme. Dazwischenreden ausdrücklich erlaubt." },
-  { icon: Plug, title: `${CONNECTOR_CATALOG.length} Connectoren`, text: "Notion, GitHub, Canva, Jira, Figma und viele mehr: Mythos arbeitet direkt in deinen Apps." },
+  { icon: Plug, title: `${CONNECTOR_CATALOG.length} Connectoren`, text: "Notion, GitHub, Canva, Jira, Slack und viele mehr: Mythos arbeitet direkt in deinen Apps." },
   { icon: Gamepad2, title: "Spiele & Räume", text: "Quiz, Imposter oder 20-€-Draft mit Mythos als Spielleiter – allein oder mit Freunden." },
 ];
 
@@ -52,7 +52,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: "Ist Mythos wirklich kostenlos?", a: `Ja. Mit Free hast du ${TIER_LIMITS.free.chatsPerDay} Chats am Tag mit Pebble, Spark und Bolt – inklusive Websuche, Wetter, Grafiken und Code. Light und Pro schalten mehr Chats, stärkere Modelle, Musik, Video und Anrufe frei.` },
   { q: "Brauche ich eine Kreditkarte?", a: "Nein. Für Free reicht ein Konto. Light und Pro bezahlst du bequem über PayPal." },
   { q: "Was passiert mit meinen Daten?", a: "Kein Tracking und keine Werbe-Cookies. Was sich Mythos über dich merkt, siehst du jederzeit unter „Erinnerungen“ und kannst es dort löschen." },
-  { q: "Welche Apps kann ich verbinden?", a: `Aktuell ${CONNECTOR_CATALOG.length} offizielle Connectoren, z. B. Notion, GitHub, Canva, Figma, Jira, Linear, Stripe und Supabase. Eigene MCP-Server lassen sich ebenfalls hinzufügen.` },
+  { q: "Welche Apps kann ich verbinden?", a: `Aktuell ${CONNECTOR_CATALOG.length} offizielle Connectoren, z. B. Notion, GitHub, Canva, Jira, Linear, Stripe und Supabase. Eigene MCP-Server lassen sich ebenfalls hinzufügen.` },
   { q: "Gibt es Mythos auch als App?", a: "Ja: Mythos Code für Windows und als CLI, eine iPhone-App und eine Browser-Erweiterung. Alles findest du unter Downloads." },
   { q: "Was hat Mythos mit Minecraft zu tun?", a: "Mythos kommt vom Team hinter dem Minecraft-Server mythoscraft.online. Mythos beantwortet Server-Fragen, baut Plugins, Modelle und Texturen." },
 ];

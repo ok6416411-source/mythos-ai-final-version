@@ -7,6 +7,10 @@ import type { McpServer, McpToken } from "@/lib/chatPrefs";
 const PROTOCOL = "2025-06-18";
 export const CIMD_URL = "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-web.json";
 export const redirectUri = () => `${window.location.origin}/mcp-callback`;
+/** Lokale Rückleitung (RFC 8252) für Anbieter, die nur bekannte Apps oder 127.0.0.1 zulassen (z. B. Canva).
+ *  Im Browser lauscht dort nichts: Man kopiert die Adresse aus dem Anmeldefenster zurück in Mythos. */
+export const LOOPBACK_REDIRECT = "http://127.0.0.1:53682/mcp-callback";
+const LOOPBACK_HOSTS = new Set(["mcp.canva.com"]);
 
 export class McpAuthError extends Error {
   auth = true;
@@ -127,22 +131,34 @@ export async function login(server: McpServer, popup?: Window | null): Promise<M
   if (!win) throw new Error("Popup blockiert – bitte Popups für diese Seite erlauben.");
   try {
     const { meta, resource, scope } = await discover(server.url);
-    const redirect = redirectUri();
+    let redirect = LOOPBACK_HOSTS.has(new URL(meta.authorization_endpoint).host) || LOOPBACK_HOSTS.has(new URL(server.url).host) ? LOOPBACK_REDIRECT : redirectUri();
     let clientId: string, clientSecret: string | undefined;
+    const register = (uri: string) => rawFetch(meta.registration_endpoint!, {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ client_name: "Mythos", client_uri: window.location.origin, redirect_uris: [uri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+    });
     if (server.clientMode === "custom") {
       if (!server.clientId) throw new Error("Bitte eine Client-ID angeben.");
       clientId = server.clientId; clientSecret = server.clientSecret || undefined;
-    } else if (server.clientMode === "cimd") {
+    } else if (server.clientMode === "cimd" || (!meta.registration_endpoint && meta.client_id_metadata_document_supported)) {
       clientId = CIMD_URL;
     } else {
       if (!meta.registration_endpoint) throw new Error("Dieser Server erlaubt keine automatische Registrierung – wähle „Eigenen OAuth-Client verwenden“.");
-      const reg = await rawFetch(meta.registration_endpoint, {
-        method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ client_name: "Mythos", client_uri: window.location.origin, redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
-      });
-      if (reg.status < 200 || reg.status >= 300) throw new Error(`Registrierung fehlgeschlagen (HTTP ${reg.status})`);
-      const rj = JSON.parse(reg.text);
-      clientId = rj.client_id; clientSecret = rj.client_secret;
+      let reg = await register(redirect);
+      // Manche Anbieter lassen nur bekannte Apps oder lokale Adressen zu: dann über 127.0.0.1.
+      if (reg.status >= 400 && reg.status < 500 && /redirect/i.test(reg.text) && redirect !== LOOPBACK_REDIRECT) {
+        redirect = LOOPBACK_REDIRECT;
+        reg = await register(redirect);
+      }
+      if (reg.status >= 200 && reg.status < 300) {
+        const rj = JSON.parse(reg.text);
+        clientId = rj.client_id; clientSecret = rj.client_secret;
+      } else if (meta.client_id_metadata_document_supported) {
+        // Keine Registrierung erlaubt (z. B. Dropbox), aber Client-Dokumente: unsere veröffentlichte Client-Datei.
+        clientId = CIMD_URL; redirect = redirectUri();
+      } else {
+        throw new Error(`Registrierung fehlgeschlagen (HTTP ${reg.status}). Dieser Anbieter lässt nur freigegebene Apps zu.`);
+      }
     }
     const verifier = random(48), state = random(16);
     const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
@@ -151,7 +167,7 @@ export async function login(server: McpServer, popup?: Window | null): Promise<M
     if (scope) q.scope = scope;
     for (const [k, v] of Object.entries(q)) auth.searchParams.set(k, v);
     win.location.href = auth.toString();
-    const code = await waitForCode(state, win);
+    const code = redirect === LOOPBACK_REDIRECT ? await waitForPastedCode(state, win, new URL(server.url).host) : await waitForCode(state, win);
     const base = { tokenEndpoint: meta.token_endpoint, clientId, clientSecret, resource };
     return { ...base, ...(await tokenRequest(base, { grant_type: "authorization_code", code, redirect_uri: redirect, code_verifier: verifier })) };
   } catch (e) {
@@ -184,6 +200,50 @@ function waitForCode(state: string, win: Window): Promise<string> {
     };
     window.addEventListener("message", onMsg);
     window.addEventListener("storage", onStorage);
+  });
+}
+
+// ---- Rückleitung an 127.0.0.1: Adresse aus dem Anmeldefenster einfügen lassen ----
+
+export type PastePrompt = { provider: string; submit: (url: string) => string | null; cancel: () => void };
+let pastePrompt: PastePrompt | null = null;
+const pasteListeners = new Set<() => void>();
+const setPastePrompt = (p: PastePrompt | null) => { pastePrompt = p; pasteListeners.forEach(f => f()); };
+export const pastePromptStore = {
+  get: () => pastePrompt,
+  subscribe: (f: () => void) => { pasteListeners.add(f); return () => { pasteListeners.delete(f); }; },
+};
+
+/** Liest code/state aus der kopierten Adresse. Gibt einen Fehlertext zurück oder null bei Erfolg. */
+export function parseCallbackUrl(text: string, state: string): { code?: string; error?: string } {
+  const m = text.trim().match(/https?:\/\/\S+/);
+  let u: URL;
+  try { u = new URL(m ? m[0] : text.trim()); } catch { return { error: "Das ist keine Adresse. Bitte die ganze Adresse aus dem Anmeldefenster kopieren." }; }
+  const p = u.searchParams;
+  if (p.get("error")) return { error: p.get("error_description") || p.get("error") || "Anmeldung abgelehnt" };
+  if (!p.get("code")) return { error: "In der Adresse fehlt der Anmelde-Code. Erst im Fenster anmelden, dann die Adresse kopieren." };
+  if (p.get("state") !== state) return { error: "Die Adresse gehört zu einem älteren Anmeldeversuch. Bitte neu anmelden." };
+  return { code: p.get("code")! };
+}
+
+function waitForPastedCode(state: string, win: Window, provider: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const limit = setTimeout(() => { setPastePrompt(null); reject(new Error("Anmeldung abgebrochen")); }, 10 * 60_000);
+    setPastePrompt({
+      provider,
+      submit: (url) => {
+        const r = parseCallbackUrl(url, state);
+        if (r.error && !r.code) {
+          if (/abgelehnt|denied/i.test(r.error) || url.includes("error=")) { clearTimeout(limit); setPastePrompt(null); try { win.close(); } catch { /* egal */ } reject(new Error(r.error)); return null; }
+          return r.error;
+        }
+        clearTimeout(limit); setPastePrompt(null);
+        try { win.close(); } catch { /* egal */ }
+        resolve(r.code!);
+        return null;
+      },
+      cancel: () => { clearTimeout(limit); setPastePrompt(null); try { win.close(); } catch { /* egal */ } reject(new Error("Anmeldung abgebrochen")); },
+    });
   });
 }
 

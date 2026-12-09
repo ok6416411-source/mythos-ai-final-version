@@ -64,7 +64,6 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
 
   // Design
   { id: "canva", name: "Canva", desc: "Designs erstellen, bearbeiten, durchsuchen und exportieren.", url: "https://mcp.canva.com/mcp", category: "Design", mode: "oauth", from: "#00c4cc", to: "#7d2ae8", icon: "palette", featured: true },
-  { id: "figma", name: "Figma", desc: "Figma-Designs lesen und als Kontext für Code und Layouts nutzen.", url: "https://mcp.figma.com/mcp", category: "Design", mode: "oauth", from: "#f24e1e", to: "#a259ff", icon: "figma" },
   { id: "miro", name: "Miro", desc: "Boards lesen, Notizen und Diagramme anlegen.", url: "https://mcp.miro.com/", category: "Design", mode: "oauth", from: "#ffd02f", to: "#ffb400", icon: "board" },
   { id: "webflow", name: "Webflow", desc: "Seiten, CMS-Sammlungen und Inhalte verwalten.", url: "https://mcp.webflow.com/mcp", category: "Design", mode: "oauth", from: "#146ef5", to: "#5b9bff", icon: "web" },
   { id: "wix", name: "Wix", desc: "Websites, Shop und Inhalte deiner Wix-Seiten verwalten.", url: "https://mcp.wix.com/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#3b82f6", icon: "web" },
@@ -92,3 +91,6 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
 
 /** Gleiche Adresse (ohne Slash am Ende, ohne Groß-/Kleinschreibung) = schon verbunden. */
 export const sameUrl = (a: string, b: string) => a.trim().replace(/\/+$/, "").toLowerCase() === b.trim().replace(/\/+$/, "").toLowerCase();
+
+/** Katalog-ID zu einer Server-Adresse (für das Logo schon verbundener Connectoren). */
+export const catalogIdFor = (url: string) => CONNECTOR_CATALOG.find(c => sameUrl(c.url, url))?.id;

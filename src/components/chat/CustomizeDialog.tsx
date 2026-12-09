@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { CONNECTOR_CATALOG } from "@/lib/connectorCatalog";
+import { CONNECTOR_CATALOG, catalogIdFor } from "@/lib/connectorCatalog";
+import ConnectorLogo from "@/components/chat/ConnectorLogo";
+import McpPastePrompt from "@/components/chat/McpPastePrompt";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Brain, Drama, KeyRound, Loader2, LogOut, Plug, Plus, Store, Trash2, Wrench, Puzzle } from "lucide-react";
+import { Brain, Drama, KeyRound, Loader2, LogOut, Plus, Store, Trash2, Wrench, Puzzle } from "lucide-react";
 import { toast } from "sonner";
 import {
   getInstructions, getMcpServers, setInstructions, setMcpServers, type McpServer,
@@ -104,7 +106,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
               return (
                 <div key={s.id} className="rounded-xl border border-white/10 p-3 space-y-2">
                   <div className="flex items-center gap-2">
-                    <Plug className="h-4 w-4 text-violet-300 shrink-0" />
+                    <ConnectorLogo id={catalogIdFor(s.url)} name={s.name} size="sm" />
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate">{s.name}</div>
                       <div className="text-[11px] text-muted-foreground truncate">{s.url}</div>
@@ -167,6 +169,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
         onCustom={(init) => { setStore(false); setPrefill(init); setAdding(true); }}
         onBlank={() => { setStore(false); setPrefill(null); setAdding(true); }} />
       <McpConnectorDialog open={adding} onOpenChange={setAdding} onAdd={add} initial={prefill} />
+      <McpPastePrompt />
     </Dialog>
   );
 }

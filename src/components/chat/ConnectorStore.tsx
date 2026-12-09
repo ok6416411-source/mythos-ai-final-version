@@ -2,22 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import {
-  BarChart3, BookOpen, Bot, Bug, CalendarDays, Check, CircleDot, Clock, Cloud, CreditCard, Database, ExternalLink, Figma, Github, Globe, HardDrive, Kanban, KeyRound,
-  ListChecks, Mail, MessageCircle, MessagesSquare, Network, NotebookText, Package, Palette, Plus, Presentation, Rocket, Search, Square, Table2, Triangle, Users, Wallet, Workflow, Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { Check, ExternalLink, KeyRound, Plus, Search } from "lucide-react";
+import ConnectorLogo from "@/components/chat/ConnectorLogo";
 import { newId, type McpServer } from "@/lib/chatPrefs";
-import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory, type ConnectorIcon, type ConnectorMode } from "@/lib/connectorCatalog";
+import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory, type ConnectorMode } from "@/lib/connectorCatalog";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<ConnectorIcon, LucideIcon> = {
-  github: Github, figma: Figma, palette: Palette, notion: NotebookText, linear: CircleDot, stripe: CreditCard, paypal: Wallet,
-  sentry: Bug, vercel: Triangle, supabase: Database, mail: Mail, calendar: CalendarDays, drive: HardDrive, intercom: MessageCircle,
-  airtable: Table2, hf: Bot, jira: Kanban, kanban: Kanban, check: ListChecks, board: Presentation, box: Package, cloud: Cloud, rocket: Rocket,
-  db: Database, chart: BarChart3, bug: Bug, web: Globe, zap: Zap, workflow: Workflow, book: BookOpen, search: Search, square: Square,
-  chat: MessagesSquare, users: Users, clock: Clock, spider: Network,
-};
 
 const MODE_LABEL: Record<ConnectorMode, string> = {
   oauth: "Anmeldung im Browser",
@@ -97,14 +87,11 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
 
         <div className="grid gap-3 sm:grid-cols-2">
           {list.map(c => {
-            const Icon = ICONS[c.icon];
             const on = connected(c);
             return (
               <div key={c.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-3.5 backdrop-blur transition-colors hover:border-primary/50">
                 <div className="flex items-start gap-3">
-                  <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white shadow-md" style={{ background: `linear-gradient(135deg, ${c.from}, ${c.to})` }}>
-                    <Icon className="h-5 w-5" />
-                  </div>
+                  <ConnectorLogo id={c.id} name={c.name} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-semibold">{c.name}</span>
