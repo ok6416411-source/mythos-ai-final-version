@@ -61,7 +61,9 @@ const Datenschutz = () => (
       <li><strong>OpenAI</strong> (OpenAI Ireland Ltd. / OpenAI LLC, USA): KI-Modelle, sofern du ein solches Modell wählst (über das AI Gateway).</li>
       <li><strong>NVIDIA</strong> (NVIDIA Corporation, USA): Ausweich-KI-Modelle für Text und Bild (FLUX).</li>
       <li><strong>ElevenLabs</strong> (Eleven Labs Inc., USA): nur, falls für Songs freigeschaltet.</li>
-      <li><strong>Suche und Webseiten-Abruf</strong> für die Recherche-Funktion: DuckDuckGo und Jina AI (der Suchbegriff bzw. die aufgerufene Adresse wird übermittelt).</li>
+      <li><strong>Suche und Webseiten-Abruf</strong> für die Recherche-Funktion: DuckDuckGo und Jina AI (der Suchbegriff bzw. die aufgerufene Adresse wird übermittelt). Für Bilder zu Suchergebnissen zusätzlich Wikimedia Commons und Pexels (nur der Suchbegriff).</li>
+      <li><strong>Wetter</strong>: Open-Meteo (Open-Meteo.com, Schweiz) und für die Ortsbestimmung aus Koordinaten OpenStreetMap Nominatim (OpenStreetMap Foundation, Vereinigtes Königreich). Unsere Server übermitteln nur den Ortsnamen oder auf etwa einen Kilometer gerundete Koordinaten, nie deine Kontodaten. Deinen Standort fragt dein Browser nur ab, wenn du ihn ausdrücklich freigibst.</li>
+      <li><strong>Connectoren</strong> (z. B. Notion, GitHub, Atlassian): nur, wenn du einen Connector selbst verbindest. Dann gehen die Anfragen, die die KI für dich stellt, an diesen Anbieter. Es gelten dessen Datenschutzbestimmungen; du kannst die Verbindung jederzeit wieder trennen.</li>
       <li><strong>PayPal</strong> (PayPal (Europe) S.à r.l. et Cie, S.C.A., Luxemburg): Abwicklung bezahlter Abos. PayPal ist dabei eigener Verantwortlicher. Wir erhalten nur die Abo-ID, den Status und das Datum der nächsten Abbuchung, keine Bank- oder Kartendaten. Die PayPal-Knöpfe werden erst geladen, wenn du ein Abo abschließen willst, und PayPal setzt dann eigene, für die Zahlung nötige Cookies.</li>
       <li><strong>Apple</strong> und <strong>Microsoft</strong>: nur, wenn du dich damit anmeldest.</li>
       <li><strong>FormSubmit</strong> (formsubmit.co): Weiterleitung von Werbeanfragen per E-Mail.</li>
@@ -73,12 +75,13 @@ const Datenschutz = () => (
     <p>
       Einige Anbieter sitzen in den USA. Die Übermittlung erfolgt auf Grundlage des Angemessenheitsbeschlusses der EU-Kommission zum EU-US Data Privacy
       Framework (Art. 45 DSGVO), sofern der Anbieter zertifiziert ist, und ansonsten auf Grundlage von EU-Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO).
+      Für die Schweiz und das Vereinigte Königreich gelten Angemessenheitsbeschlüsse der EU-Kommission.
     </p>
 
     <H>6. Cookies, lokaler Speicher und externe Dienste</H>
     <p>
       Wir verwenden keine Tracking- oder Werbe-Cookies. Im lokalen Speicher deines Browsers liegen nur Daten, die technisch nötig sind: deine Anmeldung,
-      Einstellungen (z. B. gewähltes Modell, Seitenleiste) und deine Cookie-Entscheidung. Dafür ist keine Einwilligung nötig (§ 25 Abs. 2 Nr. 2 TDDDG).
+      Einstellungen (z. B. gewähltes Modell, Seitenleiste, zuletzt gefragter Wetter-Ort) und deine Cookie-Entscheidung. Dafür ist keine Einwilligung nötig (§ 25 Abs. 2 Nr. 2 TDDDG).
     </p>
     <p>
       Bilder werden nur auf unseren Servern erzeugt; dein Browser lädt dafür nichts bei Drittanbietern.
