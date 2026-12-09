@@ -12,6 +12,7 @@ import { parseFileInfo, fileBlob, saveBlob, fmtSize, extOf, isImageName } from "
 import { finishBBModel } from "@/lib/bbmodel";
 import { splitFiles, prepareFile } from "@/lib/chatFileParts";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
+import { highlight } from "@/lib/highlight";
 
 const EXT: Record<string, string> = {
   html: "html", xml: "xml", javascript: "js", js: "js", jsx: "jsx", typescript: "ts", ts: "ts",
@@ -171,8 +172,8 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
   const run = () => openInMythosBrowser({ html: code, title: (code.match(/<title>([^<]{1,60})<\/title>/i)?.[1] || "App").trim() });
 
   return (
-    <div className="not-prose group/code relative my-3 overflow-hidden rounded-xl border border-white/10 bg-background/50">
-      <div className="flex items-center gap-2 border-b border-white/5 px-3 py-1.5">
+    <div className="code-card not-prose group/code relative my-3 overflow-hidden rounded-xl border border-border bg-muted/40">
+      <div className="flex items-center gap-2 border-b border-border/70 px-3 py-1.5">
         <span className="text-[11px] uppercase tracking-wider text-muted-foreground">{lang || "code"}</span>
         <div className="ml-auto flex items-center gap-1">
           {isHtml && (
@@ -192,11 +193,11 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
         </button>
       )}
       {isSvg && (
-        <button type="button" onClick={() => setShowCode(!showCode)} className="w-full border-t border-white/5 px-3 py-1.5 text-left text-[11px] text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={() => setShowCode(!showCode)} className="w-full border-t border-border/70 px-3 py-1.5 text-left text-[11px] text-muted-foreground hover:text-foreground">
           {showCode ? "Code ausblenden" : "SVG-Code anzeigen"}
         </button>
       )}
-      {(!isSvg || showCode) && <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed"><code>{code}</code></pre>}
+      {(!isSvg || showCode) && <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed"><code>{highlight(code, lang)}</code></pre>}
     </div>
   );
 }
@@ -245,7 +246,7 @@ export default function MarkdownMessage({ content: raw }: { content: string }) {
             const lang = /^[\w+#-]+/.exec(info)?.[0] || "";
             const isBlock = lang || raw.includes("\n");
             if (!isBlock) {
-              return <code className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[13px]" {...props}>{children}</code>;
+              return <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]" {...props}>{children}</code>;
             }
             return <CodeCard lang={lang} code={raw.replace(/\n$/, "")} />;
           },

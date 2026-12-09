@@ -210,7 +210,7 @@ const Try = () => {
               placeholder={limitReached ? "Gast-Limit erreicht — bitte registrieren" : "Frag Mythos AI etwas…"}
               disabled={limitReached}
               rows={1}
-              className="min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 text-sm"
+              className="min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-sm"
             />
             <Button size="icon" aria-label="Senden" onClick={() => void send()} disabled={busy || limitReached || !input.trim()} className="bg-gradient-primary text-primary-foreground shrink-0">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}

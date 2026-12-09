@@ -2157,7 +2157,7 @@ const Chat = () => {
                     mode === "support" ? "Frage Mythos AI…" :
                     mode === "agent" ? "Was soll der Agent tun?" : "Frag mich alles…"
                   }
-                  className="min-h-[52px] max-h-[200px] overflow-y-auto resize-none border-0 bg-transparent focus-visible:ring-0 text-[16px] px-5 pt-4 pb-1 shadow-none placeholder:text-muted-foreground/70"
+                  className="min-h-[52px] max-h-[200px] overflow-y-auto resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-[16px] px-5 pt-4 pb-1 shadow-none placeholder:text-muted-foreground/70"
                 />
                 {/* Aktionszeile wie bei Lovable: + · … · Modus links, Mikro und Senden rechts */}
                 <div className="flex items-center gap-2 px-3 pb-3 pt-1">

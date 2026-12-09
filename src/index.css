@@ -170,9 +170,14 @@
   .prose-mythos ul { @apply list-disc pl-5 my-2; }
   .prose-mythos ol { @apply list-decimal pl-5 my-2; }
   .prose-mythos li { @apply my-1; }
-  .prose-mythos code { @apply font-mono bg-white/5 px-1.5 py-0.5 rounded text-foreground text-[0.85em]; }
+  /* Farbe direkt statt @apply bg-white/5: @apply würde sonst die Hellmodus-Überschreibung für .bg-white/5 mitkopieren
+     und jeder Codezeile in Codekarten einen grauen Balken geben. */
+  .prose-mythos code { @apply font-mono px-1.5 py-0.5 rounded text-foreground text-[0.85em]; background-color: hsl(var(--muted)); }
   .prose-mythos pre { @apply font-mono bg-black/40 backdrop-blur p-4 rounded-xl overflow-x-auto my-3 border border-white/10; }
   .prose-mythos pre code { @apply bg-transparent p-0 text-foreground; }
+  /* Codekarten bringen eigenen Rahmen mit – die allgemeinen pre/code-Stile nicht doppelt anwenden. */
+  .prose-mythos .code-card pre { @apply m-0 rounded-none border-0 bg-transparent backdrop-blur-none; }
+  .prose-mythos .code-card code { @apply bg-transparent p-0 text-[1em]; }
   .prose-mythos a { @apply text-foreground underline underline-offset-2 hover:text-foreground/70; }
   .prose-mythos blockquote { @apply border-l-2 border-white/30 pl-4 italic text-muted-foreground my-3; }
   .prose-mythos table { @apply w-full border-collapse my-3; }
@@ -476,3 +481,16 @@ html:has(.observe) { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html:has(.observe) { scroll-behavior: auto; } }
 /* Kleine Überschriften auf der Landingpage in Inter (die Serifenschrift bleibt den großen Titeln vorbehalten) */
 .observe h3 { font-family: 'Inter', system-ui, sans-serif; letter-spacing: -0.01em; }
+
+/* Syntaxfarben für Codeblöcke im Chat (src/lib/highlight.tsx) – aus dem Theme gemischt, damit sie zu jeder Farbe passen. */
+.tok-kw { color: hsl(var(--primary)); font-weight: 500; }
+.tok-str { color: color-mix(in srgb, hsl(152 55% 32%) 75%, hsl(var(--foreground))); }
+.tok-num { color: color-mix(in srgb, hsl(24 85% 45%) 80%, hsl(var(--foreground))); }
+.tok-com { color: hsl(var(--muted-foreground)); font-style: italic; }
+.tok-fn { color: color-mix(in srgb, hsl(215 70% 45%) 80%, hsl(var(--foreground))); }
+.tok-type { color: color-mix(in srgb, hsl(280 45% 45%) 80%, hsl(var(--foreground))); }
+.tok-prop { color: color-mix(in srgb, hsl(215 70% 45%) 75%, hsl(var(--foreground))); }
+.dark .tok-str { color: hsl(140 45% 65%); }
+.dark .tok-num { color: hsl(28 85% 65%); }
+.dark .tok-fn, .dark .tok-prop { color: hsl(210 80% 72%); }
+.dark .tok-type { color: hsl(280 60% 75%); }

@@ -114,7 +114,7 @@ const BrowserAgent = () => {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); run(); } }}
             rows={1}
             placeholder="z.B. Vergleiche die besten Minecraft-Anti-Cheat-Plugins 2026 und nenne Preise"
-            className="min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 text-sm"
+            className="min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-sm"
           />
           <Button onClick={run} disabled={busy || !task.trim() || loading} className="bg-gradient-primary text-primary-foreground shrink-0">
             {busy ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Play className="h-4 w-4 mr-1" />}

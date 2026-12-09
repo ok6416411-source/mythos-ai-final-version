@@ -257,7 +257,7 @@ const PhoneInbox = () => {
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendSupport(); } }}
                   placeholder="Antwort als Support... (wird an WhatsApp weitergeleitet, sobald Twilio verbunden ist)"
-                  className="flex-1 min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 text-sm"
+                  className="flex-1 min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-sm"
                   disabled={sending}
                 />
                 <Button onClick={sendSupport} disabled={!input.trim() || sending} size="icon" className="h-9 w-9 shrink-0">
