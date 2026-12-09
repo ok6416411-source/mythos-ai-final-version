@@ -1001,10 +1001,14 @@ const Chat = () => {
             return { full: content, thinking: "", aborted: false };
           } catch (e) {
             console.error("Fallback error:", e);
-            toast.error(`NVIDIA fallback failed: ${(e as Error)?.message || "unknown"}`);
+            toast.error("Gerade ist kein Modell erreichbar", { description: "Bitte versuch es in einer Minute noch einmal." });
           }
         } else if (!prefix) {
-          toast.error("Fehler beim Senden");
+          const info = await resp.json().catch(() => null) as { error?: string } | null;
+          const why = resp.status === 401 ? "Deine Anmeldung ist abgelaufen. Bitte melde dich neu an."
+            : resp.status >= 500 ? "Der Server hat gerade ein Problem. Bitte versuch es gleich noch einmal."
+            : info?.error || `Unerwartete Antwort (HTTP ${resp.status}).`;
+          toast.error("Nachricht konnte nicht gesendet werden", { description: why });
         }
         // Bei einer Fortsetzung die schon geschriebene Antwort nie wegwerfen.
         if (!prefix) setMessages(prev => prev.slice(0, -1));
