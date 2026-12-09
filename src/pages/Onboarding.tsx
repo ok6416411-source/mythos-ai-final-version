@@ -10,6 +10,7 @@ import { Loader2, Sparkles, ArrowRight, ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
 import { LogoMark } from "@/components/Logo";
 import { getEntry } from "@/lib/entry";
+import { setWeatherPlace } from "@/lib/weatherHint";
 
 const INTEREST_OPTIONS = [
   "Survival", "Creative", "PvP", "Redstone", "Building", "Mini-Games",
@@ -52,6 +53,7 @@ export default function Onboarding() {
   const mc = getEntry() === "mc";
   const [style, setStyle] = useState("");
   const [doing, setDoing] = useState("");
+  const [home, setHome] = useState("");
 
   useEffect(() => {
     if (profile?.onboarded) nav("/app", { replace: true });
@@ -88,6 +90,7 @@ export default function Onboarding() {
       if (interests.length) mems.push({ content: `Nutzt Mythos AI vor allem für: ${interests.join(", ")}.`, category: "preference" });
       if (styleObj) mems.push({ content: styleObj.mem, category: "preference" });
       if (doing.trim()) mems.push({ content: `Macht beruflich/in der Schule: ${doing.trim()}.`, category: "work" });
+      if (home.trim()) { mems.push({ content: `Wohnt in ${home.trim()}.`, category: "personal" }); setWeatherPlace(home); }
     } else {
       if (mcUsername.trim()) mems.push({ content: `Minecraft-Name: ${mcUsername.trim()}.`, category: "minecraft" });
       if (interests.length) mems.push({ content: `Spielt gern: ${interests.join(", ")}.`, category: "minecraft" });
@@ -188,6 +191,9 @@ export default function Onboarding() {
           </div>
           <div><Label>Was machst du so? (optional)</Label>
             <Input value={doing} onChange={(e) => setDoing(e.target.value)} placeholder="Schüler, Entwickler, Content Creator…" className="mt-1.5 bg-input/50" maxLength={80} />
+          </div>
+          <div><Label htmlFor="onb-home">Wo wohnst du? (optional, fürs Wetter)</Label>
+            <Input id="onb-home" value={home} onChange={(e) => setHome(e.target.value)} placeholder="Hamburg" className="mt-1.5 bg-input/50" maxLength={60} autoComplete="address-level2" />
           </div>
         </div>
       ),
