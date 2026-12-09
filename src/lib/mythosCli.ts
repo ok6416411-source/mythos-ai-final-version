@@ -264,7 +264,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "2.0.0";
+export const HANDY_VERSION = "3.0.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {
@@ -287,6 +287,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Neuestes Xcode wählen (iOS 26 SDK für Liquid Glass)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
       - name: XcodeGen installieren
         run: brew install xcodegen
       - name: Xcode-Projekt erzeugen

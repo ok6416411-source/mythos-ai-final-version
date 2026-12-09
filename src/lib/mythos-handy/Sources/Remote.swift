@@ -265,6 +265,7 @@ final class RemoteStore: ObservableObject {
 
 struct RemoteView: View {
     @EnvironmentObject private var remote: RemoteStore
+    @EnvironmentObject private var nav: Navigator
     @State private var prompt = ""
     @State private var pasteText = ""
     @State private var confirmDisconnect = false
@@ -289,6 +290,10 @@ struct RemoteView: View {
             .navigationTitle("Mythos Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
+                        .accessibilityLabel("Seitenleiste")
+                }
                 if remote.paired {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Menu {
@@ -365,8 +370,8 @@ struct RemoteView: View {
                             .font(.subheadline)
                         Spacer()
                     }
-                    .padding(12)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(14)
+                    .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -374,8 +379,11 @@ struct RemoteView: View {
                                 Button(item.label) {
                                     if item.fill { prompt = item.text; focused = true } else { remote.send(item.text) }
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .glass(Capsule(), interactive: true)
                             }
                         }
                     }
@@ -420,11 +428,48 @@ struct RemoteView: View {
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: remote.tasks) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Composer(text: $prompt, focused: $focused, busy: false, onSend: {
+                RemoteComposer(text: $prompt, focused: $focused) {
                     remote.send(prompt)
                     prompt = ""
-                }, onStop: {})
+                }
             }
         }
+    }
+}
+
+/// Eingabe für Aufgaben an den PC (gleiche Glas-Kapsel wie im Chat).
+struct RemoteComposer: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let onSend: () -> Void
+
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Aufgabe für Mythos Code", text: $text, axis: .vertical)
+                .lineLimit(1...6)
+                .focused(focused)
+                .padding(.vertical, 13)
+                .padding(.leading, 14)
+            Button {
+                Haptics.tap()
+                onSend()
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(canSend ? Theme.onAccent : .secondary)
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(canSend ? Theme.accent : Theme.selected))
+            }
+            .buttonStyle(PressStyle())
+            .disabled(!canSend)
+            .padding(.bottom, 4)
+            .padding(.trailing, 4)
+            .accessibilityLabel("Senden")
+        }
+        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }

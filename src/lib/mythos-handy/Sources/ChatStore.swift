@@ -459,7 +459,7 @@ final class ChatStore: ObservableObject {
     /// Daumen hoch/runter (wie auf der Website; bei „schlecht“ lernt Mythos eine Regel daraus).
     func feedback(_ message: ChatMessage, up: Bool) {
         Haptics.tap()
-        let question = messages.last { $0.role == .user }?.content ?? ""
+        let question = messages.last(where: { $0.role == .user })?.content ?? ""
         Task { _ = try? await backend.call("cli-auth", ["action": "feedback", "vote": up ? "up" : "down", "question": question, "answer": message.content]) }
     }
 

@@ -166,6 +166,7 @@ struct MainView: View {
         .onChange(of: remote.unread) { count in if nav.screen == .remote && count > 0 { remote.unread = 0 } }
         .onAppear { remote.resume() }
         .task {
+            chat.connectors = connectors
             await chat.loadConversations()
             await connectors.load()
         }

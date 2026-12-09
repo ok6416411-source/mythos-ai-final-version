@@ -33,6 +33,16 @@ jobs:
         run: |
           python -m pip install 'Pillow==11.3.0'
           python scripts/build-ios.py build/ios --site "$MYTHOS_SITE_URL"
+      - name: Neuestes Xcode wählen (iOS 26 SDK für Liquid Glass)
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
+          echo "Xcode: $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+          xcrun swift --version
       - name: XcodeGen installieren
         run: brew install xcodegen
       - name: Xcode-Projekt erzeugen
@@ -45,7 +55,8 @@ jobs:
           xcodebuild -project MythosHandy.xcodeproj -scheme MythosHandy \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath output CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" build
+            CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
       - name: IPA packen
         working-directory: build/ios
         run: |
