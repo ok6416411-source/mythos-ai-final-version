@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 import Home from "./pages/Home";
 import CookieConsent from "./components/CookieConsent";
 import RouteTitle from "./components/RouteTitle";
+import OfflineNotice from "./components/OfflineNotice";
 import PageErrorBoundary from "./components/PageErrorBoundary";
 import { ThemeProvider } from "next-themes";
 
@@ -98,6 +99,7 @@ const App = () => (
       <BrowserRouter>
         <AuthProvider>
           <RouteTitle />
+          <OfflineNotice />
           <SplashScreen />
           <CookieConsent />
           <MythosBackground />
