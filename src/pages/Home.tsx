@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Box, Loader2, MessageSquare, Image as ImageIcon, Music, Film, Code2, Phone, Download, LayoutDashboard, ArrowRight, CloudSun, Plug, Hammer } from "lucide-react";
+import { Box, Loader2, MessageSquare, Image as ImageIcon, Music, Film, Code2, Phone, Download, LayoutDashboard, ArrowRight, CloudSun, Plug, Hammer, Settings as SettingsIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Textarea } from "@/components/ui/textarea";
@@ -80,10 +80,13 @@ const LoggedInHome = () => {
               ))}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             <Link to="/dashboard" className="hidden sm:flex items-center gap-2 text-sm font-medium text-foreground/80 hover:text-foreground">
               <span className="h-7 w-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold flex items-center justify-center">{name.slice(0, 2).toUpperCase()}</span>
               <span className="max-w-[140px] truncate">{name}</span>
+            </Link>
+            <Link to="/settings" aria-label="Einstellungen" title="Einstellungen" className="h-9 w-9 rounded-full flex items-center justify-center text-foreground/75 hover:text-foreground hover:bg-foreground/5 transition-colors">
+              <SettingsIcon className="h-[18px] w-[18px]" />
             </Link>
             <Link to="/app" className="bg-primary rounded-full px-5 py-2 text-primary-foreground text-sm font-medium whitespace-nowrap">Zum Chat</Link>
           </div>
