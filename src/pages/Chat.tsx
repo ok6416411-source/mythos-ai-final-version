@@ -1,4 +1,5 @@
-import { Settings2, ArrowDown } from "lucide-react";
+import { Settings2, ArrowDown, Keyboard } from "lucide-react";
+import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
@@ -336,6 +337,7 @@ const Chat = () => {
   const [loadingChat, setLoadingChat] = useState(false);
   const followRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -1630,6 +1632,7 @@ const Chat = () => {
             <DropdownMenuItem onClick={() => setUsageOpen(true)}><BarChart3 className="h-4 w-4 mr-2" /> Nutzung</DropdownMenuItem>
             <DropdownMenuItem onClick={() => nav("/dashboard?tab=profile")}><UserIcon className="h-4 w-4 mr-2" /> Profil</DropdownMenuItem>
             <DropdownMenuItem onClick={() => nav("/settings")}><Settings2 className="h-4 w-4 mr-2" /> Einstellungen</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setShortcutsOpen(true)} className="hidden md:flex"><Keyboard className="h-4 w-4 mr-2" /> Tastenkürzel</DropdownMenuItem>
             <DropdownMenuSeparator />
             {sub.tier === "free" && (
               <DropdownMenuItem onClick={() => setPaywall({ open: true, reason: "Upgrade auf Pro für alle Features." })}>
@@ -1657,6 +1660,7 @@ const Chat = () => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); setSidebarCollapsed(false); setTimeout(() => searchRef.current?.focus(), 50); }
       else if (mod && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); newChat(); }
+      else if (mod && e.key === "/") { e.preventDefault(); setShortcutsOpen(o => !o); }
       else if (mod && e.key === ".") { e.preventDefault(); if (preview) { if (showPreview) setPreviewHidden(preview.key); else { setPreviewHidden(null); setPreviewOn(true); } } }
     };
     window.addEventListener("keydown", onKey);
@@ -1665,6 +1669,7 @@ const Chat = () => {
 
   return (
     <TooltipProvider delayDuration={200}>
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <div className="fixed inset-x-0 flex overflow-hidden bg-background" style={{ height: "var(--app-h, 100dvh)", top: "var(--app-top, 0px)" }}>
         {/* Desktop sidebar */}
         <aside
