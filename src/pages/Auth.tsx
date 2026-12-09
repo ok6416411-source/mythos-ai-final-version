@@ -8,15 +8,46 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LogoMark } from "@/components/Logo";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 
-// Simple password strength helper (based on length only)
+/** Passwortstärke: Länge plus Mischung aus Groß-/Kleinbuchstaben, Ziffern und Sonderzeichen. */
 const getPasswordStrength = (pwd: string) => {
-  if (pwd.length >= 12) return { label: "Stark", color: "text-green-500" };
-  if (pwd.length >= 8) return { label: "Mittel", color: "text-yellow-500" };
-  if (pwd.length > 0) return { label: "Schwach", color: "text-red-500" };
-  return { label: "", color: "" };
+  if (!pwd) return { label: "", color: "", score: 0 };
+  const mix = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(pwd)).length;
+  const score = (pwd.length >= 8 ? 1 : 0) + (pwd.length >= 12 ? 1 : 0) + (mix >= 3 ? 1 : 0) + (mix === 4 && pwd.length >= 10 ? 1 : 0);
+  if (score >= 3) return { label: "Stark", color: "text-primary", score: 4 };
+  if (score >= 2) return { label: "Mittel", color: "text-yellow-500", score: 3 };
+  if (pwd.length >= 6) return { label: "Schwach", color: "text-orange-500", score: 2 };
+  return { label: "Zu kurz (mind. 6 Zeichen)", color: "text-destructive", score: 1 };
 };
+
+/** Supabase-Fehler auf Deutsch. */
+const authError = (msg: string) => {
+  const m = msg.toLowerCase();
+  if (m.includes("invalid login credentials")) return "E-Mail oder Passwort stimmt nicht.";
+  if (m.includes("email not confirmed")) return "Bitte bestätige zuerst deine E-Mail-Adresse (Link im Postfach).";
+  if (m.includes("already registered") || m.includes("already exists")) return "Für diese E-Mail gibt es schon ein Konto. Melde dich einfach an.";
+  if (m.includes("password should be") || m.includes("weak password")) return "Das Passwort ist zu schwach. Nimm mindestens 6 Zeichen, besser mehr.";
+  if (m.includes("rate limit") || m.includes("too many")) return "Zu viele Versuche. Bitte warte kurz und probier es dann nochmal.";
+  if (m.includes("invalid email") || m.includes("unable to validate email")) return "Diese E-Mail-Adresse sieht nicht gültig aus.";
+  if (m.includes("network") || m.includes("fetch")) return "Keine Verbindung. Prüfe dein Internet und versuch es nochmal.";
+  return msg;
+};
+
+/** Passwortfeld mit Anzeigen/Verbergen. */
+function PasswordInput({ id, value, onChange, autoComplete, minLength }: { id: string; value: string; onChange: (v: string) => void; autoComplete: string; minLength?: number }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative mt-1.5">
+      <Input id={id} type={show ? "text" : "password"} required minLength={minLength} autoComplete={autoComplete} value={value}
+        onChange={(e) => onChange(e.target.value)} className="bg-input/50 pr-10" />
+      <button type="button" onClick={() => setShow(s => !s)} aria-label={show ? "Passwort verbergen" : "Passwort anzeigen"} aria-pressed={show}
+        className="absolute inset-y-0 right-0 grid w-10 place-items-center text-muted-foreground hover:text-foreground">
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}
 
 const Auth = () => {
   const nav = useNavigate();
@@ -30,6 +61,8 @@ const Auth = () => {
   // Nur interne Pfade zulassen (kein Open Redirect).
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/app";
   const invited = !!params.get("ref");
+  const [tab, setTab] = useState(invited || params.get("mode") === "signup" ? "signup" : "signin");
+  useEffect(() => { document.title = tab === "signup" ? "Registrieren – Mythos AI" : "Anmelden – Mythos AI"; }, [tab]);
 
   useEffect(() => {
     if (user) nav(next);
@@ -41,7 +74,7 @@ const Auth = () => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(authError(error.message));
     } else {
       toast.success("Willkommen zurück!");
       nav(next);
@@ -51,7 +84,7 @@ const Auth = () => {
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -61,9 +94,13 @@ const Auth = () => {
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(authError(error.message));
+    } else if (!data.session) {
+      // E-Mail-Bestätigung ist an: erst nach dem Klick auf den Link geht es weiter.
+      toast.success("Fast geschafft!", { description: `Wir haben dir eine E-Mail an ${email} geschickt. Klick auf den Link darin, um dein Konto zu bestätigen.`, duration: 12000 });
+      setTab("signin");
     } else {
-      toast.success("Account erstellt! Du wirst eingeloggt...");
+      toast.success("Konto erstellt – willkommen bei Mythos!");
       nav(next);
     }
   };
@@ -84,19 +121,21 @@ const Auth = () => {
             Du wurdest eingeladen! Registriere dich und bekomme <b>7 Tage Light gratis</b>.
           </div>
         )}
-        <Tabs defaultValue={invited ? "signup" : "signin"} className="w-full">
+        <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2 mb-6 bg-secondary/50">
-            <TabsTrigger value="signin">Login</TabsTrigger>
+            <TabsTrigger value="signin">Anmelden</TabsTrigger>
             <TabsTrigger value="signup">Registrieren</TabsTrigger>
           </TabsList>
           <TabsContent value="signin">
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
-                <Label htmlFor="signin-email">Email</Label>
+                <Label htmlFor="signin-email">E-Mail</Label>
                 <Input
                   id="signin-email"
                   type="email"
                   required
+                  autoComplete="email"
+                  inputMode="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="bg-input/50 mt-1.5"
@@ -104,14 +143,7 @@ const Auth = () => {
               </div>
               <div>
                 <Label htmlFor="signin-password">Passwort</Label>
-                <Input
-                  id="signin-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="bg-input/50 mt-1.5"
-                />
+                <PasswordInput id="signin-password" value={password} onChange={setPassword} autoComplete="current-password" />
                 <div className="mt-2 text-sm">
                   <Link to="/reset-password" className="hover:underline text-primary" aria-label="Passwort vergessen?">Passwort vergessen?</Link>
                 </div>
@@ -121,7 +153,7 @@ const Auth = () => {
                 disabled={loading}
                 className="w-full bg-gradient-primary text-primary-foreground hover:opacity-90 mt-2"
               >
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Login"}
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Anmelden"}
               </Button>
             </form>
           </TabsContent>
@@ -133,16 +165,19 @@ const Auth = () => {
                   id="signup-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  autoComplete="nickname"
                   className="bg-input/50 mt-1.5"
                   placeholder="Steve"
                 />
               </div>
               <div>
-                <Label htmlFor="signup-email">Email</Label>
+                <Label htmlFor="signup-email">E-Mail</Label>
                 <Input
                   id="signup-email"
                   type="email"
                   required
+                  autoComplete="email"
+                  inputMode="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="bg-input/50 mt-1.5"
@@ -150,17 +185,14 @@ const Auth = () => {
               </div>
               <div>
                 <Label htmlFor="signup-password">Passwort</Label>
-                <Input
-                  id="signup-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="bg-input/50 mt-1.5"
-                />
+                <PasswordInput id="signup-password" value={password} onChange={setPassword} autoComplete="new-password" minLength={6} />
                 {pwdStrength.label && (
-                  <p className={`mt-1 text-sm ${pwdStrength.color}`}>Stärke: {pwdStrength.label}</p>
+                  <div className="mt-2" aria-live="polite">
+                    <div className="flex gap-1" aria-hidden>
+                      {[1, 2, 3, 4].map(n => <span key={n} className={`h-1 flex-1 rounded-full ${n <= pwdStrength.score ? "bg-current " + pwdStrength.color : "bg-muted"}`} />)}
+                    </div>
+                    <p className={`mt-1 text-xs ${pwdStrength.color}`}>Stärke: {pwdStrength.label}</p>
+                  </div>
                 )}
               </div>
               <Button
@@ -168,7 +200,7 @@ const Auth = () => {
                 disabled={loading}
                 className="w-full bg-gradient-primary text-primary-foreground hover:opacity-90 mt-2"
               >
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Account erstellen"}
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Kostenlos registrieren"}
               </Button>
             </form>
           </TabsContent>
