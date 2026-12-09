@@ -161,17 +161,18 @@ struct MainView: View {
                 .environmentObject(remote)
                 .environment(\.locale, Locale(identifier: "de_DE"))
         }
-        .onChange(of: remote.pairRequestCount) { _ in nav.show(.remote) }
-        .onChange(of: nav.screen) { value in if value == .remote { remote.unread = 0 } }
-        .onChange(of: remote.unread) { count in if nav.screen == .remote && count > 0 { remote.unread = 0 } }
+        .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
+        .onChange(of: nav.screen) { _, value in if value == .remote { remote.unread = 0 } }
+        .onChange(of: remote.unread) { _, count in if nav.screen == .remote && count > 0 { remote.unread = 0 } }
         .onAppear { remote.resume() }
         .task {
             chat.connectors = connectors
             await chat.loadConversations()
             await connectors.load()
+            if Demo.on { await showDemo() }
         }
         // Die PC-Verbindung nur im Vordergrund offen halten; beim Zurückkommen holt sie Verpasstes nach.
-        .onChange(of: scenePhase) { phase in
+        .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 remote.resume()
                 Task {
@@ -182,6 +183,23 @@ struct MainView: View {
             } else if phase == .background {
                 remote.pause()
             }
+        }
+    }
+
+    /// Nur im Vorschau-Modus (Screenshots): gewünschten Bildschirm zeigen.
+    private func showDemo() async {
+        switch Demo.screen {
+        case "empty": chat.newChat()
+        case "drawer":
+            await chat.open("demo-0")
+            nav.drawerOpen = true
+        case "settings": nav.sheet = .settings
+        case "connectors": nav.sheet = .connectors
+        case "memories": nav.sheet = .memories
+        case "remote": nav.screen = .remote
+        default:
+            await chat.open("demo-0")
+            chat.suggestions = Demo.suggestions
         }
     }
 

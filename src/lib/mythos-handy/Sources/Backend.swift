@@ -25,6 +25,7 @@ final class Backend: ObservableObject {
     private let keychainKey = "session"
 
     private init() {
+        if Demo.on { session = Demo.session; return }
         if let data = Keychain.get(keychainKey), let saved = try? JSONDecoder().decode(AuthSession.self, from: data) {
             session = saved
         }
@@ -124,6 +125,7 @@ final class Backend: ObservableObject {
     // MARK: Datenbank
 
     func rest(_ path: String, method: String = "GET", json: Any? = nil, prefer: String? = nil) async throws -> Data {
+        if Demo.on { throw APIError(message: "Vorschau") }
         var req = URLRequest(url: Config.api("/rest/v1/" + path))
         req.httpMethod = method
         req.timeoutInterval = 20
@@ -149,6 +151,7 @@ final class Backend: ObservableObject {
     // MARK: Server-Funktionen (Streaming)
 
     func stream(function: String, body: [String: Any]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        if Demo.on { throw APIError(message: "Vorschau") }
         var req = URLRequest(url: Config.api("/functions/v1/" + function))
         req.httpMethod = "POST"
         req.timeoutInterval = 300
@@ -164,6 +167,10 @@ final class Backend: ObservableObject {
 
     /// Server-Funktion ohne Streaming aufrufen (Vorschläge, Titel, Erinnerungen …). Antwort als JSON.
     func call(_ function: String, _ body: [String: Any], timeout: TimeInterval = 30) async throws -> [String: Any] {
+        if Demo.on {
+            if function == "cli-auth" { return ["tokens": ["tier": "pro", "usage": ["hour": 12_400.0, "week": 310_000.0, "month": 1_240_000.0], "limits": ["hour": 200_000.0, "week": 2_000_000.0, "month": 6_000_000.0]]] }
+            throw APIError(message: "Vorschau")
+        }
         var req = URLRequest(url: Config.api("/functions/v1/" + function))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout

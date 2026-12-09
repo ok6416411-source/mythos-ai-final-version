@@ -78,6 +78,7 @@ final class ConnectorStore: ObservableObject {
     // MARK: Konto (Datenbank)
 
     func load() async {
+        if Demo.on { if items.isEmpty { items = Demo.connectors }; return }
         loading = items.isEmpty
         defer { loading = false }
         do {

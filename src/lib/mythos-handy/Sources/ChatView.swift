@@ -58,16 +58,16 @@ struct ChatView: View {
                 }
             }
             .animation(.snappy, value: atBottom)
-            .onChange(of: chat.messages.last?.content.count) { _ in
+            .onChange(of: chat.messages.last?.content.count) { _, _ in
                 if atBottom || chat.busy { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: chat.messages.count) { _ in
+            .onChange(of: chat.messages.count) { _, _ in
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: chat.currentId) { _ in
+            .onChange(of: chat.currentId) { _, _ in
                 DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: focused) { isFocused in
+            .onChange(of: focused) { _, isFocused in
                 guard isFocused else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }

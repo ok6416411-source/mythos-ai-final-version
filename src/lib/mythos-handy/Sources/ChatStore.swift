@@ -53,6 +53,7 @@ final class ChatStore: ObservableObject {
     // MARK: Laden
 
     func loadConversations() async {
+        if Demo.on { conversations = Demo.conversations; if pinned.isEmpty { pinned = ["demo-1"] }; return }
         loadingList = conversations.isEmpty
         defer { loadingList = false }
         do {
@@ -71,6 +72,7 @@ final class ChatStore: ObservableObject {
         currentId = id
         messages = []
         suggestions = []
+        if Demo.on { messages = Demo.messages; return }
         loadingChat = true
         defer { if epoch == openEpoch { loadingChat = false } }
         await reload(id: id, epoch: epoch)
@@ -78,7 +80,7 @@ final class ChatStore: ObservableObject {
 
     /// Verlauf neu holen, z. B. wenn der Server eine unterbrochene Antwort fertig gespeichert hat.
     func refreshCurrent() async {
-        guard let id = currentId, !busy else { return }
+        guard let id = currentId, !busy, !Demo.on else { return }
         await reload(id: id, epoch: openEpoch)
     }
 

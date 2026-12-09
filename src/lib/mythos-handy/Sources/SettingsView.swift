@@ -87,7 +87,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Frag „Wie wird das Wetter morgen?“. Ohne Ort in der Frage nimmt Mythos diesen Ort oder, wenn erlaubt, deinen ungefähren Standort (auf ~1 km gerundet).")
                 }
-                .onChange(of: place) { value in WeatherPrefs.place = value }
+                .onChange(of: place) { _, value in WeatherPrefs.place = value }
 
                 Section("Darstellung") {
                     Picker("Design", selection: $appearance) {
@@ -156,6 +156,7 @@ struct SettingsView: View {
 
     private func loadProfile() async {
         place = WeatherPrefs.place
+        if Demo.on { profileName = "Luan" }
         if let uid = backend.session?.userId,
            let data = try? await Backend.shared.rest("profiles?select=display_name&user_id=eq.\(uid)&limit=1"),
            let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
@@ -515,7 +516,7 @@ struct InstructionsView: View {
                 .disabled(text == Instructions.text && !saved)
             }
         }
-        .onChange(of: text) { _ in saved = false }
+        .onChange(of: text) { _, _ in saved = false }
         .onDisappear { Instructions.text = text }
     }
 }

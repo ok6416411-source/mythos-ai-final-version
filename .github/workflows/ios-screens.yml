@@ -1,0 +1,63 @@
+name: iPhone-App Screenshots
+
+# Baut die App für den Simulator und fotografiert die wichtigsten Bildschirme im Vorschau-Modus
+# (Beispieldaten, kein Konto, kein Netz) – hell und dunkel. Nur manuell.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: App vorbereiten
+        run: |
+          python -m pip install 'Pillow==11.3.0'
+          python scripts/build-ios.py build/ios --site "https://mythos-ai-final-versionolololo.lovable.app"
+      - name: Neuestes Xcode wählen
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Für den Simulator bauen
+        working-directory: build/ios
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project MythosHandy.xcodeproj -scheme MythosHandy -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -5
+      - name: Screenshots
+        working-directory: build/ios
+        run: |
+          set -euo pipefail
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']]; print(c[-1]['udid'])")
+          echo "Gerät: $DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          APP=$(ls -d output/Build/Products/Debug-iphonesimulator/Mythos.app)
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p shots
+          for mode in dark light; do
+            xcrun simctl ui "$DEV" appearance $mode
+            for screen in chat empty drawer settings connectors memories remote; do
+              xcrun simctl terminate "$DEV" com.mythoscraft.mythos || true
+              xcrun simctl launch "$DEV" com.mythoscraft.mythos -MythosDemo -MythosScreen $screen
+              sleep 6
+              xcrun simctl io "$DEV" screenshot "shots/$mode-$screen.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-screens
+          path: build/ios/shots

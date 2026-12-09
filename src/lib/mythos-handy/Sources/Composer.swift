@@ -57,7 +57,7 @@ struct Composer: View {
         .animation(.snappy(duration: 0.22), value: pending.count)
         .animation(.snappy(duration: 0.22), value: chat.webSearch)
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
-        .onChange(of: photoItems) { items in
+        .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
             for item in items { addPhoto(item) }
@@ -68,7 +68,7 @@ struct Composer: View {
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { urls.prefix(6).forEach(addFile) }
         }
-        .onChange(of: dictation.text) { spoken in
+        .onChange(of: dictation.text) { _, spoken in
             guard dictation.listening else { return }
             text = dictationBase.isEmpty ? spoken : dictationBase + " " + spoken
         }

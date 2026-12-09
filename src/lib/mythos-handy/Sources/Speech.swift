@@ -36,7 +36,7 @@ final class Dictation: ObservableObject {
         }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
             let request = SFSpeechAudioBufferRecognitionRequest()
@@ -234,7 +234,7 @@ struct VoiceModeView: View {
             speaker.stop()
             speaker.onFinish = nil
         }
-        .onChange(of: chat.busy) { busy in
+        .onChange(of: chat.busy) { _, busy in
             guard !busy, let last = chat.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
             lastAnswerId = last.id
             if last.failed || last.content.isEmpty { phase = last.content.isEmpty ? "Keine Antwort" : last.content; listen(); return }

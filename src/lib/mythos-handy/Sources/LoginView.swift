@@ -82,7 +82,7 @@ struct LoginView: View {
         .sheet(item: $web) { page in
             WebSheet(page: page)
         }
-        .onChange(of: web) { page in
+        .onChange(of: web) { _, page in
             // Nach Registrierung auf der Website: zurück und hier anmelden.
             if page == nil, email.isEmpty { field = .email }
         }

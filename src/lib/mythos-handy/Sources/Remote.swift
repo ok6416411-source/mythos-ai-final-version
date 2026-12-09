@@ -426,7 +426,7 @@ struct RemoteView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: remote.tasks) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: remote.tasks) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 RemoteComposer(text: $prompt, focused: $focused) {
                     remote.send(prompt)
