@@ -131,6 +131,15 @@ export function extractPlace(text: string): string | null {
   // „Berlin Wetter“
   const before = /^([\p{Lu}][\p{L}\-'.]*(?:\s+[\p{Lu}][\p{L}\-'.]*)?)\s+[Ww]etter\b/u.exec(t);
   if (before) { const p = cleanPlace(before[1]); if (p && !/^(Wie|Was|Das|Ist|Wird|Gibt)$/i.test(p)) return p; }
+  // Am Handy oft kleingeschrieben: „wetter in chemnitz morgen?“ – nur das letzte „in/für/bei X“ einer Wetterfrage,
+  // damit „in der nacht“ oder „in zukunft“ nicht als Ort gelten. Der Geocoder prüft den Namen danach ohnehin.
+  if (WEATHER_WORDS.test(t) || WEAK_WORDS.test(t) || WARM_COLD.test(t)) {
+    const low = /(?:^|\s)(?:in|für|fuer|bei)\s+([\p{Ll}][\p{L}\-']{2,}(?:\s+(?:am|an der|im)\s+[\p{L}][\p{L}\-']+)?)\s*(?:(?:heute|morgen|übermorgen|jetzt|gerade|am wochenende|diese woche|nächste woche|abends?|früh)\s*)*[?!.]*\s*$/iu.exec(t);
+    if (low && !NOT_PLACE.test(low[1]) && !/^(?:der|die|das|den|dem|ein|eine|meiner|unserer|deiner|nähe|zukunft|kürze|woche|zeit|hier|draußen|drinnen|grad|celsius|deutschland)$/i.test(low[1].split(/\s+/)[0])) {
+      const p = low[1].replace(/(^|\s|-)(\p{Ll})/gu, (_m, a: string, c: string) => a + c.toUpperCase()).replace(/ Am | An Der | Im /g, (x) => x.toLowerCase());
+      return cleanPlace(p);
+    }
+  }
   return null;
 }
 

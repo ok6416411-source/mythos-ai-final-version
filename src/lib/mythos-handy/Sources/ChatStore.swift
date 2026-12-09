@@ -1,5 +1,5 @@
-// Chat-Logik: Chats laden, Nachricht senden, Antwort live mitlesen (SSE) und speichern.
-// Gleicher Ablauf wie src/pages/Chat.tsx, nur ohne alles, was man auf dem Handy nicht braucht.
+// Chat-Logik: Chats laden, Nachricht senden (mit Anhängen), Antwort live mitlesen (SSE), Werkzeuge der
+// Connectoren ausführen und alles speichern. Gleicher Ablauf und gleiche Datenformate wie src/pages/Chat.tsx.
 import Foundation
 import UIKit
 
@@ -8,14 +8,15 @@ struct ModelOption: Identifiable, Hashable {
     let name: String
     let note: String
     let pro: Bool
+    let symbol: String
 }
 
 let modelOptions: [ModelOption] = [
-    ModelOption(id: "v1:normal", name: "Spark", note: "Schnell und ausgewogen", pro: false),
-    ModelOption(id: "pebble:normal", name: "Pebble", note: "Sehr schnell, kurze Antworten", pro: false),
-    ModelOption(id: "code11:normal", name: "Bolt", note: "Für Code", pro: false),
-    ModelOption(id: "v2:normal", name: "Amber", note: "Gründlicher (Pro)", pro: true),
-    ModelOption(id: "code15:normal", name: "Atlas", note: "Starker Code (Pro)", pro: true),
+    ModelOption(id: "v1:normal", name: "Spark", note: "Schnell und ausgewogen", pro: false, symbol: "sparkle"),
+    ModelOption(id: "pebble:normal", name: "Pebble", note: "Sehr schnell, kurze Antworten", pro: false, symbol: "hare"),
+    ModelOption(id: "code11:normal", name: "Bolt", note: "Für Code", pro: false, symbol: "bolt"),
+    ModelOption(id: "v2:normal", name: "Amber", note: "Gründlicher", pro: true, symbol: "brain"),
+    ModelOption(id: "code15:normal", name: "Atlas", note: "Starker Code", pro: true, symbol: "cpu"),
 ]
 
 @MainActor
@@ -27,10 +28,16 @@ final class ChatStore: ObservableObject {
     @Published var loadingChat = false
     @Published var busy = false
     @Published var error: String?
+    @Published var suggestions: [String] = []
+    @Published var webSearch = false
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
         didSet { UserDefaults.standard.set(model, forKey: "mythos.model") }
     }
+    @Published private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: "mythos.pinned") ?? [] {
+        didSet { UserDefaults.standard.set(pinned, forKey: "mythos.pinned") }
+    }
 
+    weak var connectors: ConnectorStore?
     private let backend = Backend.shared
     private var sendTask: Task<Void, Never>?
     private var openEpoch = 0
@@ -40,6 +47,8 @@ final class ChatStore: ObservableObject {
         guard let id = currentId else { return "Neuer Chat" }
         return conversations.first { $0.id == id }?.displayTitle ?? "Chat"
     }
+    var pinnedChats: [Conversation] { pinned.compactMap { id in conversations.first { $0.id == id } } }
+    var recentChats: [Conversation] { conversations.filter { !pinned.contains($0.id) } }
 
     // MARK: Laden
 
@@ -47,8 +56,9 @@ final class ChatStore: ObservableObject {
         loadingList = conversations.isEmpty
         defer { loadingList = false }
         do {
-            let data = try await backend.rest("conversations?select=id,title,updated_at&order=updated_at.desc&limit=200")
+            let data = try await backend.rest("conversations?select=id,title,updated_at&order=updated_at.desc&limit=300")
             conversations = try JSONDecoder().decode([Conversation].self, from: data)
+            pinned = pinned.filter { id in conversations.contains { $0.id == id } }
         } catch {
             if conversations.isEmpty { self.error = error.localizedDescription }
         }
@@ -60,6 +70,7 @@ final class ChatStore: ObservableObject {
         let epoch = openEpoch
         currentId = id
         messages = []
+        suggestions = []
         loadingChat = true
         defer { if epoch == openEpoch { loadingChat = false } }
         await reload(id: id, epoch: epoch)
@@ -78,9 +89,12 @@ final class ChatStore: ObservableObject {
             guard epoch == openEpoch, currentId == id, !busy else { return }
             messages = rows.compactMap { row in
                 guard let role = ChatMessage.Role(rawValue: row.role) else { return nil }
-                return ChatMessage(id: row.id, role: role, content: cleanAnswer(row.content ?? ""),
-                                   weather: row.metadata?.weather, steps: row.metadata?.steps ?? [],
-                                   imageURL: row.metadata?.imageURL)
+                var m = ChatMessage(id: row.id, role: role, content: role == .tool ? (row.content ?? "") : cleanAnswer(row.content ?? ""),
+                                    weather: row.metadata?.weather, steps: row.metadata?.steps ?? [],
+                                    imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
+                                    toolName: row.metadata?.tool)
+                m.serverId = row.id
+                return m
             }
         } catch {
             if epoch == openEpoch { self.error = error.localizedDescription }
@@ -92,11 +106,14 @@ final class ChatStore: ObservableObject {
         openEpoch += 1
         currentId = nil
         messages = []
+        suggestions = []
+        webSearch = false
     }
 
     func delete(_ conversation: Conversation) async {
         let before = conversations
         conversations.removeAll { $0.id == conversation.id }
+        pinned.removeAll { $0 == conversation.id }
         if currentId == conversation.id { newChat() }
         do { _ = try await backend.rest("conversations?id=eq.\(conversation.id)", method: "DELETE") }
         catch {
@@ -105,40 +122,106 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    func rename(_ id: String, to raw: String) async {
+        let title = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !title.isEmpty, let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[i].title = title
+        _ = try? await backend.rest("conversations?id=eq.\(id)", method: "PATCH", json: ["title": title])
+    }
+
+    func togglePin(_ id: String) {
+        Haptics.tap()
+        if pinned.contains(id) { pinned.removeAll { $0 == id } } else { pinned.insert(id, at: 0) }
+    }
+
+    /// Ganzen Chat als Text (zum Teilen).
+    func transcript() -> String {
+        messages.filter { $0.role != .tool && !$0.failed }.map { m in
+            (m.role == .user ? "Du: " : "Mythos: ") + m.content
+        }.joined(separator: "\n\n")
+    }
+
     // MARK: Senden
 
     func stop() { sendTask?.cancel() }
 
-    func send(_ raw: String) {
+    /// Neue Nachricht. `voice`: kurze, vorlesbare Antwort (Sprachmodus).
+    func send(_ raw: String, attachments: [ChatAttachment] = [], voice: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy, let userId = backend.session?.userId else { return }
+        guard !text.isEmpty || !attachments.isEmpty, !busy, let userId = backend.session?.userId else { return }
+        let shown = text.isEmpty ? "Was siehst du hier?" : text
         busy = true
         error = nil
-        let history = messages.filter { !$0.content.isEmpty && !$0.failed }.suffix(29)
-            .map { ["role": $0.role.rawValue, "content": $0.content] } + [["role": "user", "content": text]]
-        messages.append(ChatMessage(role: .user, content: text))
-        var reply = ChatMessage(role: .assistant, content: "")
-        reply.streaming = true
-        reply.status = "Denkt nach …"
-        messages.append(reply)
-        let replyId = reply.id
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-
-        sendTask = Task { [weak self] in
-            guard let self else { return }
-            // Kurz im Hintergrund weiterlaufen dürfen, falls man die App während der Antwort verlässt.
-            let bg = UIApplication.shared.beginBackgroundTask(withName: "mythos.answer")
-            defer {
-                if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
-                self.busy = false
-                self.sendTask = nil
-            }
-            await self.run(text: text, history: Array(history), userId: userId, replyId: replyId)
+        suggestions = []
+        let history = historyForModel()
+        messages.append(ChatMessage(role: .user, content: shown, attachments: attachments))
+        Haptics.tap()
+        let search = webSearch
+        start { [weak self] in
+            await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true)
         }
     }
 
-    private func run(text: String, history: [[String: String]], userId: String, replyId: String) async {
+    /// Letzte Antwort neu erzeugen.
+    func regenerate() {
+        guard !busy, let userId = backend.session?.userId,
+              let lastUser = messages.lastIndex(where: { $0.role == .user }) else { return }
+        let question = messages[lastUser]
+        let removed = messages[(lastUser + 1)...].filter { $0.role != .user }
+        messages.removeSubrange((lastUser + 1)...)
+        busy = true
+        suggestions = []
+        let history = historyForModel(upTo: lastUser)
+        Haptics.tap()
+        start { [weak self] in
+            guard let self else { return }
+            // Alte Antwort(en) auch auf dem Server löschen, damit der Verlauf sauber bleibt.
+            for id in removed.compactMap(\.serverId) {
+                _ = try? await self.backend.rest("messages?id=eq.\(id)", method: "DELETE")
+            }
+            await self.run(text: question.content, attachments: question.attachments, history: history, userId: userId,
+                           voice: false, search: false, saveQuestion: false)
+        }
+    }
+
+    private func start(_ work: @escaping () async -> Void) {
+        sendTask = Task { [weak self] in
+            // Kurz im Hintergrund weiterlaufen dürfen, falls man die App während der Antwort verlässt.
+            let bg = UIApplication.shared.beginBackgroundTask(withName: "mythos.answer")
+            await work()
+            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
+            self?.busy = false
+            self?.sendTask = nil
+        }
+    }
+
+    /// Verlauf im Format der KI: Werkzeug-Ergebnisse als Nutzer-Nachricht, Anhänge als Bild-/Video-Teile.
+    private func historyForModel(upTo end: Int? = nil) -> [[String: Any]] {
+        let list = end.map { Array(messages[..<$0]) } ?? messages
+        return list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty) }.suffix(30).map { m -> [String: Any] in
+            switch m.role {
+            case .tool: return ["role": "user", "content": "Ergebnis von Werkzeug \(m.toolName ?? "?"):\n\(m.content.prefix(6000))"]
+            case .user: return ["role": "user", "content": Self.content(m.content, m.attachments)]
+            case .assistant: return ["role": "assistant", "content": m.content]
+            }
+        }
+    }
+
+    static func content(_ text: String, _ attachments: [ChatAttachment]) -> Any {
+        guard !attachments.isEmpty else { return text }
+        var parts: [[String: Any]] = [["type": "text", "text": text]]
+        for a in attachments {
+            if a.isVideo { parts.append(["type": "video_url", "video_url": ["url": a.url, "name": a.name, "mime": a.mime]]) }
+            else if a.isImage { parts.append(["type": "image_url", "image_url": ["url": a.url]]) }
+            else { parts.append(["type": "text", "text": "\n[Anhang: \(a.name) (\(a.mime)) — \(a.url)]"]) }
+        }
+        return parts
+    }
+
+    private func run(text: String, attachments: [ChatAttachment], history: [[String: Any]], userId: String,
+                     voice: Bool, search: Bool, saveQuestion: Bool) async {
         // 1. Chat anlegen (falls neu) und die Frage speichern.
+        let isNew = currentId == nil
         let convId: String
         do {
             if let id = currentId {
@@ -153,17 +236,76 @@ final class ChatStore: ObservableObject {
                 conversations.insert(created, at: 0)
             }
         } catch {
-            fail(replyId, error.localizedDescription)
+            let reply = ChatMessage(role: .assistant, content: "")
+            messages.append(reply)
+            fail(reply.id, error.localizedDescription)
             return
         }
-        let savedQuestion = Task { try? await self.backend.rest("messages", method: "POST", json: ["conversation_id": convId, "role": "user", "content": text]) }
+        if saveQuestion {
+            var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": text]
+            if !attachments.isEmpty {
+                row["metadata"] = ["attachments": attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] }]
+            }
+            let saved = await insert(row)
+            if let i = messages.lastIndex(where: { $0.role == .user }) { messages[i].serverId = saved }
+        }
 
-        // 2. Antwort streamen.
+        // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 5 Runden).
+        var forModel = history
+        var question = Self.content(grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
+        var finalAnswer = ""
+        for round in 0..<5 {
+            guard !Task.isCancelled else { break }
+            let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text)
+            guard let outcome else { break }
+            finalAnswer = outcome.text
+            guard let call = outcome.toolCall, round < 4, connectors != nil else { break }
+
+            let toolId = UUID().uuidString
+            var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
+            toolMsg.streaming = true
+            toolMsg.status = "Nutzt \(call.name.replacingOccurrences(of: "__", with: " · ")) …"
+            messages.append(toolMsg)
+            let result = await connectors?.callTool(key: call.name, arguments: call.arguments) ?? "Fehler: keine Connectoren"
+            update(toolId) { $0.content = result; $0.streaming = false; $0.status = nil }
+            let argsJSON = (try? JSONSerialization.data(withJSONObject: call.arguments)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let toolRow = await insert([
+                "conversation_id": convId, "role": "tool", "content": result,
+                "metadata": ["tool": call.name, "args": argsJSON],
+            ])
+            update(toolId) { $0.serverId = toolRow }
+            forModel.append(["role": "user", "content": question])
+            forModel.append(["role": "assistant", "content": outcome.raw])
+            question = "Ergebnis von Werkzeug \(call.name):\n\(result.prefix(8000))"
+        }
+        await touch(convId)
+
+        // 3. Danach: Titel, Erinnerungen, Vorschläge – alles leise im Hintergrund.
+        if isNew, !finalAnswer.isEmpty { Task { await self.autoTitle(convId, text, finalAnswer) } }
+        if !text.hasPrefix("/") { Task { _ = try? await self.backend.call("extract-memory", ["text": text]) } }
+        if !finalAnswer.isEmpty, !voice { Task { await self.loadSuggestions(text, finalAnswer) } }
+    }
+
+    private struct ToolCall { let name: String; let arguments: [String: Any] }
+    private struct Outcome { let text: String; let raw: String; let toolCall: ToolCall? }
+
+    /// Eine Antwort streamen und speichern. nil = abgebrochen oder fehlgeschlagen.
+    private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String) async -> Outcome? {
+        var reply = ChatMessage(role: .assistant, content: "")
+        reply.streaming = true
+        reply.status = "Denkt nach …"
+        messages.append(reply)
+        let replyId = reply.id
+
+        var msgs = history
+        if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
+        msgs.append(["role": "user", "content": question])
         var body: [String: Any] = [
             "conversationId": convId, "taskId": UUID().uuidString, "userId": userId,
-            "mythos": model, "messages": history, "mode": "general",
+            "mythos": model, "messages": msgs, "mode": "general",
         ]
-        if let hint = await WeatherPrefs.hint(for: text) { body["weather"] = hint }
+        if voice { body["voice"] = true }
+        if let hint = await WeatherPrefs.hint(for: lastText) { body["weather"] = hint }
 
         var full = ""
         var steps: [String] = []
@@ -174,10 +316,8 @@ final class ChatStore: ObservableObject {
         do {
             let (bytes, response) = try await openStream(body: body)
             if response.statusCode != 200 {
-                _ = await savedQuestion.value
-                let reason = await errorText(bytes: bytes, response: response)
-                fail(replyId, reason)
-                return
+                fail(replyId, await errorText(bytes: bytes, response: response))
+                return nil
             }
             for try await line in bytes.lines {
                 guard line.hasPrefix("data:") else { continue }
@@ -190,6 +330,10 @@ final class ChatStore: ObservableObject {
                     let step = tool.replacingOccurrences(of: "^\\p{Extended_Pictographic}\\s*", with: "", options: .regularExpression)
                     steps.append(step)
                     update(replyId) { $0.steps = steps; $0.status = step }
+                } else if let q = event["search"] as? String {
+                    let step = "Sucht im Web: \(q)"
+                    steps.append(step)
+                    update(replyId) { $0.steps = steps; $0.status = "Sucht im Web …" }
                 } else if let w = event["weather"] {
                     weatherRaw = w
                     if let wd = try? JSONSerialization.data(withJSONObject: w),
@@ -209,11 +353,12 @@ final class ChatStore: ObservableObject {
                           let delta = choices.first?["delta"] as? [String: Any],
                           let piece = delta["content"] as? String, !piece.isEmpty {
                     full += piece
+                    if full.contains("</tool_call>") { break } // Werkzeug-Aufruf komplett: nicht weiterlesen
                     // Höchstens ~20 Mal pro Sekunde neu zeichnen: flüssig und sparsam.
                     if Date().timeIntervalSince(lastPaint) > 0.05 {
                         lastPaint = Date()
                         let shown = cleanAnswer(full)
-                        update(replyId) { $0.content = shown; $0.status = nil }
+                        update(replyId) { $0.content = shown; if !shown.isEmpty { $0.status = nil } }
                     }
                 }
             }
@@ -233,25 +378,92 @@ final class ChatStore: ObservableObject {
                     await self?.refreshCurrent()
                 }
             }
-            await touch(convId)
-            return
+            return nil
         }
 
-        // 3. Fertige Antwort speichern.
-        let answer = cleanAnswer(full)
-        update(replyId) { $0.content = answer; $0.streaming = false; $0.status = nil }
-        _ = await savedQuestion.value
+        let call = Self.parseToolCall(full)
+        let answer = cleanAnswer(full).trimmingCharacters(in: .whitespacesAndNewlines)
+        if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
+            messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
+        } else {
+            update(replyId) { $0.content = answer; $0.streaming = false; $0.status = nil }
+        }
         if !answer.isEmpty || weatherRaw != nil || imageURL != nil {
-            var meta: [String: Any] = [:]
+            var meta: [String: Any] = ["client": "ios"]
             if let weatherRaw { meta["weather"] = weatherRaw }
             if !steps.isEmpty { meta["steps"] = steps }
-            if let imageURL { meta["image"] = ["url": imageURL, "prompt": text] }
-            meta["client"] = "ios"
-            _ = try? await backend.rest("messages", method: "POST",
-                                        json: ["conversation_id": convId, "role": "assistant", "content": answer, "metadata": meta])
+            if let imageURL { meta["image"] = ["url": imageURL, "prompt": lastText] }
+            let saved = await insert(["conversation_id": convId, "role": "assistant", "content": answer, "metadata": meta])
+            update(replyId) { $0.serverId = saved }
         }
-        await touch(convId)
+        return Outcome(text: answer, raw: full, toolCall: call)
     }
+
+    /// Zusätzliche Hinweise fürs Modell: eigene Anweisungen und Werkzeuge der Connectoren (wie die Website).
+    private func hints() -> String? {
+        var parts: [String] = []
+        let own = Instructions.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !own.isEmpty { parts.append("## Anweisungen des Nutzers\n\(own)") }
+        let tools = connectors?.activeTools ?? []
+        if !tools.isEmpty {
+            let list = tools.map { t -> String in
+                let schema = t.tool.schema.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                return "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(schema.prefix(600))"
+            }.joined(separator: "\n")
+            parts.append("""
+            ## Werkzeuge (Connectoren)
+            Du kannst diese Werkzeuge selbst benutzen, wenn sie helfen. Für einen Aufruf schreibst du genau einen Block:
+            <tool_call>{"name": "werkzeug_name", "arguments": { ... }}</tool_call>
+            und hörst danach sofort auf zu schreiben. Du bekommst dann das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort. Erfinde keine Ergebnisse.
+
+            \(list)
+
+            Es gibt NUR diese Werkzeuge. Erfinde keine anderen – fehlt etwas, sag es dem Nutzer.
+            """)
+        } else {
+            parts.append("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool_call>-Blöcke, sondern antworte direkt.")
+        }
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich).")
+        return parts.joined(separator: "\n\n")
+    }
+
+    private static func parseToolCall(_ text: String) -> ToolCall? {
+        guard let start = text.range(of: "<tool_call>"), let end = text.range(of: "</tool_call>", range: start.upperBound..<text.endIndex) else { return nil }
+        var json = String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        json = json.replacingOccurrences(of: "^```(?:json)?\\s*|\\s*```$", with: "", options: .regularExpression)
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+              let name = obj["name"] as? String else { return nil }
+        var args = (obj["arguments"] as? [String: Any]) ?? [:]
+        if args.isEmpty, let s = obj["arguments"] as? String, let parsed = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { args = parsed }
+        return ToolCall(name: name, arguments: args)
+    }
+
+    // MARK: Danach
+
+    private func autoTitle(_ convId: String, _ question: String, _ answer: String) async {
+        guard let json = try? await backend.call("suggest", ["kind": "title", "user": String(question.prefix(1200)), "ai": String(answer.prefix(1200))]),
+              var title = json["title"] as? String else { return }
+        title = title.trimmingCharacters(in: CharacterSet(charactersIn: " \"„“'.\n")).prefix(60).description
+        guard !title.isEmpty else { return }
+        await rename(convId, to: title)
+    }
+
+    private func loadSuggestions(_ question: String, _ answer: String) async {
+        let convId = currentId
+        guard let json = try? await backend.call("suggest", ["messages": [
+            ["role": "user", "content": String(question.prefix(2000))], ["role": "assistant", "content": String(answer.prefix(4000))],
+        ]]), let items = json["items"] as? [String], currentId == convId, !busy else { return }
+        suggestions = Array(items.prefix(3))
+    }
+
+    /// Daumen hoch/runter (wie auf der Website; bei „schlecht“ lernt Mythos eine Regel daraus).
+    func feedback(_ message: ChatMessage, up: Bool) {
+        Haptics.tap()
+        let question = messages.last { $0.role == .user }?.content ?? ""
+        Task { _ = try? await backend.call("cli-auth", ["action": "feedback", "vote": up ? "up" : "down", "question": question, "answer": message.content]) }
+    }
+
+    // MARK: Hilfen
 
     private func openStream(body: [String: Any]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         var lastError: Error = APIError(message: "Verbindung fehlgeschlagen.")
@@ -281,10 +493,18 @@ final class ChatStore: ObservableObject {
             return server ?? "Dein MythosAI-Token-Limit ist erreicht. Neue Aufgaben gehen wieder, sobald das Zeitfenster frei wird."
         case 429: return "Zu viele Anfragen. Warte kurz und versuch es noch einmal."
         case 402: return "Gerade ist kein Modell erreichbar. Bitte versuch es in einer Minute noch einmal."
+        case 403: return server ?? "Dieses Modell gehört zum Pro-Tarif."
         case 401: return "Deine Anmeldung ist abgelaufen. Bitte melde dich neu an."
         case 500...: return "Der Server hat gerade ein Problem. Bitte versuch es gleich noch einmal."
         default: return server ?? "Unerwartete Antwort (HTTP \(response.statusCode))."
         }
+    }
+
+    /// Nachricht speichern und ihre Server-ID zurückgeben.
+    private func insert(_ row: [String: Any]) async -> String? {
+        guard let data = try? await backend.rest("messages?select=id", method: "POST", json: row, prefer: "return=representation"),
+              let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
+        return rows.first?["id"] as? String
     }
 
     private func touch(_ convId: String) async {
@@ -303,8 +523,42 @@ final class ChatStore: ObservableObject {
     }
 
     private func fail(_ id: String, _ text: String) {
+        Haptics.warning()
         update(id) { $0.content = text; $0.failed = true; $0.streaming = false; $0.status = nil }
     }
+}
+
+/// Eigene Anweisungen an Mythos (wie „Anpassen“ bei ChatGPT). Bleiben auf diesem Gerät.
+enum Instructions {
+    static let key = "mythos.instructions"
+    static var text: String {
+        get { UserDefaults.standard.string(forKey: key) ?? "" }
+        set { UserDefaults.standard.set(String(newValue.prefix(3000)), forKey: key) }
+    }
+}
+
+/// /grafik oder „zeichne …“: als SVG-Auftrag an die KI (wie src/lib/grafik.ts), das Bild erscheint direkt im Chat.
+func grafikPrompt(_ text: String) -> String? {
+    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    var motif: String?
+    if let r = t.range(of: "^/(grafik|bild|image|zeichne)\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
+        motif = String(t[r.upperBound...])
+    } else if t.count < 400, !t.hasPrefix("/"),
+              t.range(of: "^\\s*(bitte\\s+)?(zeichne|male|mal mir|skizzier\\w*|illustrier\\w*)\\b", options: [.regularExpression, .caseInsensitive]) != nil,
+              t.range(of: "\\b(app|website|webseite|spiel|game|html|code|programm|skript|3d|animation|plugin|mod)\\b", options: [.regularExpression, .caseInsensitive]) == nil {
+        motif = t
+    }
+    guard let motif, !motif.isEmpty else { return nil }
+    return """
+    /grafik – zeichne als SVG-Code: «\(motif)»
+
+    So (verbindlich):
+    - Wiederhole diesen Auftrag NICHT. Schreib höchstens einen kurzen Satz und dann sofort GENAU EINEN ```svg Codeblock – sonst nichts, keine Rückfragen.
+    - Vollständiges <svg xmlns="http://www.w3.org/2000/svg" viewBox="…"> – Szene/Bild 0 0 1600 900, Logo/Icon/Avatar 0 0 512 512, Poster 0 0 1080 1350.
+    - Richtig detailliert und schön: Hintergrund mit Verlauf, mehrere Ebenen, Formen mit <path>, Verläufe für Licht, weiche Schatten, Highlights, stimmige Farbpalette.
+    - Alles, was im Wunsch vorkommt, muss klar erkennbar sein. Text nur, wenn er gewünscht ist.
+    - Keine externen Bilder, Schriften oder Skripte. Kein Bildgenerator – du zeichnest selbst.
+    """
 }
 
 /// Interne Werkzeug-Blöcke nie anzeigen.

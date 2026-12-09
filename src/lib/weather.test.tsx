@@ -27,6 +27,10 @@ describe("Ort und Tag", () => {
     expect(extractPlace("Wetter München")).toBe("München");
     expect(extractPlace("Hamburg Wetter")).toBe("Hamburg");
     expect(extractPlace("/wetter paris")).toBe("Paris");
+    expect(extractPlace("wie wird das wetter in chemnitz morgen?")).toBe("Chemnitz");
+    expect(extractPlace("regnet es heute in frankfurt am main")).toBe("Frankfurt am Main");
+    expect(extractPlace("wie wird das wetter in der nacht")).toBe(null);
+    expect(extractPlace("wird es in zukunft wärmer")).toBe(null);
     expect(extractPlace("Wird es am Wochenende in St. Gallen schneien?")).toBe("St. Gallen");
     expect(extractPlace("Wetter für Neustadt, Sachsen")).toBe("Neustadt, Sachsen");
     expect(extractPlace("wie ist das wetter?")).toBeNull();

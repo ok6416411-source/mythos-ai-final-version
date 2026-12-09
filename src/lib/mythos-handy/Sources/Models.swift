@@ -14,19 +14,33 @@ struct Conversation: Codable, Identifiable, Equatable {
     var updatedDate: Date? { updated_at.flatMap(ISODate.parse) }
 }
 
+/// Ein Anhang einer Nachricht (gleiches Format wie die Website: metadata.attachments).
+struct ChatAttachment: Codable, Equatable, Hashable, Identifiable {
+    var url: String
+    var name: String
+    var mime: String
+    var id: String { url }
+    var isImage: Bool { mime.hasPrefix("image/") }
+    var isVideo: Bool { mime.hasPrefix("video/") }
+}
+
 struct MessageMeta: Decodable {
     var weather: WeatherData?
     var steps: [String]?
     var imageURL: String?
+    var attachments: [ChatAttachment]?
+    var tool: String?
 
     private struct Image: Decodable { let url: String? }
-    private enum Keys: String, CodingKey { case weather, steps, image }
+    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         weather = try? c.decode(WeatherData.self, forKey: .weather)
         steps = try? c.decode([String].self, forKey: .steps)
         imageURL = (try? c.decode(Image.self, forKey: .image))?.url
+        attachments = try? c.decode([ChatAttachment].self, forKey: .attachments)
+        tool = try? c.decode(String.self, forKey: .tool)
     }
 }
 
@@ -38,7 +52,7 @@ struct MessageRow: Decodable {
 }
 
 struct ChatMessage: Identifiable, Equatable {
-    enum Role: String { case user, assistant }
+    enum Role: String { case user, assistant, tool }
 
     let id: String
     let role: Role
@@ -46,19 +60,26 @@ struct ChatMessage: Identifiable, Equatable {
     var weather: WeatherData?
     var steps: [String] = []
     var imageURL: String?
+    var attachments: [ChatAttachment] = []
+    /// Bei Werkzeug-Ergebnissen (Connectoren): Name des Werkzeugs.
+    var toolName: String?
+    /// ID der gespeicherten Zeile (zum Löschen beim Neu-Erzeugen).
+    var serverId: String?
     /// Kurzer Arbeitsstatus während der Antwort, z. B. „Sucht im Web …“
     var status: String?
     var streaming = false
     var failed = false
 
     init(id: String = UUID().uuidString, role: Role, content: String, weather: WeatherData? = nil,
-         steps: [String] = [], imageURL: String? = nil) {
+         steps: [String] = [], imageURL: String? = nil, attachments: [ChatAttachment] = [], toolName: String? = nil) {
         self.id = id
         self.role = role
         self.content = content
         self.weather = weather
         self.steps = steps
         self.imageURL = imageURL
+        self.attachments = attachments
+        self.toolName = toolName
     }
 }
 
@@ -129,9 +150,30 @@ enum ISODate {
     }()
     private static let plain = ISO8601DateFormatter()
 
-    static func parse(_ s: String) -> Date? {
-        withFraction.date(from: s) ?? plain.date(from: s)
+    /// Verträgt auch Postgres-Zeiten mit Mikrosekunden („.123456+00:00“) und ohne Zeitzone.
+    static func parse(_ raw: String) -> Date? {
+        var s = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " ", with: "T")
+        if let r = s.range(of: "\\.(\\d+)", options: .regularExpression) {
+            let digits = s[r].dropFirst()
+            s.replaceSubrange(r, with: "." + String((digits + "000").prefix(3)))
+        }
+        if s.range(of: "(Z|[+-]\\d{2}:?\\d{2})$", options: .regularExpression) == nil { s += "Z" }
+        return withFraction.date(from: s) ?? plain.date(from: s)
     }
+
+    /// „gerade eben“, „vor 5 Min.“, „gestern“ … auf Deutsch; Zeiten in der Zukunft (falsche Uhr am anderen Gerät) gelten als jetzt.
+    static func relative(_ date: Date) -> String {
+        let seconds = Date().timeIntervalSince(date)
+        if seconds < 60 { return "gerade eben" }
+        if seconds < 3600 { return "vor \(Int(seconds / 60)) Min." }
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "heute, " + date.formatted(.dateTime.hour().minute().locale(de)) }
+        if cal.isDateInYesterday(date) { return "gestern" }
+        if seconds < 7 * 86400 { return date.formatted(.dateTime.weekday(.wide).locale(de)) }
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(de))
+    }
+
+    static let de = Locale(identifier: "de_DE")
 
     static func now() -> String { withFraction.string(from: Date()) }
 }

@@ -1,0 +1,543 @@
+// Connectoren (MCP) in der App: dieselben wie auf der Website und in Mythos Code, weil sie am Konto hängen
+// (Tabelle user_connectors). Die App spricht die Server direkt an (Streamable HTTP, JSON-RPC) und kann sich
+// per OAuth selbst anmelden (ASWebAuthenticationSession mit PKCE und automatischer Registrierung).
+import AuthenticationServices
+import CryptoKit
+import Security
+import SwiftUI
+
+struct McpTool: Identifiable {
+    let name: String
+    let description: String
+    let schema: Any?
+    var id: String { name }
+}
+
+struct Connector: Identifiable {
+    enum Status: Equatable { case unknown, checking, ready(Int), needsLogin, offline(String), off }
+
+    var url: String
+    var name: String
+    var enabled: Bool
+    var config: [String: Any]
+    var oauth: [String: Any]?
+    var status: Status = .unknown
+    var tools: [McpTool] = []
+
+    var id: String { url }
+    /// Werkzeugname für die KI, wie auf der Website: „notion__search“.
+    var prefix: String {
+        let p = name.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
+        return p.trimmingCharacters(in: CharacterSet(charactersIn: "_")).isEmpty ? "connector" : p.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+    }
+
+    var host: String { URL(string: url)?.host ?? url }
+
+    /// Hauptdomain für das Logo („mcp.notion.com“ → „notion.com“).
+    var brandDomain: String {
+        let parts = host.split(separator: ".")
+        guard parts.count > 2 else { return host }
+        let tail = parts.suffix(2).joined(separator: ".")
+        if ["co.uk", "com.au", "co.jp"].contains(tail), parts.count > 3 { return parts.suffix(3).joined(separator: ".") }
+        return tail
+    }
+
+    var statusText: String {
+        switch status {
+        case .unknown: return enabled ? "Wird geprüft …" : "Aus"
+        case .checking: return "Wird geprüft …"
+        case .ready(let n): return "Verbunden · \(n) \(n == 1 ? "Werkzeug" : "Werkzeuge")"
+        case .needsLogin: return "Anmeldung nötig"
+        case .offline(let why): return why
+        case .off: return "Aus"
+        }
+    }
+}
+
+@MainActor
+final class ConnectorStore: ObservableObject {
+    @Published private(set) var items: [Connector] = []
+    @Published private(set) var loading = false
+    @Published var notice: String?
+    /// Im Chat gerade ausgeschaltete Connectoren (nur für diese Sitzung, wie das Plus-Menü der Website).
+    @Published var mutedInChat: Set<String> = []
+
+    private struct Session { var id: String?; var ready = false }
+    private var sessions: [String: Session] = [:]
+    private var rpcId = 1
+    private let protocolVersion = "2025-06-18"
+    private var loginSession: ASWebAuthenticationSession?
+    private let presenter = LoginPresenter()
+
+    var activeTools: [(key: String, connector: Connector, tool: McpTool)] {
+        items.filter { $0.enabled && !mutedInChat.contains($0.url) }.flatMap { c in
+            c.tools.map { (key: c.prefix + "__" + $0.name, connector: c, tool: $0) }
+        }
+    }
+
+    // MARK: Konto (Datenbank)
+
+    func load() async {
+        loading = items.isEmpty
+        defer { loading = false }
+        do {
+            let data = try await Backend.shared.rest("user_connectors?select=url,name,enabled,config,oauth&order=created_at.asc")
+            let rows = (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+            let old = Dictionary(uniqueKeysWithValues: items.map { ($0.url, $0) })
+            items = rows.compactMap { row in
+                guard let url = row["url"] as? String else { return nil }
+                var c = Connector(url: url, name: (row["name"] as? String) ?? url, enabled: (row["enabled"] as? Bool) ?? true,
+                                  config: (row["config"] as? [String: Any]) ?? [:], oauth: row["oauth"] as? [String: Any])
+                if let before = old[url], before.enabled == c.enabled {
+                    c.status = before.status
+                    c.tools = before.tools
+                }
+                if !c.enabled { c.status = .off }
+                return c
+            }
+            await checkAll()
+        } catch {
+            if items.isEmpty { notice = nil } // ohne Tabelle oder offline: einfach keine Connectoren
+        }
+    }
+
+    func checkAll(force: Bool = false) async {
+        await withTaskGroup(of: Void.self) { group in
+            for c in items where c.enabled && (force || c.tools.isEmpty) {
+                group.addTask { await self.check(c.url) }
+            }
+        }
+    }
+
+    func check(_ url: String) async {
+        guard let c = items.first(where: { $0.url == url }), c.enabled else { return }
+        set(url) { $0.status = .checking }
+        sessions[url] = nil
+        do {
+            let result = try await rpc(url, "tools/list", [:])
+            let list = (result["tools"] as? [[String: Any]]) ?? []
+            let tools = list.compactMap { t -> McpTool? in
+                guard let name = t["name"] as? String else { return nil }
+                return McpTool(name: name, description: (t["description"] as? String) ?? "", schema: t["inputSchema"])
+            }
+            set(url) { $0.tools = tools; $0.status = .ready(tools.count) }
+        } catch let e as McpError {
+            set(url) { $0.tools = []; $0.status = e.needsLogin ? .needsLogin : .offline(e.message) }
+        } catch {
+            set(url) { $0.tools = []; $0.status = .offline("Nicht erreichbar") }
+        }
+    }
+
+    func setEnabled(_ url: String, _ on: Bool) async {
+        set(url) { $0.enabled = on; $0.status = on ? .unknown : .off; if !on { $0.tools = [] } }
+        _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "PATCH", json: ["enabled": on])
+        if on { await check(url) }
+    }
+
+    func remove(_ url: String) async {
+        items.removeAll { $0.url == url }
+        sessions[url] = nil
+        _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "DELETE")
+    }
+
+    func add(url raw: String, name rawName: String, apiKey: String) async -> Bool {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.lowercased().hasPrefix("http") { text = "https://" + text }
+        guard let url = URL(string: text), url.scheme == "https", let host = url.host, !host.isEmpty else {
+            notice = "Bitte eine gültige https-Adresse eingeben."
+            return false
+        }
+        guard let uid = Backend.shared.session?.userId else { return false }
+        let name = rawName.trimmingCharacters(in: .whitespaces).isEmpty
+            ? host.replacingOccurrences(of: "^(mcp|api|www)\\.", with: "", options: .regularExpression).components(separatedBy: ".").first?.capitalized ?? host
+            : rawName.trimmingCharacters(in: .whitespaces)
+        var config: [String: Any] = ["authMode": "ondemand"]
+        let key = apiKey.trimmingCharacters(in: .whitespaces)
+        if !key.isEmpty { config["auth"] = key.lowercased().hasPrefix("bearer ") ? key : "Bearer " + key; config["authMode"] = "none" }
+        do {
+            _ = try await Backend.shared.rest("user_connectors?on_conflict=user_id,url", method: "POST",
+                                              json: ["user_id": uid, "url": text, "name": String(name.prefix(80)), "enabled": true, "config": config],
+                                              prefer: "resolution=merge-duplicates")
+        } catch {
+            notice = "Speichern fehlgeschlagen: \(error.localizedDescription)"
+            return false
+        }
+        await load()
+        if case .needsLogin = items.first(where: { $0.url == text })?.status {
+            await login(text)
+        }
+        return true
+    }
+
+    private func saveOAuth(_ url: String, _ oauth: [String: Any]) async {
+        set(url) { $0.oauth = oauth }
+        _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "PATCH", json: ["oauth": oauth])
+    }
+
+    private func set(_ url: String, _ change: (inout Connector) -> Void) {
+        guard let i = items.firstIndex(where: { $0.url == url }) else { return }
+        change(&items[i])
+    }
+
+    static func q(_ value: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?#,()")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    // MARK: Werkzeuge aufrufen
+
+    /// Führt ein Werkzeug aus und gibt den Text des Ergebnisses zurück.
+    func callTool(key: String, arguments: [String: Any]) async -> String {
+        guard let hit = activeTools.first(where: { $0.key == key }) else {
+            return "Fehler: Das Werkzeug „\(key)“ gibt es nicht. Verfügbar: " + activeTools.map(\.key).joined(separator: ", ")
+        }
+        do {
+            let result = try await rpc(hit.connector.url, "tools/call", ["name": hit.tool.name, "arguments": arguments])
+            let parts = (result["content"] as? [[String: Any]]) ?? []
+            var text = parts.compactMap { part -> String? in
+                if let t = part["text"] as? String { return t }
+                if let r = part["resource"] as? [String: Any], let t = r["text"] as? String { return t }
+                if let type = part["type"] as? String { return "[\(type)]" }
+                return nil
+            }.joined(separator: "\n")
+            if text.isEmpty, let structured = result["structuredContent"],
+               let data = try? JSONSerialization.data(withJSONObject: structured), let s = String(data: data, encoding: .utf8) {
+                text = s
+            }
+            if (result["isError"] as? Bool) == true { text = "Fehler: " + text }
+            return String(text.prefix(12000))
+        } catch let e as McpError {
+            if e.needsLogin { set(hit.connector.url) { $0.status = .needsLogin } }
+            return "Fehler: " + e.message
+        } catch {
+            return "Fehler: " + error.localizedDescription
+        }
+    }
+
+    // MARK: JSON-RPC über Streamable HTTP
+
+    struct McpError: Error {
+        var message: String
+        var needsLogin = false
+    }
+
+    private func rpc(_ url: String, _ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        try await ensureSession(url)
+        return try await send(url, method: method, params: params, retried: false)
+    }
+
+    private func ensureSession(_ url: String) async throws {
+        if sessions[url]?.ready == true { return }
+        sessions[url] = Session()
+        _ = try await send(url, method: "initialize", params: [
+            "protocolVersion": protocolVersion, "capabilities": [String: Any](),
+            "clientInfo": ["name": "mythos-ios", "version": "3"],
+        ], retried: false)
+        _ = try? await post(url, ["jsonrpc": "2.0", "method": "notifications/initialized"], expectReply: false)
+        sessions[url]?.ready = true
+    }
+
+    private func send(_ url: String, method: String, params: [String: Any], retried: Bool) async throws -> [String: Any] {
+        rpcId += 1
+        let id = rpcId
+        do {
+            let reply = try await post(url, ["jsonrpc": "2.0", "id": id, "method": method, "params": params], expectReply: true)
+            if let err = reply?["error"] as? [String: Any] {
+                throw McpError(message: (err["message"] as? String) ?? "Fehler vom Server")
+            }
+            return (reply?["result"] as? [String: Any]) ?? [:]
+        } catch let e as McpError where e.message == "session" && !retried && method != "initialize" {
+            // Sitzung abgelaufen: neu verbinden und einmal wiederholen.
+            sessions[url] = nil
+            try await ensureSession(url)
+            return try await send(url, method: method, params: params, retried: true)
+        }
+    }
+
+    private func post(_ url: String, _ message: [String: Any], expectReply: Bool, retriedAuth: Bool = false) async throws -> [String: Any]? {
+        guard let target = URL(string: url), let connector = items.first(where: { $0.url == url }) else {
+            throw McpError(message: "Connector fehlt")
+        }
+        var req = URLRequest(url: target)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        for (k, v) in (connector.config["headers"] as? [String: String]) ?? [:] { req.setValue(v, forHTTPHeaderField: k) }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version")
+        if let sid = sessions[url]?.id { req.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id") }
+        if let auth = try await authorization(connector, force: retriedAuth) { req.setValue(auth, forHTTPHeaderField: "Authorization") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: message)
+
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+        do { (bytes, response) = try await URLSession.shared.bytes(for: req) }
+        catch let e as URLError { throw McpError(message: e.code == .timedOut ? "Zeitüberschreitung" : "Nicht erreichbar") }
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        if let sid = http?.value(forHTTPHeaderField: "Mcp-Session-Id"), !sid.isEmpty { sessions[url]?.id = sid }
+
+        if status == 401 || status == 403 {
+            let canRefresh = connector.oauth?["refreshToken"] is String
+            if !retriedAuth && canRefresh { return try await post(url, message, expectReply: expectReply, retriedAuth: true) }
+            throw McpError(message: "Anmeldung nötig", needsLogin: true)
+        }
+        if status == 404 && sessions[url]?.id != nil { throw McpError(message: "session") }
+        guard (200..<300).contains(status) else { throw McpError(message: "Server antwortet mit HTTP \(status)") }
+        guard expectReply, let wanted = message["id"] as? Int else { return nil }
+
+        let type = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
+        if type.contains("text/event-stream") {
+            // Nur bis zur passenden Antwort lesen: manche Server halten den Strom offen.
+            var data = ""
+            for try await line in bytes.lines {
+                if line.hasPrefix("data:") {
+                    data += line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                    if let obj = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [String: Any] {
+                        data = ""
+                        if (obj["id"] as? Int) == wanted, obj["method"] == nil { return obj }
+                    }
+                }
+            }
+            throw McpError(message: "Keine Antwort vom Server")
+        }
+        var raw = Data()
+        for try await b in bytes { raw.append(b) }
+        let any = try? JSONSerialization.jsonObject(with: raw)
+        if let obj = any as? [String: Any] { return obj }
+        if let list = any as? [[String: Any]] { return list.first { ($0["id"] as? Int) == wanted } }
+        throw McpError(message: "Unverständliche Antwort")
+    }
+
+    // MARK: Anmeldung (OAuth)
+
+    private func authorization(_ c: Connector, force: Bool) async throws -> String? {
+        if let auth = c.config["auth"] as? String, !auth.isEmpty { return auth }
+        guard var oauth = c.oauth, oauth["accessToken"] is String else { return nil }
+        let expires = (oauth["expiresAt"] as? Double) ?? 0
+        let stale = expires > 0 && expires - 60_000 < Date().timeIntervalSince1970 * 1000
+        if force || stale, oauth["refreshToken"] is String {
+            // Hat ein anderes Gerät schon erneuert? Dann dessen Token nehmen.
+            if let latest = await latestOAuth(c.url), (latest["accessToken"] as? String) != (oauth["accessToken"] as? String) {
+                let e = (latest["expiresAt"] as? Double) ?? 0
+                if e == 0 || e - 60_000 > Date().timeIntervalSince1970 * 1000 {
+                    set(c.url) { $0.oauth = latest }
+                    return "Bearer " + ((latest["accessToken"] as? String) ?? "")
+                }
+            }
+            if let fresh = try? await refresh(oauth) {
+                oauth = fresh
+                await saveOAuth(c.url, fresh)
+            } else if force {
+                throw McpError(message: "Anmeldung abgelaufen", needsLogin: true)
+            }
+        }
+        return "Bearer " + ((oauth["accessToken"] as? String) ?? "")
+    }
+
+    private func latestOAuth(_ url: String) async -> [String: Any]? {
+        guard let data = try? await Backend.shared.rest("user_connectors?select=oauth&url=eq.\(Self.q(url))"),
+              let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
+        return rows.first?["oauth"] as? [String: Any]
+    }
+
+    private func refresh(_ oauth: [String: Any]) async throws -> [String: Any] {
+        guard let refreshToken = oauth["refreshToken"] as? String else { throw McpError(message: "Anmeldung abgelaufen", needsLogin: true) }
+        var params = ["grant_type": "refresh_token", "refresh_token": refreshToken]
+        if let r = oauth["resource"] as? String { params["resource"] = r }
+        let fresh = try await tokenRequest(endpoint: (oauth["tokenEndpoint"] as? String) ?? "", clientId: (oauth["clientId"] as? String) ?? "",
+                                           secret: oauth["clientSecret"] as? String, params: params)
+        var merged = oauth
+        for (k, v) in fresh { merged[k] = v }
+        return merged
+    }
+
+    private func tokenRequest(endpoint: String, clientId: String, secret: String?, params: [String: String]) async throws -> [String: Any] {
+        guard let url = URL(string: endpoint) else { throw McpError(message: "Token-Adresse fehlt") }
+        var form = params
+        form["client_id"] = clientId
+        if let secret, !secret.isEmpty { form["client_secret"] = secret }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = form.map { "\($0.key)=\(Self.formEncode($0.value))" }.joined(separator: "&").data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard (200..<300).contains(status), let access = json["access_token"] as? String else {
+            throw McpError(message: (json["error_description"] as? String) ?? (json["error"] as? String) ?? "Token-Fehler (HTTP \(status))")
+        }
+        var out: [String: Any] = ["accessToken": access]
+        if let r = json["refresh_token"] as? String { out["refreshToken"] = r }
+        if let e = json["expires_in"] as? Double { out["expiresAt"] = (Date().timeIntervalSince1970 + e) * 1000 }
+        else if let e = json["expires_in"] as? String, let n = Double(e) { out["expiresAt"] = (Date().timeIntervalSince1970 + n) * 1000 }
+        return out
+    }
+
+    static func formEncode(_ s: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    private func getJSON(_ url: String) async -> [String: Any]? {
+        guard let u = URL(string: url) else { return nil }
+        var req = URLRequest(url: u)
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 10
+        guard let result = try? await URLSession.shared.data(for: req),
+              ((result.1 as? HTTPURLResponse)?.statusCode ?? 0) < 300 else { return nil }
+        return (try? JSONSerialization.jsonObject(with: result.0)) as? [String: Any]
+    }
+
+    /// Anmeldung im Browser-Fenster von iOS. Danach ist der Connector auf allen Geräten verbunden.
+    func login(_ url: String) async {
+        guard let c = items.first(where: { $0.url == url }), let mcp = URL(string: url), let origin = mcp.host.map({ "https://" + $0 }) else { return }
+        do {
+            // 1. Server-Daten finden (wie auf der Website).
+            let path = mcp.path.hasSuffix("/") ? String(mcp.path.dropLast()) : mcp.path
+            var prm: [String: Any]?
+            for candidate in [path.isEmpty ? nil : "\(origin)/.well-known/oauth-protected-resource\(path)", "\(origin)/.well-known/oauth-protected-resource"].compactMap({ $0 }) {
+                prm = await getJSON(candidate)
+                if prm != nil { break }
+            }
+            let issuer = URL(string: ((prm?["authorization_servers"] as? [String])?.first) ?? origin) ?? mcp
+            let issuerOrigin = "https://" + (issuer.host ?? mcp.host ?? "")
+            let ip = issuer.path.hasSuffix("/") ? String(issuer.path.dropLast()) : issuer.path
+            var meta: [String: Any]?
+            for candidate in ["\(issuerOrigin)/.well-known/oauth-authorization-server\(ip)", "\(issuerOrigin)/.well-known/openid-configuration\(ip)"] {
+                if let m = await getJSON(candidate), m["authorization_endpoint"] is String, m["token_endpoint"] is String { meta = m; break }
+            }
+            let authEndpoint = (meta?["authorization_endpoint"] as? String) ?? "\(issuerOrigin)/authorize"
+            let tokenEndpoint = (meta?["token_endpoint"] as? String) ?? "\(issuerOrigin)/token"
+            let resource = (prm?["resource"] as? String) ?? url
+            let scope = (prm?["scopes_supported"] as? [String])?.joined(separator: " ")
+            let redirect = "mythosai://mcp-callback"
+
+            // 2. Client: eigener (aus den Einstellungen) oder automatisch registrieren.
+            var clientId: String
+            var clientSecret: String?
+            if (c.config["clientMode"] as? String) == "custom", let id = c.config["clientId"] as? String, !id.isEmpty {
+                clientId = id
+                clientSecret = c.config["clientSecret"] as? String
+            } else {
+                guard let reg = (meta?["registration_endpoint"] as? String).flatMap(URL.init(string:)) else {
+                    throw McpError(message: "\(c.name) erlaubt keine automatische Anmeldung aus Apps. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
+                }
+                var req = URLRequest(url: reg)
+                req.httpMethod = "POST"
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
+                req.httpBody = try JSONSerialization.data(withJSONObject: [
+                    "client_name": "Mythos AI (iPhone)", "client_uri": Config.site.absoluteString, "redirect_uris": [redirect],
+                    "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none",
+                    "application_type": "native",
+                ])
+                let (data, response) = try await URLSession.shared.data(for: req)
+                let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                guard ((response as? HTTPURLResponse)?.statusCode ?? 0) < 300, let id = json["client_id"] as? String else {
+                    throw McpError(message: "\(c.name) lässt die App nicht direkt zu. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
+                }
+                clientId = id
+                clientSecret = json["client_secret"] as? String
+            }
+
+            // 3. Anmelden (PKCE).
+            let verifier = Self.random(48)
+            let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+            let state = Self.random(16)
+            var comps = URLComponents(string: authEndpoint)
+            var query = comps?.queryItems ?? []
+            query += [
+                URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "client_id", value: clientId),
+                URLQueryItem(name: "redirect_uri", value: redirect), URLQueryItem(name: "code_challenge", value: challenge),
+                URLQueryItem(name: "code_challenge_method", value: "S256"), URLQueryItem(name: "state", value: state),
+                URLQueryItem(name: "resource", value: resource),
+            ]
+            if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
+            comps?.queryItems = query
+            guard let authURL = comps?.url else { throw McpError(message: "Anmeldeadresse ungültig") }
+            let callback = try await openLogin(authURL)
+            let answer = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let err = answer.first(where: { $0.name == "error" })?.value {
+                throw McpError(message: answer.first(where: { $0.name == "error_description" })?.value ?? "Anmeldung abgelehnt (\(err))")
+            }
+            guard answer.first(where: { $0.name == "state" })?.value == state, let code = answer.first(where: { $0.name == "code" })?.value else {
+                throw McpError(message: "Anmeldung abgebrochen")
+            }
+
+            // 4. Token holen und am Konto speichern.
+            var token = try await tokenRequest(endpoint: tokenEndpoint, clientId: clientId, secret: clientSecret, params: [
+                "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier, "resource": resource,
+            ])
+            token["tokenEndpoint"] = tokenEndpoint
+            token["clientId"] = clientId
+            token["resource"] = resource
+            if let clientSecret { token["clientSecret"] = clientSecret }
+            await saveOAuth(url, token)
+            sessions[url] = nil
+            Haptics.success()
+            await check(url)
+        } catch let e as McpError {
+            notice = e.message
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+            // abgebrochen – nichts tun
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    private func openLogin(_ url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { cont in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "mythosai") { callback, error in
+                if let callback { cont.resume(returning: callback) } else { cont.resume(throwing: error ?? McpError(message: "Anmeldung abgebrochen")) }
+            }
+            session.presentationContextProvider = presenter
+            session.prefersEphemeralWebBrowserSession = false
+            loginSession = session
+            if !session.start() { cont.resume(throwing: McpError(message: "Das Anmeldefenster konnte nicht geöffnet werden.")) }
+        }
+    }
+
+    static func random(_ bytes: Int) -> String {
+        var data = Data(count: bytes)
+        _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
+        return data.base64URL
+    }
+}
+
+final class LoginPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first ?? ASPresentationAnchor()
+    }
+}
+
+extension Data {
+    var base64URL: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// Logo eines Connectors (Website-Symbol der Marke), sonst der Anfangsbuchstabe.
+struct ConnectorLogo: View {
+    let connector: Connector
+    var size: CGFloat = 32
+
+    var body: some View {
+        AsyncImage(url: URL(string: "https://icons.duckduckgo.com/ip3/\(connector.brandDomain).ico")) { phase in
+            if let image = phase.image {
+                image.resizable().interpolation(.high).scaledToFit().padding(size * 0.14)
+            } else {
+                Text(String(connector.name.prefix(1)).uppercased())
+                    .font(.system(size: size * 0.45, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).stroke(Theme.border))
+    }
+}

@@ -162,6 +162,24 @@ final class Backend: ObservableObject {
         return (bytes, http)
     }
 
+    /// Server-Funktion ohne Streaming aufrufen (Vorschläge, Titel, Erinnerungen …). Antwort als JSON.
+    func call(_ function: String, _ body: [String: Any], timeout: TimeInterval = 30) async throws -> [String: Any] {
+        var req = URLRequest(url: Config.api("/functions/v1/" + function))
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await Self.load(req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (200..<300).contains(status) else {
+            throw APIError(message: (json["error"] as? String) ?? "Anfrage fehlgeschlagen (\(status)).", status: status)
+        }
+        return json
+    }
+
     /// Netzwerkfehler auf Deutsch.
     static func load(_ req: URLRequest) async throws -> (Data, URLResponse) {
         do { return try await URLSession.shared.data(for: req) }

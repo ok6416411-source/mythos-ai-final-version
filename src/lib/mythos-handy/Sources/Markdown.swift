@@ -2,6 +2,7 @@
 // und Tabellen. Inline-Formatierung (fett, kursiv, Code, Links) übernimmt AttributedString.
 import SwiftUI
 import UIKit
+import WebKit
 
 enum MDBlock: Hashable {
     case heading(Int, String)
@@ -210,12 +211,61 @@ struct CodeBlockView: View {
     let language: String
     let code: String
     @State private var copied = false
+    @State private var showCode = false
+    @State private var preview = false
+
+    private var isSVG: Bool {
+        language.lowercased() == "svg" || (language.isEmpty || language.lowercased() == "xml") && code.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<svg")
+    }
+    private var isHTML: Bool { ["html", "htm"].contains(language.lowercased()) }
 
     var body: some View {
+        if isSVG {
+            // Grafiken (/grafik) erscheinen direkt als Bild, der Code nur auf Wunsch.
+            VStack(alignment: .leading, spacing: 8) {
+                Group {
+                    if code.contains("</svg>") {
+                        HTMLPreview(html: Self.svgPage(code), scrolls: false)
+                    } else {
+                        ZStack {
+                            Theme.codeBackground
+                            Label("Zeichnet …", systemImage: "paintbrush.pointed").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                    .aspectRatio(Self.aspect(of: code), contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+                    .onTapGesture { preview = true }
+                HStack(spacing: 16) {
+                    Button { withAnimation(.snappy) { showCode.toggle() } } label: {
+                        Label(showCode ? "Code ausblenden" : "Code anzeigen", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    ShareLink(item: code, preview: SharePreview("grafik.svg")) { Label("Teilen", systemImage: "square.and.arrow.up") }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+                if showCode { codeBox }
+            }
+            .sheet(isPresented: $preview) { PreviewSheet(title: "Grafik", html: Self.svgPage(code)) }
+        } else {
+            codeBox
+                .sheet(isPresented: $preview) { PreviewSheet(title: "Vorschau", html: code) }
+        }
+    }
+
+    private var codeBox: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "Code" : language).font(.caption.monospaced()).foregroundStyle(.secondary)
                 Spacer()
+                if isHTML {
+                    Button { preview = true } label: { Label("Vorschau", systemImage: "play.fill").font(.caption) }
+                        .buttonStyle(.borderless)
+                        .padding(.trailing, 10)
+                }
                 Button {
                     UIPasteboard.general.string = code
                     copied = true
@@ -238,6 +288,69 @@ struct CodeBlockView: View {
         .background(Theme.codeBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border))
+    }
+}
+
+extension CodeBlockView {
+    static func svgPage(_ svg: String) -> String {
+        """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{margin:0;height:100%;background:transparent}body{display:flex;align-items:center;justify-content:center}
+        svg{width:100%;height:100%;display:block}</style></head><body>\(svg)</body></html>
+        """
+    }
+
+    /// Seitenverhältnis aus der viewBox („0 0 1600 900“ → 16:9).
+    static func aspect(of svg: String) -> CGFloat {
+        guard let r = svg.range(of: "viewBox=\"[^\"]+\"", options: .regularExpression) else { return 16.0 / 9.0 }
+        let nums = svg[r].dropFirst(9).dropLast().split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }
+        guard nums.count == 4, nums[2] > 0, nums[3] > 0 else { return 16.0 / 9.0 }
+        return CGFloat(max(0.4, min(3, nums[2] / nums[3])))
+    }
+}
+
+/// HTML/SVG anzeigen, ohne Zugriff auf andere Seiten.
+struct HTMLPreview: UIViewRepresentable {
+    let html: String
+    var scrolls = true
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = scrolls
+        view.scrollView.bounces = scrolls
+        view.loadHTMLString(html, baseURL: nil)
+        context.coordinator.last = html
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        guard context.coordinator.last != html else { return }
+        context.coordinator.last = html
+        view.loadHTMLString(html, baseURL: nil)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var last = "" }
+}
+
+struct PreviewSheet: View {
+    let title: String
+    let html: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            HTMLPreview(html: html)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+        }
     }
 }
 

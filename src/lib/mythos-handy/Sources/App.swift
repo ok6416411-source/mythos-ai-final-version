@@ -1,6 +1,6 @@
-// Mythos AI für iPhone: native SwiftUI-Oberfläche, direkt mit dem Mythos-Backend verbunden.
-// Nur was man unterwegs braucht: Chat (mit Wetter), Fernsteuerung der Mythos-Code-App am PC, Einstellungen.
-// Die Website gibt es nur noch für Konto- und Rechtsseiten (WebTab, siehe SettingsView).
+// Mythos AI für iPhone: native SwiftUI-App im Stil von iOS 26 (Liquid Glass), direkt mit dem Mythos-Backend verbunden.
+// Aufbau wie bei Claude und ChatGPT: Seitenleiste mit Chats links, Chat im Vordergrund, schwebende Glas-Knöpfe.
+// Die Website gibt es nur noch für Registrierung, Tarif-Kauf und Rechtsseiten (WebTab/WebSheet).
 import SwiftUI
 
 @main
@@ -15,21 +15,28 @@ struct MythosHandyApp: App {
                 .environmentObject(backend)
                 .environmentObject(remote)
                 .tint(Theme.accent)
+                .environment(\.locale, Locale(identifier: "de_DE"))
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
-                .onOpenURL { remote.pair(fromText: $0.absoluteString) }
+                .onOpenURL { url in
+                    if url.host == "mcp-callback" { return } // erledigt ASWebAuthenticationSession selbst
+                    _ = remote.pair(fromText: url.absoluteString)
+                }
         }
     }
 }
 
 enum Theme {
-    static let accent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x8AA253) : UIColor(rgb: 0x667B3D) })
+    static let accent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x9BB561) : UIColor(rgb: 0x5F7436) })
     /// Schrift auf Akzentflächen: im dunklen Modus dunkel, sonst weiß (lesbar in beiden).
-    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x171411) : .white })
-    static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x171411) : UIColor(rgb: 0xFAF8F3) })
-    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x211D19) : .white })
-    static let bubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x2A2520) : UIColor(rgb: 0xEFEBE4) })
-    static let codeBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1E1A16) : UIColor(rgb: 0xF3F0EA) })
-    static let border = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 0, alpha: 0.08) })
+    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x10120C) : .white })
+    static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0B0B0A) : UIColor(rgb: 0xFBFAF7) })
+    static let drawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x161514) : UIColor(rgb: 0xF2F0EA) })
+    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1C1B19) : .white })
+    static let bubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x262522) : UIColor(rgb: 0xEEEBE4) })
+    static let codeBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x151413) : UIColor(rgb: 0xF3F1EC) })
+    static let border = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.09) : UIColor(white: 0, alpha: 0.08) })
+    static let glassEdge = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.14) : UIColor(white: 1, alpha: 0.7) })
+    static let selected = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.06) })
 }
 
 extension UIColor {
@@ -56,33 +63,143 @@ struct RootView: View {
     }
 }
 
+/// Was gerade im Vordergrund steht und ob die Seitenleiste offen ist.
+@MainActor
+final class Navigator: ObservableObject {
+    enum Screen: Equatable { case chat, remote }
+    enum Sheet: String, Identifiable {
+        case settings, connectors, memories, instructions, search
+        var id: String { rawValue }
+    }
+
+    @Published var drawerOpen = false
+    @Published var screen: Screen = .chat
+    @Published var sheet: Sheet?
+
+    func toggleDrawer() {
+        Haptics.soft()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { drawerOpen.toggle() }
+    }
+
+    func show(_ screen: Screen) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            self.screen = screen
+            drawerOpen = false
+        }
+    }
+}
+
 struct MainView: View {
     @StateObject private var chat = ChatStore()
+    @StateObject private var nav = Navigator()
+    @StateObject private var connectors = ConnectorStore()
     @EnvironmentObject private var remote: RemoteStore
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab = 0
+    @GestureState private var drag: CGFloat = 0
 
     var body: some View {
-        TabView(selection: $tab) {
-            ChatView()
-                .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
-                .tag(0)
-            RemoteView()
-                .tabItem { Label("PC", systemImage: "desktopcomputer") }
-                .tag(1)
-                .badge(remote.unread)
-            SettingsView()
-                .tabItem { Label("Einstellungen", systemImage: "gearshape") }
-                .tag(2)
+        GeometryReader { geo in
+            let width = min(geo.size.width - 64, 360)
+            let base: CGFloat = nav.drawerOpen ? width : 0
+            let offset = max(0, min(width, base + drag))
+            let progress = width > 0 ? offset / width : 0
+
+            ZStack(alignment: .leading) {
+                Theme.drawer.ignoresSafeArea()
+
+                DrawerView()
+                    .frame(width: width)
+                    .offset(x: (progress - 1) * 40)
+                    .opacity(0.3 + 0.7 * progress)
+                    .allowsHitTesting(progress > 0.5)
+
+                screenView
+                    .frame(width: geo.size.width)
+                    .background(Theme.background.ignoresSafeArea())
+                    .overlay {
+                        // Antippen schließt die Seitenleiste, wie bei Claude und ChatGPT.
+                        if progress > 0.01 {
+                            Color.black.opacity(0.28 * progress)
+                                .ignoresSafeArea()
+                                .contentShape(Rectangle())
+                                .onTapGesture { nav.toggleDrawer() }
+                        }
+                    }
+                    .mask(
+                        RoundedRectangle(cornerRadius: progress > 0.01 ? 38 : 0, style: .continuous)
+                            .ignoresSafeArea()
+                    )
+                    .shadow(color: .black.opacity(0.3 * progress), radius: 24)
+                    .offset(x: offset)
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                    .updating($drag) { value, state, _ in
+                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                        // Öffnen nur vom linken Rand, Schließen überall.
+                        if nav.drawerOpen || value.startLocation.x < 36 { state = value.translation.width }
+                    }
+                    .onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                              nav.drawerOpen || value.startLocation.x < 36 else { return }
+                        let predicted = value.predictedEndTranslation.width
+                        let open = nav.drawerOpen ? predicted > -width / 3 : predicted > width / 3
+                        if open != nav.drawerOpen { nav.toggleDrawer() }
+                    }
+            )
+            .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
         }
         .environmentObject(chat)
-        .onChange(of: remote.pairRequestCount) { _ in tab = 1 }
-        .onChange(of: tab) { value in if value == 1 { remote.unread = 0 } }
-        .onChange(of: remote.unread) { count in if tab == 1 && count > 0 { remote.unread = 0 } }
+        .environmentObject(nav)
+        .environmentObject(connectors)
+        .sheet(item: $nav.sheet) { sheet in
+            sheetView(sheet)
+                .environmentObject(chat)
+                .environmentObject(nav)
+                .environmentObject(connectors)
+                .environmentObject(remote)
+                .environment(\.locale, Locale(identifier: "de_DE"))
+        }
+        .onChange(of: remote.pairRequestCount) { _ in nav.show(.remote) }
+        .onChange(of: nav.screen) { value in if value == .remote { remote.unread = 0 } }
+        .onChange(of: remote.unread) { count in if nav.screen == .remote && count > 0 { remote.unread = 0 } }
         .onAppear { remote.resume() }
+        .task {
+            await chat.loadConversations()
+            await connectors.load()
+        }
         // Die PC-Verbindung nur im Vordergrund offen halten; beim Zurückkommen holt sie Verpasstes nach.
         .onChange(of: scenePhase) { phase in
-            if phase == .active { remote.resume() } else if phase == .background { remote.pause() }
+            if phase == .active {
+                remote.resume()
+                Task {
+                    await chat.refreshCurrent()
+                    await chat.loadConversations()
+                    await connectors.load()
+                }
+            } else if phase == .background {
+                remote.pause()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var screenView: some View {
+        switch nav.screen {
+        case .chat: ChatView()
+        case .remote: RemoteView()
+        }
+    }
+
+    @ViewBuilder
+    private func sheetView(_ sheet: Navigator.Sheet) -> some View {
+        switch sheet {
+        case .settings: SettingsView()
+        case .connectors: NavigationStack { ConnectorsView() }
+        case .memories: NavigationStack { MemoriesView() }
+        case .instructions: NavigationStack { InstructionsView() }
+        case .search: SearchChatsView()
         }
     }
 }

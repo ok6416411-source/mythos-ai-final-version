@@ -1,0 +1,103 @@
+// Liquid Glass (iOS 26) mit sauberem Ersatz für ältere iOS-Versionen.
+// Ab Xcode 26 (Swift 6.2) wird das echte Glas genutzt; sonst Material mit feinem Rand.
+import SwiftUI
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private func mythosGlass(tint: Color?, interactive: Bool) -> Glass {
+    var glass = Glass.regular
+    if let tint { glass = glass.tint(tint) }
+    if interactive { glass = glass.interactive() }
+    return glass
+}
+
+extension View {
+    /// Glasfläche in beliebiger Form (Kreis, Kapsel, abgerundetes Rechteck).
+    @ViewBuilder
+    func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(mythosGlass(tint: tint, interactive: interactive), in: shape)
+        } else {
+            self.glassFallback(shape, tint: tint)
+        }
+    }
+}
+
+/// Fasst mehrere Glasflächen zusammen, damit sie wie bei Apple ineinander fließen.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+#else
+extension View {
+    func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        glassFallback(shape, tint: tint)
+    }
+}
+
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+    var body: some View { content }
+}
+#endif
+
+extension View {
+    func glassFallback<S: Shape>(_ shape: S, tint: Color?) -> some View {
+        self
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if let tint { shape.fill(tint.opacity(0.85)) }
+                }
+            }
+            .overlay(shape.stroke(Theme.glassEdge, lineWidth: 0.6))
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+    }
+}
+
+/// Runder Glas-Knopf wie in den Apps von Apple, Claude und ChatGPT.
+struct GlassIconButton: View {
+    let systemImage: String
+    var size: CGFloat = 46
+    var label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.38, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .glass(Circle(), interactive: true)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Leichtes Eindrücken beim Tippen (für eigene Knöpfe ohne Systemstil).
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+enum Haptics {
+    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+}
