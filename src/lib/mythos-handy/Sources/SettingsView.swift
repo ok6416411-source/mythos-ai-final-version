@@ -20,7 +20,7 @@ struct SettingsView: View {
             Form {
                 Section("Konto") {
                     LabeledContent("Angemeldet als", value: backend.session?.email ?? "–")
-                    Button { web = WebPage(title: "Konto & Tarif", path: "/dashboard") } label: {
+                    Button { web = WebPage(title: "Konto & Tarif", path: "/settings/tarif") } label: {
                         Label("Konto & Tarif", systemImage: "person.crop.circle")
                     }
                 }

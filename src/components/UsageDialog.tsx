@@ -39,13 +39,13 @@ async function usageFromDb(): Promise<Summary> {
   return { tier, usage, limits };
 }
 
-/** Verbrauch wie bei Claude: Balken pro Zeitfenster, Prozent und Limit. */
-export default function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+/** Verbrauch wie bei Claude: Balken pro Zeitfenster, Prozent und Limit. Lädt, solange `active` wahr ist. */
+export function UsageView({ active = true, onTier }: { active?: boolean; onTier?: (label: string) => void }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const [nonce, setNonce] = useState(0);
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     let dead = false;
     setData(null); setError("");
     (async () => {
@@ -67,52 +67,58 @@ export default function UsageDialog({ open, onOpenChange }: { open: boolean; onO
       }
     })();
     return () => { dead = true; };
-  }, [open, nonce]);
+  }, [active, nonce]);
+  useEffect(() => { if (data && onTier) onTier(TIER[data.tier] || data.tier); }, [data, onTier]);
 
+  if (!data && !error) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  if (error) return (
+    <div className="py-6 text-center">
+      <p className="text-sm text-muted-foreground">{error}</p>
+      <button onClick={() => setNonce((n) => n + 1)} className="mt-3 rounded-full border border-border px-3.5 py-1.5 text-sm hover:bg-muted">Nochmal versuchen</button>
+    </div>
+  );
+  return (
+    <div className="space-y-6 py-2">
+      {ROWS.map(r => {
+        const used = Number(data!.usage?.[r.key] || 0);
+        const limit = data!.limits?.[r.key];
+        const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
+        const color = pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-foreground";
+        return (
+          <div key={r.key}>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium">{r.label}</div>
+                <div className="text-xs text-muted-foreground">{r.hint}</div>
+              </div>
+              <div className="shrink-0 text-right text-sm tabular-nums">
+                {limit ? <><b>{Math.round(pct)} %</b> <span className="text-muted-foreground">genutzt</span></> : <span className="text-muted-foreground">kein Limit</span>}
+              </div>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-muted">
+              <div className={`h-full rounded-full transition-all ${color}`} style={{ width: limit ? `${Math.max(pct, used ? 1.5 : 0)}%` : "0%" }} />
+            </div>
+            <div className="mt-1 text-xs tabular-nums text-muted-foreground">{fmt(used)} {limit ? `von ${fmt(limit)}` : ""} Tokens</div>
+          </div>
+        );
+      })}
+      {!!data!.usage?.unmeasured && <p className="text-xs text-muted-foreground">{data!.usage.unmeasured} Anfragen ohne gemessene Tokens (Anbieter hat keine Werte geliefert).</p>}
+    </div>
+  );
+}
+
+export default function UsageDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const [tier, setTier] = useState("");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-sans text-lg font-semibold">Nutzung</DialogTitle>
           <DialogDescription>
-            {data ? <>Plan: <b className="text-foreground">{TIER[data.tier] || data.tier}</b> · MythosAI-Tokens über Website, App, CLI und API</> : "MythosAI-Tokens über Website, App, CLI und API"}
+            {tier ? <>Plan: <b className="text-foreground">{tier}</b> · </> : null}MythosAI-Tokens über Website, App, CLI und API
           </DialogDescription>
         </DialogHeader>
-        {!data && !error && <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
-        {error && (
-          <div className="py-6 text-center">
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <button onClick={() => setNonce((n) => n + 1)} className="mt-3 rounded-full border border-border px-3.5 py-1.5 text-sm hover:bg-muted">Nochmal versuchen</button>
-          </div>
-        )}
-        {data && (
-          <div className="space-y-6 py-2">
-            {ROWS.map(r => {
-              const used = Number(data.usage?.[r.key] || 0);
-              const limit = data.limits?.[r.key];
-              const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
-              const color = pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-foreground";
-              return (
-                <div key={r.key}>
-                  <div className="mb-1.5 flex items-baseline justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium">{r.label}</div>
-                      <div className="text-xs text-muted-foreground">{r.hint}</div>
-                    </div>
-                    <div className="shrink-0 text-right text-sm tabular-nums">
-                      {limit ? <><b>{Math.round(pct)} %</b> <span className="text-muted-foreground">genutzt</span></> : <span className="text-muted-foreground">kein Limit</span>}
-                    </div>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div className={`h-full rounded-full transition-all ${color}`} style={{ width: limit ? `${Math.max(pct, used ? 1.5 : 0)}%` : "0%" }} />
-                  </div>
-                  <div className="mt-1 text-xs tabular-nums text-muted-foreground">{fmt(used)} {limit ? `von ${fmt(limit)}` : ""} Tokens</div>
-                </div>
-              );
-            })}
-            {!!data.usage?.unmeasured && <p className="text-xs text-muted-foreground">{data.usage.unmeasured} Anfragen ohne gemessene Tokens (Anbieter hat keine Werte geliefert).</p>}
-          </div>
-        )}
+        {open && <UsageView onTier={setTier} />}
       </DialogContent>
     </Dialog>
   );

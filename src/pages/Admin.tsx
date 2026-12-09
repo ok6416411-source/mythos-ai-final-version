@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
+import { Navigate, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import TopNav from "@/components/TopNav";
+import SettingsShell, { SectionHeader, type ShellSection } from "@/components/settings/SettingsShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Edit, Trash2, Shield, Users, Phone, Gift } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Phone, Gift, Cloud, Gauge, BookOpen, Search, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import PhoneInbox from "@/components/PhoneInbox";
 import RewardsAdmin from "@/components/RewardsAdmin";
@@ -17,9 +17,21 @@ import { SERVER_KNOWLEDGE, SERVER_KNOWLEDGE_VERSION } from "../../supabase/funct
 import { CRAFT_ARTICLES, CRAFT_KNOWLEDGE_VERSION } from "../../supabase/functions/_shared/craftKnowledge.ts";
 
 type Article = { id: string; title: string; category: string; body: string; is_published: boolean; created_at: string };
+const SECTIONS: ShellSection[] = [
+  { id: "posteingang", label: "Telefon-Posteingang", icon: Phone, group: "Support" },
+  { id: "nutzer", label: "Nutzer & Rollen", icon: Users, group: "Nutzer" },
+  { id: "abos", label: "Abos & Boost-Codes", icon: Gift, group: "Nutzer" },
+  { id: "offload", label: "Offload Cloud", icon: Cloud, group: "KI & Backend" },
+  { id: "limits", label: "Limits & Medien-Keys", icon: Gauge, group: "KI & Backend" },
+  { id: "wissen", label: "Wissensdatenbank", icon: BookOpen, group: "KI & Backend" },
+  { id: "einstellungen", label: "Meine Einstellungen", icon: Settings2, group: "Konto", href: "/settings" },
+];
+
 type UserRow = { user_id: string; email: string; display_name: string | null; role?: string };
 
 const Admin = () => {
+  const { section = "posteingang" } = useParams();
+  const [q, setQ] = useState("");
   const [articles, setArticles] = useState<Article[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [editing, setEditing] = useState<Article | null>(null);
@@ -101,34 +113,17 @@ const Admin = () => {
     toast.success("Rolle aktualisiert");
   };
 
+  if (!SECTIONS.some(x => x.id === section && !x.href)) return <Navigate to="/admin" replace />;
+  const ql = q.trim().toLowerCase();
+  const shownUsers = ql ? users.filter(u => `${u.email} ${u.display_name || ""}`.toLowerCase().includes(ql)) : users;
+
   return (
-    <div className="min-h-screen">
-      <TopNav />
-      <main className="container py-6 md:py-8 max-w-6xl">
-        <div className="flex items-center gap-3 mb-6">
-          <Shield className="h-6 w-6 md:h-7 md:w-7 text-primary" />
-          <h1 className="font-display text-2xl md:text-3xl font-bold">Admin Panel</h1>
-        </div>
-
-        <Tabs defaultValue="inbox">
-          <TabsList className="bg-secondary/50 flex-wrap h-auto">
-            <TabsTrigger value="offload">Offload Cloud</TabsTrigger>
-            <TabsTrigger value="inbox"><Phone className="h-3.5 w-3.5 mr-1.5" />Phone Inbox</TabsTrigger>
-            <TabsTrigger value="kb">Knowledge Base</TabsTrigger>
-            <TabsTrigger value="users">Users / Roles</TabsTrigger>
-            <TabsTrigger value="limits">Limits</TabsTrigger>
-            <TabsTrigger value="rewards"><Gift className="h-3.5 w-3.5 mr-1.5" />Abos & Boost-Codes</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="offload" className="mt-6"><OffloadAdmin /></TabsContent>
-          <TabsContent value="inbox" className="mt-6">
-            <PhoneInbox />
-          </TabsContent>
-
-          <TabsContent value="kb" className="mt-6">
-            <div className="flex justify-between items-center mb-4">
-              <p className="text-sm text-muted-foreground">{articles.length} Artikel · „ki-…“ gilt in allen Chats, der Rest im Support-Mode</p>
-              <div className="flex gap-2">
+    <SettingsShell title="Admin" back={{ to: "/app", label: "Zurück zum Chat" }} sections={SECTIONS} active={section} basePath="/admin">
+          {section === "offload" && <><SectionHeader title="Offload Cloud" description="Zentraler KI-Anbieter für alle Clients." /><OffloadAdmin /></>}
+          {section === "posteingang" && <><SectionHeader title="Telefon-Posteingang" /><PhoneInbox /></>}
+          {section === "wissen" && <>
+            <SectionHeader title="Wissensdatenbank" description={`${articles.length} Artikel · „ki-…“ gilt in allen Chats, der Rest im Support-Modus.`} />
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={importCraftKnowledge} title="Arbeitsweise, Fähigkeiten, Blockbench, Skins & Animationen, Web, Plugins">
                 KI-Wissen einspielen
               </Button>
@@ -155,9 +150,8 @@ const Admin = () => {
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-              </div>
             </div>
-            <div className="glass-strong rounded-2xl divide-y divide-border/50">
+            <div className="rounded-2xl border border-border bg-card divide-y divide-border">
               {articles.map(a => (
                 <div key={a.id} className="p-4 flex items-start justify-between gap-3">
                   <div className="flex-1 min-w-0">
@@ -177,11 +171,17 @@ const Admin = () => {
                 </div>
               ))}
             </div>
-          </TabsContent>
+          </>}
 
-          <TabsContent value="users" className="mt-6">
-            <div className="glass-strong rounded-2xl divide-y divide-border/50">
-              {users.map(u => (
+          {section === "nutzer" && <>
+            <SectionHeader title="Nutzer & Rollen" description={users.length === 1 ? "1 Konto" : `${users.length} Konten`} />
+            <div className="relative max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nach Name oder E-Mail suchen" aria-label="Nutzer suchen" className="pl-9" />
+            </div>
+            <div className="rounded-2xl border border-border bg-card divide-y divide-border">
+              {shownUsers.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">Keine Treffer.</div>}
+              {shownUsers.map(u => (
                 <div key={u.user_id} className="p-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <Users className="h-4 w-4 text-muted-foreground" />
@@ -196,18 +196,11 @@ const Admin = () => {
                 </div>
               ))}
             </div>
-          </TabsContent>
+          </>}
 
-          <TabsContent value="limits" className="mt-6">
-            <TokenLimitsAdmin />
-            <MediaKeyAdmin />
-          </TabsContent>
-          <TabsContent value="rewards" className="mt-6">
-            <RewardsAdmin />
-          </TabsContent>
-        </Tabs>
-      </main>
-    </div>
+          {section === "limits" && <><SectionHeader title="Limits & Medien-Keys" description="Token-Limits je Tarif und Schlüssel für Bild-, Video- und Audio-Anbieter." /><TokenLimitsAdmin /><MediaKeyAdmin /></>}
+          {section === "abos" && <><SectionHeader title="Abos & Boost-Codes" /><RewardsAdmin /></>}
+    </SettingsShell>
   );
 };
 export default Admin;

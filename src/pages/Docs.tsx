@@ -19,7 +19,7 @@ const Docs = () => {
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">1. API-Key erstellen</h2>
-          <p className="text-sm text-muted-foreground mb-2">Gehe ins <a href="/dashboard" className="text-primary underline underline-offset-2 hover:text-foreground">Dashboard</a> und erstelle einen Key. Format:</p>
+          <p className="text-sm text-muted-foreground mb-2">Gehe zu <a href="/settings/api" className="text-primary underline underline-offset-2 hover:text-foreground">Einstellungen → API-Schlüssel</a> und erstelle einen Key. Format:</p>
           <code className="font-mono text-xs text-primary">sk-ant-mythos-XXXXXXXXXXXXXXXXX</code>
         </section>
 

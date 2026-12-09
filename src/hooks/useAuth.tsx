@@ -59,11 +59,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setProfile(null);
       }
     });
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
+      // Rolle und Profil vor dem Freigeben laden, sonst leitet /admin beim Neuladen fälschlich in den Chat um.
+      if (session?.user) await loadExtras(session.user.id).catch(() => {});
       setLoading(false);
-      if (session?.user) loadExtras(session.user.id);
     });
     return () => sub.subscription.unsubscribe();
   }, [loadExtras]);

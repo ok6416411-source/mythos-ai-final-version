@@ -43,7 +43,7 @@ const MEMBER: Item[] = [
 const MORE: Item[] = [
   { to: "/browser", label: "Browser-Agent", icon: Globe },
   { to: "/docs", label: "API-Doku", icon: BookOpen },
-  { to: "/dashboard", label: "Dashboard & API-Schlüssel", icon: Key },
+  { to: "/settings/api", label: "API-Schlüssel", icon: Key },
   { to: DISCORD_URL, label: "Discord", icon: MessageSquare, external: true },
 ];
 
@@ -118,7 +118,7 @@ const TopNav = () => {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => nav("/dashboard")}><Key className="mr-2 h-4 w-4" /> Dashboard & API-Schlüssel</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/settings/tarif")}><Key className="mr-2 h-4 w-4" /> Tarif & Nutzung</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => nav("/settings")}><Settings2 className="mr-2 h-4 w-4" /> Einstellungen</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={async () => { await signOut(); nav("/"); }}><LogOut className="mr-2 h-4 w-4" /> Abmelden</DropdownMenuItem>

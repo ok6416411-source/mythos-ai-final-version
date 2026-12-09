@@ -56,10 +56,10 @@ export default function McLinkPanel() {
   };
 
   return (
-    <div className="rounded-xl border border-white/10 bg-background/40 p-4 space-y-3">
+    <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
       <div className="flex items-center gap-2">
         <Gamepad2 className="h-4 w-4 text-primary" />
-        <div className="font-display font-semibold">Minecraft verknüpfen</div>
+        <h3 className="font-medium">Minecraft verknüpfen</h3>
       </div>
       {linked ? (
         <div className="flex items-center justify-between gap-2">

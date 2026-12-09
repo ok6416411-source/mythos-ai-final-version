@@ -24,7 +24,7 @@ export const UpgradeDialog = ({ open, onOpenChange, reason, feature }: UpgradeDi
             <X className="h-4 w-4 mr-1" /> Schließen
           </Button>
           <Button asChild className="w-full sm:w-auto bg-gradient-primary text-primary-foreground">
-            <a href="/dashboard">Auf Pro upgraden</a>
+            <a href="/settings/tarif">Auf Pro upgraden</a>
           </Button>
         </DialogFooter>
       </DialogContent>

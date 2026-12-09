@@ -246,7 +246,7 @@ const Landing = () => {
                       <li key={x} className="flex gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />{x}</li>
                     ))}
                   </ul>
-                  <button type="button" onClick={() => nav(user ? (t === "free" ? "/app" : "/dashboard") : `/auth?mode=signup${t === "free" ? "" : "&next=%2Fdashboard"}`)}
+                  <button type="button" onClick={() => nav(user ? (t === "free" ? "/app" : "/settings/tarif") : `/auth?mode=signup${t === "free" ? "" : "&next=%2Fsettings%2Ftarif"}`)}
                     className={cn("w-full rounded-full py-2.5 text-sm font-medium transition-transform hover:scale-[1.02]", best ? "bg-primary text-primary-foreground" : "border border-border bg-background hover:border-primary/60")}>
                     {t === "free" ? "Kostenlos starten" : `${plan.label} wählen`}
                   </button>

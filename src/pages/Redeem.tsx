@@ -67,9 +67,9 @@ const Redeem = () => {
               {result.mode === "temporary" && `Deine Keys haben ${result.daily_limit}/Tag bis ${new Date(result.expires_at).toLocaleDateString()}.`}
               {result.mode === "oneshot" && `Du hast +${result.bonus_remaining} Bonus-Requests erhalten.`}
             </p>
-            <Link to="/dashboard">
+            <Link to="/settings/tarif">
               <Button className="w-full bg-gradient-primary text-primary-foreground">
-                Zum Dashboard <ArrowRight className="h-4 w-4 ml-1.5" />
+                Zu Tarif & Nutzung <ArrowRight className="h-4 w-4 ml-1.5" />
               </Button>
             </Link>
           </div>

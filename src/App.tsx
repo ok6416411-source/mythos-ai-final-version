@@ -124,8 +124,10 @@ const App = () => (
             <Route path="/create" element={<RequireAuth><Create /></RequireAuth>} />
             <Route path="/voice" element={<RequireAuth><Voice /></RequireAuth>} />
             <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
-            <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+            <Route path="/settings/:section" element={<RequireAuth><Settings /></RequireAuth>} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/admin" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />
+            <Route path="/admin/:section" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />
             <Route path="/redeem" element={<Redeem />} />
             <Route path="/cli-auth" element={<CliAuth />} />
             <Route path="/mcp-callback" element={<McpCallback />} />

@@ -88,7 +88,7 @@ export default function Games() {
             <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-fuchsia-400 mt-0.5 shrink-0" /><span>Three.js-basiert, Vollbild, mobile-ready, Score/Restart/HUD inklusive</span></div>
             <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-fuchsia-400 mt-0.5 shrink-0" /><span>Direkt im Browser spielen oder in eigenem Tab öffnen & teilen</span></div>
           </div>
-          <Button asChild className="mt-6 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><a href="/dashboard">Auf Pro upgraden</a></Button>
+          <Button asChild className="mt-6 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><a href="/settings/tarif">Auf Pro upgraden</a></Button>
         </main>
       </div>
     );

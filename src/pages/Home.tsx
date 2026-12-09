@@ -81,7 +81,7 @@ const LoggedInHome = () => {
             </div>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-3">
-            <Link to="/dashboard" className="hidden sm:flex items-center gap-2 text-sm font-medium text-foreground/80 hover:text-foreground">
+            <Link to="/settings/profil" className="hidden sm:flex items-center gap-2 text-sm font-medium text-foreground/80 hover:text-foreground">
               <span className="h-7 w-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold flex items-center justify-center">{name.slice(0, 2).toUpperCase()}</span>
               <span className="max-w-[140px] truncate">{name}</span>
             </Link>
@@ -162,7 +162,7 @@ const LoggedInHome = () => {
             { to: "/voice", icon: Phone, label: "Anrufen", hint: "Mit Mythos sprechen" },
             { to: "/build", icon: Hammer, label: "App bauen", hint: "Aus einer Idee" },
             { to: "/app?open=connectors", icon: Plug, label: "Connectoren", hint: "Gmail, GitHub & Co." },
-            { to: "/dashboard", icon: LayoutDashboard, label: "Konto", hint: "Tarif, Keys, Profil" },
+            { to: "/settings", icon: LayoutDashboard, label: "Einstellungen", hint: "Profil, Tarif, Keys" },
           ].map(l => (
             <Link key={l.label} to={l.to}
               className="liquid-glass rounded-2xl px-4 py-3 flex items-center gap-3 text-foreground/80 hover:text-foreground hover:bg-foreground/5 transition-all min-w-0">

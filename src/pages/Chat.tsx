@@ -1635,7 +1635,7 @@ const Chat = () => {
             <DropdownMenuLabel className="text-xs text-muted-foreground truncate">{user?.email}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setUsageOpen(true)}><BarChart3 className="h-4 w-4 mr-2" /> Nutzung</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/dashboard?tab=profile")}><UserIcon className="h-4 w-4 mr-2" /> Profil</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => nav("/settings/profil")}><UserIcon className="h-4 w-4 mr-2" /> Profil</DropdownMenuItem>
             <DropdownMenuItem onClick={() => nav("/settings")}><Settings2 className="h-4 w-4 mr-2" /> Einstellungen</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setShortcutsOpen(true)} className="hidden md:flex"><Keyboard className="h-4 w-4 mr-2" /> Tastenkürzel</DropdownMenuItem>
             <DropdownMenuSeparator />

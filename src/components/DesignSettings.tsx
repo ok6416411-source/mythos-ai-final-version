@@ -7,10 +7,10 @@ import { playModelSelect, setFxEnabled, setFxModel, useModelFx } from "@/lib/mod
 export default function DesignSettings() {
   const fx = useModelFx();
   return (
-    <div className="glass rounded-2xl p-5 space-y-4">
+    <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
       <div className="flex items-start gap-4">
         <div className="flex-1">
-          <h2 className="font-display font-semibold">Modell-Animationseffekte</h2>
+          <h3 className="font-medium">Modell-Animationseffekte</h3>
           <p className="text-sm text-muted-foreground mt-1">
             Website, Mythos Code und die CLI passen ihr Design live an das gewählte Modell an – auf allen Geräten, auf denen du mit diesem Konto angemeldet bist.
           </p>
@@ -26,7 +26,7 @@ export default function DesignSettings() {
               data-fx={f.theme.fx}
               style={{ "--ia": f.theme.a, "--ib": f.theme.b } as CSSProperties}
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); playModelSelect(f.theme, { x: r.left + r.width / 2, y: r.top + r.height / 2 }); setFxModel(`${f.id}:${f.efforts.find((x) => x.id === "normal")?.id ?? f.efforts[0].id}`); }}
-              className={`mfx-item flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm ${active ? "border-white/30 bg-white/5" : "border-white/10"}`}
+              className={`mfx-item flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm ${active ? "border-foreground/30 bg-secondary" : "border-border"}`}
             >
               <span className="mfx-gem !mt-0" />
               <span className="truncate">{f.name} {f.version}</span>

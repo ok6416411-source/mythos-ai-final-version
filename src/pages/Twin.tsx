@@ -117,7 +117,7 @@ export default function Twin() {
             <h1 className="font-display text-3xl md:text-4xl font-bold mb-2">AI Twin</h1>
             <p className="text-muted-foreground mb-1">Dein digitaler Klon — trainiert auf <em>deinem</em> Schreibstil.</p>
             <p className="text-sm text-muted-foreground mb-6">Antwortet in deinem Namen, in deiner Tonalität, mit deinem Slang. <strong>Pro-Only.</strong></p>
-            <Link to="/dashboard">
+            <Link to="/settings/tarif">
               <Button size="lg" className="bg-gradient-primary text-primary-foreground hover:opacity-90">
                 <Crown className="h-4 w-4 mr-2" /> Auf Pro upgraden
               </Button>

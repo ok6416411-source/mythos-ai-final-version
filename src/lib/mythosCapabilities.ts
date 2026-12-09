@@ -29,7 +29,7 @@ const AREAS: [string, string][] = [
   ["/code", "Mythos Code (Coding-Agent als Windows-App und CLI)"],
   ["/downloads", "Downloads: Browser, Notch, Code-App, CLI"],
   ["/docs", "API-Doku (Claude-kompatible Mythos-API)"],
-  ["/dashboard", "Konto, Abo (Light 2,99 €, Pro 6,99 €) und API-Schlüssel"],
+  ["/settings", "Einstellungen: Profil, Tarif & Nutzung (Light 2,99 €, Pro 6,99 €), API-Schlüssel, Konto"],
 ];
 
 export function capabilitiesPrompt(commands: CommandInfo[], isAdmin = false): string {

@@ -215,7 +215,7 @@ const Downloads = () => {
             <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
               <Button asChild className="bg-gradient-primary text-primary-foreground glow-primary h-11 px-8">
                 {user
-                  ? <Link to="/dashboard"><Crown className="h-4 w-4 mr-2" />Pro holen für Code &amp; CLI</Link>
+                  ? <Link to="/settings/tarif"><Crown className="h-4 w-4 mr-2" />Pro holen für Code &amp; CLI</Link>
                   : <Link to="/auth">Anmelden</Link>}
               </Button>
             </div>

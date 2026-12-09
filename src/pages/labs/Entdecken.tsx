@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import LabsShell from "@/components/labs/LabsShell";
-import { Compass, Swords, Globe2, Camera, Users, CalendarHeart, Store, ChevronRight, Monitor, Clapperboard } from "lucide-react";
+import { Compass, Swords, Globe2, Camera, Users, CalendarHeart, Store, ChevronRight, Monitor, Clapperboard, Bot, Gamepad2, BarChart3, Server, Crown, UsersRound } from "lucide-react";
 
 const LABS = [
   { to: "/filmstudio", icon: Clapperboard, title: "Mythos Filmstudio", text: "Eine Idee rein, ein fertiger Kurzfilm raus: Drehbuch, Szenen, Sprecher, Musik und Schnitt." },
@@ -13,24 +13,41 @@ const LABS = [
   { to: "/marktplatz", icon: Store, title: "Mythos-Marktplatz", text: "Apps und Bilder anderer übernehmen und weiterbauen." },
 ];
 
+// Werkzeuge, die vorher in den Einstellungen versteckt waren.
+const TOOLS = [
+  { to: "/agents", icon: Bot, title: "Auto-Agents & Routinen", text: "Aufgaben, die Mythos regelmäßig von selbst erledigt." },
+  { to: "/games", icon: Gamepad2, title: "Game Coder", text: "Kleine Spiele beschreiben und sofort spielen." },
+  { to: "/raeume", icon: UsersRound, title: "Gemeinsame Räume", text: "Mit Freunden zusammen in einem Chat mit Mythos." },
+  { to: "/twin", icon: Crown, title: "AI Twin", text: "Eine KI, die schreibt wie du." },
+  { to: "/analytics", icon: BarChart3, title: "Analytics", text: "Deine Chats und Nutzung in Zahlen." },
+  { to: "/mc-servers", icon: Server, title: "Minecraft-Server", text: "Deine Server mit Mythos verbinden." },
+];
+
+type Item = (typeof LABS)[number];
+const Grid = ({ items }: { items: Item[] }) => (
+  <div className="grid gap-3 sm:grid-cols-2">
+    {items.map(({ to, icon: Icon, title, text }) => (
+      <Link key={to} to={to} className="glass rounded-2xl p-4 flex items-center gap-3 hover:bg-white/10 transition-colors min-h-[84px]">
+        <span className="shrink-0 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/30 to-violet-600/30">
+          <Icon className="h-6 w-6 text-fuchsia-300" />
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block font-display text-base">{title}</span>
+          <span className="block text-xs text-muted-foreground">{text}</span>
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+      </Link>
+    ))}
+  </div>
+);
+
 /** Übersicht aller neuen Funktionen, jede mit einem großen Button. */
 export default function Entdecken() {
   return (
     <LabsShell icon={Compass} title="Entdecken" subtitle="Neue Sachen, die du mit Mythos ausprobieren kannst." back={false}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {LABS.map(({ to, icon: Icon, title, text }) => (
-          <Link key={to} to={to} className="glass rounded-2xl p-4 flex items-center gap-3 hover:bg-white/10 transition-colors min-h-[84px]">
-            <span className="shrink-0 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/30 to-violet-600/30">
-              <Icon className="h-6 w-6 text-fuchsia-300" />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block font-display text-base">{title}</span>
-              <span className="block text-xs text-muted-foreground">{text}</span>
-            </span>
-            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
-          </Link>
-        ))}
-      </div>
+      <Grid items={LABS} />
+      <h2 className="mt-8 mb-3 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Weitere Werkzeuge</h2>
+      <Grid items={TOOLS} />
     </LabsShell>
   );
 }
