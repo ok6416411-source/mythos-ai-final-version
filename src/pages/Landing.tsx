@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import HeroVideo from "@/components/HeroVideo";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight, AppWindow, Check, ChevronDown, CloudSun, Code2, Download, Gamepad2, Globe, MessageCircle, Mic, Music,
   Palette, Plug, Shield, Sparkles, Terminal, Youtube, Zap, type LucideIcon,
@@ -89,6 +89,9 @@ const Landing = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (user && profile?.start_in_chat) nav("/app", { replace: true }); }, [user, profile?.start_in_chat, nav]);
   useEffect(() => { document.title = "Mythos AI – Bau alles, was du dir vorstellst"; }, []);
+  // Links wie /#preise von anderen Seiten: nach dem Laden zum Abschnitt springen.
+  const { hash } = useLocation();
+  useEffect(() => { if (hash) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView(), 50); }, [hash]);
 
   const start = (text = q.trim()) => {
     if (!user) { nav(`/auth${text ? `?next=${encodeURIComponent(`/app?q=${encodeURIComponent(text)}`)}` : ""}`); return; }

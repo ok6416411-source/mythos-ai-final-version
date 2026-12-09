@@ -28,6 +28,12 @@ const LOCKED = [
   "Lange Antworten & bessere Modelle",
 ];
 
+const EXAMPLES = [
+  "Wie wird das Wetter morgen in Hamburg?",
+  "Erklär mir in 3 Sätzen, wie ein Regenbogen entsteht",
+  "Gib mir 3 Ideen für ein Minecraft-Bauprojekt",
+];
+
 const Try = () => {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -41,8 +47,8 @@ const Try = () => {
   const remaining = Math.max(0, GUEST_LIMIT - used);
   const limitReached = remaining === 0;
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (override?: string) => {
+    const text = (override ?? input).trim();
     if (!text || busy || limitReached) return;
     setError(null);
     setInput("");
@@ -70,7 +76,7 @@ const Try = () => {
         throw new Error(
           r.status === 429
             ? "Gast-Limit erreicht — registriere dich kostenlos für mehr."
-            : (j as any).error || "Gast-Modus gerade nicht verfügbar.",
+            : (j as { error?: string }).error || "Gast-Modus gerade nicht verfügbar.",
         );
       }
 
@@ -143,6 +149,15 @@ const Try = () => {
                   {LOCKED.map((f) => <li key={f}>· {f}</li>)}
                 </ul>
               </div>
+              <div className="mt-6 flex flex-col items-center gap-2" aria-label="Beispiele">
+                <p className="text-xs text-muted-foreground">Probier zum Beispiel:</p>
+                {EXAMPLES.map((e) => (
+                  <button key={e} type="button" disabled={busy || limitReached} onClick={() => void send(e)}
+                    className="rounded-full border border-border bg-card px-4 py-2 text-sm transition-colors hover:border-primary/60 disabled:opacity-50">
+                    {e}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -197,7 +212,7 @@ const Try = () => {
               rows={1}
               className="min-h-[40px] max-h-32 resize-none border-0 bg-transparent focus-visible:ring-0 text-sm"
             />
-            <Button size="icon" onClick={send} disabled={busy || limitReached || !input.trim()} className="bg-gradient-primary text-primary-foreground shrink-0">
+            <Button size="icon" aria-label="Senden" onClick={() => void send()} disabled={busy || limitReached || !input.trim()} className="bg-gradient-primary text-primary-foreground shrink-0">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
             </Button>
           </div>

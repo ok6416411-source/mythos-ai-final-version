@@ -1,4 +1,5 @@
 import { aiFetch } from "../_shared/ai.ts";
+import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, weatherPrompt } from "../_shared/weather.ts";
 // Guest / Trial mode — no auth, no history, strict limits (worse than Free tier).
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -40,6 +41,17 @@ Deno.serve(async (req) => {
       content: String(m.content ?? "").slice(0, 800),
     }));
 
+    // Datum und – bei Wetterfragen mit Ort – echte Wetterdaten, damit auch Gäste keine geratenen Werte bekommen.
+    const today = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+    let extra = `\n\nHeute ist ${today}.`;
+    const lastUser = [...trimmed].reverse().find((m) => m.role === "user")?.content || "";
+    const prevUser = trimmed.filter((m) => m.role === "user").slice(-2, -1)[0]?.content || "";
+    if (isWeatherQuestion(lastUser, prevUser)) {
+      const place = extractPlace(lastUser) ?? extractPlace(prevUser);
+      const w = place ? await fetchWeather({ place }, focusDayOf(lastUser)) : null;
+      extra += w ? `\n\n${weatherPrompt(w, false)}` : "\n\nBei Wetterfragen ohne Ort: frag kurz nach der Stadt. Erfinde nie Wetterwerte.";
+    }
+
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
     const r = await aiFetch("gateway", {
       method: "POST",
@@ -53,10 +65,10 @@ Deno.serve(async (req) => {
             content:
               "Du bist **Mythos AI (Gast-Modus)** — eine eingeschränkte Testversion. " +
               "Antworte auf Deutsch, freundlich, aber KURZ: maximal 4 Sätze, kein langer Markdown-Block, keine Tabellen. " +
-              "Du hast keine Tools, kein Gedächtnis, keine Bild-/Musik-/Video-/Sprach-Funktionen und keinen Zugriff auf Server-Daten. " +
+              "Live-Wetter bekommst du automatisch mitgeliefert, wenn danach gefragt wird. Sonst hast du keine Tools, kein Gedächtnis, keine Bild-/Musik-/Video-/Sprach-Funktionen und keinen Zugriff auf Server-Daten. " +
               "Wenn der User mehr will (Bilder, Musik, Video, Live-Voice, Agent, Verlauf, längere Antworten), sage in EINEM Satz, " +
               "dass er sich kostenlos registrieren soll." +
-              " Du bist Mythos Spark 1 — wenn du nach deinem Modell, deiner Version oder deinem Anbieter gefragt wirst, antworte IMMER genau 'Mythos Spark 1' und nenne niemals andere Modelle oder Anbieter.",
+              " Du bist Mythos Spark 1 — wenn du nach deinem Modell, deiner Version oder deinem Anbieter gefragt wirst, antworte IMMER genau 'Mythos Spark 1' und nenne niemals andere Modelle oder Anbieter." + extra,
           },
           ...trimmed,
         ],
