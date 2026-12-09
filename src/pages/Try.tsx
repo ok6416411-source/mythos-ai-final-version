@@ -72,11 +72,13 @@ const Try = () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
-        body: JSON.stringify({ messages: next }),
+        body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })) }),
       });
 
       if (!r.ok || !r.body) {
         const j = await r.json().catch(() => ({}));
+        // Server sagt „Limit erreicht“ (z. B. anderer Browser, gleiches Netz): Zähler angleichen, damit die Registrieren-Karte erscheint.
+        if (r.status === 429) { setUsed(GUEST_LIMIT); localStorage.setItem(KEY, JSON.stringify({ day, used: GUEST_LIMIT })); }
         throw new Error(
           r.status === 429
             ? "Gast-Limit erreicht — registriere dich kostenlos für mehr."
