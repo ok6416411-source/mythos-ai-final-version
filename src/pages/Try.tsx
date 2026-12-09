@@ -234,7 +234,7 @@ const Try = () => {
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
               placeholder={limitReached ? "Gast-Limit erreicht — bitte registrieren" : "Frag Mythos AI etwas…"}
               disabled={limitReached}
               rows={1}

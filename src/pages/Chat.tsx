@@ -2161,7 +2161,7 @@ const Chat = () => {
                       if (filtered.length && !input.includes(" ")) {
                         if (e.key === "ArrowDown") { e.preventDefault(); setSlashIndex(i => (i + 1) % filtered.length); return; }
                         if (e.key === "ArrowUp")   { e.preventDefault(); setSlashIndex(i => (i - 1 + filtered.length) % filtered.length); return; }
-                        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
                           e.preventDefault();
                           const c = filtered[Math.min(slashIndex, filtered.length - 1)];
                           setInput(c.args ? `${c.cmd} ` : c.cmd + " ");
@@ -2170,7 +2170,7 @@ const Chat = () => {
                         }
                       }
                     }
-                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitOrQueue(); }
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitOrQueue(); }
                   }}
                   placeholder={
                     sending ? "Nachricht schreiben – wartet und geht raus, sobald Mythos fertig ist" :
