@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   HelpCircle, Film, Image as ImageIcon, Target, Music, Clapperboard, Monitor, Globe, Code2, Lightbulb,
-  Languages, Gamepad2, Server, Briefcase, Smile, Compass, RefreshCw, MessageSquare, type LucideIcon,
+  Languages, Gamepad2, Server, Briefcase, Smile, Compass, RefreshCw, MessageSquare, CloudSun, type LucideIcon,
 } from "lucide-react";
 
 type Starter = { icon: LucideIcon; label: string; tags: string };
@@ -23,6 +23,8 @@ const STARTERS: Starter[] = [
   { icon: Target, label: "/goal Erstelle mir einen kompletten Lernplan für die Matheprüfung", tags: "schule mathe lernen" },
   { icon: Target, label: "/goal Plane mir ein 4-Wochen-Trainingsprogramm für zu Hause", tags: "sport fitness training" },
   { icon: Globe, label: "/research Was gibt es Neues bei KI diese Woche?", tags: "ki news recherche" },
+  { icon: CloudSun, label: "Wie wird das Wetter morgen in Berlin?", tags: "wetter regen ausflug" },
+  { icon: CloudSun, label: "Brauche ich heute einen Regenschirm in München?", tags: "wetter regen" },
   { icon: Code2, label: "Programmier mir ein Snake-Spiel in HTML und JavaScript", tags: "code programmieren spiel web" },
   { icon: Code2, label: "Erklär mir, wie ein Minecraft-Plugin in Java aufgebaut ist", tags: "code java minecraft plugin" },
   { icon: Code2, label: "Bau mir eine schicke Landingpage für mein Projekt", tags: "code web seite" },

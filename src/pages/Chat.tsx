@@ -4,6 +4,8 @@ import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeConti
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
 import { useState, useEffect, useRef, useMemo } from "react";
 import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGeneration";
+import WeatherCard, { type WeatherData } from "@/components/chat/WeatherCard";
+import { isWeatherQuestion, rememberWeatherPlace, requestWeatherLocation, weatherHint } from "@/lib/weatherHint";
 import { isImageRequest } from "@/lib/imageIntent";
 import { grafikPrompt, grafikRequest } from "@/lib/grafik";
 import { draftDeckPrompt, draftTheme } from "@/lib/draft";
@@ -30,7 +32,7 @@ import {
   PanelLeftClose, PanelLeft, LogOut, Key, Shield, Bot, Users, BarChart3,
   Crown, Gamepad2, Server, Ticket, User as UserIcon, Search, Puzzle,
   ArrowLeft, ArrowRight, FolderOpen, Shapes, Clock, Briefcase, Target, Square, Code2, Wrench, ChevronRight,
-  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, Phone, Pencil, Plug, Store,
+  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, TimelineRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
@@ -86,6 +88,7 @@ const SLASH_COMMANDS = [
   { cmd: "/agent",     args: "<aufgabe>",       icon: Globe,     desc: "Browser-Agent: KI surft live — du siehst jeden Klick (Pro)" },
   { cmd: "/browser",   args: "[anweisung]",     icon: Puzzle,    desc: "Deinen echten Browser steuern per Mythos-Erweiterung (Pro)" },
   { cmd: "/research",  args: "<thema>",         icon: Globe,     desc: "Deep Research mit Web-Suche" },
+  { cmd: "/wetter",    args: "[ort]",           icon: CloudSun,  desc: "Live-Wetter mit 7-Tage-Vorhersage (auch einfach: „Regnet es morgen in Köln?“)" },
   { cmd: "/translate", args: "<sprache> [text]",icon: Languages, desc: "Übersetzen (letzte AI-Antwort wenn ohne Text)" },
   { cmd: "/summarize", args: "",                icon: FileText,  desc: "Konversation zusammenfassen" },
   { cmd: "/identity",  args: "<name>",          icon: UserCog,   desc: "AI-Persona im Chat wechseln" },
@@ -109,7 +112,7 @@ const SLASH_COMMANDS = [
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
-type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; created_at?: string };
+type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
 type AgentStatus = { i: number; title: string; status: "läuft" | "fertig" | "fehler"; phase?: string };
 
@@ -160,7 +163,7 @@ const MAX_BAD_TOOLS = 2;
 type ApiMsg = { role: string; content: any };
 type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit" };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
-type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
+type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
 
 /** Nachricht aus dem Verlauf so umwandeln, wie das Modell sie bekommt. */
 const toApi = (m: Msg): ApiMsg =>
@@ -438,6 +441,7 @@ const Chat = () => {
         ...m,
         image: m.metadata?.image,
         music: m.metadata?.music,
+        weather: m.metadata?.weather,
         song: m.metadata?.song,
         video: m.metadata?.video,
         offline: m.metadata?.offline,
@@ -921,7 +925,11 @@ const Chat = () => {
     // Agent mit Werkzeugen & Helfern: im Agent-Modus immer, im General-Modus automatisch bei Recherche
     // oder vielen/gleichartigen Aufgaben (wie Claude). Anhänge (Bilder/Videos) laufen über die Chat-Funktion.
     const hasAttachmentParts = Array.isArray(lastUser?.content) && (lastUser.content as { type?: string }[]).some(p => p.type !== "text");
-    const autoAgent = mode === "general" && !hasAttachmentParts && !lastUserText.startsWith("/") && needsAgent(lastUserText);
+    // Wetterfragen bleiben im Chat: dort gibt es echte Wetterdaten und die Wetter-Karte.
+    const prevUserText = (() => { const u = apiMessages.filter(m => m.role === "user"); const p = u[u.length - 2]?.content; return typeof p === "string" ? p : ""; })();
+    const asksWeather = isWeatherQuestion(lastUserText, prevUserText);
+    const autoAgent = mode === "general" && !hasAttachmentParts && !lastUserText.startsWith("/") && !asksWeather && needsAgent(lastUserText);
+    const weather = asksWeather ? await weatherHint(lastUserText, prevUserText) : undefined;
     const fnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${(mode === "agent" || autoAgent) && !toChat ? "agent" : "chat"}`;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -943,6 +951,7 @@ const Chat = () => {
         mythos: modelOverride || mythosId,
         messages: apiMessages,
         mode,
+        weather,
       }),
     });
 
@@ -954,6 +963,7 @@ const Chat = () => {
     let serverReasons: string[] = [];
     let imageData: GeneratedImage | undefined;
     let musicData: FunkPattern | undefined;
+    let weatherData: WeatherData | undefined;
     let agentsData: AgentStatus[] | undefined;
     let videoNotes: { name: string; text: string }[] = [];
     const t0 = Date.now();
@@ -1035,6 +1045,7 @@ const Chat = () => {
             if (p.agents) { agentsData = p.agents; setLast({ agents: p.agents }); continue; }
             if (p.videoAnalysis) { videoNotes = [...videoNotes, p.videoAnalysis]; setLast({ videoNotes }); continue; }
             if (p.search) { setLast({ search: p.search }); continue; }
+            if (p.weather) { weatherData = p.weather; rememberWeatherPlace(p.weather.place); setLast({ weather: p.weather }); continue; }
             if (p.image) { imageData = p.image; pendingImage = null; setLast({ image: p.image, imagePending: undefined }); continue; }
             if (p.music) { musicData = p.music; setLast({ music: p.music }); continue; }
             // Only explicit public work summaries may be displayed, never raw model reasoning.
@@ -1074,16 +1085,16 @@ const Chat = () => {
       // Stream endete ohne [DONE] (z. B. Zeitlimit der Server-Funktion bei langer Arbeit): als unterbrochen
       // melden – runAgent setzt dann unauffällig an derselben Stelle fort.
       const interrupted = !sawDone && !!full && !imageData && !musicData;
-      return { full, image: imageData, music: musicData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
+      return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
     } catch (e) {
       if ((e as Error)?.name === "AbortError") {
         // Gestoppt: was schon da ist, bleibt stehen.
         if (!full && !imageData) { if (!prefix) setMessages(prev => prev.slice(0, -1)); return null; }
-        return { full, image: imageData, music: musicData, agents: agentsData, thinking, thinkingMs, steps, aborted: true };
+        return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: true };
       }
       if (full || imageData) {
         // Verbindung mitten in der Antwort weg: Teilantwort behalten, runAgent macht automatisch weiter.
-        return { full, image: imageData, music: musicData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, interrupted: !!full };
+        return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, interrupted: !!full };
       }
       if (prefix) return null; // Fortsetzung fehlgeschlagen: bisherige Antwort bleibt stehen
       setMessages(prev => prev.slice(0, -1));
@@ -1194,10 +1205,10 @@ const Chat = () => {
         if (next.aborted) { res.aborted = true; break; }
       }
       res.full = renameLegacyModels(res.full);
-      if (res.full || res.image || res.music) {
+      if (res.full || res.image || res.music || res.weather) {
         await supabase.from("messages").insert({
           conversation_id: convId, role: "assistant", content: res.full,
-          metadata: { workMs: res.steps?.length ? res.workMs : undefined, videoNotes: res.videoNotes, image: res.image, music: res.music, agents: res.agents, thinking: res.thinking || undefined, thinkingMs: res.thinkingMs || undefined, steps: res.steps?.length ? res.steps : undefined, goal: goalText ? step : undefined, mythos_usage: res.usage },
+          metadata: { workMs: res.steps?.length ? res.workMs : undefined, videoNotes: res.videoNotes, image: res.image, music: res.music, weather: res.weather, agents: res.agents, thinking: res.thinking || undefined, thinkingMs: res.thinkingMs || undefined, steps: res.steps?.length ? res.steps : undefined, goal: goalText ? step : undefined, mythos_usage: res.usage },
         });
       }
       history.push({ role: "assistant", content: res.full });
@@ -1213,7 +1224,7 @@ const Chat = () => {
           (tools.length ? ` Verfügbar sind nur: ${tools.map(t => t.key).join(", ")}.` : " In diesem Chat sind keine Werkzeuge verbunden.") +
           " Schreibe keinen Werkzeug-Block mehr dafür, sondern antworte direkt als Text.";
         // Bestand die Antwort nur aus dem Block, die leere Blase gleich weiterverwenden.
-        const keep = forDisplay(res.full).trim() || res.image || res.music;
+        const keep = forDisplay(res.full).trim() || res.image || res.music || res.weather;
         setMessages(prev => keep ? [...prev, { role: "assistant", content: "" }] : [...prev.slice(0, -1), { role: "assistant", content: "" }]);
         history.push({ role: "user", content: fix });
         continue;
@@ -1911,6 +1922,7 @@ const Chat = () => {
                                 </TimelineRow>
                               </div>
                             ))}
+                            {m.weather && <WeatherCard data={m.weather} />}
                             {m.search && m.content && (
                               <div className="not-prose mb-2 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-muted-foreground">
                                 <Globe className="h-3 w-3" /> Im Internet gesucht: <span className="text-foreground/80">{m.search}</span>
@@ -2154,6 +2166,14 @@ const Chat = () => {
                       <DropdownMenuItem onSelect={() => { setInput("/research "); setTimeout(() => textareaRef.current?.focus(), 0); }}>
                         <Globe className="h-4 w-4 mr-2" /> Im Internet recherchieren
                       </DropdownMenuItem>
+                      <DropdownMenuItem disabled={sending} onSelect={() => {
+                        requestWeatherLocation().then(ok => {
+                          if (ok) void send("Wie wird das Wetter heute bei mir?");
+                          else toast.error("Standort nicht freigegeben", { description: "Schreib einfach den Ort dazu, z. B. „/wetter Berlin“." });
+                        });
+                      }}>
+                        <MapPin className="h-4 w-4 mr-2" /> Wetter an meinem Standort
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuLabel className="text-xs text-muted-foreground">Connectoren</DropdownMenuLabel>
                       {mcpList.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch nichts verbunden. Verbinde Canva, GitHub, Notion und mehr.</div>}
@@ -2187,6 +2207,7 @@ const Chat = () => {
                         { cmd: "/video ", label: "Kurzes Video", icon: Film },
                         { cmd: "/goal ", label: "Ziel selbstständig erledigen", icon: Target },
                         { cmd: "/research ", label: "Im Internet recherchieren", icon: Globe },
+                        { cmd: "/wetter ", label: "Wetter abfragen", icon: CloudSun },
                       ].map(({ cmd, label, icon: Icon }) => (
                         <DropdownMenuItem key={cmd} onClick={() => { setInput(cmd); setTimeout(() => textareaRef.current?.focus(), 0); }}>
                           <Icon className="h-4 w-4 mr-2" /> {label}

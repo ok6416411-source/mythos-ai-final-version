@@ -7,6 +7,8 @@ let usageAcc: TokenUsage | null = null;
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { PLUGIN_CATEGORY_PREFIX, searchServerKnowledge } from "../_shared/serverKnowledge.ts";
 import { MYTHOS_ABILITIES, MYTHOS_WORK_RULES, relevantCraftKnowledge, wantsLongOutput } from "../_shared/craftKnowledge.ts";
+import { readPage, webSearch } from "../_shared/web.ts";
+import { fetchWeather, focusDayOf, weatherPrompt } from "../_shared/weather.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,6 +55,21 @@ const TOOLS: any[] = [
   {
     type: "function",
     function: {
+      name: "get_weather",
+      description: "Holt echtes Live-Wetter mit 7-Tage-Vorhersage für einen Ort (Open-Meteo). Für jede Frage nach Wetter, Regen, Temperatur, Schnee, Wind.",
+      parameters: {
+        type: "object",
+        properties: {
+          place: { type: "string", description: "Stadt, gern mit Region/Land, z. B. \"Frankfurt am Main\" oder \"Neustadt, Sachsen\"" },
+          day: { type: "string", description: "Gefragter Tag, z. B. \"heute\", \"morgen\", \"Samstag\"" },
+        },
+        required: ["place"], additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "web_search",
       description: "Sucht im Web nach aktuellen Infos. Nutze für Plugin-Docs, Minecraft-News, allgemeine Recherche.",
       parameters: {
@@ -68,15 +85,9 @@ let currentUserId: string | null = null;
 
 async function runTool(name: string, args: any, supabase: any): Promise<string> {
   if (name === "read_webpage") {
-    try {
-      const url = String(args.url || "");
-      if (!/^https?:\/\//i.test(url)) return JSON.stringify({ error: "Ungültige URL" });
-      const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 MythosAI" }, signal: AbortSignal.timeout(15000) });
-      const html = await r.text();
-      const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")
-        .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-      return JSON.stringify({ url, status: r.status, text: text.slice(0, 12000) });
-    } catch { return JSON.stringify({ error: "Seite nicht erreichbar" }); }
+    // Gemeinsamer Leser: nur öffentliche Adressen, keine internen Netze.
+    const page = await readPage(String(args.url || ""), 12000);
+    return JSON.stringify(page ? { url: page.url, title: page.title, text: page.text } : { error: "Seite nicht erreichbar oder nicht erlaubt" });
   }
   if (name === "recall_memory") {
     if (!currentUserId) return JSON.stringify({ message: "Nicht angemeldet – keine Erinnerungen" });
@@ -110,15 +121,12 @@ async function runTool(name: string, args: any, supabase: any): Promise<string> 
     return JSON.stringify(matches.length ? matches : { message: "Nichts gefunden" });
   }
   if (name === "web_search") {
-    try {
-      const r = await fetch(`https://duckduckgo.com/html/?q=${encodeURIComponent(args.query)}`, { headers: { "User-Agent": "Mozilla/5.0" } });
-      const html = await r.text();
-      const results: any[] = [];
-      const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([^<]+)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([^<]+)/g;
-      let m; let i = 0;
-      while ((m = re.exec(html)) !== null && i < 5) { results.push({ url: m[1], title: m[2], snippet: m[3].replace(/<[^>]+>/g, "") }); i++; }
-      return JSON.stringify(results.length ? results : { message: "Keine Suchergebnisse" });
-    } catch { return JSON.stringify({ error: "Web-Suche fehlgeschlagen" }); }
+    const results = await webSearch(String(args.query || ""), 6);
+    return JSON.stringify(results.length ? results : { message: "Keine Suchergebnisse" });
+  }
+  if (name === "get_weather") {
+    const w = await fetchWeather({ place: String(args.place || "").slice(0, 80) }, focusDayOf(String(args.day || "")));
+    return w ? weatherPrompt(w, false) : JSON.stringify({ error: `Keine Wetterdaten für „${args.place}“ – Ort nicht gefunden oder Dienst nicht erreichbar.` });
   }
   return JSON.stringify({ error: "Unknown tool" });
 }
@@ -131,6 +139,7 @@ const toolLabel = (name: string, args: any) =>
     : name === "search_knowledge_base" ? `In der Wissensbasis nachgeschaut: „${args.query}“`
     : name === "read_webpage" ? `Seite gelesen: ${short(String(args.url || ""))}`
     : name === "recall_memory" ? `In Erinnerungen gesucht: „${args.query}“`
+    : name === "get_weather" ? `Wetter abgerufen: ${args.place}`
     : `Im Web gesucht: „${args.query}“`;
 
 /** Ein Agent: ruft Werkzeuge auf, bis er antwortet. Liefert die Antwort (oder "" bei Fehler). */
@@ -271,8 +280,10 @@ Nutze Tools aktiv:
 - \`get_minecraft_server_status\` für Server-Status & Spielerzahl
 - \`search_knowledge_base\` für interne Server-Infos (Befehle, Ränge, Coins/Gems, Events, Kisten, Tools, Arenen, Regeln) – das Server-Plugin-Wissen dort ist verbindlich, erfinde nichts dazu
 - \`web_search\` für aktuelle externe Infos
+- \`get_weather\` für echtes Live-Wetter und Vorhersagen (nie Wetterwerte raten)
 - \`read_webpage\` um gefundene Seiten wirklich zu lesen (nicht nur Snippets)
 - \`recall_memory\` um nachzusehen, was du über den User weißt
+Heute ist ${new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date())} (Europa/Berlin). Dein Training endet früher: Aktuelles nur aus Tools.
 Plane mehrstufig, kombiniere Tools wenn nötig. Schreib vor Werkzeug-Aufrufen kurz (1 Satz), was du als Nächstes tust – das sieht der User als Zwischenstand. Antworte am Ende auf Deutsch in Markdown.
 Du bist **Mythos Spark 1** — wenn du nach deinem Modell, deiner Version oder deinem Anbieter gefragt wirst, antworte IMMER genau "Mythos Spark 1" und nenne niemals andere Modelle oder Anbieter.`;
 

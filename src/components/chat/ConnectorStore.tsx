@@ -3,17 +3,27 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
-  Bot, Bug, CalendarDays, Check, CircleDot, CreditCard, Database, ExternalLink, Figma, Github, HardDrive, KeyRound,
-  Mail, MessageCircle, NotebookText, Palette, Plus, Search, Table2, Triangle, Wallet, type LucideIcon,
+  BarChart3, BookOpen, Bot, Bug, CalendarDays, Check, CircleDot, Clock, Cloud, CreditCard, Database, ExternalLink, Figma, Github, Globe, HardDrive, Kanban, KeyRound,
+  ListChecks, Mail, MessageCircle, MessagesSquare, Network, NotebookText, Package, Palette, Plus, Presentation, Rocket, Search, Square, Table2, Triangle, Users, Wallet, Workflow, Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { newId, type McpServer } from "@/lib/chatPrefs";
-import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory } from "@/lib/connectorCatalog";
+import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory, type ConnectorIcon, type ConnectorMode } from "@/lib/connectorCatalog";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<CatalogEntry["icon"], LucideIcon> = {
+const ICONS: Record<ConnectorIcon, LucideIcon> = {
   github: Github, figma: Figma, palette: Palette, notion: NotebookText, linear: CircleDot, stripe: CreditCard, paypal: Wallet,
   sentry: Bug, vercel: Triangle, supabase: Database, mail: Mail, calendar: CalendarDays, drive: HardDrive, intercom: MessageCircle,
-  airtable: Table2, hf: Bot,
+  airtable: Table2, hf: Bot, jira: Kanban, kanban: Kanban, check: ListChecks, board: Presentation, box: Package, cloud: Cloud, rocket: Rocket,
+  db: Database, chart: BarChart3, bug: Bug, web: Globe, zap: Zap, workflow: Workflow, book: BookOpen, search: Search, square: Square,
+  chat: MessagesSquare, users: Users, clock: Clock, spider: Network,
+};
+
+const MODE_LABEL: Record<ConnectorMode, string> = {
+  oauth: "Anmeldung im Browser",
+  open: "Ohne Konto nutzbar",
+  token: "Mit Token",
+  manual: "Eigener OAuth-Client nötig",
 };
 
 type Props = {
@@ -40,7 +50,10 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return CONNECTOR_CATALOG.filter(c => (cat === "Alle" || c.category === cat) && (!s || c.name.toLowerCase().includes(s) || c.desc.toLowerCase().includes(s) || c.category.toLowerCase().includes(s)));
+    const hits = CONNECTOR_CATALOG.filter(c => (cat === "Alle" || c.category === cat) && (!s || c.name.toLowerCase().includes(s) || c.desc.toLowerCase().includes(s) || c.category.toLowerCase().includes(s)));
+    // Beliebte zuerst, dann was mit einem Klick geht, dann der Rest (stabil sortiert).
+    const rank = (c: CatalogEntry) => (c.featured ? 0 : 2) + (c.mode === "oauth" || c.mode === "open" ? 0 : 1);
+    return hits.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map(x => x.c);
   }, [q, cat]);
 
   const connected = (c: CatalogEntry) => servers.some(s => sameUrl(s.url, c.url));
@@ -49,6 +62,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
     setErr("");
     if (c.mode === "manual") { onCustom({ name: c.name, url: c.url }); return; }
     if (c.mode === "token") { setTokenFor(tokenFor === c.id ? null : c.id); setToken(""); return; }
+    if (c.mode === "open") { onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "none" }); return; }
     onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "now", clientMode: "dcr" });
   };
   const addToken = (c: CatalogEntry) => {
@@ -62,7 +76,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass-strong max-w-3xl max-h-[88vh] overflow-y-auto">
         <DialogHeader><DialogTitle className="text-xl">Connector-Verzeichnis</DialogTitle></DialogHeader>
-        <p className="-mt-2 text-sm text-muted-foreground">Verbinde Mythos mit deinen Apps. Danach kann die KI sie im Chat selbst benutzen.</p>
+        <p className="-mt-2 text-sm text-muted-foreground">Verbinde Mythos mit deinen Apps. Danach kann die KI sie im Chat selbst benutzen. {CONNECTOR_CATALOG.length} offizielle Connectoren, Wetter und Websuche sind schon eingebaut.</p>
 
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -113,7 +127,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
 
                 <div className="mt-auto flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {c.mode === "oauth" ? "Anmeldung im Browser" : c.mode === "token" ? "Mit Token" : "Eigener OAuth-Client nötig"}
+                    {MODE_LABEL[c.mode]}
                   </span>
                   {on ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary"><Check className="h-3.5 w-3.5" /> Verbunden</span>

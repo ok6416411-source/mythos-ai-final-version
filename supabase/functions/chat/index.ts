@@ -11,6 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { tierOf as planTierOf, admitTask, recordUsage, validTaskId, limitInfo, LIMIT_HEADERS } from "../_shared/tokens.ts";
 import { forwardUsageStream } from "../_shared/usageStream.ts";
 import { prepareVideos } from "../_shared/video.ts";
+import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, placeFromMemories, weatherPrompt, type Weather, type WeatherHint } from "../_shared/weather.ts";
 import type { TokenUsage } from "../_shared/usageParse.ts";
 
 const corsHeaders = {
@@ -118,7 +119,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const { messages, mode = "support", conversationId, personaId, taskId: requestedTaskId, model: requestedModel, mythos, voice: voiceMode, build } = await req.json();
+    const { messages, mode = "support", conversationId, personaId, taskId: requestedTaskId, model: requestedModel, mythos, voice: voiceMode, build, weather: weatherHintRaw } = await req.json();
     if (!Array.isArray(messages) || !messages.length || messages.length > 200) return new Response(JSON.stringify({ error: "Nachrichten fehlen oder Verlauf zu groß" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     const resolved = resolveMythos(mythos);
     const ALLOWED_MODELS = new Set([
@@ -385,10 +386,12 @@ Deno.serve(async (req) => {
 
     // Load user memories
     let memoryBlock = "";
+    let memoryRows: { content: string }[] = [];
     if (convUserId && wantMemory) {
       // Meist schon oben mitgeladen; nur wenn der Chat jemand anderem gehört, neu laden.
       const { data: mems } = convUserId === clientUserId ? memRes : await loadMemories(convUserId);
       if (mems && mems.length > 0) {
+        memoryRows = mems as { content: string }[];
         // Passend zur Frage auswählen: die 10 neuesten + die 20 relevantesten (Wort-Treffer mit den letzten Nachrichten).
         const ctx = (Array.isArray(messages) ? messages.slice(-4) : []).map((m: any) => typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((x: any) => x?.text || "").join(" ") : "").join(" ").toLowerCase();
         const words = [...new Set(ctx.split(/[^\p{L}\p{N}]+/u).filter((w: string) => w.length > 3))];
@@ -420,7 +423,7 @@ Deno.serve(async (req) => {
       system = `Du bist **Mythos AI**, der offizielle Support-Assistent für den Minecraft-Server **mythoscraft.online** (SMP).
 Antworte freundlich, präzise und auf Deutsch. Nutze Markdown.
 
-Slash-Commands die der User nutzen kann: \`/identity <name>\`, \`/image <prompt>\`, \`/music <vibe>\`, \`/research <thema>\`.
+Slash-Commands die der User nutzen kann: \`/identity <name>\`, \`/grafik <motiv>\`, \`/music <vibe>\`, \`/research <thema>\`, \`/wetter <ort>\`.
 
 ${pluginText}
 
@@ -430,18 +433,19 @@ ${kbText || "(keine weiteren Artikel)"}
 
 Wenn etwas weder oben noch in den Artikeln steht: ehrlich sagen und auf Discord oder \`/helpop\` im Spiel verweisen.${memoryBlock}`;
     } else {
-      system = `Du bist Mythos AI, ein freundlicher, kompetenter KI-Assistent. Antworte präzise und in der Sprache des Users (default: Deutsch). Nutze Markdown.
+      system = `Du bist Mythos AI, ein freundlicher, kompetenter KI-Assistent. Antworte präzise und in der Sprache des Users (default: Deutsch). Nutze Markdown, wo es hilft – kurze Fragen bekommen kurze Antworten, keine aufgeblähten Einleitungen.
 
-Du hast diese Slash-Commands zur Verfügung (sag dem User Bescheid wenn passend):
+Diese Slash-Commands gibt es (empfiehl sie, wenn sie passen):
 - \`/identity <name>\` — wechselt deine Persona in diesem Chat
-- \`/image <beschreibung>\` — generiert ein Bild. Der User kann auch einfach schreiben „generiere mir das als Bild“, das wird automatisch erkannt und aus dem Verlauf aufgelöst.
+- \`/grafik <motiv>\` — du zeichnest eine Grafik (SVG), die direkt im Chat als Bild erscheint. „Zeichne mir …“ oder „mach das als Bild“ funktioniert genauso.
 - \`/music <stil/vibe>\` — erzeugt einen Song
-
-Du KANNST Bilder erzeugen: Bild-Wünsche erledigt die App automatisch. Sag nie, dass du keine Bilder anzeigen oder erstellen kannst, und schick den User nicht zu /image.
-Die App schickt dir oft eine vollständige Liste deiner Befehle und Bereiche mit; nutze sie, wenn der User fragt, was du kannst.
 - \`/research <thema>\` — Deep Research mit Web-Suche
+- \`/wetter <ort>\` — Live-Wetter mit Vorhersage; normale Fragen wie „Regnet es morgen in Köln?“ funktionieren genauso.
 
-Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memoryBlock}`;
+Bilder: Du KANNST Bilder liefern, indem du sie selbst als SVG-Grafik zeichnest. Sag nie, dass du keine Bilder erstellen kannst.
+Wetter: Die App ruft echte Wetterdaten ab, sobald nach dem Wetter gefragt wird. Kommen sie mit, nutze nur diese Werte. Fehlen sie, weil kein Ort bekannt ist, frag kurz nach der Stadt, statt zu raten.
+Dateien: Du kannst hochgeladene Bilder, PDFs und Videos direkt sehen und analysieren.
+Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und verbundenen Connectoren mit; nutze sie, wenn der User fragt, was du kannst.${memoryBlock}`;
       // Fragen zum MythosCraft-Server auch im normalen Chat mit Plugin-Wissen beantworten.
       if (isServerQuestion(lastText)) {
         system += `\n\n## Server-Wissen MythosCraft (mythoscraft.online, aus dem Server-Plugin, verbindlich)\nNutze nur dieses Wissen für Server-Fragen und erfinde nichts dazu. Fehlt etwas: ehrlich sagen und auf Discord oder \`/helpop\` verweisen.\n\n${formatServerArticles(relevantServerArticles(lastText, resolved.lean ? 2 : 5))}`;
@@ -494,7 +498,19 @@ Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memo
     // Instant/Low suchen nie im Web -> keine Extra-Latenz.
     const prevUser = [...messages].reverse().filter((m: any) => m?.role === "user").slice(1, 2)[0];
     const prevText: string = typeof prevUser?.content === "string" ? prevUser.content.trim() : Array.isArray(prevUser?.content) ? (prevUser.content.find((p: any) => p?.type === "text")?.text || "").trim() : "";
-    const web = needsWeb(lastText, prevText);
+    // Wetter: echte Daten statt Websuche (gilt auf jeder Stufe, auch Instant – der Abruf dauert nur einen Moment).
+    let weatherReq: { place: string | null; hint: WeatherHint; focusDay: number } | null = null;
+    if (!build && isWeatherQuestion(lastText, prevText)) {
+      const hint: WeatherHint = weatherHintRaw && typeof weatherHintRaw === "object" ? {
+        place: typeof weatherHintRaw.place === "string" ? weatherHintRaw.place.slice(0, 80) : undefined,
+        lat: Number.isFinite(weatherHintRaw.lat) ? Number(weatherHintRaw.lat) : undefined,
+        lon: Number.isFinite(weatherHintRaw.lon) ? Number(weatherHintRaw.lon) : undefined,
+      } : {};
+      // Ort: aus der Frage, sonst aus der Frage davor („und morgen?“), sonst Standort/letzter Ort/Wohnort.
+      const place = extractPlace(lastText) ?? (prevText && isWeatherQuestion(prevText) ? extractPlace(prevText) : null);
+      weatherReq = { place, hint, focusDay: focusDayOf(`${lastText}`) };
+    }
+    const web = weatherReq ? { need: false, query: "" } : needsWeb(lastText, prevText);
     let webContext = "";
     let searchQuery = "";
     if (web.need && resolved.web !== false) {
@@ -537,33 +553,44 @@ Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memo
       c.enqueue(sse({ mythos_usage: usage ? { input_tokens: usage.input, output_tokens: usage.output, total_tokens: usage.total, measured: true } : { measured: false }, task_id: taskId }));
     };
 
-    if (searchQuery) {
-      const stream = new ReadableStream({
-        async start(c) {
-          c.enqueue(sse({ search: searchQuery }));
-          try {
-            webContext = await webResearch(searchQuery, LOVABLE_API_KEY);
-          } catch (_e) { webContext = ""; }
-          if (hasVideo) await prepareVideos(outMessages, LOVABLE_API_KEY, (ev) => c.enqueue(sse(ev)));
-          if (webContext) {
-            outMessages[0] = {
-              role: "system",
-              content: `${system}\n\n## Frische Web-Ergebnisse (gerade recherchiert)\n${webContext.slice(0, 6000)}\n\nBeantworte die Frage vor allem aus diesen Ergebnissen (sie sind neuer als dein Training) und nenne die Quellen kurz. Widersprechen sie sich oder klären sie die Frage nicht, sag das ehrlich, statt zu raten.`,
-            };
-            body.messages = outMessages;
-          }
-          const r = await startUpstream();
-          if (!r.ok || !r.body) {
-            c.enqueue(sse({ choices: [{ delta: { content: "❌ Antwort fehlgeschlagen. Bitte nochmal versuchen." } }] }));
-            c.enqueue(sseDone()); c.close(); return;
-          }
-          const usage = await forwardUsageStream(r.body, value => c.enqueue(value));
-          await finishUsage(c, usage);
-          c.close();
-        },
-      });
-      return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } });
-    }
+    /** Live-Daten (Wetter, Websuche, Videos) holen, bevor das Modell startet – Fortschritt erscheint als Arbeitsschritte. */
+    const enrich = async (c: ReadableStreamDefaultController<Uint8Array>) => {
+      const extra: string[] = [];
+      if (weatherReq) {
+        const { place, hint, focusDay } = weatherReq;
+        const label = place || hint.place || (hint.lat !== undefined ? "deinen Standort" : placeFromMemories(memoryRows) || "");
+        let w: Weather | null = null;
+        if (label) {
+          c.enqueue(sse({ tool: `Wetterdaten für ${label} abrufen` }));
+          // Reihenfolge: genannter Ort > Standort (nur wenn freigegeben) > zuletzt gefragter Ort > Wohnort aus Erinnerungen.
+          w = place ? await fetchWeather({ place }, focusDay) : null;
+          if (!w && !place && hint.lat !== undefined && hint.lon !== undefined) w = await fetchWeather({ lat: hint.lat, lon: hint.lon }, focusDay);
+          if (!w && !place && hint.place) w = await fetchWeather({ place: hint.place }, focusDay);
+          if (!w && !place) { const home = placeFromMemories(memoryRows); if (home) w = await fetchWeather({ place: home }, focusDay); }
+        }
+        if (w) {
+          c.enqueue(sse({ weather: w }));
+          extra.push(weatherPrompt(w, !voiceMode));
+        } else if (place) {
+          // Ort unbekannt oder Wetterdienst weg: auf Websuche ausweichen.
+          extra.push(`## Wetter\nFür „${place}“ kamen keine Wetterdaten (Ort nicht gefunden oder Wetterdienst nicht erreichbar). Sag das kurz und frag nach der genauen Stadt (ggf. mit Land), statt Werte zu erfinden.`);
+          if (resolved.web !== false) searchQuery = `Wetter ${place} ${focusDay === 1 ? "morgen" : "heute"}`;
+        } else {
+          extra.push("## Wetter\nDer Nutzer fragt nach dem Wetter, aber es ist kein Ort bekannt. Frag in einem Satz, für welche Stadt er es wissen will (oder dass er unten den Standort freigeben kann). Nenne keine erfundenen Werte.");
+        }
+      }
+      if (searchQuery) {
+        c.enqueue(sse({ search: searchQuery }));
+        try { webContext = await webResearch(searchQuery, LOVABLE_API_KEY); } catch (_e) { webContext = ""; }
+        if (webContext) extra.push(`## Frische Web-Ergebnisse (gerade recherchiert)\n${webContext.slice(0, 6000)}\n\nBeantworte die Frage vor allem aus diesen Ergebnissen (sie sind neuer als dein Training) und nenne die Quellen kurz als Links. Widersprechen sie sich oder klären sie die Frage nicht, sag das ehrlich, statt zu raten.`);
+      }
+      if (extra.length) {
+        outMessages[0] = { role: "system", content: `${system}\n\n${extra.join("\n\n")}` };
+        body.messages = outMessages;
+      }
+      // Angehängte Videos sieht sich die KI selbst an (Bild + Ton); Fortschritt erscheint als Arbeitsschritte.
+      if (hasVideo) await prepareVideos(outMessages, LOVABLE_API_KEY, (ev) => c.enqueue(sse(ev)));
+    };
 
     // Sofort antworten und Verbindung mit Pings offen halten, während das Modell startet/nachdenkt.
     // So wartet der Browser nie auf leere Leitung, und jedes Wort erscheint, sobald es da ist.
@@ -593,8 +620,7 @@ Bilder & PDFs: Du kannst hochgeladene Bilder direkt sehen und analysieren.${memo
         const ping = setInterval(() => { if (open) try { c.enqueue(enc.encode(": ping\n\n")); } catch { /* closed */ } }, 4000);
         c.enqueue(enc.encode(": start\n\n"));
         try {
-          // Angehängte Videos sieht sich die KI selbst an (Bild + Ton); Fortschritt erscheint als Arbeitsschritte.
-          if (hasVideo) await prepareVideos(outMessages, LOVABLE_API_KEY, (ev) => c.enqueue(sse(ev)));
+          await enrich(c);
           const resp = await startUpstream();
           if (!resp.ok || !resp.body) {
             const t = await resp.text().catch(() => "");
