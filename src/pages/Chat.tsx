@@ -2030,7 +2030,7 @@ const Chat = () => {
             {showJump && messages.length > 0 && (
               <button
                 type="button"
-                onClick={() => { const box = scrollRef.current; if (!box) return; followRef.current = true; box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); }}
+                onClick={() => { const box = scrollRef.current; if (!box) return; followRef.current = true; box.scrollTo({ top: box.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }}
                 className="absolute -top-12 left-1/2 z-10 -translate-x-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/95 text-foreground shadow-md backdrop-blur transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="Zum Ende des Chats springen"
                 title="Nach unten"
