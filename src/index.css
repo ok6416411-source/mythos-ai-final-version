@@ -122,7 +122,9 @@
   }
   .glass-liquid::before {
     content: "";
-    @apply absolute inset-0 pointer-events-none opacity-50;
+    /* Plain CSS statt @apply absolute: @apply kopiert sonst Regeln mit, die .absolute im Selektor haben,
+       und setzt den Glas-Rändern im Dunkelmodus position: relative (kleiner Strich oben in Karten). */
+    position: absolute; inset: 0; pointer-events: none; opacity: .5;
     background: linear-gradient(120deg, transparent 30%, hsl(0 0% 100% / 0.08) 50%, transparent 70%);
     background-size: 200% 100%;
     animation: shimmer 8s ease-in-out infinite;
@@ -137,7 +139,7 @@
   .glow-cyan { box-shadow: 0 0 40px hsl(0 0% 100% / 0.1); }
 
   .blob {
-    @apply absolute rounded-full pointer-events-none;
+    position: absolute; border-radius: 9999px; pointer-events: none;
     filter: blur(100px);
     opacity: 0.3;
     animation: blob-float 20s ease-in-out infinite;
