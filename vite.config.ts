@@ -135,13 +135,14 @@ export default defineConfig(({ mode }) => ({
       // Antworten zurückgesetzt). Stattdessen ein Hinweis mit „Neu laden“ (siehe main.tsx).
       registerType: "prompt",
       devOptions: { enabled: false },
-      includeAssets: ["icon.png", "apple-touch-icon.png"],
+      includeAssets: ["logo-128.png", "favicon-64.png", "apple-touch-icon.png"],
       manifest: {
         name: "Mythos AI",
         short_name: "Mythos",
-        description: "Mythos AI – dein KI-Begleiter für Minecraft & mehr.",
-        theme_color: "#000000",
-        background_color: "#000000",
+        description: "Dein KI-Assistent für Chat, Code, Bilder, Musik, Wetter und mehr.",
+        lang: "de",
+        theme_color: "#faf8f3",
+        background_color: "#faf8f3",
         display: "standalone",
         start_url: "/",
         scope: "/",
