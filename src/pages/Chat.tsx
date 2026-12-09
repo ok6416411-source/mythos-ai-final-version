@@ -2101,7 +2101,7 @@ const Chat = () => {
                   setSlashIndex(0);
                 };
                 return (
-                  <div className="glass-strong rounded-2xl p-1.5 mb-2 max-h-64 overflow-y-auto animate-fade-in">
+                  <div id="slash-menu" role="listbox" aria-label="Befehle" className="glass-strong rounded-2xl p-1.5 mb-2 max-h-64 overflow-y-auto animate-fade-in">
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground px-2 py-1 flex items-center justify-between">
                       <span>Befehle</span>
                       <span className="text-[9px]" aria-hidden>↑↓ Tab ↵</span>
@@ -2112,11 +2112,16 @@ const Chat = () => {
                       return (
                         <button
                           key={c.cmd}
+                          type="button"
+                          id={`slash-opt-${i}`}
+                          role="option"
+                          aria-selected={active}
+                          tabIndex={-1}
                           onMouseEnter={() => setSlashIndex(i)}
                           onClick={() => pick(c.cmd, c.args)}
                           className={`w-full flex items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors ${active ? "bg-white/10" : "hover:bg-white/5"}`}
                         >
-                          <Icon className="h-3.5 w-3.5 text-foreground/80 shrink-0" />
+                          <Icon className="h-3.5 w-3.5 text-foreground/80 shrink-0" aria-hidden />
                           <span className="font-mono font-semibold">{c.cmd}</span>
                           {c.args && <span className="text-muted-foreground font-mono">{c.args}</span>}
                           <span className="text-muted-foreground truncate ml-auto hidden sm:inline">{c.desc}</span>
