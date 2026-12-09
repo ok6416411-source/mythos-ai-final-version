@@ -13,6 +13,7 @@ const TITLES: [string, string][] = [
   ["/mc-servers", "Minecraft-Server"], ["/redeem", "Code einlösen"], ["/impressum", "Impressum"], ["/datenschutz", "Datenschutz"],
   ["/nutzungsbedingungen", "Nutzungsbedingungen"], ["/cookie", "Cookies"], ["/ki-regeln", "KI-Regeln"], ["/onboarding", "Willkommen"],
   ["/settings", "Einstellungen"], ["/admin", "Admin"], ["/werbung", "Werbung"],
+  ["/forgot-password", "Passwort vergessen"], ["/reset-password", "Neues Passwort"], ["/code", "Mythos Code"], ["/cli-auth", "CLI-Anmeldung"], ["/s", "Geteilt"],
 ];
 
 // Beschreibungen für Suchmaschinen und Link-Vorschauen der öffentlichen Seiten.
