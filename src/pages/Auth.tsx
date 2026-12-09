@@ -207,7 +207,7 @@ const Auth = () => {
         </Tabs>
         {/* Data‑Processing notice */}
         <p className="mt-4 text-xs text-muted-foreground">
-          Durch die Registrierung stimmst du der Verarbeitung deiner Daten gemäß unserer <Link to="/datenschutz" className="hover:underline">Datenschutzerklärung</Link> und den <Link to="/nutzungsbedingungen" className="hover:underline">Nutzungsbedingungen</Link> zu.
+          Mit deinem Konto stimmst du der Verarbeitung deiner Daten gemäß unserer <Link to="/datenschutz" className="underline underline-offset-2 hover:text-foreground">Datenschutzerklärung</Link> und den <Link to="/nutzungsbedingungen" className="underline underline-offset-2 hover:text-foreground">Nutzungsbedingungen</Link> zu.
         </p>
       </div>
       <Button
