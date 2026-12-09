@@ -11,7 +11,14 @@ const LINKS = [
 
 const NotFound = () => {
   const { pathname } = useLocation();
-  useEffect(() => { document.title = "Seite nicht gefunden – Mythos AI"; }, []);
+  useEffect(() => {
+    document.title = "Seite nicht gefunden – Mythos AI";
+    // Eine SPA liefert für jede Adresse 200: Suchmaschinen sollen 404-Seiten trotzdem nicht aufnehmen.
+    const robots = document.createElement("meta");
+    robots.name = "robots"; robots.content = "noindex";
+    document.head.appendChild(robots);
+    return () => robots.remove();
+  }, []);
   return (
     <main className="flex min-h-[100dvh] flex-col items-center justify-center px-4 py-16 text-center">
       <Logo size="lg" />
