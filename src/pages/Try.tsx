@@ -40,7 +40,12 @@ const EXAMPLES = [
 
 const Try = () => {
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [input, setInput] = useState("");
+  // Angefangener Text überlebt Neuladen (nur in diesem Tab).
+  const [input, setInput] = useState(() => { try { return sessionStorage.getItem("mythos.tryDraft") || ""; } catch { return ""; } });
+  useEffect(() => {
+    const t = setTimeout(() => { try { if (input.trim()) sessionStorage.setItem("mythos.tryDraft", input.slice(0, 8000)); else sessionStorage.removeItem("mythos.tryDraft"); } catch { /* privat */ } }, 300);
+    return () => clearTimeout(t);
+  }, [input]);
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState(() => loadUsage().used);
   const [error, setError] = useState<string | null>(null);
