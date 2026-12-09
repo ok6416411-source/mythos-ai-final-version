@@ -66,7 +66,7 @@ export default function WeatherCard({ data }: { data: WeatherData }) {
 
       {/* Nächste Stunden */}
       {hours.length > 0 && (
-        <div className="flex gap-1 overflow-x-auto px-3 py-3 [scrollbar-width:thin]" role="list" aria-label="Nächste Stunden">
+        <div tabIndex={0} className="flex gap-1 overflow-x-auto px-3 py-3 [scrollbar-width:thin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" role="list" aria-label="Nächste Stunden">
           {hours.slice(0, 24).map((h, i) => {
             const Icon = weatherIcon(h.code, h.isDay);
             return (
@@ -74,7 +74,7 @@ export default function WeatherCard({ data }: { data: WeatherData }) {
                 <span className="text-muted-foreground">{i === 0 ? "Jetzt" : h.time.slice(11, 13)}</span>
                 <Icon className="h-5 w-5" aria-hidden />
                 <span className="font-medium">{h.temp}°</span>
-                <span className={cn("text-[10px]", (h.rainChance ?? 0) >= 40 ? "text-primary" : "text-muted-foreground/70")}>{h.rainChance !== null ? `${h.rainChance}%` : ""}</span>
+                <span className={cn("text-[10px]", (h.rainChance ?? 0) >= 40 ? "text-primary" : "text-muted-foreground")}>{h.rainChance !== null ? <><span className="sr-only">Regen </span>{h.rainChance}%</> : ""}</span>
               </div>
             );
           })}
