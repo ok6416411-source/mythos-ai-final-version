@@ -116,13 +116,13 @@ const McServers = () => {
           </Dialog>
         </div>
         <p className="text-muted-foreground text-sm mb-6">
-          Verbinde deinen MC-Server mit Mythos AI. Sie kann Spieler begrüßen, Tode kommentieren und im Chat auf <code className="text-primary">!ai</code> antworten.
+          Verbinde deinen MC-Server mit Mythos AI. Sie kann Spieler begrüßen, Tode kommentieren und im Chat auf <code className="rounded bg-muted px-1 font-mono text-foreground">!ai</code> antworten.
         </p>
 
         {servers.length === 0 ? (
           <div className="glass rounded-2xl p-10 text-center">
             <Server className="h-10 w-10 mx-auto mb-3 text-muted-foreground/50" />
-            <p className="text-sm text-muted-foreground mb-4">Noch kein Server verbunden. <Link to="/docs#minecraft-plugin" className="text-primary hover:underline">Anleitung lesen</Link></p>
+            <p className="text-sm text-muted-foreground mb-4">Noch kein Server verbunden. <Link to="/docs#minecraft-plugin" className="text-foreground underline underline-offset-2 hover:text-primary">Anleitung lesen</Link></p>
           </div>
         ) : (
           <div className="space-y-3">
