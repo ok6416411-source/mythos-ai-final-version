@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
     const voice = VOICES.has(body?.voice) ? body.voice : "Charon";
     const errors: string[] = [];
     const audio = await gemini(text, voice, errors);
-    if (audio) return new Response(audio, { headers: { ...corsHeaders, "Content-Type": "audio/wav", "x-tts-provider": "gemini" } });
+    if (audio) return new Response(audio as unknown as BodyInit, { headers: { ...corsHeaders, "Content-Type": "audio/wav", "x-tts-provider": "gemini" } });
     console.warn("[tts]", errors.join(" | "));
     const limited = errors.some((e) => /HTTP 429/.test(e));
     return json({ error: limited ? "Stimmen-Kontingent für heute aufgebraucht" : "Stimme nicht erreichbar", reasons: errors }, limited ? 429 : 502);

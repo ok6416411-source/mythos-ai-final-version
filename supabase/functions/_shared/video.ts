@@ -41,7 +41,7 @@ async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: str
   });
   const upUrl = start.headers.get("x-goog-upload-url");
   if (!start.ok || !upUrl) throw new Error(`Upload-Start fehlgeschlagen (${start.status})`);
-  const up = await fetch(upUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.length) }, body: bytes });
+  const up = await fetch(upUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.length) }, body: bytes as unknown as BodyInit });
   if (!up.ok) throw new Error(`Upload fehlgeschlagen (${up.status})`);
   let file = (await up.json()).file as { name: string; uri: string; state: string; mimeType?: string };
   // 2) Warten, bis Google das Video verarbeitet hat
