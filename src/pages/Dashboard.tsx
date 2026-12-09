@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import TopNav from "@/components/TopNav";
-import MinecraftSkin3D from "@/components/MinecraftSkin3D";
 import MinecraftAvatar from "@/components/MinecraftAvatar";
+// 3D-Skin (skinview3d + three.js) erst laden, wenn das Profil offen ist – spart ~400 KB beim Dashboard.
+const MinecraftSkin3D = lazy(() => import("@/components/MinecraftSkin3D"));
 import McLinkPanel from "@/components/McLinkPanel";
 import InvitePanel from "@/components/InvitePanel";
 import { Button } from "@/components/ui/button";
@@ -394,7 +395,7 @@ const Dashboard = () => {
               <div className="flex flex-col items-center gap-3">
                 <div className="text-xs text-muted-foreground uppercase tracking-wider">3D Skin Preview</div>
                 {mcUsername ? (
-                  <MinecraftSkin3D username={mcUsername} width={240} height={320} />
+                  <Suspense fallback={<div className="grid h-[320px] w-[240px] place-items-center"><MinecraftAvatar username={mcUsername} size={96} /></div>}><MinecraftSkin3D username={mcUsername} width={240} height={320} /></Suspense>
                 ) : (
                   <div className="glass rounded-2xl flex items-center justify-center text-xs text-muted-foreground p-6 text-center" style={{ width: 240, height: 320 }}>
                     Trage deinen<br />Minecraft-Username ein,<br />um deinen Skin zu sehen

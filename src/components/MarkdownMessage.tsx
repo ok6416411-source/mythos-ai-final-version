@@ -4,7 +4,6 @@ import { closePartialSvg } from "@/lib/grafik";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy, Download, Play, FileArchive, FileText, FileCode2, FileImage, FileSpreadsheet, Box, Loader2 } from "lucide-react";
-import JSZip from "jszip";
 import { toast } from "sonner";
 import { copyText } from "@/lib/copyText";
 import SmartUI from "@/components/chat/SmartUI";
@@ -214,6 +213,7 @@ export default function MarkdownMessage({ content: raw }: { content: string }) {
   const zipFiles = hasFiles ? blocks.filter(b => b.isFile) : blocks;
 
   const zipAll = async () => {
+    const { default: JSZip } = await import("jszip"); // erst beim Klick laden
     const zip = new JSZip();
     zipFiles.forEach((b, i) => {
       const name = b.name.includes(".") ? b.name : `datei-${i + 1}.txt`;
