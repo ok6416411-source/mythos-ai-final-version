@@ -181,10 +181,16 @@
   .prose-mythos .code-card pre { @apply m-0 rounded-none border-0 bg-transparent backdrop-blur-none; }
   .prose-mythos .code-card code { @apply bg-transparent p-0 text-[1em]; }
   .prose-mythos a { @apply text-foreground underline underline-offset-2 hover:text-foreground/70; }
-  .prose-mythos blockquote { @apply border-l-2 border-white/30 pl-4 italic text-muted-foreground my-3; }
-  .prose-mythos table { @apply w-full border-collapse my-3; }
-  .prose-mythos th, .prose-mythos td { @apply border border-white/10 px-3 py-2 text-sm; }
-  .prose-mythos img { @apply rounded-xl my-3 max-w-full border border-white/10; }
+  .prose-mythos blockquote { @apply pl-4 italic text-muted-foreground my-3; border-left: 3px solid hsl(var(--primary) / 0.5); }
+  .prose-mythos table { @apply w-full border-collapse my-3 text-sm; }
+  .prose-mythos th, .prose-mythos td { @apply px-3 py-2 text-left align-top; border: 1px solid hsl(var(--border)); }
+  .prose-mythos th { @apply font-semibold text-foreground; background-color: hsl(var(--muted) / 0.6); }
+  .prose-mythos tr > :first-child { border-left: 0; }
+  .prose-mythos tr > :last-child { border-right: 0; }
+  .prose-mythos thead tr:first-child > * { border-top: 0; }
+  .prose-mythos tbody tr:last-child > * { border-bottom: 0; }
+  .prose-mythos hr { @apply my-5; border-color: hsl(var(--border)); }
+  .prose-mythos img { @apply rounded-xl my-3 max-w-full; border: 1px solid hsl(var(--border)); }
 }
 
 @keyframes blob-float {

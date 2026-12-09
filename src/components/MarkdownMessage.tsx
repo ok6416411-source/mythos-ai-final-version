@@ -237,6 +237,19 @@ export default function MarkdownMessage({ content: raw }: { content: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           pre: ({ children }) => <>{children}</>,
+          // Breite Tabellen scrollen in ihrem Kasten statt die ganze Antwort zu sprengen.
+          table: ({ children }) => (
+            <div className="my-3 max-w-full overflow-x-auto rounded-xl border border-border" tabIndex={0} role="region" aria-label="Tabelle">
+              <table className="!my-0">{children}</table>
+            </div>
+          ),
+          // Externe Links öffnen in neuem Tab, damit der Chat offen bleibt.
+          a: ({ href, children }) => {
+            const external = !!href && /^https?:\/\//i.test(href) && !href.startsWith(window.location.origin);
+            return external
+              ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+              : <a href={href}>{children}</a>;
+          },
           code: ({ className, children, ...props }: any) => {
             const raw = String(children ?? "");
             const info = /language-(\S+)/.exec(className || "")?.[1] || "";
