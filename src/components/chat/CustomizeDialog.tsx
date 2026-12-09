@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CONNECTOR_CATALOG } from "@/lib/connectorCatalog";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -90,10 +91,13 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
 
           <TabsContent value="connectors" className="space-y-3 pt-2">
             <p className="text-xs text-muted-foreground">
-              Verbinde MCP-Server (Streamable HTTP). Mythos kann ihre Werkzeuge dann im Chat und bei <code className="font-mono">/goal</code> selbst benutzen.
+              Verbinde Mythos mit deinen Apps, etwa Notion, GitHub oder Jira. Die KI kann sie dann im Chat und bei <code className="font-mono">/goal</code> selbst benutzen. Wetter und Websuche sind schon eingebaut.
             </p>
             {servers.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-sm text-muted-foreground">Noch keine Connectoren.</div>
+              <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-sm text-muted-foreground">
+                Noch keine Connectoren verbunden.
+                <span className="mt-1 block text-xs">Im Verzeichnis findest du {CONNECTOR_CATALOG.length} geprüfte, einige gehen ganz ohne Konto.</span>
+              </div>
             )}
             {servers.map(s => {
               const t = tools[s.id];
@@ -134,7 +138,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
               <Button size="sm" className="w-full" onClick={() => setStore(true)}><Store className="h-4 w-4 mr-1" /> Connector-Verzeichnis</Button>
               <Button size="sm" variant="secondary" className="w-full" onClick={() => { setPrefill(null); setAdding(true); }}><Plus className="h-4 w-4 mr-1" /> Eigenen hinzufügen</Button>
             </div>
-            <p className="text-[11px] text-muted-foreground">Wird nur in diesem Browser gespeichert.</p>
+            <p className="text-[11px] text-muted-foreground">Verbindungen werden nur in diesem Browser gespeichert. Eigene Server: MCP über Streamable HTTP.</p>
           </TabsContent>
 
           <TabsContent value="instructions" className="space-y-3 pt-2">
