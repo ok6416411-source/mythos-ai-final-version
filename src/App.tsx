@@ -13,8 +13,8 @@ import MythosBackground from "@/components/MythosBackground";
 import SplashScreen from "@/components/SplashScreen";
 import { Loader2 } from "lucide-react";
 import Home from "./pages/Home";
-import Settings from "./pages/Settings";
 import CookieConsent from "./components/CookieConsent";
+import RouteTitle from "./components/RouteTitle";
 import { ThemeProvider } from "next-themes";
 
 /** Lädt eine Seite erst bei Bedarf. Fehlt nach einem Update eine alte Datei, wird die Seite einmal neu geladen. */
@@ -32,6 +32,7 @@ function lazyPage<T extends { default: ComponentType<any> }>(load: () => Promise
   }));
 }
 const Auth = lazyPage(() => import("./pages/Auth"));
+const Settings = lazyPage(() => import("./pages/Settings"));
 const ResetPassword = lazyPage(() => import("./pages/ResetPassword"));
 const Create = lazyPage(() => import("./pages/Create"));
 const Chat = lazyPage(() => import("./pages/Chat"));
@@ -95,6 +96,7 @@ const App = () => (
       <EmbeddedBrowser />
       <BrowserRouter>
         <AuthProvider>
+          <RouteTitle />
           <SplashScreen />
           <CookieConsent />
           <MythosBackground />

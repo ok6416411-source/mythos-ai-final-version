@@ -155,7 +155,7 @@ export type ArenaSide = { id: string; label: string; text: string };
 export const arenaFight = (prompt: string) => labs<{ a: ArenaSide; b: ArenaSide }>({ kind: "arena_fight", prompt });
 export const arenaVote = (a: string, b: string, winner: "a" | "b" | "tie") => labs({ kind: "arena_vote", a, b, winner });
 export type BoardRow = { id: string; label: string; wins: number; losses: number; ties: number };
-export const arenaBoard = () => labs<{ board: BoardRow[] }>({ kind: "arena_board" }).then((r) => r.board);
+export const arenaBoard = () => labs<{ board: BoardRow[] }>({ kind: "arena_board" }).then((r) => r?.board ?? []);
 
 // ---------- Marktplatz ----------
 export type MarketEntry = {
@@ -163,10 +163,10 @@ export type MarketEntry = {
   likes: number; liked: boolean; mine: boolean; copies: number; created_at: string;
 };
 export type MarketItem = MarketEntry & { html?: string; prompt?: string };
-export const marketList = () => labs<{ items: MarketEntry[] }>({ kind: "market_list" }).then((r) => r.items);
-export const marketGet = (id: string) => labs<{ item: MarketItem | null }>({ kind: "market_get", id }).then((r) => r.item);
+export const marketList = () => labs<{ items: MarketEntry[] }>({ kind: "market_list" }).then((r) => r?.items ?? []);
+export const marketGet = (id: string) => labs<{ item: MarketItem | null }>({ kind: "market_get", id }).then((r) => r?.item ?? null);
 export const marketLike = (id: string) => labs<{ likes: number; liked: boolean }>({ kind: "market_like", id });
-export const marketTake = (id: string) => labs<{ item: MarketItem | null }>({ kind: "market_take", id }).then((r) => r.item);
+export const marketTake = (id: string) => labs<{ item: MarketItem | null }>({ kind: "market_take", id }).then((r) => r?.item ?? null);
 export const marketDelete = (id: string) => labs({ kind: "market_delete", id });
 export const marketPublish = (p: { type: "app" | "image"; title: string; description?: string; html?: string; image_url?: string; author?: string; prompt?: string }) =>
   labs<{ id: string }>({ kind: "market_publish", ...p });

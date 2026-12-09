@@ -1,0 +1,23 @@
+{
+  "name": "Mythos AI",
+  "short_name": "Mythos",
+  "description": "Dein KI-Assistent für Chat, Code, Bilder, Musik und mehr.",
+  "lang": "de",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf8f3",
+  "theme_color": "#faf8f3",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

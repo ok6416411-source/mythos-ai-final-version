@@ -53,7 +53,6 @@ export default function Settings() {
   const [place, setPlace] = useState("");
   const [savedPlace, setSavedPlace] = useState("");
 
-  useEffect(() => { document.title = "Einstellungen · Mythos AI"; }, []);
   useEffect(() => { setStartInChat(!!profile?.start_in_chat); }, [profile?.start_in_chat]);
   useEffect(() => { const p = getWeatherPlace(); setPlace(p); setSavedPlace(p); }, []);
 
