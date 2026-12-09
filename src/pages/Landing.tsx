@@ -58,8 +58,8 @@ const FAQ: { q: string; a: string }[] = [
 ];
 
 /** Blendet Inhalte beim Scrollen weich ein (respektiert „Bewegung reduzieren“ über CSS). */
-function Reveal({ children, className, delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
-  const ref = useRef<HTMLDivElement>(null);
+function Reveal({ children, className, delay = 0, as: Tag = "div" }: { children: ReactNode; className?: string; delay?: number; as?: "div" | "li" }) {
+  const ref = useRef<HTMLDivElement & HTMLLIElement>(null);
   const [shown, setShown] = useState(false);
   useEffect(() => {
     const el = ref.current;
@@ -68,13 +68,13 @@ function Reveal({ children, className, delay = 0 }: { children: ReactNode; class
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  return <div ref={ref} className={cn("reveal", shown && "reveal-in", className)} style={{ transitionDelay: `${delay}ms` }}>{children}</div>;
+  return <Tag ref={ref} className={cn("reveal", shown && "reveal-in", className)} style={{ transitionDelay: `${delay}ms` }}>{children}</Tag>;
 }
 
 function SectionTitle({ kicker, title, text }: { kicker: string; title: ReactNode; text?: string }) {
   return (
     <Reveal className="mx-auto mb-12 max-w-2xl text-center">
-      <p className="mb-3 text-xs font-medium uppercase tracking-[0.18em] text-primary">{kicker}</p>
+      <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-primary [color:color-mix(in_srgb,hsl(var(--primary))_82%,hsl(var(--foreground)))]">{kicker}</p>
       <h2 className="font-serif-instrument text-4xl tracking-tight sm:text-5xl">{title}</h2>
       {text && <p className="mt-4 text-muted-foreground">{text}</p>}
     </Reveal>
@@ -155,7 +155,7 @@ const Landing = () => {
               </button>
             ))}
           </div>
-          <p className="mt-6 text-xs text-foreground/55">Kostenlos · Keine Kreditkarte · Made in Germany</p>
+          <p className="mt-6 text-xs text-foreground/70">Kostenlos · Keine Kreditkarte · Made in Germany</p>
         </div>
 
         <a href="#funktionen" aria-label="Weiter nach unten" className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 text-foreground/50 transition-colors hover:text-foreground">
@@ -186,12 +186,10 @@ const Landing = () => {
         <SectionTitle kicker="So einfach" title={<>In drei Schritten <em className="italic">fertig</em></>} />
         <ol className="mx-auto grid max-w-5xl gap-8 md:grid-cols-3">
           {STEPS.map((s, i) => (
-            <Reveal key={s.n} delay={i * 100}>
-              <li className="relative text-center md:text-left">
-                <span className="mb-4 inline-grid h-12 w-12 place-items-center rounded-full border border-primary/40 font-serif-instrument text-2xl text-primary">{s.n}</span>
-                <h3 className="mb-2 text-lg font-semibold">{s.title}</h3>
-                <p className="text-sm leading-relaxed text-muted-foreground">{s.text}</p>
-              </li>
+            <Reveal as="li" key={s.n} delay={i * 100} className="relative text-center md:text-left">
+              <span className="mb-4 inline-grid h-12 w-12 place-items-center rounded-full border border-primary/40 font-serif-instrument text-2xl text-primary">{s.n}</span>
+              <h3 className="mb-2 text-lg font-semibold">{s.title}</h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">{s.text}</p>
             </Reveal>
           ))}
         </ol>
@@ -206,17 +204,17 @@ const Landing = () => {
               <div className="flex h-full flex-col rounded-2xl border border-border bg-card/60 p-5">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">{f.kind === "code" ? "Code" : "Chat"}</span>
-                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", f.minTier === "free" ? "bg-secondary text-secondary-foreground" : "bg-primary/15 text-primary")}>
+                  <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", f.minTier === "free" ? "bg-secondary text-secondary-foreground" : "bg-primary/15 text-foreground")}>
                     {f.minTier === "free" ? "Free" : f.minTier === "light" ? "Light" : "Pro"}
                   </span>
                 </div>
                 <h3 className="font-semibold">{familyLabel(f)}</h3>
                 <p className="mt-1 flex-1 text-sm text-muted-foreground">{f.desc}</p>
-                <div className="mt-4 space-y-1.5" aria-label="Stärken">
+                <div className="mt-4 space-y-1.5">
                   {([["Tempo", f.scores.speed], ["Köpfchen", f.scores.smart], ["Code", f.scores.code]] as const).map(([k, v]) => (
                     <div key={k} className="flex items-center gap-2 text-[11px] text-muted-foreground">
                       <span className="w-14">{k}</span>
-                      <span className="flex flex-1 gap-0.5" aria-label={`${v} von 5`}>
+                      <span role="img" className="flex flex-1 gap-0.5" aria-label={`${k}: ${v} von 5`}>
                         {Array.from({ length: 5 }, (_, n) => <span key={n} className={cn("h-1.5 flex-1 rounded-full", n < v ? "bg-primary" : "bg-muted")} />)}
                       </span>
                     </div>
@@ -308,7 +306,7 @@ const Landing = () => {
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 h-[360px] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 blur-[110px]" />
         <Reveal className="relative">
           <h2 className="mx-auto max-w-3xl font-serif-instrument text-5xl tracking-tight sm:text-6xl">Was baust du <em className="italic text-primary">heute</em>?</h2>
-          <p className="mx-auto mt-4 max-w-md text-muted-foreground">Ein Konto, kostenlos, in einer Minute erstellt.</p>
+          <p className="mx-auto mt-4 max-w-md text-foreground/75">Ein Konto, kostenlos, in einer Minute erstellt.</p>
           <button type="button" onClick={() => start()} className="mt-8 inline-flex items-center gap-2 rounded-full bg-primary px-7 py-3.5 font-medium text-primary-foreground transition-transform hover:scale-105">
             Jetzt kostenlos starten <ArrowRight className="h-4 w-4" aria-hidden />
           </button>

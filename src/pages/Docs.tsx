@@ -3,7 +3,7 @@ import TopNav from "@/components/TopNav";
 import { EFFORTS, MODEL_FAMILIES, familyLabel } from "../../supabase/functions/_shared/modelCatalog";
 
 const Block = ({ lang = "bash", code }: { lang?: string; code: string }) => (
-  <pre className="glass rounded-xl p-4 overflow-x-auto text-xs my-3"><code className={`language-${lang} text-foreground`}>{code}</code></pre>
+  <pre tabIndex={0} className="glass rounded-xl p-4 overflow-x-auto text-xs my-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><code className={`language-${lang} text-foreground`}>{code}</code></pre>
 );
 
 const Docs = () => {
@@ -19,7 +19,7 @@ const Docs = () => {
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">1. API-Key erstellen</h2>
-          <p className="text-sm text-muted-foreground mb-2">Gehe ins <a href="/dashboard" className="text-primary hover:underline">Dashboard</a> und erstelle einen Key. Format:</p>
+          <p className="text-sm text-muted-foreground mb-2">Gehe ins <a href="/dashboard" className="text-primary underline underline-offset-2 hover:text-foreground">Dashboard</a> und erstelle einen Key. Format:</p>
           <code className="font-mono text-xs text-primary">sk-ant-mythos-XXXXXXXXXXXXXXXXX</code>
         </section>
 
@@ -34,7 +34,7 @@ content-type: application/json`} />
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">Modelle</h2>
-          <p className="text-sm text-muted-foreground mb-3">Im Feld <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">model</code> gibst du <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">familie:aufwand</code> an, z. B. <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">v1:normal</code>. Ohne Aufwand gilt der Standard der Familie.</p>
+          <p className="text-sm text-muted-foreground mb-3">Im Feld <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">model</code> gibst du <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">familie:aufwand</code> an, z. B. <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">v1:normal</code>. Ohne Aufwand gilt der Standard der Familie.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="text-xs text-muted-foreground">
@@ -87,15 +87,15 @@ console.log(msg);`} />
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">5. Streaming</h2>
-          <p className="text-sm text-muted-foreground mb-2">Setze <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">"stream": true</code> im Body. Antworten kommen als Server-Sent Events im Anthropic-Format (<code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">message_start</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">content_block_delta</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">message_stop</code>).</p>
+          <p className="text-sm text-muted-foreground mb-2">Setze <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">"stream": true</code> im Body. Antworten kommen als Server-Sent Events im Anthropic-Format (<code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">message_start</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">content_block_delta</code>, <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">message_stop</code>).</p>
         </section>
 
         <section className="glass-strong rounded-2xl p-6 mb-6">
           <h2 className="font-display text-xl font-semibold mb-3">6. Limits</h2>
           <ul className="text-sm text-muted-foreground space-y-1 list-disc pl-5">
             <li>Standard: <strong className="text-foreground">100 Requests / Tag</strong> pro Key (kostenlos)</li>
-            <li>Höhere Limits: Im <a href="https://discord.gg/MewpPph3aw" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Discord</a> anfragen</li>
-            <li>Bei <code className="bg-secondary px-1.5 py-0.5 rounded text-primary text-[0.9em]">429</code>: Tageslimit erreicht oder zu viele parallele Requests</li>
+            <li>Höhere Limits: Im <a href="https://discord.gg/MewpPph3aw" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 hover:text-foreground">Discord</a> anfragen</li>
+            <li>Bei <code className="bg-secondary px-1.5 py-0.5 rounded text-foreground text-[0.9em]">429</code>: Tageslimit erreicht oder zu viele parallele Requests</li>
           </ul>
         </section>
 
@@ -112,7 +112,7 @@ console.log(msg);`} />
 
           <h3 className="font-display text-lg font-semibold mt-5 mb-2">1. Key generieren</h3>
           <p className="text-sm text-muted-foreground mb-2">
-            Gehe zu <a href="/mc-servers" className="text-primary hover:underline">/mc-servers</a> und erstelle einen neuen Server. Du bekommst einen Key:
+            Gehe zu <a href="/mc-servers" className="text-primary underline underline-offset-2 hover:text-foreground">/mc-servers</a> und erstelle einen neuen Server. Du bekommst einen Key:
           </p>
           <code className="font-mono text-xs text-primary">sk-mc-XXXXXXXXXXXXXXXX</code>
 
@@ -188,7 +188,7 @@ private void sendEvent(String type, String player, String content) {
           <Block lang="yaml" code={`mythos-key: "sk-mc-XXXXXXXXXXXXXXXX"`} />
 
           <p className="text-sm text-muted-foreground mt-4">
-            Steuere alles (Trigger, On/Off-Schalter, Persona) im <a href="/mc-servers" className="text-primary hover:underline">Server-Dashboard</a>.
+            Steuere alles (Trigger, On/Off-Schalter, Persona) im <a href="/mc-servers" className="text-primary underline underline-offset-2 hover:text-foreground">Server-Dashboard</a>.
           </p>
         </section>
       </main>

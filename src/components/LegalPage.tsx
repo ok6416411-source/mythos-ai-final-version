@@ -11,7 +11,7 @@ export function V({ k }: { k: keyof typeof LEGAL }) {
     <>
       {parts.map((p, i) =>
         /^\[.*\]$/.test(p)
-          ? <mark key={i} className="rounded bg-amber-400/20 px-1 text-amber-200">{p}</mark>
+          ? <mark key={i} className="rounded bg-amber-400/25 px-1 text-amber-900 dark:text-amber-200">{p}</mark>
           : <span key={i}>{p}</span>,
       )}
     </>
@@ -30,7 +30,7 @@ export default function LegalPage({ title, children }: { title: string; children
         <h1 className="mb-2 font-display text-3xl font-bold md:text-4xl">{title}</h1>
         <p className="mb-6 text-xs text-muted-foreground">Stand: {LEGAL.stand}</p>
         {hasPlaceholders && (
-          <p className="mb-6 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          <p className="mb-6 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
             Hinweis für den Betreiber: Gelb markierte Angaben sind Platzhalter und müssen in <code>src/lib/legal.ts</code> ersetzt werden.
           </p>
         )}

@@ -139,14 +139,14 @@ const LoggedInHome = () => {
           {recent === null ? (
             <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-foreground/60" /></div>
           ) : recent.length === 0 ? (
-            <p className="text-sm text-foreground/60 text-center py-6">Noch keine Chats. Schreib oben einfach los.</p>
+            <p className="text-sm text-foreground/70 text-center py-6">Noch keine Chats. Schreib oben einfach los.</p>
           ) : (
             <div className="grid sm:grid-cols-2 gap-2">
               {recent.map(c => (
                 <Link key={c.id} to={`/app/c/${c.id}`} className="liquid-glass rounded-full px-5 py-3 hover:bg-foreground/5 transition-colors flex items-center gap-3 min-w-0">
                   <MessageSquare className="h-4 w-4 text-foreground/60 shrink-0" />
                   <span className="truncate flex-1 text-sm">{c.title}</span>
-                  <span className="text-xs text-foreground/50 shrink-0">{timeAgo(c.updated_at)}</span>
+                  <span className="text-xs text-foreground/65 shrink-0">{timeAgo(c.updated_at)}</span>
                 </Link>
               ))}
             </div>
@@ -165,15 +165,15 @@ const LoggedInHome = () => {
               <l.icon className="h-5 w-5 shrink-0" />
               <span className="min-w-0">
                 <span className="block text-sm font-medium truncate">{l.label}</span>
-                <span className="block text-xs text-foreground/55 truncate">{l.hint}</span>
+                <span className="block text-xs text-foreground/65 truncate">{l.hint}</span>
               </span>
             </Link>
           ))}
         </section>
-        <p className="mt-6 text-center text-xs text-foreground/50">
+        <p className="mt-6 text-center text-xs text-foreground/65">
           <Link to="/downloads" className="inline-flex items-center gap-1 hover:text-foreground"><Download className="h-3.5 w-3.5" /> Mythos Code, CLI und Browser-Erweiterung herunterladen</Link>
         </p>
-        <LegalLinks className="mt-10 [&_a]:text-foreground/50 [&_a:hover]:text-foreground" />
+        <LegalLinks className="mt-10 [&_a]:text-foreground/65 [&_a:hover]:text-foreground" />
       </main>
     </div>
   );

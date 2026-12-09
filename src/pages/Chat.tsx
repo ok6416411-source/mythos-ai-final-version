@@ -2233,7 +2233,7 @@ const Chat = () => {
                   </DropdownMenu>
 
                   <Select value={mode} onValueChange={setMode}>
-                    <SelectTrigger className="h-11 w-auto gap-1.5 rounded-full border-0 bg-white/[0.06] px-4 text-[15px] hover:bg-white/[0.12] focus:ring-0">
+                    <SelectTrigger aria-label={`Modus: ${MODES.find(m => m.value === mode)?.label ?? "Auto"}`} className="h-11 w-auto gap-1.5 rounded-full border-0 bg-white/[0.06] px-4 text-[15px] hover:bg-white/[0.12] focus:ring-0">
                       <span>{MODES.find(m => m.value === mode)?.label ?? "Auto"}</span>
                     </SelectTrigger>
                     <SelectContent align="start">

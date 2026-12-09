@@ -70,13 +70,13 @@ const Agents = () => {
           <Textarea placeholder="Was soll die AI tun? (kann /research, /image etc. enthalten)" value={prompt} onChange={e => setPrompt(e.target.value)} rows={3} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-muted-foreground">Wann?</label>
-              <Input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} />
+              <label htmlFor="agent-when" className="text-xs text-muted-foreground">Wann?</label>
+              <Input id="agent-when" type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground">Wiederholung</label>
+              <label id="agent-rec-label" className="text-xs text-muted-foreground">Wiederholung</label>
               <Select value={recurrence} onValueChange={setRecurrence}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-labelledby="agent-rec-label"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="once">Einmal</SelectItem>
                   <SelectItem value="daily">Täglich</SelectItem>
