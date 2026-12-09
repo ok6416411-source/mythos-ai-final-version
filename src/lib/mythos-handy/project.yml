@@ -18,6 +18,10 @@ targets:
         NSMicrophoneUsageDescription: Mythos AI verwendet das Mikrofon für Sprachchat und Diktat.
         NSCameraUsageDescription: Mythos AI verwendet die Kamera, wenn du ein Foto anhängen möchtest.
         NSPhotoLibraryUsageDescription: Mythos AI verwendet ausgewählte Fotos als Chat-Anhang.
+        NSLocationWhenInUseUsageDescription: Mythos AI nutzt deinen ungefähren Standort nur für Wetterfragen, wenn du es in den Einstellungen erlaubst.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mythoscraft.mythos
+            CFBundleURLSchemes: [mythosai]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

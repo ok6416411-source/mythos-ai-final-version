@@ -1,6 +1,7 @@
-"""Assemble the same iOS sources used by /handyappadmin, without website dependencies."""
+"""Assemble the native iOS app sources (also used by /handyappadmin) with public backend settings."""
 import argparse
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -9,6 +10,17 @@ from urllib.parse import urlparse
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def read_env(path: Path) -> dict:
+    """Public build values from the tracked .env (VITE_* keys only)."""
+    values = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            match = re.match(r'\s*(VITE_[A-Z_]+)\s*=\s*"?([^"\n]*)"?\s*$', line)
+            if match:
+                values[match[1]] = match[2]
+    return values
 
 
 def assemble(destination: Path, site: str):
@@ -21,9 +33,23 @@ def assemble(destination: Path, site: str):
     source = ROOT / "src/lib/mythos-handy"
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination, dirs_exist_ok=True)
-    for relative in ["project.yml", "Sources/App.swift"]:
-        path = destination / relative
-        path.write_text(path.read_text().replace("__SITE__", site.rstrip("/")).replace("__APP_VERSION__", version_match[1]))
+    env = read_env(ROOT / ".env")
+    values = {
+        "__SITE__": site.rstrip("/"),
+        "__APP_VERSION__": version_match[1],
+        "__SUPABASE_URL__": os.environ.get("MYTHOS_SUPABASE_URL") or env.get("VITE_SUPABASE_URL", ""),
+        "__SUPABASE_KEY__": os.environ.get("MYTHOS_SUPABASE_KEY") or env.get("VITE_SUPABASE_PUBLISHABLE_KEY", ""),
+    }
+    if not values["__SUPABASE_URL__"].startswith("https://") or not values["__SUPABASE_KEY__"]:
+        raise ValueError("Supabase URL and publishable key are missing (.env or MYTHOS_SUPABASE_URL/KEY)")
+    # The native app talks to the backend directly; every Swift file may use the placeholders.
+    for path in [destination / "project.yml", *sorted((destination / "Sources").glob("*.swift"))]:
+        text = path.read_text()
+        for key, value in values.items():
+            text = text.replace(key, value)
+        path.write_text(text)
+    with Image.open(ROOT / "public/icon-512.png") as logo:
+        logo.convert("RGBA").save(destination / "Resources/Assets.xcassets/Logo.imageset/logo.png")
     icons = destination / "Resources/Assets.xcassets/AppIcon.appiconset"
     manifest = json.loads((icons / "Contents.json").read_text())
     with Image.open(ROOT / "public/icon.png") as original:

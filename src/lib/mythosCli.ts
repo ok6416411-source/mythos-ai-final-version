@@ -18,10 +18,10 @@ import APP_VOICE from "./mythos-code-app/voice.js?raw";
 // Gebündelte Sprach-Worker (npm run build:app-voice): Piper (Stimme) und Whisper (Erkennung), gzip + base64.
 import APP_TTS_WORKER_GZ from "./mythos-code-app/tts-worker.js.gz.b64?raw";
 import APP_STT_WORKER_GZ from "./mythos-code-app/stt-worker.js.gz.b64?raw";
-// Mythos-Handy-App: dünne native iOS-Hülle (SwiftUI + WKWebView) um Chat- und Code-Seite der Website.
+// Mythos-Handy-App: native SwiftUI-App (Chat, Wetter, PC-Fernsteuerung), direkt mit dem Backend verbunden.
 import HANDY_PROJECT_YML from "./mythos-handy/project.yml?raw";
-import HANDY_APP_SWIFT from "./mythos-handy/Sources/App.swift?raw";
-import HANDY_WEBTAB_SWIFT from "./mythos-handy/Sources/WebTab.swift?raw";
+const HANDY_SOURCES = import.meta.glob("./mythos-handy/Sources/*.swift", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+import HANDY_LOGO_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Logo.imageset/Contents.json?raw";
 import HANDY_ASSETS_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Contents.json?raw";
 import HANDY_APPICON_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json?raw";
 
@@ -245,13 +245,13 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "1.1.0";
+export const HANDY_VERSION = "2.0.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
-async function resizePng(buf: ArrayBuffer, size: number): Promise<ArrayBuffer> {
+async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {
   const bitmap = await createImageBitmap(new Blob([buf], { type: "image/png" }));
   const canvas = new OffscreenCanvas(size, size);
-  const ctx = canvas.getContext("2d", { alpha: false });
+  const ctx = canvas.getContext("2d", { alpha: transparent });
   if (!ctx) throw new Error("App-Symbol konnte nicht erzeugt werden.");
   ctx.drawImage(bitmap, 0, 0, size, size);
   const blob = await canvas.convertToBlob({ type: "image/png" });
@@ -296,8 +296,13 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   const icon = await fetch(new URL("/icon.png", site)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
   if (!icon) throw new Error("Logo (/icon.png) konnte nicht geladen werden.");
   root.file("project.yml", fill(HANDY_PROJECT_YML, { "__APP_VERSION__": HANDY_VERSION }));
-  root.folder("Sources")!.file("App.swift", fill(HANDY_APP_SWIFT, { "__SITE__": site }));
-  root.folder("Sources")!.file("WebTab.swift", HANDY_WEBTAB_SWIFT);
+  const backend = {
+    "__SITE__": site.replace(/\/$/, ""),
+    "__SUPABASE_URL__": import.meta.env.VITE_SUPABASE_URL,
+    "__SUPABASE_KEY__": import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  };
+  const sources = root.folder("Sources")!;
+  for (const [path, text] of Object.entries(HANDY_SOURCES)) sources.file(path.split("/").pop()!, fill(text, backend));
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);
   const appicon = assets.folder("AppIcon.appiconset")!;
@@ -305,8 +310,11 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   for (const size of [40, 60, 58, 87, 80, 120, 180, 1024]) {
     appicon.file(`icon-${size}.png`, await resizePng(icon, size));
   }
+  const logo = assets.folder("Logo.imageset")!;
+  logo.file("Contents.json", HANDY_LOGO_CONTENTS);
+  logo.file("logo.png", await resizePng(icon, 512, true));
   root.file(".gitignore", "MythosHandy.xcodeproj/\nbuild/\nipa/\nDerivedData/\nGenerated-Info.plist\n");
-  root.file("README.md", "# Mythos AI iPhone\n\nGemeinsamer Website-Chat mit nativer Tastaturanpassung und Mythos-Logo. Wird per GitHub Actions zu einer unsignierten `Mythos.ipa` gebaut. Installation über AltStore Classic und AltServer; kostenlose Apple-IDs müssen alle sieben Tage erneut signieren. Keine App-Store-Signatur.\n");
+  root.file("README.md", "# Mythos AI iPhone\n\nNative SwiftUI-App: Chat mit Live-Antworten und Wetterkarte, Fernsteuerung der Mythos-Code-App am PC und Einstellungen, direkt mit dem Mythos-Backend verbunden. Wird per GitHub Actions zu einer unsignierten `Mythos.ipa` gebaut. Installation über AltStore Classic und AltServer; kostenlose Apple-IDs müssen alle sieben Tage erneut signieren. Keine App-Store-Signatur.\n");
   root.folder(".github")!.folder("workflows")!.file("build-ipa.yml", handyWorkflow());
   return zip.generateAsync({ type: "blob", platform: "UNIX" });
 }
@@ -331,7 +339,7 @@ Danach kann jeder mit **/handyapp** die Anleitung zum Installieren bekommen.
 
 export const HANDY_USER_GUIDE = (url: string) => `## ✦ Mythos-Handy-App installieren
 
-Die App verwendet denselben Chat und dieselben Themes wie die Website, mit kompakter Eingabe über der Tastatur. Weitere Bereiche erreichst du über das Menü.
+Native iPhone-App: Chats mit Live-Antworten und Wetterkarte, dein Verlauf von der Website und die Fernsteuerung deines PCs, schnell und ohne eingebettete Website.
 
 **Installation mit AltStore Classic und AltServer:**
 Die IPA ist unsigniert. AltStore PAL kann diese Datei nicht direkt installieren.
@@ -342,5 +350,6 @@ Die IPA ist unsigniert. AltStore PAL kann diese Datei nicht direkt installieren.
 4. **Wichtig:** Mit einer kostenlosen Apple-ID läuft die Signatur nach **7 Tagen** ab – AltServer muss dafür ab und zu (mit dem iPhone im selben WLAN) laufen, damit es sich automatisch erneuert.
 
 **Danach in der App:**
-- **Chat-Tab:** wie hier auf der Website, einfach anmelden.
-- **Code-Tab:** in der Mythos-Code-App auf dem PC \`/koppeln\` eingeben, den 6-stelligen Code hier eintippen – schon kannst du dem PC von unterwegs Aufgaben schicken.`;
+- **Chat:** mit deinem Mythos-Konto anmelden. Deine Chats sind dieselben wie auf der Website. Frag z. B. „Wie wird das Wetter morgen?“
+- **PC:** in der Mythos-Code-App auf dem PC \`/koppeln\` eingeben, den Link kopieren und in der App auf **Link einfügen** tippen. Schon kannst du dem PC von unterwegs Aufgaben schicken, Ende-zu-Ende verschlüsselt.
+- **Einstellungen:** Modell, Wetter-Ort oder Standort, Hell/Dunkel, Konto & Tarif.`;

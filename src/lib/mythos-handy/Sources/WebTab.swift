@@ -3,9 +3,11 @@ import WebKit
 
 struct WebTab: UIViewControllerRepresentable {
     let url: URL
+    /// Normale Webseiten (z. B. Datenschutz) scrollen; die Web-App scrollt selbst.
+    var scrollable = false
 
     func makeUIViewController(context: Context) -> MythosWebController {
-        MythosWebController(url: url)
+        MythosWebController(url: url, scrollable: scrollable)
     }
 
     func updateUIViewController(_ controller: MythosWebController, context: Context) {}
@@ -13,14 +15,16 @@ struct WebTab: UIViewControllerRepresentable {
 
 final class MythosWebController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let url: URL
+    private let scrollable: Bool
     private var webView: WKWebView?
     private let status = UIStackView()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let message = UILabel()
     private let retry = UIButton(type: .system)
 
-    init(url: URL) {
+    init(url: URL, scrollable: Bool = false) {
         self.url = url
+        self.scrollable = scrollable
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -41,8 +45,8 @@ final class MythosWebController: UIViewController, WKNavigationDelegate, WKUIDel
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.scrollView.contentInsetAdjustmentBehavior = .never
-        webView.scrollView.bounces = false
-        webView.scrollView.isScrollEnabled = false
+        webView.scrollView.bounces = scrollable
+        webView.scrollView.isScrollEnabled = scrollable
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.translatesAutoresizingMaskIntoConstraints = false

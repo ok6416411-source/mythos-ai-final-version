@@ -1,0 +1,430 @@
+// Fernsteuerung der Mythos-Code-App am PC. Gleiches Verfahren wie src/lib/mythosRelay.ts:
+// Ende-zu-Ende verschlüsselt (AES-GCM) über ntfy.sh, der Schlüssel kommt aus dem /koppeln-Link (…#k=…).
+import CryptoKit
+import Foundation
+import SwiftUI
+import UIKit
+
+struct RelayKeys {
+    let key: SymmetricKey
+    let inbox: String   // Aufgaben an den PC
+    let outbox: String  // Antworten ans Handy
+
+    init?(_ encoded: String) {
+        guard let raw = Data(base64URL: encoded), raw.count == 32 else { return nil }
+        key = SymmetricKey(data: raw)
+        let digest = SHA256.hash(data: Data(("mythos-relay:" + encoded).utf8))
+        let h = String(digest.map { String(format: "%02x", $0) }.joined().prefix(40))
+        inbox = "mythos-\(h)-pc"
+        outbox = "mythos-\(h)-handy"
+    }
+
+    func seal(_ object: [String: Any]) throws -> String {
+        let plain = try JSONSerialization.data(withJSONObject: object)
+        // combined = IV (12) + Geheimtext + Tag, genau wie WebCrypto.
+        guard let combined = try AES.GCM.seal(plain, using: key).combined else { throw APIError(message: "Verschlüsseln fehlgeschlagen.") }
+        return combined.base64URL
+    }
+
+    func open(_ text: String) -> [String: Any]? {
+        guard let data = Data(base64URL: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let box = try? AES.GCM.SealedBox(combined: data),
+              let plain = try? AES.GCM.open(box, using: key) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: plain)) as? [String: Any]
+    }
+}
+
+extension Data {
+    init?(base64URL s: String) {
+        var b = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b += String(repeating: "=", count: (4 - b.count % 4) % 4)
+        self.init(base64Encoded: b)
+    }
+
+    var base64URL: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+struct RemoteTask: Codable, Identifiable, Equatable {
+    enum Status: String, Codable { case pending, running, done, error }
+    let id: String
+    let prompt: String
+    var status: Status
+    var result: String?
+    var parts: [String?]?
+}
+
+@MainActor
+final class RemoteStore: ObservableObject {
+    @Published private(set) var paired = false
+    @Published private(set) var online = false
+    @Published private(set) var connected = false
+    @Published var tasks: [RemoteTask] = []
+    @Published var unread = 0
+    @Published var notice: String?
+    /// Zählt hoch, wenn ein Kopplungs-Link geöffnet wurde (MainView springt dann zum PC-Tab).
+    @Published private(set) var pairRequestCount = 0
+
+    private static let relay = "https://ntfy.sh/"
+    private let keyName = "relayKey"
+    private let tasksKey = "mythos.remoteTasks"
+    private let sinceKey = "mythos.remoteSince"
+    private var keys: RelayKeys?
+    private var listener: Task<Void, Never>?
+    private var seen = Set<String>()
+    private var quietHello = true
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: tasksKey), let saved = try? JSONDecoder().decode([RemoteTask].self, from: data) {
+            tasks = saved
+        }
+        if let raw = Keychain.get(keyName), let encoded = String(data: raw, encoding: .utf8), let k = RelayKeys(encoded) {
+            keys = k
+            paired = true
+        }
+    }
+
+    // MARK: Koppeln
+
+    /// Nimmt einen /koppeln-Link (oder nur den Schlüssel) entgegen. true = gekoppelt.
+    @discardableResult
+    func pair(fromText text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let range = t.range(of: "(?<=k=)[A-Za-z0-9_-]{40,46}", options: .regularExpression)
+                ?? t.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression)
+        else {
+            if text.hasPrefix("mythosai:") { notice = "Der Link enthält keinen gültigen Kopplungs-Schlüssel." }
+            return false
+        }
+        let encoded = String(t[range])
+        guard let k = RelayKeys(encoded) else {
+            notice = "Der Kopplungs-Link ist ungültig. Bitte am PC /koppeln neu eingeben."
+            return false
+        }
+        if k.inbox != keys?.inbox {
+            Keychain.set(Data(encoded.utf8), for: keyName)
+            UserDefaults.standard.removeObject(forKey: sinceKey)
+            tasks = []
+            persist()
+        }
+        keys = k
+        paired = true
+        online = false
+        quietHello = false
+        pairRequestCount += 1
+        restart()
+        return true
+    }
+
+    func disconnect() {
+        listener?.cancel()
+        listener = nil
+        Keychain.set(nil, for: keyName)
+        UserDefaults.standard.removeObject(forKey: sinceKey)
+        keys = nil
+        paired = false
+        online = false
+        connected = false
+        tasks = []
+        persist()
+    }
+
+    // MARK: Verbindung
+
+    func resume() {
+        guard paired, listener == nil else { return }
+        restart()
+    }
+
+    func pause() {
+        listener?.cancel()
+        listener = nil
+        connected = false
+    }
+
+    private func restart() {
+        listener?.cancel()
+        guard let keys else { return }
+        listener = Task { [weak self] in await self?.listen(keys) }
+    }
+
+    private func listen(_ keys: RelayKeys) async {
+        var backoff: UInt64 = 1
+        var greeted = false
+        while !Task.isCancelled {
+            let since = UserDefaults.standard.string(forKey: sinceKey) ?? "1h"
+            guard let url = URL(string: Self.relay + keys.outbox + "/json?since=" + since) else { return }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 120 // ntfy schickt alle ~45 s ein Lebenszeichen
+            do {
+                let (bytes, response) = try await URLSession.shared.bytes(for: req)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                connected = true
+                backoff = 1
+                if !greeted {
+                    greeted = true
+                    // Ist der PC an? Er antwortet auf "hello" mit "online".
+                    try? await post(["t": "hello", "quiet": quietHello], keys: keys)
+                    quietHello = true
+                }
+                for try await line in bytes.lines {
+                    guard let data = line.data(using: .utf8),
+                          let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                          event["event"] as? String == "message",
+                          let id = event["id"] as? String, !seen.contains(id),
+                          let message = event["message"] as? String else { continue }
+                    seen.insert(id)
+                    guard let msg = keys.open(message) else { continue }
+                    UserDefaults.standard.set(id, forKey: sinceKey)
+                    handle(msg)
+                }
+            } catch {
+                if Task.isCancelled { break }
+            }
+            connected = false
+            try? await Task.sleep(nanoseconds: backoff * 1_000_000_000)
+            backoff = min(backoff * 2, 30)
+        }
+    }
+
+    private func handle(_ msg: [String: Any]) {
+        let type = msg["t"] as? String
+        if type == "online" { online = true; return }
+        guard let id = msg["id"] as? String, let i = tasks.firstIndex(where: { $0.id == id }),
+              tasks[i].status != .done, tasks[i].status != .error else { return }
+        online = true
+        if type == "ack" {
+            tasks[i].status = .running
+        } else if type == "result" {
+            let of = max(1, (msg["of"] as? Int) ?? 1)
+            let part = (msg["part"] as? Int) ?? 0
+            var parts = tasks[i].parts ?? []
+            if parts.count < of { parts += Array(repeating: nil, count: of - parts.count) }
+            if part < parts.count { parts[part] = (msg["text"] as? String) ?? "" }
+            if parts.allSatisfy({ $0 != nil }) {
+                tasks[i].status = (msg["status"] as? String) == "error" ? .error : .done
+                tasks[i].result = parts.compactMap { $0 }.joined()
+                tasks[i].parts = nil
+                unread += 1
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } else {
+                tasks[i].status = .running
+                tasks[i].parts = parts
+            }
+        }
+        persist()
+    }
+
+    // MARK: Senden
+
+    func send(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let keys, !text.isEmpty else { return }
+        let task = RemoteTask(id: UUID().uuidString.lowercased(), prompt: text, status: .pending)
+        tasks.append(task)
+        persist()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            do { try await post(["t": "task", "id": task.id, "text": text], keys: keys) }
+            catch {
+                if let i = tasks.firstIndex(where: { $0.id == task.id }) {
+                    tasks[i].status = .error
+                    tasks[i].result = error.localizedDescription
+                    persist()
+                }
+            }
+        }
+    }
+
+    func clearHistory() {
+        tasks.removeAll { $0.status == .done || $0.status == .error }
+        persist()
+    }
+
+    private func post(_ object: [String: Any], keys: RelayKeys) async throws {
+        var req = URLRequest(url: URL(string: Self.relay + keys.inbox)!)
+        req.httpMethod = "POST"
+        req.httpBody = Data(try keys.seal(object).utf8)
+        req.timeoutInterval = 15
+        let (_, response) = try await Backend.load(req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw APIError(message: status == 429 ? "Zu viele Nachrichten, bitte kurz warten." : "Senden fehlgeschlagen (\(status)).", status: status)
+        }
+    }
+
+    private func persist() {
+        let recent = Array(tasks.suffix(60))
+        UserDefaults.standard.set(try? JSONEncoder().encode(recent), forKey: tasksKey)
+    }
+}
+
+// MARK: Oberfläche
+
+struct RemoteView: View {
+    @EnvironmentObject private var remote: RemoteStore
+    @State private var prompt = ""
+    @State private var pasteText = ""
+    @State private var confirmDisconnect = false
+    @FocusState private var focused: Bool
+
+    private struct Quick: Identifiable {
+        let label: String, text: String, fill: Bool
+        var id: String { label }
+    }
+
+    private let quick = [
+        Quick(label: "Status", text: "status", fill: false), Quick(label: "Stopp", text: "stop", fill: false),
+        Quick(label: "Weiter", text: "/weiter", fill: false), Quick(label: "Ziel setzen", text: "/goal ", fill: true),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if remote.paired { pairedView } else { pairingView }
+            }
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle("Mythos Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if remote.paired {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Button { remote.clearHistory() } label: { Label("Verlauf leeren", systemImage: "trash") }
+                            Button(role: .destructive) { confirmDisconnect = true } label: { Label("Trennen", systemImage: "xmark.circle") }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                    }
+                }
+            }
+            .confirmationDialog("Vom PC trennen?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                Button("Trennen", role: .destructive) { remote.disconnect() }
+            } message: {
+                Text("Zum erneuten Verbinden am PC /koppeln eingeben.")
+            }
+            .alert("Hinweis", isPresented: Binding(get: { remote.notice != nil }, set: { if !$0 { remote.notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(remote.notice ?? "") }
+        }
+        .onAppear { remote.unread = 0 }
+    }
+
+    private var pairingView: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "desktopcomputer.and.arrow.down")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.top, 40)
+                Text("PC fernsteuern").font(.title2.bold())
+                Text("Gib in der Mythos-Code-App auf deinem PC **/koppeln** ein. Öffne den Link, den Mythos dir schickt (z. B. in Discord), oder kopiere ihn und tippe hier auf „Link einfügen“.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                Button {
+                    if !remote.pair(fromText: UIPasteboard.general.string ?? "") {
+                        remote.notice = "In der Zwischenablage ist kein Kopplungs-Link. Kopiere zuerst den Link von /koppeln."
+                    }
+                } label: {
+                    Label("Link einfügen", systemImage: "doc.on.clipboard")
+                        .bold()
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(Theme.onAccent)
+
+                HStack {
+                    TextField("oder Link hier eingeben", text: $pasteText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit { if remote.pair(fromText: pasteText) { pasteText = "" } }
+                    Button("Koppeln") { if remote.pair(fromText: pasteText) { pasteText = "" } else { remote.notice = "Das ist kein gültiger Kopplungs-Link." } }
+                        .disabled(pasteText.isEmpty)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+
+                Label("Ende-zu-Ende verschlüsselt. Der Schlüssel bleibt auf deinem iPhone und deinem PC.", systemImage: "lock.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var pairedView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        Circle().fill(remote.online ? Color.green : Color.orange).frame(width: 8, height: 8)
+                        Text(remote.online ? "PC ist online" : remote.connected ? "Verbunden, warte auf den PC …" : "Verbinde …")
+                            .font(.subheadline)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(quick) { item in
+                                Button(item.label) {
+                                    if item.fill { prompt = item.text; focused = true } else { remote.send(item.text) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    if remote.tasks.isEmpty {
+                        Text("Schreib Mythos wie in einem Messenger. Aufgaben laufen im gerade auf dem PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 8)
+                    }
+
+                    ForEach(remote.tasks) { task in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Spacer(minLength: 48)
+                                Text(task.prompt)
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 14).padding(.vertical, 10)
+                                    .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            }
+                            switch task.status {
+                            case .pending, .running:
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small)
+                                    Text(task.status == .running ? "Mythos arbeitet am PC …" : "Wartet auf den PC …")
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            case .error:
+                                Label(task.result ?? "Fehlgeschlagen", systemImage: "exclamationmark.triangle")
+                                    .font(.subheadline).foregroundStyle(.red)
+                            case .done:
+                                MarkdownView(text: (task.result ?? "").isEmpty ? "(keine Antwort)" : task.result ?? "")
+                            }
+                        }
+                        .id(task.id)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: remote.tasks) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Composer(text: $prompt, focused: $focused, busy: false, onSend: {
+                    remote.send(prompt)
+                    prompt = ""
+                }, onStop: {})
+            }
+        }
+    }
+}

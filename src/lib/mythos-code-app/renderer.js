@@ -1095,6 +1095,7 @@ async function remotePairStart(fresh) {
   const sent = cfg.notify ? await window.mythos.push(cfg.notify, "Mythos Code", "📱 Tippe hier, um Mythos vom Handy aus Aufgaben zu schicken:\n" + link) : false;
   note("📱 **Mythos vom Handy schreiben:** Öffne auf dem Handy diesen Link:\n\n[" + link + "](" + link + ")\n\n" +
     (sent ? "Den Link habe ich dir auch dorthin geschickt, wo deine Benachrichtigungen ankommen (z. B. Discord). Einfach antippen.\n\n" : "Tipp: Mit **/handy <Discord-Webhook>** schickt Mythos dir den Link direkt aufs Handy.\n\n") +
+    "📲 **Mythos-iPhone-App:** Link kopieren und im Tab **PC** auf „Link einfügen“ tippen, oder direkt öffnen: `mythosai://koppeln#k=" + cfg.relayKey + "`\n\n" +
     "Der Link ist dein persönlicher Schlüssel, gib ihn nicht weiter. Neuer Link (alter wird ungültig): **/koppeln neu** · Trennen: **/koppeln aus**");
 }
 
