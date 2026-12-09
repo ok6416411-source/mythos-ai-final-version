@@ -229,7 +229,12 @@ const Chat = () => {
   const [convs, setConvs] = useState<Conv[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [input, setInput] = useState("");
+  // Angefangener Text überlebt Neuladen und versehentliches Wegklicken (nur in diesem Tab).
+  const [input, setInput] = useState(() => { try { return sessionStorage.getItem("mythos.chatDraft") || ""; } catch { return ""; } });
+  useEffect(() => {
+    const t = setTimeout(() => { try { if (input.trim()) sessionStorage.setItem("mythos.chatDraft", input.slice(0, 20000)); else sessionStorage.removeItem("mythos.chatDraft"); } catch { /* privat */ } }, 300);
+    return () => clearTimeout(t);
+  }, [input]);
   const [sending, setSending] = useState(false);
   const [mode, setMode] = useState(defaultChatMode);
   const [mythosId, setMythosId] = useState<string>(() => {
