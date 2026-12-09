@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Key, User as UserIcon, Brain, Drama, Crown, Gamepad2, Bot, Users, BarChart3, Server, Ticket, Shield, ArrowLeft,
-  LogOut, CloudSun, MessageSquare, ChevronRight, Download, FileText, Cookie as CookieIcon, Plug,
+  LogOut, CloudSun, MessageSquare, ChevronRight, Download, FileText, Cookie as CookieIcon, Plug, LocateFixed,
 } from "lucide-react";
 import ColorThemePicker from "@/components/ColorThemePicker";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { getWeatherPlace, setWeatherPlace } from "@/lib/weatherHint";
+import { getWeatherPlace, requestWeatherLocation, setWeatherPlace } from "@/lib/weatherHint";
 
 type L = { to: string; icon: typeof Key; label: string; hint?: string };
 const GROUPS: { title: string; links: L[] }[] = [
@@ -55,6 +55,23 @@ export default function Settings() {
 
   useEffect(() => { setStartInChat(!!profile?.start_in_chat); }, [profile?.start_in_chat]);
   useEffect(() => { const p = getWeatherPlace(); setPlace(p); setSavedPlace(p); }, []);
+  // Standort-Freigabe für Wetter: Status aus der Permissions-API (wo vorhanden).
+  const [geo, setGeo] = useState<"granted" | "denied" | "prompt" | "unsupported">("prompt");
+  const [geoBusy, setGeoBusy] = useState(false);
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) { setGeo("unsupported"); return; }
+    let status: PermissionStatus | undefined;
+    const update = () => status && setGeo(status.state as "granted" | "denied" | "prompt");
+    navigator.permissions?.query({ name: "geolocation" as PermissionName }).then(st => { status = st; update(); st.addEventListener("change", update); }).catch(() => {});
+    return () => status?.removeEventListener("change", update);
+  }, []);
+  const allowGeo = async () => {
+    setGeoBusy(true);
+    const ok = await requestWeatherLocation();
+    setGeoBusy(false);
+    if (ok) { setGeo("granted"); toast.success("Standort freigegeben", { description: "Mythos nutzt ihn ungefähr (auf etwa 1 km) nur bei Wetterfragen." }); }
+    else toast.error("Standort nicht verfügbar", { description: "Erlaube den Standort in den Browser-Einstellungen oder trag oben einen Ort ein." });
+  };
 
   const name = profile?.display_name || user?.email?.split("@")[0] || "";
   const groups = isAdmin
@@ -121,6 +138,22 @@ export default function Settings() {
                 <Input id="weather-place" value={place} onChange={e => setPlace(e.target.value)} placeholder="z. B. Hamburg" maxLength={80} className="max-w-xs" />
                 <Button type="submit" variant="secondary" disabled={place.trim() === savedPlace}>Speichern</Button>
               </form>
+              {geo !== "unsupported" && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  {geo === "granted" ? (
+                    <span className="inline-flex items-center gap-1.5 text-muted-foreground"><LocateFixed className="h-4 w-4 text-primary" aria-hidden /> Standort ist freigegeben{savedPlace ? ", der gespeicherte Ort hat aber Vorrang." : "."}</span>
+                  ) : geo === "denied" ? (
+                    <span className="text-muted-foreground">Standort ist im Browser blockiert. Du kannst ihn in den Website-Einstellungen deines Browsers erlauben.</span>
+                  ) : (
+                    <>
+                      <Button type="button" variant="outline" size="sm" onClick={allowGeo} disabled={geoBusy}>
+                        <LocateFixed className="h-4 w-4 mr-1.5" aria-hidden /> {geoBusy ? "Wird abgefragt…" : "Standort freigeben"}
+                      </Button>
+                      <span className="text-muted-foreground">Statt einen Ort einzutippen, kann Mythos auch deinen ungefähren Standort nutzen.</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </Card>
