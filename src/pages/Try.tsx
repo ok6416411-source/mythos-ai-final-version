@@ -135,7 +135,7 @@ const Try = () => {
           <span className="hidden sm:inline-flex items-center gap-1.5 glass rounded-full px-3 py-1 text-[11px] text-muted-foreground">
             <Sparkles className="h-3 w-3 text-primary" /> Gast-Modus · {remaining}/{GUEST_LIMIT} Nachrichten übrig
           </span>
-          <Link to="/auth">
+          <Link to="/auth?mode=signup">
             <Button size="sm" className="bg-gradient-primary text-primary-foreground">
               Kostenlos registrieren <ArrowRight className="h-3.5 w-3.5 ml-1" />
             </Button>
@@ -200,7 +200,7 @@ const Try = () => {
               <p className="text-sm text-muted-foreground mb-4">
                 Der Free-Account ist ebenfalls kostenlos und gibt dir {TIER_LIMITS.free.chatsPerDay} Chats pro Tag, Verlauf, Personas und mehr.
               </p>
-              <Link to="/auth">
+              <Link to="/auth?mode=signup">
                 <Button className="bg-gradient-primary text-primary-foreground">
                   Kostenlos weiterchatten <ArrowRight className="h-4 w-4 ml-1" />
                 </Button>
