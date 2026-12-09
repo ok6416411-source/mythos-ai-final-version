@@ -1365,6 +1365,15 @@ const Chat = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, chatId]);
 
+  // Von der Startseite: /app?open=connectors öffnet direkt den Connector-Store.
+  useEffect(() => {
+    if (searchParams.get("open") !== "connectors") return;
+    setCustomizeStore(true); setDialog("customize");
+    const next = new URLSearchParams(searchParams); next.delete("open");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   // Von der Startseite: /app?q=... schickt die Nachricht direkt in einem neuen Chat ab.
   const startedFromHomeRef = useRef(false);
   useEffect(() => {

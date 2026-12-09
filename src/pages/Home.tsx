@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Box, Loader2, Send, MessageSquare, Image as ImageIcon, Music, Film, Code2, Phone, Download, LayoutDashboard, ArrowRight } from "lucide-react";
+import { Box, Loader2, MessageSquare, Image as ImageIcon, Music, Film, Code2, Phone, Download, LayoutDashboard, ArrowRight, CloudSun, Plug, Hammer } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,7 +11,8 @@ import Landing from "./Landing";
 
 type RecentConv = { id: string; title: string; updated_at: string };
 
-const QUICK = [
+const QUICK: { icon: typeof Box; label: string; prefix?: string; send?: string }[] = [
+  { icon: CloudSun, label: "Wetter heute", send: "Wie wird das Wetter heute?" },
   { icon: ImageIcon, label: "Grafik zeichnen", prefix: "Zeichne als Grafik (SVG): " },
   { icon: Music, label: "Musik machen", prefix: "/music " },
   { icon: Film, label: "Video erstellen", prefix: "/video " },
@@ -58,6 +59,7 @@ const LoggedInHome = () => {
     nav(`/app?q=${encodeURIComponent(text)}`);
   };
 
+  const go = (text: string) => nav(`/app?q=${encodeURIComponent(text)}`);
   const name = profile?.display_name || user?.email?.split("@")[0] || "";
 
   return (
@@ -119,7 +121,7 @@ const LoggedInHome = () => {
           {QUICK.map(q => (
             <button
               key={q.label}
-              onClick={() => { setInput(q.prefix); inputRef.current?.focus(); }}
+              onClick={() => { if (q.send) { go(q.send); return; } setInput(q.prefix ?? ""); inputRef.current?.focus(); }}
               className="liquid-glass rounded-full px-4 py-2 text-sm text-foreground/80 hover:text-foreground transition-colors inline-flex items-center gap-2"
             >
               <q.icon className="h-4 w-4" /> {q.label}
@@ -151,18 +153,26 @@ const LoggedInHome = () => {
           )}
         </section>
 
-        <section className="mt-12 flex justify-center gap-4">
+        <section className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
-            { to: "/voice", icon: Phone, label: "Anrufen" },
-            { to: "/downloads", icon: Download, label: "Downloads" },
-            { to: "/dashboard", icon: LayoutDashboard, label: "Konto" },
+            { to: "/voice", icon: Phone, label: "Anrufen", hint: "Mit Mythos sprechen" },
+            { to: "/build", icon: Hammer, label: "App bauen", hint: "Aus einer Idee" },
+            { to: "/app?open=connectors", icon: Plug, label: "Connectoren", hint: "Gmail, GitHub & Co." },
+            { to: "/dashboard", icon: LayoutDashboard, label: "Konto", hint: "Tarif, Keys, Profil" },
           ].map(l => (
-            <Link key={l.to} to={l.to} title={l.label} aria-label={l.label}
-              className="liquid-glass-circle w-14 h-14 rounded-full flex items-center justify-center text-foreground/80 hover:text-foreground hover:bg-foreground/5 transition-all">
-              <l.icon className="h-5 w-5" />
+            <Link key={l.label} to={l.to}
+              className="liquid-glass rounded-2xl px-4 py-3 flex items-center gap-3 text-foreground/80 hover:text-foreground hover:bg-foreground/5 transition-all min-w-0">
+              <l.icon className="h-5 w-5 shrink-0" />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium truncate">{l.label}</span>
+                <span className="block text-xs text-foreground/55 truncate">{l.hint}</span>
+              </span>
             </Link>
           ))}
         </section>
+        <p className="mt-6 text-center text-xs text-foreground/50">
+          <Link to="/downloads" className="inline-flex items-center gap-1 hover:text-foreground"><Download className="h-3.5 w-3.5" /> Mythos Code, CLI und Browser-Erweiterung herunterladen</Link>
+        </p>
         <LegalLinks className="mt-10 [&_a]:text-foreground/50 [&_a:hover]:text-foreground" />
       </main>
     </div>

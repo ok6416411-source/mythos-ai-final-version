@@ -48,6 +48,9 @@ function Options<T extends string>({ opts, value, onChange, found }: { opts: Opt
     </RadioGroup>
   );
 }
+// Feste Typen statt <Options<…>> im JSX: diese Schreibweise versteht der SWC-Compiler im Dev-Server nicht.
+const AuthOptions = Options<AuthMode>;
+const ClientOptions = Options<ClientMode>;
 
 const WARN = "Verwende nur Connectors von Entwicklern, denen du vertraust. Mythos hat keine Kontrolle darüber, welche Tools Entwickler bereitstellen, und kann nicht garantieren, dass sie wie vorgesehen funktionieren oder sich nicht verändern.";
 
@@ -131,13 +134,13 @@ export default function McpConnectorDialog({ open, onOpenChange, onAdd, initial 
 
             <div className="space-y-3">
               <div className="flex items-center gap-1.5 font-medium"><span>Authentifizierung</span><Info className="h-3.5 w-3.5 text-muted-foreground" /></div>
-              <Options<AuthMode> opts={AUTH} value={authMode} onChange={setAuthMode} found={found?.auth} />
+              <AuthOptions opts={AUTH} value={authMode} onChange={setAuthMode} found={found?.auth as AuthMode | undefined} />
             </div>
 
             {authMode !== "none" && (
               <div className="space-y-3">
                 <div className="flex items-center gap-1.5 font-medium"><span>OAuth-Client</span><Info className="h-3.5 w-3.5 text-muted-foreground" /></div>
-                <Options<ClientMode> opts={CLIENT} value={clientMode} onChange={setClientMode} found={found?.oauth ? found.client : undefined} />
+                <ClientOptions opts={CLIENT} value={clientMode} onChange={setClientMode} found={found?.oauth ? found.client as ClientMode : undefined} />
                 {clientMode === "custom" && (
                   <div className="space-y-2 pl-7">
                     <Input placeholder="Client-ID" value={clientId} onChange={e => setClientId(e.target.value)} />

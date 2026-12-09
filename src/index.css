@@ -75,6 +75,12 @@
     font-weight: 400;
   }
   .font-mono { font-family: 'JetBrains Mono', monospace; }
+  /* Instrument Serif gibt es nur in normaler Stärke. Fette Überschriften (Dialog-Titel, Karten,
+     Abschnitte) würden sonst künstlich verdickt und gequetscht aussehen – die laufen in Inter. */
+  :is(h1, h2, h3):is(.font-medium, .font-semibold, .font-bold):not(.font-serif-instrument) {
+    font-family: 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
 }
 
 @layer components {

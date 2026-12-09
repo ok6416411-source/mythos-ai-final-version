@@ -38,3 +38,16 @@ export async function weatherHint(text: string, prev = ""): Promise<WeatherHint 
 export async function requestWeatherLocation(): Promise<boolean> {
   return !!(await position(10000));
 }
+
+/** Gemerkter Wetter-Ort (für die Einstellungen). */
+export function getWeatherPlace(): string {
+  try { return localStorage.getItem(KEY) || ""; } catch { return ""; }
+}
+
+/** Wetter-Ort festlegen; leer = vergessen. */
+export function setWeatherPlace(place: string) {
+  try {
+    const p = place.trim().slice(0, 80);
+    if (p) localStorage.setItem(KEY, p); else localStorage.removeItem(KEY);
+  } catch { /* privat */ }
+}
