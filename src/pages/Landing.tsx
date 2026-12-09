@@ -120,10 +120,10 @@ const Landing = () => {
                 <Link to="/docs" className="text-sm font-medium text-foreground/80 transition-colors hover:text-foreground">API</Link>
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              {!user && <Link to="/auth" className="hidden text-sm font-medium text-foreground sm:inline">Anmelden</Link>}
-              <button type="button" onClick={() => nav(user ? "/app" : "/auth?mode=signup")} className="whitespace-nowrap rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03]">
-                {user ? "Zum Chat" : "Kostenlos starten"}
+            <div className="flex items-center gap-3 sm:gap-4">
+              {!user && <Link to="/auth" className="whitespace-nowrap px-1 text-sm font-medium text-foreground">Anmelden</Link>}
+              <button type="button" onClick={() => nav(user ? "/app" : "/auth?mode=signup")} className="whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] sm:px-5">
+                {user ? "Zum Chat" : <><span className="sm:hidden">Starten</span><span className="hidden sm:inline">Kostenlos starten</span></>}
               </button>
             </div>
           </div>
@@ -156,7 +156,7 @@ const Landing = () => {
               </button>
             ))}
           </div>
-          <p className="mt-6 text-xs text-foreground/70">Sofort ausprobieren, ohne Anmeldung · Kostenlos · Made in Germany</p>
+          <p className="mt-6 text-xs text-foreground/70">Ohne Anmeldung testen · Kostenlos · Made in Germany</p>
         </div>
 
         <a href="#funktionen" aria-label="Weiter nach unten" className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 text-foreground/50 transition-colors hover:text-foreground">
