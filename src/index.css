@@ -467,19 +467,22 @@ html[data-native-app="ios"] .kb-hide { display: none; }
 /* ---- Farbthemen: data-theme auf <html>; Standard = Olivgrün ---- */
 :root, :root[data-theme="olive"] { --primary: 78 32% 48%; --primary-glow: 70 40% 58%; --accent: 52 45% 55%; --ring: 78 32% 48%; --sidebar-primary: 78 32% 48%; --sidebar-ring: 78 32% 48%;
   --gradient-primary: linear-gradient(135deg, hsl(80 32% 44%), hsl(62 40% 54%)); --shadow-glow: 0 0 70px hsl(78 35% 48% / 0.22); }
-:root:not(.dark), :root[data-theme="olive"]:not(.dark) { --primary: 80 34% 36%; --ring: 80 34% 36%; --sidebar-primary: 80 34% 36%; --accent: 70 40% 88%; --accent-foreground: 80 35% 18%; }
+:root:not(.dark), :root[data-theme="olive"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(80 34% 35%), hsl(68 40% 33%)); --primary: 80 34% 35%; --ring: 80 34% 35%; --sidebar-primary: 80 34% 35%; --accent: 70 40% 88%; --accent-foreground: 80 35% 18%; }
 :root[data-theme="terracotta"] { --primary: 15 70% 58%; --accent: 38 85% 58%; --ring: 15 70% 58%; --sidebar-primary: 15 70% 58%; --gradient-primary: linear-gradient(135deg, hsl(15 75% 58%), hsl(35 90% 60%)); --shadow-glow: 0 0 70px hsl(20 85% 58% / 0.22); }
-:root[data-theme="terracotta"]:not(.dark) { --primary: 15 68% 52%; --ring: 15 68% 52%; --accent: 38 90% 88%; --accent-foreground: 22 50% 22%; }
+:root[data-theme="terracotta"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(15 72% 44%), hsl(30 90% 34%)); --primary: 15 70% 44%; --ring: 15 70% 44%; --sidebar-primary: 15 70% 44%; --accent: 38 90% 88%; --accent-foreground: 22 50% 22%; }
 :root[data-theme="christmas"] { --primary: 355 70% 50%; --accent: 140 45% 38%; --ring: 355 70% 50%; --sidebar-primary: 355 70% 50%; --gradient-primary: linear-gradient(135deg, hsl(355 72% 50%), hsl(140 45% 36%)); --shadow-glow: 0 0 70px hsl(355 70% 50% / 0.22); }
-:root[data-theme="christmas"]:not(.dark) { --primary: 355 70% 44%; --ring: 355 70% 44%; --accent: 140 40% 88%; --accent-foreground: 140 45% 18%; }
+:root[data-theme="christmas"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(355 72% 46%), hsl(140 45% 33%)); --primary: 355 70% 44%; --ring: 355 70% 44%; --accent: 140 40% 88%; --accent-foreground: 140 45% 18%; }
 :root[data-theme="ocean"] { --primary: 215 70% 56%; --accent: 205 60% 60%; --ring: 215 70% 56%; --sidebar-primary: 215 70% 56%; --gradient-primary: linear-gradient(135deg, hsl(220 70% 54%), hsl(200 70% 58%)); --shadow-glow: 0 0 70px hsl(215 70% 56% / 0.22); }
-:root[data-theme="ocean"]:not(.dark) { --primary: 215 70% 46%; --ring: 215 70% 46%; --accent: 210 70% 92%; --accent-foreground: 215 50% 20%; }
+:root[data-theme="ocean"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(220 70% 48%), hsl(200 75% 37%)); --primary: 215 70% 46%; --ring: 215 70% 46%; --accent: 210 70% 92%; --accent-foreground: 215 50% 20%; }
 :root[data-theme="rose"] { --primary: 345 65% 60%; --accent: 20 80% 65%; --ring: 345 65% 60%; --sidebar-primary: 345 65% 60%; --gradient-primary: linear-gradient(135deg, hsl(345 65% 58%), hsl(20 80% 64%)); --shadow-glow: 0 0 70px hsl(345 65% 60% / 0.22); }
-:root[data-theme="rose"]:not(.dark) { --primary: 345 60% 48%; --ring: 345 60% 48%; --accent: 345 70% 93%; --accent-foreground: 345 50% 22%; }
+:root[data-theme="rose"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(345 62% 48%), hsl(15 78% 42%)); --primary: 345 60% 48%; --ring: 345 60% 48%; --accent: 345 70% 93%; --accent-foreground: 345 50% 22%; }
 :root[data-theme="violet"] { --primary: 258 65% 62%; --accent: 275 70% 72%; --ring: 258 65% 62%; --sidebar-primary: 258 65% 62%; --gradient-primary: linear-gradient(135deg, hsl(258 65% 60%), hsl(280 75% 72%)); --shadow-glow: 0 0 70px hsl(258 65% 62% / 0.22); }
-:root[data-theme="violet"]:not(.dark) { --primary: 258 60% 52%; --ring: 258 60% 52%; --accent: 262 80% 94%; --accent-foreground: 258 45% 24%; }
-/* Dunkel: helle Akzentfarben brauchen dunkle Schrift (WCAG 4.5:1). Weihnachten und Violett bleiben bei Weiß. */
-:root.dark:not([data-theme="christmas"]):not([data-theme="violet"]) { --primary-foreground: 30 15% 9%; --sidebar-primary-foreground: 30 15% 9%; }
+:root[data-theme="violet"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(258 60% 54%), hsl(280 70% 52%)); --primary: 258 60% 52%; --ring: 258 60% 52%; --accent: 262 80% 94%; --accent-foreground: 258 45% 24%; }
+/* Dunkel: Akzentfarben hell genug für Text auf dunklem Grund, darauf dunkle Schrift (beides WCAG 4.5:1). */
+:root.dark { --primary-foreground: 30 15% 9%; --sidebar-primary-foreground: 30 15% 9%; }
+:root.dark[data-theme="christmas"] { --primary: 355 72% 60%; --ring: 355 72% 60%; --sidebar-primary: 355 72% 60%; --gradient-primary: linear-gradient(135deg, hsl(355 72% 62%), hsl(140 45% 52%)); }
+:root.dark[data-theme="violet"] { --primary: 258 65% 66%; --ring: 258 65% 66%; --sidebar-primary: 258 65% 66%; --gradient-primary: linear-gradient(135deg, hsl(258 65% 66%), hsl(280 75% 74%)); }
+:root.dark[data-theme="ocean"] { --gradient-primary: linear-gradient(135deg, hsl(215 70% 60%), hsl(200 70% 62%)); }
 
 /* Landingpage: weiches Einblenden beim Scrollen */
 .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.8,.2,1); }
