@@ -19,12 +19,13 @@ struct LoginView: View {
                     Image("Logo")
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 72, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text("Mythos AI").font(.largeTitle.bold())
+                        .frame(width: 78, height: 78)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .shadow(color: Theme.accent.opacity(0.35), radius: 24, y: 8)
+                    Text("Mythos AI").font(.system(size: 38, weight: .semibold, design: .serif))
                     Text("Melde dich mit deinem Mythos-Konto an.").foregroundStyle(.secondary)
                 }
-                .padding(.top, 56)
+                .padding(.top, 72)
 
                 VStack(spacing: 12) {
                     TextField("E-Mail", text: $email)
@@ -55,10 +56,13 @@ struct LoginView: View {
                             if working { ProgressView().tint(Theme.onAccent) }
                             Text(working ? "Anmelden …" : "Anmelden").bold()
                         }
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .contentShape(Capsule())
                     }
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .buttonStyle(PressStyle())
                     .foregroundStyle(Theme.onAccent)
+                    .glass(Capsule(), tint: Theme.accent, interactive: true)
+                    .padding(.top, 6)
                     .disabled(working || email.isEmpty || password.isEmpty)
                     .opacity(email.isEmpty || password.isEmpty ? 0.6 : 1)
                 }
@@ -99,10 +103,9 @@ struct LoginView: View {
 
 private extension View {
     func loginField() -> some View {
-        padding(.horizontal, 16)
-            .frame(minHeight: 50)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+        padding(.horizontal, 20)
+            .frame(minHeight: 54)
+            .glass(Capsule())
     }
 }
 
