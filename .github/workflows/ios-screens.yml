@@ -55,7 +55,7 @@ jobs:
           mkdir -p shots
           for mode in dark light; do
             xcrun simctl ui "$DEV" appearance $mode
-            for screen in chat empty drawer settings connectors memories remote; do
+            for screen in chat weather empty drawer settings connectors remote; do
               xcrun simctl terminate "$DEV" com.mythoscraft.mythos || true
               xcrun simctl launch "$DEV" com.mythoscraft.mythos -MythosDemo -MythosScreen $screen
               sleep 6
