@@ -47,7 +47,7 @@ export default function DeleteAccountCard() {
         </p>
         <AlertDialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setText(""); }}>
           <AlertDialogTrigger asChild>
-            <Button variant="outline" className="shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive">
+            <Button variant="outline" className="shrink-0 border-destructive/50 text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300">
               <Trash2 className="h-4 w-4 mr-1.5" aria-hidden /> Konto löschen
             </Button>
           </AlertDialogTrigger>
