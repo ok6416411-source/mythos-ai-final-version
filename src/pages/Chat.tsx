@@ -1672,6 +1672,9 @@ const Chat = () => {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Befehlsmenü: für Screenreader mit dem Eingabefeld verknüpft (Combobox-Muster).
+  const slashQ = input.startsWith("/") ? input.slice(1).split(/\s/)[0].toLowerCase() : null;
+  const slashCount = slashQ === null ? 0 : SLASH_COMMANDS.filter(c => c.cmd.slice(1).startsWith(slashQ) && (!("admin" in c) || isAdmin)).length;
   return (
     <TooltipProvider delayDuration={200}>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
@@ -2153,6 +2156,9 @@ const Chat = () => {
               <div className="chat-composer-box rounded-lg border border-input bg-card focus-within:border-ring transition-colors">
                 <Textarea ref={textareaRef}
                   value={input}
+                  aria-label="Nachricht an Mythos"
+                  aria-controls={slashCount > 0 ? "slash-menu" : undefined}
+                  aria-activedescendant={slashCount > 0 ? `slash-opt-${Math.min(slashIndex, slashCount - 1)}` : undefined}
                   onPaste={(e) => {
                     // Bilder/Dateien aus der Zwischenablage (Strg+V) direkt anhängen.
                     if (e.clipboardData.files.length) { e.preventDefault(); uploadFiles(e.clipboardData.files); return; }
