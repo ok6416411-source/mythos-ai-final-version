@@ -311,7 +311,7 @@ async function once(run, messages, system, onText, onThink) {
   try {
     const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, effort: wireEffort(), task_id: run.taskId, max_tokens: wireTokens(), system: system, messages: messages, stream: true }) });
+      body: JSON.stringify({ model: run.model, route: run.route || undefined, effort: wireEffort(), task_id: run.taskId, max_tokens: wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", think = "", measured = null;
     for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
@@ -1013,6 +1013,7 @@ const COMMANDS = [
   ["/suche", "<text>", "Alle Chats durchsuchen"],
   ["/tokens", "", "Gemessenen MythosAI-Verbrauch dieses Chats anzeigen"],
   ["/design", "hell|dunkel", "Helles oder dunkles Design"],
+  ["/wetter", "[ort|aus]", "🌤 Wetter-Ort festlegen: Wetterfragen ohne Ort (auch aus Discord/Handy) nutzen ihn"],
   ["/farbe", "[olive|terracotta|christmas|ocean|rose|violet]", "Farbdesign der App wählen (ohne Namen: Auswahl öffnen)"],
   ["/umbenennen", "<name>", "Aktuellen Chat umbenennen"],
   ["/vollzugriff", "an|aus", "Vollzugriff ein- oder ausschalten"],
@@ -1183,7 +1184,7 @@ function dcOnMessage(d) {
     if (dc.code && text === dc.code) {
       cfg.discordOwner = d.author.id; cfg.discordChannel = d.guild_id ? d.channel_id : ""; dc.code = null; window.mythos.setCfg(cfg);
       note("💬 Discord verbunden mit **" + (d.author.global_name || d.author.username) + "**. Anfragen von dort laufen jetzt in diesem Chat.");
-      dcSend(d.channel_id, "✅ Verbunden! Schreib mir hier einfach, was Mythos auf deinem PC machen soll" + (d.guild_id ? " (in diesem Kanal oder mit @Erwähnung)" : "") + ".\nBeispiele: `/goal Baue eine Todo-App`, `status`, `stop`.", d.id);
+      dcSend(d.channel_id, "✅ Verbunden! Schreib mir hier einfach, was Mythos auf deinem PC machen soll" + (d.guild_id ? " (in diesem Kanal oder mit @Erwähnung)" : "") + ".\nBeispiele: `/goal Baue eine Todo-App`, `Wetter morgen in Berlin?`, `status`, `stop`.", d.id);
     }
     return;
   }
@@ -1384,6 +1385,12 @@ async function command(q) {
   }
   if (cmd === "/suche") { $("csearch").value = arg; searchQ = arg; renderSide(); return $("csearch").focus(); }
   if (cmd === "/tokens") { const t = chat.tokens || { in: 0, out: 0 }; return note(fmtTok(t.in) + " Eingabe + " + fmtTok(t.out) + " Ausgabe = " + fmtTok(t.in + t.out) + " MythosAI Tokens" + (t.unknown ? " · " + t.unknown + " Aufrufe ohne Anbieterwerte" : "")); }
+  if (cmd === "/wetter") {
+    const q = (arg || "").trim();
+    if (!q) return note(cfg.weatherPlace ? "🌤 Wetter-Ort: **" + cfg.weatherPlace + "**. Frag einfach „Wie wird das Wetter morgen?“ – hier, in Discord oder vom Handy. Ändern: /wetter <ort> · Löschen: /wetter aus" : "🌤 Frag Mythos einfach nach dem Wetter, z. B. „Wetter in Hamburg morgen?“. Mit **/wetter <ort>** legst du einen Standard-Ort fest.");
+    if (/^(aus|off|löschen)$/i.test(q)) { delete cfg.weatherPlace; window.mythos.setCfg(cfg); return flash("Wetter-Ort gelöscht"); }
+    cfg.weatherPlace = q.slice(0, 80); window.mythos.setCfg(cfg); return flash("Wetter-Ort: " + cfg.weatherPlace);
+  }
   if (cmd === "/farbe") { const q = (arg || "").trim().toLowerCase(); if (!q) { window.openThemePanel(); return; } const t = window.MythosThemes.find((x) => x.id === q || x.label.toLowerCase() === q); if (t) { window.setColorTheme(t.id); flash("Farbdesign: " + t.label); } else flash("Unbekannte Farbe. Möglich: " + window.MythosThemes.map((x) => x.id).join(", ")); return; }
   if (cmd === "/design") { setTheme(/^hell|light/i.test(arg) ? "light" : /^dunkel|dark/i.test(arg) ? "dark" : cfg.theme === "light" ? "dark" : "light"); return; }
   if (cmd === "/umbenennen") {

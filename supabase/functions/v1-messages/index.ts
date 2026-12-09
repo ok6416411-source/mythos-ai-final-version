@@ -9,6 +9,7 @@ import { usageFromOpenAi, type TokenUsage } from "../_shared/usageParse.ts";
 // MythosAI identity is locked: regardless of any client-supplied system prompt,
 // the model is instructed to identify as MythosAI and never claim to be another assistant.
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
+import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, weatherPrompt } from "../_shared/weather.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -159,6 +160,9 @@ Deno.serve(async (req) => {
       lang: "en",
     }),
   ];
+  // Heutiges Datum, damit „heute“, „morgen“ und „letzte Woche“ stimmen (wie im Web-Chat).
+  const today = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+  systemMsgs.push({ role: "system", content: `Heute ist ${today} (Europa/Berlin). Rechne Zeitangaben von diesem Datum aus.` });
   const conv = toOpenAI(messages);
   // Fachwissen (Spiele, 3D, Apps, Code …) auch für Code-App und CLI – passend zur echten Bitte des Nutzers.
   // Automatische Zwischennachrichten (Werkzeug-Ergebnisse, Erinnerungen) zählen nicht als Bitte.
@@ -170,6 +174,16 @@ Deno.serve(async (req) => {
     for (let i = conv.length - 1; i >= 0; i--) { const m = conv[i]; if (m?.role === "user" && textOf(m).trim() && !AUTO.test(textOf(m).trim())) { askAt = i; break; } }
     if (askAt >= 0) {
       const ask = textOf(conv[askAt]).slice(0, 4000);
+      // Live-Wetter (auch für Discord- und Handy-Aufgaben der Code-App): nur einmal, direkt nach der Bitte.
+      const lastUser = conv.map((m: any, i: number) => (m?.role === "user" ? i : -1)).filter((i: number) => i >= 0).pop();
+      if (lastUser === askAt && ask.length < 400 && isWeatherQuestion(ask)) {
+        const hint = body.weather && typeof body.weather === "object" ? body.weather : {};
+        const place = extractPlace(ask) ?? (typeof hint.place === "string" ? hint.place.slice(0, 80) : null);
+        const w = place ? await fetchWeather({ place }, focusDayOf(ask))
+          : Number.isFinite(hint.lat) && Number.isFinite(hint.lon) ? await fetchWeather({ lat: Number(hint.lat), lon: Number(hint.lon) }, focusDayOf(ask)) : null;
+        systemMsgs.push({ role: "system", content: w ? weatherPrompt(w, false)
+          : "Wetterfrage ohne bekannten Ort: Frag kurz nach der Stadt. Erfinde keine Wetterwerte." });
+      }
       let craft = relevantCraftKnowledge(ask, 2);
       if (craft && conv.length - askAt > 8) craft = craft.replace(/```[a-z]*\n[\s\S]*?```/g, "(Vorlage hier gekürzt – baue auf dem bisherigen Code im Projekt auf.)");
       if (craft) systemMsgs.push({ role: "system", content: "FACHWISSEN ZUR AKTUELLEN AUFGABE (verbindlicher Qualitätsmaßstab – nutze es):\n\n" + craft });
