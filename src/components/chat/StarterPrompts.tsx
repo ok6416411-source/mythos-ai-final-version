@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { getWeatherPlace } from "@/lib/weatherHint";
 import {
   HelpCircle, Film, Image as ImageIcon, Target, Music, Clapperboard, Monitor, Globe, Code2, Lightbulb,
   Languages, Gamepad2, Server, Briefcase, Smile, Compass, RefreshCw, MessageSquare, CloudSun, type LucideIcon,
@@ -57,7 +58,9 @@ function pick(titles: string[]): Starter[] {
     const t = last.length > 40 ? last.slice(0, 39) + "…" : last;
     out[3] = { icon: MessageSquare, label: `Erzähl mir mehr zu „${t}“`, tags: "" };
   }
-  return out;
+  // Gespeicherter Wetter-Ort (Einstellungen/Onboarding/zuletzt gefragt) statt Beispielstadt.
+  const home = getWeatherPlace();
+  return home ? out.map((s) => s.tags.startsWith("wetter") ? { ...s, label: s.label.replace(/in (Berlin|München)\?$/, `in ${home}?`) } : s) : out;
 }
 
 export default function StarterPrompts({ titles, onPick }: { titles: string[]; onPick: (text: string) => void }) {
