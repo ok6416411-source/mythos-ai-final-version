@@ -59,7 +59,7 @@ export default function DeleteAccountCard() {
                 Tippe zur Bestätigung <strong className="text-foreground">{CONFIRM}</strong> ein.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <Input value={text} onChange={e => setText(e.target.value)} placeholder={CONFIRM} aria-label="Bestätigung" autoComplete="off" />
+            <Input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !busy && text.trim().toUpperCase() === CONFIRM) remove(); }} placeholder={CONFIRM} aria-label="Bestätigung" autoComplete="off" autoCapitalize="characters" spellCheck={false} />
             <AlertDialogFooter>
               <AlertDialogCancel disabled={busy}>Abbrechen</AlertDialogCancel>
               <Button variant="destructive" disabled={busy || text.trim().toUpperCase() !== CONFIRM} onClick={remove}>
