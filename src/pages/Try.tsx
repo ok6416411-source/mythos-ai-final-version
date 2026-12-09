@@ -238,6 +238,7 @@ const Try = () => {
           <div className="glass rounded-2xl flex items-end gap-2 p-2">
             <Textarea
               value={input}
+              aria-label="Nachricht an Mythos"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
               placeholder={limitReached ? "Gast-Limit erreicht — bitte registrieren" : "Frag Mythos AI etwas…"}

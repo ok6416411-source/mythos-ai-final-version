@@ -104,6 +104,7 @@ const LoggedInHome = () => {
             ref={inputRef}
             autoFocus
             value={input}
+            aria-label="Nachricht an Mythos"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); start(); } }}
             placeholder="Wie kann ich dir heute helfen?"
