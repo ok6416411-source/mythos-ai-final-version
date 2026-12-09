@@ -10,11 +10,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 export const CONFIRM = "KONTO LÖSCHEN";
 
-// Tabellen mit Inhalten des Nutzers und die Spalte, die ihn benennt. Nachrichten hängen per CASCADE an conversations.
+// Tabellen mit Inhalten des Nutzers und die Spalte, die ihn benennt. Nachrichten hängen per CASCADE an conversations,
+// referrals per CASCADE an auth.users. app_settings ist global (kein Nutzerbezug) und bleibt unberührt.
 const OWNED: [string, string][] = [
   ["conversations", "user_id"], ["user_memories", "user_id"], ["ai_personas", "user_id"], ["ai_twins", "user_id"],
   ["agent_tasks", "user_id"], ["api_keys", "user_id"], ["api_usage", "user_id"], ["app_cloud_projects", "user_id"],
-  ["app_settings", "user_id"], ["group_members", "user_id"], ["friend_groups", "owner_id"], ["invite_codes", "user_id"],
+  ["cli_device_auth", "user_id"], ["group_members", "user_id"], ["friend_groups", "owner_id"], ["invite_codes", "user_id"],
   ["mc_players", "user_id"], ["mc_servers", "user_id"], ["pro_games", "user_id"], ["remote_pairs", "user_id"],
   ["boost_redemptions", "user_id"], ["user_roles", "user_id"], ["subscriptions", "user_id"], ["profiles", "user_id"],
 ];
@@ -41,8 +42,9 @@ Deno.serve(async (req) => {
   const failed: string[] = [];
   for (const [table, col] of OWNED) {
     const { error } = await admin.from(table).delete().eq(col, user.id);
-    // Tabelle gibt es in dieser Instanz nicht: kein Fehler fürs Löschen.
-    if (error && error.code !== "42P01" && error.code !== "PGRST205") failed.push(table);
+    // Tabelle oder Spalte gibt es in dieser Instanz nicht: dort liegt nichts vom Nutzer.
+    if (error && ["42P01", "42703", "PGRST204", "PGRST205"].includes(error.code)) { console.warn("delete-account: übersprungen", table, error.code); continue; }
+    if (error) failed.push(table);
   }
   if (failed.length) {
     console.error("delete-account: Tabellen nicht geleert", user.id, failed);
