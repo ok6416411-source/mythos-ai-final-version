@@ -98,13 +98,16 @@ async function oauthLogin(mcpUrl, openExternal, opts) {
     } else if (o.client === "cimd") {
       rj = { client_id: CIMD_URL };
     } else {
-      if (!meta.registration_endpoint) throw new Error("Dieser Server erlaubt keine automatische Registrierung – wähle „Eigenen OAuth-Client verwenden“.");
-      const reg = await fetch(meta.registration_endpoint, {
+      const canCimd = meta.client_id_metadata_document_supported && redirect === `http://127.0.0.1:${REDIRECT_PORT}/callback`;
+      if (!meta.registration_endpoint && !canCimd) throw new Error("Dieser Server erlaubt keine automatische Registrierung – wähle „Eigenen OAuth-Client verwenden“.");
+      const reg = meta.registration_endpoint ? await fetch(meta.registration_endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ client_name: "Mythos Code", client_uri: "https://mythos-ai-final-versionolololo.lovable.app", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
-      });
-      if (!reg.ok) throw new Error("Registrierung fehlgeschlagen (HTTP " + reg.status + ")");
-      rj = await reg.json();
+      }).catch(() => null) : null;
+      if (reg && reg.ok) rj = await reg.json();
+      // Keine Registrierung erlaubt (z. B. Dropbox), aber Client-Dokumente: veröffentlichte Identität von Mythos Code.
+      else if (canCimd) rj = { client_id: CIMD_URL };
+      else throw new Error(reg ? "Registrierung fehlgeschlagen (HTTP " + reg.status + "). Dieser Anbieter lässt nur freigegebene Apps zu." : "Registrierung nicht erreichbar.");
     }
     const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
     const auth = new URL(meta.authorization_endpoint);

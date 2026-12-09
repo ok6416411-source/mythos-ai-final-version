@@ -167,6 +167,8 @@ Deno.serve(async (req) => {
   // Fachwissen (Spiele, 3D, Apps, Code …) auch für Code-App und CLI – passend zur echten Bitte des Nutzers.
   // Automatische Zwischennachrichten (Werkzeug-Ergebnisse, Erinnerungen) zählen nicht als Bitte.
   // Die langen Vorlagen nur in den ersten Schritten nach der Bitte mitschicken (spart Tokens), danach nur die Regeln.
+  // Wetterdaten für die Karte in der Code-App (nur dieser Client kennt das Zusatz-Ereignis).
+  let weatherForCard: unknown = null;
   try {
     const AUTO = /^(?:Werkzeug-Ergebnis|ARBEITSWEISE|Es sind noch|Bevor du fertig|ZWISCHENNACHRICHT|Du hast eine Anleitung|Die Tests|Das war viel zu wenig|Ein Coding-Agent steckt fest|\()/;
     const textOf = (m: any) => typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p: any) => p?.text || "").join(" ") : "";
@@ -181,6 +183,7 @@ Deno.serve(async (req) => {
         const place = extractPlace(ask) ?? (typeof hint.place === "string" ? hint.place.slice(0, 80) : null);
         const w = place ? await fetchWeather({ place }, focusDayOf(ask))
           : Number.isFinite(hint.lat) && Number.isFinite(hint.lon) ? await fetchWeather({ lat: Number(hint.lat), lon: Number(hint.lon) }, focusDayOf(ask)) : null;
+        weatherForCard = w;
         systemMsgs.push({ role: "system", content: w ? weatherPrompt(w, false)
           : "Wetterfrage ohne bekannten Ort: Frag kurz nach der Stadt. Erfinde keine Wetterwerte." });
       }
@@ -297,6 +300,7 @@ Deno.serve(async (req) => {
       let emitted = 0;
       let actualUsage: TokenUsage | null = null;
       send("mythos_task", { type: "mythos_task", task_id: taskId });
+      if (weatherForCard && req.headers.get("x-mythos-client") === "app") send("mythos_weather", { type: "mythos_weather", weather: weatherForCard });
       let blockOpen = false;
       let thinkOpen = false;
       // Gedanken (falls das Modell welche liefert) als eigener Block VOR dem Text, live Wort für Wort.

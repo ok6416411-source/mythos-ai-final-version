@@ -52,6 +52,14 @@ const { transformSync } = await import("esbuild");
 const catSrc = transformSync(fs.readFileSync(path.join(root, "supabase/functions/_shared/modelCatalog.ts"), "utf8"), { loader: "ts", format: "esm" }).code;
 const CAT = await import("data:text/javascript;base64," + Buffer.from(catSrc).toString("base64"));
 const MODEL_CATALOG_JSON = JSON.stringify({ families: CAT.MODEL_FAMILIES.map(({ efforts, changelog: _c, ...f }) => ({ ...f, efforts: efforts.map((e) => ({ id: e.id, minTier: e.minTier })) })), efforts: Object.fromEntries(Object.entries(CAT.EFFORTS).map(([k, v]) => [k, { label: v.label, hint: v.hint }])) });
+// Connector-Verzeichnis + echte Logos (gleich wie auf der Website); Bild-Logos als data:-URL (CSP der App).
+const tsModule = async (file) => import("data:text/javascript;base64," + Buffer.from(transformSync(fs.readFileSync(path.join(root, file), "utf8"), { loader: "ts", format: "esm" }).code).toString("base64"));
+const { CONNECTOR_CATALOG } = await tsModule("src/lib/connectorCatalog.ts");
+const { BRAND_LOGOS, BRAND_FILES } = await tsModule("src/lib/connectorLogos.ts");
+const dataUrl = (file) => "data:" + (file.endsWith(".svg") ? "image/svg+xml" : "image/png") + ";base64," + fs.readFileSync(path.join(root, "public", file)).toString("base64");
+const CONNECTORS_JSON = JSON.stringify(CONNECTOR_CATALOG.map(({ from: _f, to: _t, icon: _i, ...c }) => ({
+  ...c, ...(BRAND_LOGOS[c.id] ? { path: BRAND_LOGOS[c.id].path, color: BRAND_LOGOS[c.id].color } : BRAND_FILES[c.id] ? { img: dataUrl(BRAND_FILES[c.id]) } : {}),
+})));
 const SHARED_TOOLS = fill(lib("mythos-code-shared/tools.js"), { "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": MODEL_CATALOG_JSON });
 fs.rmSync(out, { recursive: true, force: true });
 
@@ -84,7 +92,7 @@ for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "voice.js"
 write(app, "smartui.js", fill(lib("mythos-code-shared/smartui.js")));
 write(app, "tts-worker.js", gunzipB64(lib("mythos-code-app/tts-worker.js.gz.b64")));
 write(app, "stt-worker.js", gunzipB64(lib("mythos-code-app/stt-worker.js.gz.b64")));
-write(app, "renderer.js", fill(lib("mythos-code-app/renderer.js"), { "// @@FX_ENGINE@@": lib("mythos-code-shared/fxengine.js"), "// @@TOOL_PARSE@@": TOOL_PARSE, "__SITE__": SITE, "__FN__": FN_BASE }));
+write(app, "renderer.js", fill(lib("mythos-code-app/renderer.js"), { "// @@FX_ENGINE@@": lib("mythos-code-shared/fxengine.js"), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@CONNECTORS@@*/[]": CONNECTORS_JSON, "__SITE__": SITE, "__FN__": FN_BASE }));
 write(app, "config.json", JSON.stringify({ site: SITE }, null, 2));
 
 // ---- CLI (npm-Paket) ----

@@ -90,7 +90,7 @@ function draw(it, i) {
     sm.appendChild(sp); d.append(sm, b);
   } else if (it.cls === "a") {
     d = el("div", "m a"); const img = el("img"); img.src = "icon.png";
-    const b = el("div", "body"); if (it.think) b.appendChild(thinkBox(it.think)); md(b, it.text);
+    const b = el("div", "body"); if (it.think) b.appendChild(thinkBox(it.think)); if (it.weather) b.appendChild(weatherCard(it.weather)); md(b, it.text);
     const sp = el("button", "speak", "🔊"); sp.title = "Vorlesen";
     sp.onclick = () => { const S = window.MythosVoice.speaker; S.setVoice(cfg.voice || window.MythosVoice.VOICES[0].id); S.prepare(); S.speak(it.text); };
     b.appendChild(feedbackBar(it)); d.append(img, b, sp);
@@ -162,6 +162,8 @@ function adDue(tier) {
 }
 function addTo(c, cls, text, extra) {
   text = noEmoji(text);
+  // Wetterkarte an die nächste Antwort hängen (Daten kommen vom Server mit der Antwort).
+  if (cls === "a" && runs.has(c.id) && runs.get(c.id).weather) { extra = Object.assign({}, extra, { weather: runs.get(c.id).weather }); runs.get(c.id).weather = null; }
   c.view.push(Object.assign({ cls: cls, text: text }, extra || {}));
   if ((cls === "a" || cls === "sum") && runs.has(c.id)) runs.get(c.id).lastText = text;
   if (c !== chat) return null;
@@ -319,6 +321,7 @@ async function once(run, messages, system, onText, onThink) {
         if (!l.startsWith("data:")) continue; let p; try { p = JSON.parse(l.slice(5)); } catch (e) { continue; }
         if (p.type === "error") { const e = new Error((p.error && p.error.message) || "Überlastet"); e.status = 529; throw e; }
         if (p.type === "mythos_task") run.taskId = p.task_id;
+        if (p.type === "mythos_weather" && p.weather) run.weather = p.weather;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         // Sichtbare Gedanken: kommen als eigener Block VOR der Antwort.
         
@@ -848,12 +851,12 @@ function mcpAddForm() {
   f.append(add); c.append(f); return c;
 }
 /** Dialog „Benutzerdefinierten Connector hinzufügen“: Schritt 1 Name + URL, dann Verbindung prüfen, Schritt 2 Anmeldung. */
-function mcpDialog() {
+function mcpDialog(pre) {
   const wrap = el("div", "connect-modal open"), box = el("div", "connect-box glass mcpdlg");
   wrap.appendChild(box); document.body.appendChild(wrap);
   const close = () => wrap.remove();
   wrap.onclick = (e) => { if (e.target === wrap) close(); };
-  const st = { name: "", url: "", auth: "now", client: "dcr", clientId: "", clientSecret: "", headers: [], found: null, redirect: "" };
+  const st = { name: (pre && pre.name) || "", url: (pre && pre.url) || "", auth: "now", client: "dcr", clientId: "", clientSecret: "", headers: [], found: null, redirect: "" };
   const input = (ph, val, on, type) => { const i = el("input", "search mcp-field"); i.placeholder = ph; i.value = val || ""; if (type) i.type = type; i.oninput = () => on(i.value); return i; };
   const head = () => { const h = el("div", "connect-head"); h.append(el("h2", "serif", "Benutzerdefinierten Connector hinzufügen")); const x = el("button", "chip", "✕"); x.onclick = close; h.append(x); box.append(h, el("div", "mcp-sub", "Verbinde Mythos mit deinen Daten und Tools.")); };
   const warn = () => box.append(el("div", "mcp-sub mcp-warn", "Verwende nur Connectors von Entwicklern, denen du vertraust. Mythos hat keine Kontrolle darüber, welche Tools Entwickler bereitstellen, und kann nicht garantieren, dass sie wie vorgesehen funktionieren oder sich nicht verändern."));
@@ -882,7 +885,7 @@ function mcpDialog() {
       next.disabled = true; next.textContent = "Verbinde …";
       const r = await window.mythos.mcp.probe(t, {}).catch((e) => ({ ok: false, error: e.message }));
       if (!r.ok) return step1(r.error || "Server nicht erreichbar");
-      st.found = { auth: r.auth, client: r.client }; st.auth = r.auth; st.client = r.client; st.redirect = r.redirect;
+      st.found = { auth: r.auth, client: r.client }; st.auth = r.auth; st.client = (pre && pre.client) || r.client; st.redirect = r.redirect;
       step2();
     };
     foot.append(cancel, next); box.append(foot); n.focus();
@@ -941,15 +944,205 @@ async function mcpAddPreset(p, btn) {
   if (s.status === "connected") return note("🔌 „" + s.name + "“ ist schon verbunden.");
   return mcpLogin(s.name, btn);
 }
+// ---------- Wetterkarte (Daten von Open-Meteo, die der Server zur Frage geholt hat) ----------
+const WX_PATHS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-14.07 7.07 1.41-1.41M17.66 6.34l1.41-1.41"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  cloudsun: '<path d="M12 2v2M4.93 4.93l1.41 1.41M20 12h2M19.07 4.93l-1.41 1.41M15.947 12.65a4 4 0 0 0-5.925-4.128M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+  fog: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242M16 17H7M17 21H9"/>',
+  drizzle: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242M8 19v1M8 14v1M16 19v1M16 14v1M12 21v1M12 16v1"/>',
+  rain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242M16 14v6M8 14v6M12 16v6"/>',
+  snow: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242M8 15h.01M8 19h.01M12 17h.01M12 21h.01M16 15h.01M16 19h.01"/>',
+  storm: '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973M13 12l-3 5h4l-3 5"/>',
+};
+function wxKind(code, day) {
+  if (code <= 1) return day === false ? "moon" : "sun";
+  if (code === 2) return day === false ? "cloud" : "cloudsun";
+  if (code === 3) return "cloud";
+  if (code === 45 || code === 48) return "fog";
+  if (code >= 51 && code <= 57) return "drizzle";
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code >= 95) return "storm";
+  return "cloud";
+}
+function wxIcon(code, day, cls) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "ic " + (cls || "")); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = WX_PATHS[wxKind(Number(code), day)];
+  return s;
+}
+function weatherCard(w) {
+  const n = (x) => (x == null || !isFinite(x) ? "–" : Math.round(x));
+  const days = (w.days || []).slice(0, 7), focusI = Math.min(w.focusDay || 0, Math.max(0, days.length - 1)), focus = days[focusI];
+  const dayName = (iso, i) => (i === 0 ? "Heute" : i === 1 ? "Morgen" : new Date(iso + "T12:00:00Z").toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" }).replace(".", ""));
+  const card = el("div", "wx"), top = el("div", "wx-top"), left = el("div");
+  left.append(el("div", "wx-place", w.place), el("div", "wx-where", [w.region, w.country].filter(Boolean).join(", ")));
+  const now = el("div", "wx-now"); now.append(el("span", "wx-temp", n(w.current.temp) + "°"));
+  const lab = el("div", "wx-lab"); lab.append(el("div", "", w.current.label || ""), el("div", "wx-sub", "Gefühlt " + n(w.current.feels) + "°" + (focus ? " · " + (focusI ? dayName(focus.date, focusI) + ": " : "") + "H " + n(focus.max) + "° T " + n(focus.min) + "°" : "")));
+  now.append(lab); left.append(now);
+  top.append(left, wxIcon(w.current.code, w.current.isDay, "wx-big"));
+  const stats = el("div", "wx-stats");
+  [["Feuchte", n(w.current.humidity) + " %"], ["Wind", n(w.current.wind) + " km/h"], ["Regen", focus && focus.rainChance != null ? n(focus.rainChance) + " %" : "–"], ["UV", focus && focus.uv != null ? n(focus.uv) : "–"]]
+    .forEach(([k, v]) => { const d = el("div"); d.append(el("b", "", v), el("span", "", k)); stats.append(d); });
+  card.append(top, stats);
+  if ((w.hours || []).length) {
+    const hrs = el("div", "wx-hours");
+    w.hours.slice(0, 24).forEach((h, i) => { const d = el("div"); d.append(el("span", "", i ? String(h.time).slice(11, 16) : "Jetzt"), wxIcon(h.code, h.isDay), el("b", "", n(h.temp) + "°")); hrs.append(d); });
+    card.append(hrs);
+  }
+  if (days.length) {
+    const lo = Math.min(...days.map((d) => d.min)), hi = Math.max(...days.map((d) => d.max)), span = Math.max(1, hi - lo), list = el("div", "wx-days");
+    days.forEach((d, i) => {
+      const row = el("div", "wx-day" + (i === focusI ? " on" : "")), bar = el("div", "wx-bar"), fill = el("i");
+      fill.style.left = ((d.min - lo) / span) * 100 + "%"; fill.style.width = Math.max(4, ((d.max - d.min) / span) * 100) + "%"; bar.append(fill);
+      row.append(el("span", "wx-dn", dayName(d.date, i)), wxIcon(d.code, true), el("span", "wx-lo", n(d.min) + "°"), bar, el("span", "wx-hi", n(d.max) + "°"));
+      list.append(row);
+    });
+    card.append(list);
+  }
+  card.append(el("div", "wx-src", "Daten: Open-Meteo"));
+  return card;
+}
+
+// ---------- Connector-Verzeichnis (gleiche Liste und Logos wie auf der Website) ----------
+const CONNECTORS = /*@@CONNECTORS@@*/[];
+const CONN_CATS = ["Alle", "Produktivität", "Entwicklung", "Design", "Wissen & Suche", "Daten & KI", "Zahlungen"];
+const CONN_MODE = { oauth: "Anmeldung im Browser", open: "Ohne Konto nutzbar", token: "Mit Token", manual: "Eigener OAuth-Client nötig" };
+const sameConnUrl = (a, b) => String(a || "").trim().replace(/\/+$/, "").toLowerCase() === String(b || "").trim().replace(/\/+$/, "").toLowerCase();
+const connName = (n) => n.replace(/[^\w .-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+const connEntryFor = (url) => CONNECTORS.find((c) => sameConnUrl(c.url, url));
+const connStatusFor = (c) => mcpStatus.find((s) => sameConnUrl(s.url, c.url));
+/** Logo-Kachel: echtes Marken-Logo, sonst Stecker-Symbol. */
+function connLogo(entry, small) {
+  const box = el("span", "clogo" + (small ? " sm" : ""));
+  if (entry && entry.path) {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", entry.path); p.setAttribute("fill", entry.color || "currentColor");
+    s.append(p); box.append(s);
+  } else if (entry && entry.img) { const im = el("img"); im.src = entry.img; im.alt = ""; box.append(im); }
+  else box.innerHTML = '<svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>';
+  return box;
+}
+async function connectCatalog(c, btn, token) {
+  const name = connName(c.name), have = connStatusFor(c);
+  if (have && have.status === "connected") return note("🔌 „" + have.name + "“ ist schon verbunden.");
+  if (c.mode === "manual") { closeDirectory(); return mcpDialog({ name: c.name, url: c.url, client: "custom" }); }
+  if (btn) { btn.disabled = true; btn.textContent = "Verbinde …"; }
+  if (!have) {
+    const entry = { type: "http", url: c.url };
+    if (c.mode === "token") entry.headers = { Authorization: "Bearer " + token };
+    if (c.mode === "oauth") entry.oauth = { auth: "now", client: "dcr" };
+    if (!(await window.mythos.mcp.add(name, entry))) { if (btn) { btn.disabled = false; btn.textContent = "Verbinden"; } return note("⚠ Connector konnte nicht gespeichert werden."); }
+    await configureMcp();
+  }
+  renderDirectory();
+  if (c.mode === "oauth") return mcpLogin((connStatusFor(c) || { name }).name, btn);
+  note("🔌 „" + c.name + "“ verbunden – Mythos kann seine Werkzeuge jetzt benutzen.");
+}
+const dir = { cat: "Alle", q: "", tokenFor: null };
+function openDirectory() {
+  let wrap = $("connDir");
+  if (!wrap) {
+    wrap = el("div", "connect-modal"); wrap.id = "connDir";
+    const box = el("div", "connect-box glass cdir"); box.id = "connDirBox"; wrap.append(box);
+    wrap.onclick = (e) => { if (e.target === wrap) closeDirectory(); };
+    document.body.append(wrap);
+  }
+  wrap.classList.add("open"); renderDirectory();
+  setTimeout(() => { const q = $("connDirQ"); if (q) q.focus(); }, 30);
+}
+function closeDirectory() { const w = $("connDir"); if (w) w.classList.remove("open"); }
+function renderDirectory() {
+  const box = $("connDirBox"); if (!box || !$("connDir").classList.contains("open")) return;
+  const hadFocus = document.activeElement && document.activeElement.id === "connDirQ";
+  box.textContent = "";
+  const head = el("div", "connect-head"); head.append(el("h2", "serif", "Connectoren")); const x = el("button", "chip", "Schließen"); x.onclick = closeDirectory; head.append(x);
+  box.append(head, el("div", "mcp-sub", CONNECTORS.length + " offizielle Connectoren. Mythos nutzt ihre Werkzeuge direkt im Chat."));
+  const q = el("input", "search mcp-field"); q.id = "connDirQ"; q.placeholder = "Connectoren durchsuchen"; q.value = dir.q;
+  q.oninput = () => { dir.q = q.value; renderDirectory(); };
+  const cats = el("div", "cdir-cats");
+  CONN_CATS.forEach((k) => { const b = el("button", "chip" + (dir.cat === k ? " on" : ""), k); b.onclick = () => { dir.cat = k; renderDirectory(); }; cats.append(b); });
+  box.append(q, cats);
+  const ql = dir.q.trim().toLowerCase();
+  const list = CONNECTORS.filter((c) => (dir.cat === "Alle" || c.category === dir.cat) && (!ql || (c.name + " " + c.desc).toLowerCase().includes(ql)))
+    .sort((a, b) => (dir.cat === "Alle" ? (b.featured ? 1 : 0) - (a.featured ? 1 : 0) : 0));
+  const grid = el("div", "cdir-grid");
+  list.forEach((c) => {
+    const st = connStatusFor(c), on = st && st.status === "connected", card = el("div", "cdir-card"), top = el("div", "cdir-top"), txt = el("div", "cdir-txt");
+    txt.append(el("strong", "", c.name), el("div", "meta", c.desc)); top.append(connLogo(c), txt); card.append(top);
+    if (dir.tokenFor === c.id && !on) {
+      const tb = el("div", "cdir-token"), inp = el("input", "search mcp-field"); inp.type = "password"; inp.placeholder = "Token einfügen";
+      const go = el("button", "chip primary", "Verbinden"), cancel = el("button", "chip", "Abbrechen");
+      go.onclick = () => { if (!inp.value.trim()) return inp.focus(); dir.tokenFor = null; connectCatalog(c, go, inp.value.trim()); };
+      inp.onkeydown = (e) => { if (e.key === "Enter") go.onclick(); };
+      cancel.onclick = () => { dir.tokenFor = null; renderDirectory(); };
+      tb.append(el("div", "meta", c.tokenHint || "Zugangs-Token"));
+      if (c.tokenUrl) { const a = el("a", "", "Token erstellen ↗"); a.href = "#"; a.onclick = (e) => { e.preventDefault(); window.mythos.open(c.tokenUrl); }; tb.append(a); }
+      const row = el("div", "conn-actions"); row.append(inp, go, cancel); tb.append(row); card.append(tb);
+      setTimeout(() => inp.focus(), 20);
+    }
+    const foot = el("div", "cdir-foot"); foot.append(el("span", "meta", st && st.status === "auth" ? "Anmeldung nötig" : CONN_MODE[c.mode] || ""));
+    const b = el("button", "chip" + (on ? "" : " primary"), on ? "✓ Verbunden" : st && st.status === "auth" ? "Anmelden" : c.mode === "manual" ? "Einrichten" : "Verbinden");
+    b.disabled = !!on;
+    b.onclick = () => { if (c.mode === "token" && !st) { dir.tokenFor = c.id; return renderDirectory(); } connectCatalog(c, b); };
+    foot.append(b); card.append(foot); grid.append(card);
+  });
+  if (!list.length) grid.append(el("div", "meta", "Nichts gefunden. Eigene Server gehen über „Eigener Connector“."));
+  box.append(grid);
+  const own = el("button", "chip", "＋ Eigener Connector (URL)"); own.onclick = () => { closeDirectory(); mcpDialog(); };
+  const row = el("div", "conn-actions"); row.append(own); box.append(row);
+  if (hadFocus) { const nq = $("connDirQ"); nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); }
+}
+
+// ---------- „+“ im Eingabefeld: Dateien, Connectoren, Verzeichnis (wie im Web-Chat) ----------
+async function pickAttachments() {
+  const picked = await window.mythos.pickFiles();
+  for (const p of picked) {
+    if (p.image) { const image = await shrinkImage(p.image.media_type, p.image.data); if (image) attach.push({ name: p.name, image: image }); }
+    else attach.push(p);
+  }
+  renderFiles();
+}
+function closePlusMenu() { const m = $("plusMenu"); if (m) m.remove(); document.removeEventListener("mousedown", plusOutside, true); }
+function plusOutside(e) { const m = $("plusMenu"); if (m && !m.contains(e.target) && e.target !== $("btnUp")) closePlusMenu(); }
+function openPlusMenu() {
+  if ($("plusMenu")) return closePlusMenu();
+  const m = el("div", "plusmenu glass"); m.id = "plusMenu"; m.setAttribute("role", "menu");
+  const item = (icon, label, sub, fn) => {
+    const b = el("button", "pm-item"); b.setAttribute("role", "menuitem");
+    const ic = typeof icon === "string" ? el("span", "pm-ic", icon) : icon;
+    const t = el("span", "pm-t"); t.append(el("span", "", label)); if (sub) t.append(el("span", "pm-sub", sub));
+    b.append(ic, t); b.onclick = () => { closePlusMenu(); fn(); }; return b;
+  };
+  m.append(item("📎", "Dateien oder Bilder", "Auch per Drag & Drop oder Strg+V", pickAttachments));
+  m.append(el("div", "pm-sec", "Connectoren"));
+  if (!mcpStatus.length) m.append(el("div", "pm-empty", "Noch keine verbunden."));
+  mcpStatus.slice(0, 8).forEach((s) => {
+    const entry = connEntryFor(s.url), b = el("button", "pm-item"); b.setAttribute("role", "menuitem");
+    const t = el("span", "pm-t"); t.append(el("span", "", s.name), el("span", "pm-sub", s.status === "connected" ? s.tools.length + " Werkzeuge" : s.status === "auth" ? "Anmeldung nötig" : s.status === "connecting" ? "Verbinde …" : "Fehler"));
+    b.append(connLogo(entry, true), t, el("span", "dot " + (s.status === "connected" ? "ok" : s.status === "connecting" ? "" : "bad")));
+    b.onclick = () => { closePlusMenu(); if (s.status === "auth" || s.status === "error") return s.url ? mcpLogin(s.name) : window.mythos.mcp.restart(s.name).then(configureMcp); openConnections(); };
+    m.append(b);
+  });
+  m.append(item("＋", "Connector hinzufügen", "Notion, GitHub, Canva, Jira, Stripe …", openDirectory));
+  m.append(item("⚙", "Connectoren verwalten", null, openConnections));
+  $("btnUp").parentElement.append(m);
+  document.addEventListener("mousedown", plusOutside, true);
+}
+
 function renderConnections() {
   const box = $("connBody"); if (!box) return; box.textContent = "";
   const title = el("div", "hint", "MCP-SERVER"); box.appendChild(title);
   if (!mcpStatus.length) box.appendChild(el("div", "conn", "Noch keine Connectoren."));
-  const pre = el("div", "conn"), pa = el("div", "conn-actions"); pre.appendChild(el("strong", "", "Mit einem Klick"));
+  const pre = el("div", "conn"), pa = el("div", "conn-actions"); pre.appendChild(el("strong", "", "Connector-Verzeichnis"));
+  pre.appendChild(el("div", "meta", CONNECTORS.length + " offizielle Connectoren mit einem Klick: Notion, GitHub, Canva, Jira, Linear, Stripe, Supabase …"));
+  const od = el("button", "chip primary", "Verzeichnis öffnen"); od.onclick = openDirectory; pa.append(od);
   MCP_PRESETS.forEach((p) => { const b = el("button", "chip", "🔌 " + p.name + " · " + p.hint); b.onclick = () => mcpAddPreset(p, b); pa.append(b); });
   pre.append(pa); box.appendChild(pre);
   box.appendChild(mcpAddForm());
-  mcpStatus.forEach((s) => { const c = el("div", "conn"), top = el("div", "conn-top"), dot = el("span", "dot " + (s.status === "connected" ? "ok" : s.status === "error" || s.status === "auth" ? "bad" : "")); top.append(dot, el("strong", "", s.name), el("span", "chip", s.scope)); c.append(top, el("div", "meta", s.status === "connected" ? s.tools.length + " Werkzeuge verbunden" : s.status === "auth" ? "Anmeldung nötig – klick auf „Anmelden“." : s.status === "connecting" ? "Verbinde …" : s.error || s.status)); const acts = el("div", "conn-actions");
+  mcpStatus.forEach((s) => { const c = el("div", "conn"), top = el("div", "conn-top"), dot = el("span", "dot " + (s.status === "connected" ? "ok" : s.status === "error" || s.status === "auth" ? "bad" : "")); top.append(connLogo(connEntryFor(s.url), true), dot, el("strong", "", s.name), el("span", "chip", s.scope)); c.append(top, el("div", "meta", s.status === "connected" ? s.tools.length + " Werkzeuge verbunden" : s.status === "auth" ? "Anmeldung nötig – klick auf „Anmelden“." : s.status === "connecting" ? "Verbinde …" : s.error || s.status)); const acts = el("div", "conn-actions");
     if (s.url && (s.status === "auth" || s.status === "error")) { const li = el("button", "chip", "Anmelden"); li.onclick = () => mcpLogin(s.name, li); acts.append(li); }
     if (s.oauth && s.status !== "auth") { const lo = el("button", "chip", "Abmelden"); lo.onclick = async () => { await window.mythos.mcp.logout(s.name); await configureMcp(); renderConnections(); }; acts.append(lo); }
     const retry = el("button", "chip", "Neu verbinden"); retry.onclick = async () => { await window.mythos.mcp.restart(s.name); await configureMcp(); }; acts.append(retry); if (s.scope === "global") { const rm = el("button", "chip", "Entfernen"); rm.onclick = async () => { if (!confirm("Connector „" + s.name + "“ entfernen?")) return; await window.mythos.mcp.remove(s.name); await configureMcp(); renderConnections(); }; acts.append(rm); } c.append(acts); box.append(c); });
@@ -1008,6 +1201,7 @@ const COMMANDS = [
   ["/hooks", "[bearbeiten|global]", "Hooks anzeigen und einrichten"],
   ["/discord", "[token]|neu|aus", "💬 Mythos über Discord Aufgaben geben (eigener Bot, antwortet dort)"],
   ["/handy", "<url>|test|aus", "Handy-Benachrichtigung (ntfy.sh-Thema oder Discord-Webhook)"],
+  ["/connectoren", "", "🔌 Connector-Verzeichnis: Notion, GitHub, Canva, Jira … mit einem Klick verbinden"],
   ["/koppeln", "[neu|aus]", "📱 Mythos vom Handy schreiben: Link zum Antippen (auch per Discord/ntfy), kein Konto nötig"],
   ["/warteschlange", "[leeren]", "Warteschlange anzeigen oder leeren"],
   ["/suche", "<text>", "Alle Chats durchsuchen"],
@@ -1356,6 +1550,7 @@ async function command(q) {
     const n = flash("⏳ git push…"); const r = await window.mythos.git.push(cfg.folder); n.remove();
     note((r.ok ? "✓ Gepusht\n" : "⚠ Push fehlgeschlagen\n") + r.out.trim()); return refreshGit();
   }
+  if (cmd === "/connectoren" || cmd === "/connectors") { openDirectory(); return; }
   if (cmd === "/mcp") {
     if (/^neu/i.test(arg)) { for (const s of mcpStatus) await window.mythos.mcp.restart(s.name); await configureMcp(); return note("🔌 MCP-Server werden neu verbunden …"); }
     if (/^bearbeiten/i.test(arg)) { if (needFolder()) return; const f = await window.mythos.openConfig("mcp-project", cfg.folder); return note("🔌 Geöffnet: " + f + "\nNach dem Speichern: /mcp neu"); }
@@ -1948,7 +2143,7 @@ window.mythos.onOutput((p) => {
 });
 window.mythos.term.onOutput((p) => { if (p.id === "term") termWrite(stripAnsi(p.chunk)); });
 // Status live nachziehen – auch in der offenen Connector-Liste, sonst bleibt dort „Verbinde …“ stehen.
-window.mythos.mcp.onChange((s) => { mcpStatus = s; renderMcp(); if ($("connections").classList.contains("open")) renderConnections(); });
+window.mythos.mcp.onChange((s) => { mcpStatus = s; renderMcp(); if ($("connections").classList.contains("open")) renderConnections(); renderDirectory(); });
 window.mythos.browser.onEvent((ev) => { const r = runOf(chat); if (r) activityPush(r, ev.kind === "error" ? "⚠" : ev.kind === "action" ? "↗" : "◎", ev.text || "Browser-Aktivität"); else note("◎ Browser: " + (ev.text || ev.kind)); refreshBrowser(); });
 // ---------- Updates: Hinweis oben + Knopf „Jetzt updaten“ (main.js lädt und installiert) ----------
 let upd = { state: "idle" }, updHidden = "", updDaily = null;
@@ -2145,14 +2340,7 @@ $("autotest").onchange = () => { if (!cfg.folder) { $("autotest").checked = fals
 $("btnFolder").onclick = pickProject; $("btnAddProj").onclick = pickProject;
 $("btnNew").onclick = () => newChat();
 $("btnEditCancel").onclick = cancelEdit;
-$("btnUp").onclick = async () => {
-  const picked = await window.mythos.pickFiles();
-  for (const p of picked) {
-    if (p.image) { const image = await shrinkImage(p.image.media_type, p.image.data); if (image) attach.push({ name: p.name, image: image }); }
-    else attach.push(p);
-  }
-  renderFiles();
-};
+$("btnUp").onclick = openPlusMenu;
 $("btnOut").onclick = async () => {
   runs.forEach((r) => stop(r.chat));
   cfg = { projects: cfg.projects, folder: cfg.folder, auto: cfg.auto, notify: cfg.notify, model: cfg.model, fx: cfg.fx, theme: cfg.theme, autoTest: cfg.autoTest, testCmd: cfg.testCmd };

@@ -6,6 +6,8 @@ import TOOL_PARSE from "./mythos-code-shared/toolparse.js?raw";
 import SMART_UI from "./mythos-code-shared/smartui.js?raw";
 import FX_ENGINE from "./mythos-code-shared/fxengine.js?raw";
 import { MODEL_FAMILIES, EFFORTS } from "../../supabase/functions/_shared/modelCatalog";
+import { CONNECTOR_CATALOG } from "./connectorCatalog";
+import { BRAND_FILES, BRAND_LOGOS } from "./connectorLogos";
 /** Katalog für App/CLI – ohne die echte Technik (Anbieter-Modelle bleiben auf dem Server). */
 const modelCatalogJson = () => JSON.stringify({ families: MODEL_FAMILIES.map(({ efforts, changelog: _c, ...f }) => ({ ...f, efforts: efforts.map((e) => ({ id: e.id, minTier: e.minTier })) })), efforts: Object.fromEntries(Object.entries(EFFORTS).map(([k, v]) => [k, { label: v.label, hint: v.hint }])) });
 import APP_MAIN from "./mythos-code-app/main.js?raw";
@@ -202,6 +204,23 @@ jobs:
           path: dist/*.exe
 `;
 
+/** Connector-Verzeichnis für die Code-App (wie scripts/build-desktop.mjs); Bild-Logos als data:-URL wegen der CSP der App. */
+async function connectorsJson(site: string): Promise<string> {
+  const toDataUrl = async (file: string) => {
+    const buf = await fetch(new URL(file, site)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (!buf) return undefined;
+    let bin = ""; new Uint8Array(buf).forEach((b) => { bin += String.fromCharCode(b); });
+    return `data:${file.endsWith(".svg") ? "image/svg+xml" : "image/png"};base64,${btoa(bin)}`;
+  };
+  const list = await Promise.all(CONNECTOR_CATALOG.map(async ({ from: _f, to: _t, icon: _i, ...c }) => {
+    const logo = BRAND_LOGOS[c.id];
+    if (logo) return { ...c, path: logo.path, color: logo.color };
+    const img = BRAND_FILES[c.id] ? await toDataUrl(BRAND_FILES[c.id]) : undefined;
+    return img ? { ...c, img } : c;
+  }));
+  return JSON.stringify(list);
+}
+
 export async function buildAppZip(site: string): Promise<Blob> {
   const zip = new JSZip();
   const root = zip.folder(APP_PKG)!;
@@ -219,7 +238,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("voice.js", fill(APP_VOICE));
   root.file("tts-worker.js", await gunzipB64(APP_TTS_WORKER_GZ));
   root.file("stt-worker.js", await gunzipB64(APP_STT_WORKER_GZ));
-  root.file("renderer.js", fill(APP_RENDERER, { "// @@FX_ENGINE@@": FX_ENGINE, "// @@TOOL_PARSE@@": TOOL_PARSE, "__SITE__": site, "__FN__": FN_BASE }));
+  root.file("renderer.js", fill(APP_RENDERER, { "// @@FX_ENGINE@@": FX_ENGINE, "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@CONNECTORS@@*/[]": await connectorsJson(site), "__SITE__": site, "__FN__": FN_BASE }));
   root.file("config.json", JSON.stringify({ site }, null, 2));
   root.file("README.md", "# Mythos Code App\n\nWird per GitHub Actions zu `MythosCode-Setup.exe` gebaut.\n");
   root.folder(".github")!.folder("workflows")!.file("build.yml", appWorkflow());
