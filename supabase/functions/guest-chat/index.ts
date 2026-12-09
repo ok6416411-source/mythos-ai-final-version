@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
     hits.set(ip, { day, count: count + 1 });
 
     // Only the last 4 turns, each trimmed — Gast-Modus hat kein echtes Gedächtnis
-    const trimmed = messages.slice(-4).map((m: any) => ({
+    const trimmed = messages.slice(-4).map((m: { role?: string; content?: unknown }) => ({
       role: m.role === "assistant" ? "assistant" : "user",
       content: String(m.content ?? "").slice(0, 800),
     }));
