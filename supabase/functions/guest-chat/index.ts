@@ -46,10 +46,12 @@ Deno.serve(async (req) => {
     let extra = `\n\nHeute ist ${today}.`;
     const lastUser = [...trimmed].reverse().find((m) => m.role === "user")?.content || "";
     const prevUser = trimmed.filter((m) => m.role === "user").slice(-2, -1)[0]?.content || "";
+    let weather: Awaited<ReturnType<typeof fetchWeather>> = null;
     if (isWeatherQuestion(lastUser, prevUser)) {
       const place = extractPlace(lastUser) ?? extractPlace(prevUser);
-      const w = place ? await fetchWeather({ place }, focusDayOf(lastUser)) : null;
-      extra += w ? `\n\n${weatherPrompt(w, false)}` : "\n\nBei Wetterfragen ohne Ort: frag kurz nach der Stadt. Erfinde nie Wetterwerte.";
+      weather = place ? await fetchWeather({ place }, focusDayOf(lastUser)) : null;
+      // Die Seite zeigt eine Wetterkarte – die Antwort fasst nur zusammen.
+      extra += weather ? `\n\n${weatherPrompt(weather, true)}` : "\n\nBei Wetterfragen ohne Ort: frag kurz nach der Stadt. Erfinde nie Wetterwerte.";
     }
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
@@ -89,6 +91,7 @@ Deno.serve(async (req) => {
         const dec = new TextDecoder();
         let buf = "";
         let sent = 0;
+        if (weather) controller.enqueue(sse({ weather }));
         try {
           while (true) {
             const { done, value } = await reader.read();

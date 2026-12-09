@@ -4,8 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import Logo, { LogoMark } from "@/components/Logo";
 import { ArrowUp, Sparkles, Lock, ArrowRight, Loader2 } from "lucide-react";
+import MarkdownMessage from "@/components/MarkdownMessage";
+import { TIER_LIMITS } from "@/hooks/useSubscription";
+import WeatherCard from "@/components/chat/WeatherCard";
+import type { Weather } from "../../supabase/functions/_shared/weather";
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = { role: "user" | "assistant"; content: string; weather?: Weather };
 
 const GUEST_LIMIT = 5;
 const KEY = "mythos_guest_usage";
@@ -84,6 +88,7 @@ const Try = () => {
       const dec = new TextDecoder();
       let buf = "";
       let acc = "";
+      let weather: Weather | undefined;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -95,19 +100,25 @@ const Try = () => {
           const p = line.slice(6).trim();
           if (p === "[DONE]") continue;
           try {
-            const d = JSON.parse(p).choices?.[0]?.delta?.content;
+            const j = JSON.parse(p);
+            if (j.weather) {
+              weather = j.weather as Weather;
+              setMessages((prev) => { const copy = [...prev]; copy[copy.length - 1] = { role: "assistant", content: acc, weather }; return copy; });
+              continue;
+            }
+            const d = j.choices?.[0]?.delta?.content;
             if (d) {
               acc += d;
               setMessages((prev) => {
                 const copy = [...prev];
-                copy[copy.length - 1] = { role: "assistant", content: acc };
+                copy[copy.length - 1] = { role: "assistant", content: acc, weather };
                 return copy;
               });
             }
           } catch { /* ignore */ }
         }
       }
-      if (!acc) throw new Error("Keine Antwort erhalten.");
+      if (!acc && !weather) throw new Error("Keine Antwort erhalten.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fehler");
       setMessages((prev) => prev.slice(0, -1));
@@ -171,8 +182,11 @@ const Try = () => {
             ) : (
               <div key={i} className="flex gap-3">
                 <LogoMark size="sm" className="mt-0.5 h-7 w-7" />
-                <div className="text-sm leading-relaxed whitespace-pre-wrap flex-1 pt-1">
-                  {m.content || <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                <div className="min-w-0 flex-1 pt-1 text-sm leading-relaxed">
+                  {m.weather && <div className="mb-3"><WeatherCard data={m.weather} /></div>}
+                  {m.content
+                    ? <div className="prose-mythos"><MarkdownMessage content={m.content} /></div>
+                    : !m.weather && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                 </div>
               </div>
             ),
@@ -184,7 +198,7 @@ const Try = () => {
             <div className="glass-strong rounded-2xl p-5 text-center">
               <h2 className="font-display font-bold text-lg mb-1">Gast-Limit erreicht</h2>
               <p className="text-sm text-muted-foreground mb-4">
-                Der Free-Account ist ebenfalls kostenlos und gibt dir 20 Chats pro Tag, Verlauf, Personas und mehr.
+                Der Free-Account ist ebenfalls kostenlos und gibt dir {TIER_LIMITS.free.chatsPerDay} Chats pro Tag, Verlauf, Personas und mehr.
               </p>
               <Link to="/auth">
                 <Button className="bg-gradient-primary text-primary-foreground">
@@ -217,7 +231,7 @@ const Try = () => {
             </Button>
           </div>
           <p className="text-[11px] text-muted-foreground text-center mt-2">
-            Gast-Modus · kurze Antworten, keine Tools, kein Verlauf · {remaining}/{GUEST_LIMIT} übrig
+            Gast-Modus · kurze Antworten, kein Verlauf · {remaining}/{GUEST_LIMIT} übrig
           </p>
         </div>
       </footer>
