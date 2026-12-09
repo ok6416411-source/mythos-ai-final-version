@@ -49,9 +49,9 @@ const PLAN_FEATURES: Record<Tier, string[]> = {
 };
 
 const FAQ: { q: string; a: string }[] = [
-  { q: "Ist Mythos wirklich kostenlos?", a: "Ja. Mit Free hast du 20 Chats am Tag mit Pebble, Spark und Bolt – inklusive Websuche, Wetter, Grafiken und Code. Light und Pro schalten mehr Chats, stärkere Modelle, Musik, Video und Anrufe frei." },
+  { q: "Ist Mythos wirklich kostenlos?", a: `Ja. Mit Free hast du ${TIER_LIMITS.free.chatsPerDay} Chats am Tag mit Pebble, Spark und Bolt – inklusive Websuche, Wetter, Grafiken und Code. Light und Pro schalten mehr Chats, stärkere Modelle, Musik, Video und Anrufe frei.` },
   { q: "Brauche ich eine Kreditkarte?", a: "Nein. Für Free reicht ein Konto. Light und Pro bezahlst du bequem über PayPal." },
-  { q: "Was passiert mit meinen Daten?", a: "Kein Tracking und keine Werbe-Cookies. Was sich Mythos über dich merkt, siehst du jederzeit unter „Gedächtnis“ und kannst es dort löschen." },
+  { q: "Was passiert mit meinen Daten?", a: "Kein Tracking und keine Werbe-Cookies. Was sich Mythos über dich merkt, siehst du jederzeit unter „Erinnerungen“ und kannst es dort löschen." },
   { q: "Welche Apps kann ich verbinden?", a: `Aktuell ${CONNECTOR_CATALOG.length} offizielle Connectoren, z. B. Notion, GitHub, Canva, Figma, Jira, Linear, Stripe und Supabase. Eigene MCP-Server lassen sich ebenfalls hinzufügen.` },
   { q: "Gibt es Mythos auch als App?", a: "Ja: Mythos Code für Windows und als CLI, eine iPhone-App und eine Browser-Erweiterung. Alles findest du unter Downloads." },
   { q: "Was hat Mythos mit Minecraft zu tun?", a: "Mythos kommt vom Team hinter dem Minecraft-Server mythoscraft.online. Mythos beantwortet Server-Fragen, baut Plugins, Modelle und Texturen." },
@@ -283,6 +283,10 @@ const Landing = () => {
       {/* ===== FAQ ===== */}
       <section className="border-t border-border px-6 py-24 sm:py-32">
         <SectionTitle kicker="Fragen" title={<>Gut zu <em className="italic">wissen</em></>} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+          "@context": "https://schema.org", "@type": "FAQPage",
+          mainEntity: FAQ.map(f => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        }).replace(/</g, "\\u003c") }} />
         <div className="mx-auto max-w-3xl divide-y divide-border rounded-3xl border border-border bg-card/60">
           {FAQ.map((f, i) => {
             const isOpen = open === i;
