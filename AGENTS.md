@@ -8,3 +8,4 @@
 
 Themes: colour themes are CSS data-theme overrides on <html> (src/lib/colorTheme.ts); components use semantic tokens so themes apply everywhere.
 - Preserve the existing Swift/WKWebView iOS shell under `src/lib/mythos-handy`; both ZIP export and GitHub Actions use these sources, and UIKit's keyboardLayoutGuide alone resizes native content to avoid double keyboard insets.
+- The iPhone app under `src/lib/mythos-handy` is native SwiftUI (chat, weather card, Mythos Code relay remote, settings) talking to Supabase directly with the publishable key; `scripts/build-ios.py` and `buildHandyZip` fill `__SITE__`/`__SUPABASE_URL__`/`__SUPABASE_KEY__` in every Swift file. `WebTab` remains only for account, signup and legal pages; native screens keep one keyboard owner (SwiftUI `safeAreaInset`), web sheets keep keyboardLayoutGuide.

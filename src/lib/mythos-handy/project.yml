@@ -6,8 +6,8 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
-    sources: [Sources]
-    resources: [Resources]
+    # Assets.xcassets in sources becomes a resource automatically (XcodeGen has no "resources" key).
+    sources: [Sources, Resources]
     info:
       path: Generated-Info.plist
       properties:

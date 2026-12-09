@@ -175,7 +175,8 @@ final class ChatStore: ObservableObject {
             let (bytes, response) = try await openStream(body: body)
             if response.statusCode != 200 {
                 _ = await savedQuestion.value
-                fail(replyId, await errorText(bytes: bytes, response: response))
+                let reason = await errorText(bytes: bytes, response: response)
+                fail(replyId, reason)
                 return
             }
             for try await line in bytes.lines {
