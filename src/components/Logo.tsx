@@ -16,7 +16,7 @@ const textSizes: Record<LogoSize, string> = {
 
 export const LogoMark = ({ size = "md", className }: { size?: LogoSize; className?: string }) => (
   <img
-    src="/icon.png"
+    src="/logo-128.png"
     alt=""
     aria-hidden="true"
     width={64}
