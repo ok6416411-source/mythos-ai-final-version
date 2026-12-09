@@ -1874,7 +1874,7 @@ const Chat = () => {
                 <div className="mb-6"><Logo size="lg" /></div>
                 <h1 className="font-display text-3xl md:text-4xl text-center mb-2 gradient-text">Womit kann ich helfen?</h1>
                 <p className="text-muted-foreground text-sm text-center max-w-md mb-8">
-                  Frag mich alles. Tippe <code className="font-mono bg-white/5 px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Commands.
+                  Frag mich alles. Tippe <code className="font-mono bg-muted text-foreground px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Befehle.
                 </p>
                 <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
               </div>
@@ -2103,8 +2103,8 @@ const Chat = () => {
                 return (
                   <div className="glass-strong rounded-2xl p-1.5 mb-2 max-h-64 overflow-y-auto animate-fade-in">
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground px-2 py-1 flex items-center justify-between">
-                      <span>Commands</span>
-                      <span className="text-[9px]">↑↓ Tab ↵</span>
+                      <span>Befehle</span>
+                      <span className="text-[9px]" aria-hidden>↑↓ Tab ↵</span>
                     </div>
                     {filtered.map((c, i) => {
                       const Icon = c.icon;
