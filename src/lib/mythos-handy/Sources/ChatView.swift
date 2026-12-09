@@ -153,6 +153,7 @@ struct ChatView: View {
                 .frame(maxWidth: 230)
                 .contentShape(Capsule())
             }
+            .tint(.primary)
             .glass(Capsule(), interactive: true)
             .accessibilityLabel("Modell: \(chat.modelName)")
     }
@@ -180,6 +181,7 @@ struct ChatView: View {
             } label: {
                 Image(systemName: chat.currentId == nil ? "square.and.pencil" : "ellipsis")
             }
+            .tint(.primary)
             .accessibilityLabel("Mehr")
     }
 

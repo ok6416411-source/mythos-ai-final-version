@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-screens-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   screens:
     runs-on: macos-15

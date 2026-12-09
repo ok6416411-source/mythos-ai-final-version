@@ -32,8 +32,7 @@ struct WeatherCardView: View {
                     .padding(.top, 6)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: Self.symbol(Int(data.current.code), day: data.current.isDay ?? true))
-                    .symbolRenderingMode(.multicolor)
+                WeatherIcon(name: Self.symbol(Int(data.current.code), day: data.current.isDay ?? true))
                     .font(.system(size: 46))
             }
             .padding(14)
@@ -58,8 +57,7 @@ struct WeatherCardView: View {
                             VStack(spacing: 6) {
                                 Text(index == 0 ? "Jetzt" : String(hour.time.dropFirst(11).prefix(5)))
                                     .font(.caption2).foregroundStyle(.secondary)
-                                Image(systemName: Self.symbol(Int(hour.code), day: hour.isDay ?? true))
-                                    .symbolRenderingMode(.multicolor)
+                                WeatherIcon(name: Self.symbol(Int(hour.code), day: hour.isDay ?? true))
                                     .frame(height: 20)
                                 Text("\(Int(hour.temp.rounded()))°").font(.footnote.weight(.medium))
                             }
@@ -81,8 +79,7 @@ struct WeatherCardView: View {
                                 .font(.subheadline)
                                 .fontWeight(index == (data.focusDay ?? 0) ? .semibold : .regular)
                                 .frame(width: 58, alignment: .leading)
-                            Image(systemName: Self.symbol(Int(day.code), day: true))
-                                .symbolRenderingMode(.multicolor)
+                            WeatherIcon(name: Self.symbol(Int(day.code), day: true))
                                 .frame(width: 24)
                             Text("\(Int(day.min.rounded()))°").font(.footnote).foregroundStyle(.secondary).frame(width: 32, alignment: .trailing)
                             TemperatureBar(lo: lo, hi: hi, min: day.min, max: day.max)
@@ -180,5 +177,30 @@ private struct TemperatureBar: View {
             }
         }
         .frame(height: 5)
+    }
+}
+
+/// Wettersymbol: im Dunkeln Apples Mehrfarben-Symbole; im Hellen graue Wolken, damit sie auf hellem Grund sichtbar bleiben.
+struct WeatherIcon: View {
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+
+    private var accent: Color {
+        if name.contains("bolt") { return .yellow }
+        if name.contains("snow") || name.contains("sleet") { return .cyan }
+        if name.contains("rain") || name.contains("drizzle") { return .blue }
+        if name.contains("sun") { return .orange }
+        if name.contains("moon") { return .indigo }
+        return Color(white: 0.55)
+    }
+
+    var body: some View {
+        if scheme == .dark || name.hasPrefix("sun") {
+            Image(systemName: name).symbolRenderingMode(.multicolor)
+        } else {
+            Image(systemName: name)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color(white: 0.6), accent)
+        }
     }
 }
