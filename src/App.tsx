@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 import Home from "./pages/Home";
 import CookieConsent from "./components/CookieConsent";
 import RouteTitle from "./components/RouteTitle";
+import PageErrorBoundary from "./components/PageErrorBoundary";
 import { ThemeProvider } from "next-themes";
 
 /** Lädt eine Seite erst bei Bedarf. Fehlt nach einem Update eine alte Datei, wird die Seite einmal neu geladen. */
@@ -100,6 +101,7 @@ const App = () => (
           <SplashScreen />
           <CookieConsent />
           <MythosBackground />
+          <PageErrorBoundary>
           <Suspense fallback={<PageLoading />}>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -155,6 +157,7 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
+          </PageErrorBoundary>
         </AuthProvider>
       </BrowserRouter>
     </TooltipProvider>
