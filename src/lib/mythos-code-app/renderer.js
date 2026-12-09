@@ -835,6 +835,16 @@ async function gitCommit(msg) {
 
 // ---------- MCP ----------
 async function configureMcp() { mcpStatus = await window.mythos.mcp.configure(cfg.folder || null).catch(() => []); renderMcp(); }
+// Connectoren am Konto: auf der Website verbundene erscheinen hier und umgekehrt.
+let connSyncAt = 0;
+async function syncConnectors(force) {
+  if (!cfg.key || !window.mythos.mcp.sync || (!force && Date.now() - connSyncAt < 60000)) return;
+  connSyncAt = Date.now();
+  const r = await window.mythos.mcp.sync(CFG.fn, cfg.key).catch(() => null);
+  if (r && r.changed) { await configureMcp(); renderConnections(); if (typeof renderDirectory === "function") renderDirectory(); }
+}
+setInterval(() => syncConnectors(false), 5 * 60000);
+window.addEventListener("focus", () => syncConnectors(false));
 function renderMcp() {
   const b = $("mcp"), ok = mcpStatus.filter((s) => s.status === "connected").length, bad = mcpStatus.filter((s) => s.status === "error" || s.status === "auth").length;
   b.style.display = mcpStatus.length ? "" : "none";
@@ -904,7 +914,7 @@ function mcpDialog(pre) {
         radio("client", "custom", "Eigenen OAuth-Client verwenden", "Gib eine Client-ID ein, die du selbst beim Server registriert hast. Lass das Secret leer, es sei denn, dein Autorisierungsserver erfordert eines."));
       if (st.client === "custom") box.append(input("Client-ID", st.clientId, (v) => (st.clientId = v)), input("Client-Secret (optional)", st.clientSecret, (v) => (st.clientSecret = v), "password"), el("div", "mcp-sub", "Weiterleitungs-URL beim Server eintragen: " + st.redirect));
     }
-    box.append(el("div", "mcp-sec", "Request-Header"), el("div", "mcp-sub", "Wird mit jeder Anfrage zusammen mit dem OAuth-Bearer-Token gesendet. Werte werden nur auf diesem PC gespeichert. Du kannst bis zu vier hinzufügen."));
+    box.append(el("div", "mcp-sec", "Request-Header"), el("div", "mcp-sub", "Wird mit jeder Anfrage zusammen mit dem OAuth-Bearer-Token gesendet. Werte werden sicher mit deinem Mythos-Konto abgeglichen. Du kannst bis zu vier hinzufügen."));
     st.headers.forEach((h, i) => { const row = el("div", "conn-actions"), k = input("Header-Name", h.k, (v) => (h.k = v)), v = input("Wert", h.v, (x) => (h.v = x), "password"), rm = el("button", "chip", "✕"); rm.onclick = () => { st.headers.splice(i, 1); step2(); }; row.append(k, v, rm); box.append(row); });
     if (st.headers.length < 4) { const add = el("button", "chip", "＋ Header hinzufügen"); add.onclick = () => { st.headers.push({ k: "", v: "" }); step2(); }; const row = el("div", "conn-actions"); row.append(add); box.append(row); }
     warn();
@@ -1135,6 +1145,7 @@ function openPlusMenu() {
 function renderConnections() {
   const box = $("connBody"); if (!box) return; box.textContent = "";
   const title = el("div", "hint", "MCP-SERVER"); box.appendChild(title);
+  box.appendChild(el("div", "meta", "Connectoren gelten für dein ganzes Mythos-Konto: Was du hier verbindest, ist auch auf der Website verbunden und umgekehrt. Projekt-Connectoren (.mcp.json) und lokale Programme bleiben auf diesem PC."));
   if (!mcpStatus.length) box.appendChild(el("div", "conn", "Noch keine Connectoren."));
   const pre = el("div", "conn"), pa = el("div", "conn-actions"); pre.appendChild(el("strong", "", "Connector-Verzeichnis"));
   pre.appendChild(el("div", "meta", CONNECTORS.length + " offizielle Connectoren mit einem Klick: Notion, GitHub, Canva, Jira, Linear, Stripe, Supabase …"));
@@ -2122,7 +2133,7 @@ async function login() {
 }
 function show() {
   $("login").style.display = "none"; $("app").style.display = "flex";
-  renderHeader(); refreshGit(); configureMcp(); renderModels(); loadCustomCommands(); setTimeout(() => checkTrust(cfg.folder), 600);
+  renderHeader(); refreshGit(); configureMcp().then(() => syncConnectors(true)); renderModels(); loadCustomCommands(); setTimeout(() => checkTrust(cfg.folder), 600);
   renderSched(); setTimeout(checkSchedule, 1500);
   if (cfg.discordToken && !dc) dcConnect();
   if (cfg.relayKey && !relay) relayStart();
@@ -2343,6 +2354,7 @@ $("btnEditCancel").onclick = cancelEdit;
 $("btnUp").onclick = openPlusMenu;
 $("btnOut").onclick = async () => {
   runs.forEach((r) => stop(r.chat));
+  if (window.mythos.mcp.sync) await window.mythos.mcp.sync(null, null).catch(() => {});
   cfg = { projects: cfg.projects, folder: cfg.folder, auto: cfg.auto, notify: cfg.notify, model: cfg.model, fx: cfg.fx, theme: cfg.theme, autoTest: cfg.autoTest, testCmd: cfg.testCmd };
   await window.mythos.setCfg(cfg); location.reload();
 };

@@ -1,6 +1,7 @@
 import { applyColorTheme, getColorTheme } from "@/lib/colorTheme";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { startConnectorSync } from "@/lib/connectorSync";
 // Schriften lokal ausliefern statt von Google Fonts (keine IP-Übertragung an Google, DSGVO).
 import "@fontsource/inter/300.css";
 import "@fontsource/inter/400.css";
@@ -74,4 +75,6 @@ if (isPreviewHost || isInIframe) {
 }
 
 applyColorTheme(getColorTheme());
+// Connectoren mit dem Konto abgleichen (Website <-> Mythos Code).
+startConnectorSync();
 createRoot(document.getElementById("root")!).render(<App />);

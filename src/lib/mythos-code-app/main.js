@@ -249,8 +249,11 @@ function writeTokens(all) {
 }
 const mcpTokens = {
   get: (url) => readTokens()[url] || null,
-  set: (url, v) => { const a = readTokens(); a[url] = v; writeTokens(a); },
-  del: (url) => { const a = readTokens(); delete a[url]; writeTokens(a); },
+  // Jede Änderung (Anmeldung, Erneuerung, Abmeldung) wandert ans Konto, damit Website & Co. sie auch haben.
+  set: (url, v) => { const a = readTokens(); a[url] = v; writeTokens(a); connSchedule(); },
+  del: (url) => { const a = readTokens(); delete a[url]; writeTokens(a); connSchedule(); },
+  // Vor dem Erneuern: hat ein anderes Gerät schon ein frisches Token hinterlegt?
+  latest: async (url) => { const r = (await connList().catch(() => [])).find((c) => connKey(c.url) === connKey(url)); return (r && r.oauth) || null; },
 };
 const mcp = new McpManager({ onChange: () => send("mcp-changed", mcp.status()), store: mcpTokens, openExternal: (u) => shell.openExternal(u) });
 app.on("will-quit", () => { mcp.stopAll(); killAll(); stopAllBackground(); });
@@ -503,11 +506,124 @@ ipcMain.handle("mcp:add", (_e, name, entry) => {
   const n = String(name || "").trim().replace(/[^\w .-]/g, "").slice(0, 40);
   if (!n || !entry || (!entry.url && !entry.command)) return false;
   const j = readJsonFile(MCP_GLOBAL(), {}); j.mcpServers = j.mcpServers || {}; j.mcpServers[n] = entry;
-  fs.mkdirSync(path.dirname(MCP_GLOBAL()), { recursive: true }); fs.writeFileSync(MCP_GLOBAL(), JSON.stringify(j, null, 2)); return true;
+  fs.mkdirSync(path.dirname(MCP_GLOBAL()), { recursive: true }); fs.writeFileSync(MCP_GLOBAL(), JSON.stringify(j, null, 2)); connSchedule(); return true;
 });
 ipcMain.handle("mcp:remove", (_e, name) => {
   const j = readJsonFile(MCP_GLOBAL(), {}); if (!j.mcpServers || !j.mcpServers[name]) return false;
-  delete j.mcpServers[name]; fs.writeFileSync(MCP_GLOBAL(), JSON.stringify(j, null, 2)); return true;
+  const gone = j.mcpServers[name].url; delete j.mcpServers[name]; fs.writeFileSync(MCP_GLOBAL(), JSON.stringify(j, null, 2));
+  if (gone) mcpTokens.del(gone); else connSchedule();
+  return true;
+});
+// ---------- Connectoren am Konto (wie auf der Website): einmal verbunden, überall verbunden ----------
+// Abgeglichen werden die Connectoren mit https-Adresse aus der globalen mcp.json; Projekt-.mcp.json und
+// lokale Programme (command) bleiben auf diesem PC. Schnappschuss des letzten Stands in mcp-sync.json.
+const MCP_SYNC = () => path.join(app.getPath("userData"), "mcp-sync.json");
+let connAcct = null, connTimer = null, connBusy = Promise.resolve();
+const connKey = (u) => { try { const x = new URL(String(u).trim()); return x.protocol + "//" + x.host.toLowerCase() + x.pathname.replace(/\/+$/, "") + x.search; } catch { return String(u).trim().replace(/\/+$/, ""); } };
+function connStable(v) {
+  if (Array.isArray(v)) return v.map(connStable);
+  if (v && typeof v === "object") {
+    const o = {};
+    for (const k of Object.keys(v).sort()) { const x = connStable(v[k]); if (x === undefined || x === null || x === "" || (typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length)) continue; o[k] = x; }
+    return o;
+  }
+  return v;
+}
+const connCanon = (c) => JSON.stringify(connStable({ enabled: !!c.enabled, config: c.config || {}, oauth: c.oauth || null }));
+async function connCall(body) {
+  if (!connAcct) throw new Error("nicht angemeldet");
+  const r = await fetch(connAcct.fn + "/cli-auth", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "connectors", api_key: connAcct.key, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+const connList = async () => (await connCall({ op: "list" })).connectors || [];
+function connLocal() {
+  const out = [];
+  for (const [name, e] of Object.entries(readJsonFile(MCP_GLOBAL(), {}).mcpServers || {})) {
+    if (!e || !e.url || !/^https:\/\//i.test(e.url) || /\$\{/.test(JSON.stringify(e))) continue;
+    const headers = { ...(e.headers || {}) }; let auth;
+    for (const h of Object.keys(headers)) if (h.toLowerCase() === "authorization") { auth = headers[h]; delete headers[h]; }
+    const o = e.oauth || {};
+    out.push({ name, url: e.url, enabled: !e.disabled, config: { auth, headers, authMode: e.authMode, clientMode: o.client, clientId: o.clientId, clientSecret: o.clientSecret }, oauth: readTokens()[e.url] || null });
+  }
+  return out;
+}
+/** Stand vom Konto in mcp.json und Token-Speicher schreiben (ohne erneut hochzuladen). */
+function connApply(rows, removeUrls) {
+  const j = readJsonFile(MCP_GLOBAL(), {}); j.mcpServers = j.mcpServers || {};
+  const tokens = readTokens();
+  const findName = (url) => Object.keys(j.mcpServers).find((n) => j.mcpServers[n] && j.mcpServers[n].url && connKey(j.mcpServers[n].url) === connKey(url));
+  for (const u of removeUrls) { const n = findName(u); if (n) { delete tokens[j.mcpServers[n].url]; delete j.mcpServers[n]; } }
+  for (const r of rows) {
+    const c = r.config || {}; let n = findName(r.url);
+    if (!n) {
+      const base = String(r.name || "").replace(/[^\w .-]/g, "").replace(/\s+/g, " ").trim().slice(0, 40) || "Connector";
+      n = base; for (let i = 2; j.mcpServers[n]; i++) n = base + " " + i;
+    }
+    const prev = j.mcpServers[n] || {};
+    if (prev.url && prev.url !== r.url) delete tokens[prev.url];
+    const headers = { ...(c.headers || {}) }; if (c.auth) headers.Authorization = c.auth;
+    const oauth = c.clientMode ? { ...(prev.oauth || {}), client: c.clientMode, clientId: c.clientId, clientSecret: c.clientSecret } : prev.oauth && prev.oauth.auth ? { auth: prev.oauth.auth } : undefined;
+    j.mcpServers[n] = connStable({ type: "http", url: r.url, headers, oauth, authMode: c.authMode, disabled: r.enabled ? undefined : true });
+    if (r.oauth) tokens[r.url] = r.oauth; else delete tokens[r.url];
+  }
+  fs.mkdirSync(path.dirname(MCP_GLOBAL()), { recursive: true });
+  fs.writeFileSync(MCP_GLOBAL(), JSON.stringify(j, null, 2)); writeTokens(tokens);
+}
+async function connPush() {
+  if (!connAcct) return;
+  const snap = readJsonFile(MCP_SYNC(), { acct: connAcct.id, map: {} });
+  if (snap.acct !== connAcct.id) return;
+  const keys = new Set();
+  for (const c of connLocal()) {
+    const k = connKey(c.url), C = connCanon(c); keys.add(k);
+    if (snap.map[k] && snap.map[k].c === C) continue;
+    const url = (snap.map[k] && snap.map[k].url) || c.url;
+    try { await connCall({ op: "put", url, name: c.name, enabled: c.enabled, config: connStable(c.config), oauth: c.oauth }); snap.map[k] = { c: C, url }; } catch { /* nächstes Mal */ }
+  }
+  for (const [k, v] of Object.entries(snap.map)) {
+    if (keys.has(k)) continue;
+    try { await connCall({ op: "delete", url: v.url }); delete snap.map[k]; } catch { /* nächstes Mal */ }
+  }
+  fs.writeFileSync(MCP_SYNC(), JSON.stringify(snap));
+}
+async function connPull() {
+  if (!connAcct) return false;
+  const rows = await connList();
+  const old = readJsonFile(MCP_SYNC(), { acct: null, map: {} });
+  const snapMap = old.acct === connAcct.id ? old.map || {} : {};
+  const remote = new Map(rows.map((r) => [connKey(r.url), r]));
+  const local = connLocal(), localKeys = new Set(local.map((l) => connKey(l.url)));
+  const apply = [], remove = [], map = {};
+  for (const l of local) {
+    const k = connKey(l.url), r = remote.get(k), S = snapMap[k];
+    if (r) {
+      remote.delete(k);
+      const L = connCanon(l), R = connCanon(r);
+      if (L === R) map[k] = { c: R, url: r.url };
+      else if (S && S.c !== L && S.c === R) map[k] = S; // nur hier geändert -> hochladen
+      else { apply.push(r); map[k] = { c: R, url: r.url }; } // Konto gewinnt
+    } else if (S) remove.push(l.url); // woanders gelöscht
+  }
+  for (const [k, r] of remote) {
+    if (snapMap[k] && !localKeys.has(k)) map[k] = snapMap[k]; // hier gelöscht -> beim Hochladen löschen
+    else { apply.push(r); map[k] = { c: connCanon(r), url: r.url }; }
+  }
+  if (apply.length || remove.length) connApply(apply, remove);
+  fs.writeFileSync(MCP_SYNC(), JSON.stringify({ acct: connAcct.id, map }));
+  await connPush();
+  return apply.length > 0 || remove.length > 0;
+}
+function connSchedule() { if (!connAcct) return; clearTimeout(connTimer); connTimer = setTimeout(() => { connBusy = connBusy.then(connPush, connPush).catch(() => {}); }, 800); }
+// Renderer meldet das Konto (nach dem Anmelden, regelmäßig, beim Fokus); null = abgemeldet.
+ipcMain.handle("mcp:sync", async (_e, fn, key) => {
+  if (!fn || !key) { connAcct = null; return { ok: true, changed: false }; }
+  connAcct = { fn: String(fn), key: String(key), id: require("crypto").createHash("sha256").update(String(key)).digest("hex").slice(0, 16) };
+  let changed = false, error = null;
+  connBusy = connBusy.then(async () => { changed = await connPull(); }, async () => { changed = await connPull(); }).catch((e) => { error = e.message; });
+  await connBusy;
+  return { ok: !error, changed, error };
 });
 // Dialog „Connector hinzufügen“: Server einmal ansprechen und Anmeldung erkennen.
 ipcMain.handle("mcp:probe", async (_e, url, headers) => {

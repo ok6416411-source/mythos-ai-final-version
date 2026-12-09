@@ -183,6 +183,37 @@ Deno.serve(async (req) => {
       return json({ fx });
     }
 
+    // Connectoren am Konto (dieselbe Tabelle wie die Website): Mythos Code gleicht hierüber ab.
+    if (action === "connectors") {
+      const key = String(body.api_key || "");
+      const { data: k } = await db.from("api_keys").select("user_id,revoked").eq("key_hash", await sha256(key)).maybeSingle();
+      if (!k || k.revoked) return json({ error: "Key ungültig" }, 401);
+      const op = String(body.op || "list");
+      if (op === "list") {
+        const { data, error } = await db.from("user_connectors").select("url,name,enabled,config,oauth").eq("user_id", k.user_id);
+        if (error) return json({ error: error.message }, 500);
+        return json({ connectors: data || [] });
+      }
+      const url = String(body.url || "").trim();
+      if (!/^https:\/\//i.test(url) || url.length > 500) return json({ error: "Ungültige Adresse" }, 400);
+      if (op === "delete") {
+        const { error } = await db.from("user_connectors").delete().eq("user_id", k.user_id).eq("url", url);
+        return error ? json({ error: error.message }, 500) : json({ ok: true });
+      }
+      if (op === "put") {
+        const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+        const config = obj(body.config) || {}, oauth = obj(body.oauth);
+        if (JSON.stringify(config).length > 16000 || JSON.stringify(oauth || {}).length > 16000) return json({ error: "Zu groß" }, 400);
+        const name = String(body.name || "").trim().slice(0, 80) || new URL(url).hostname;
+        const { error } = await db.from("user_connectors").upsert(
+          { user_id: k.user_id, url, name, enabled: body.enabled !== false, config, oauth },
+          { onConflict: "user_id,url" },
+        );
+        return error ? json({ error: error.message }, 500) : json({ ok: true });
+      }
+      return json({ error: "Unbekannte Connector-Aktion" }, 400);
+    }
+
     return json({ error: "Unbekannte Aktion" }, 400);
   } catch (e) {
     console.error(e);

@@ -35,9 +35,15 @@ export default function McpPastePrompt() {
         <DialogHeader>
           <DialogTitle>Anmeldung abschließen</DialogTitle>
           <DialogDescription>
-            {prompt?.provider} lässt nur eine lokale Rückleitung zu. So geht es weiter:
+            {prompt?.provider} erlaubt die Anmeldung nur über eine installierte App, nicht direkt über Websites.
           </DialogDescription>
         </DialogHeader>
+        <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
+          <div className="font-medium">Am einfachsten: in Mythos Code verbinden</div>
+          <p className="mt-0.5 text-muted-foreground">Dort klappt die Anmeldung mit einem Klick. Danach ist {prompt?.provider} automatisch auch hier verbunden, weil Connectoren an deinem Konto hängen.</p>
+          <a href="/downloads" target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-block text-primary underline-offset-2 hover:underline">Mythos Code herunterladen</a>
+        </div>
+        <div className="text-sm font-medium">Oder ohne App, in drei Schritten:</div>
         <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
           <li>Im Anmeldefenster anmelden und den Zugriff erlauben.</li>
           <li>Danach zeigt das Fenster „Seite nicht erreichbar“. Das ist richtig so.</li>

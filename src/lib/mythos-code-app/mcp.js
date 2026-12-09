@@ -176,6 +176,12 @@ class HttpTransport {
   }
   async refresh(o) {
     if (!o || !o.refreshToken) throw new AuthNeeded();
+    // Hat die Website (oder ein anderer PC) schon erneuert? Dann deren Token nehmen – sonst verbrauchen
+    // zwei Geräte dasselbe Refresh-Token und eines fliegt raus.
+    if (this.store.latest) {
+      const other = await this.store.latest(this.url).catch(() => null);
+      if (other && other.accessToken && other.accessToken !== o.accessToken && (!other.expiresAt || other.expiresAt - 60000 > Date.now())) { this.store.set(this.url, other); return other; }
+    }
     try { const t = await tokenRequest(o, { grant_type: "refresh_token", refresh_token: o.refreshToken }); const n = { ...o, ...t, refreshToken: t.refreshToken || o.refreshToken }; this.store.set(this.url, n); return n; }
     catch { throw new AuthNeeded("Anmeldung abgelaufen"); }
   }

@@ -4,6 +4,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { getMcpServers, setMcpServers, type McpServer } from "@/lib/chatPrefs";
 import { McpAuthError, refreshToken } from "@/lib/mcpOauth";
+import { latestToken } from "@/lib/connectorSync";
 
 const PROTOCOL = "2025-06-18";
 const CLIENT = { name: "mythos-web", version: "1" };
@@ -47,7 +48,10 @@ async function authHeader(server: McpServer, force = false): Promise<string | un
   let t = fresh(server).oauth;
   if (!t) return undefined;
   if (force || (t.expiresAt && t.expiresAt - 60_000 < Date.now() && t.refreshToken)) {
-    t = await refreshToken(t);
+    // Hat ein anderes Gerät (z. B. Mythos Code) schon erneuert? Dann dessen Token nehmen statt selbst zu erneuern.
+    const other = await latestToken(server.url).catch(() => null);
+    if (other && other.accessToken !== t.accessToken && (!other.expiresAt || other.expiresAt - 60_000 > Date.now())) t = other;
+    else t = await refreshToken(t);
     saveToken(server, t);
   }
   return "Bearer " + t.accessToken;

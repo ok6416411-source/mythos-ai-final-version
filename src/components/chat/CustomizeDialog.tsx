@@ -8,7 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Brain, Drama, KeyRound, Loader2, LogOut, Plus, Store, Trash2, Wrench, Puzzle } from "lucide-react";
+import { Brain, Drama, KeyRound, LogOut, MoreHorizontal, Plus, RefreshCw, Store, Trash2, Puzzle } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { syncConnectorsNow } from "@/lib/connectorSync";
 import { toast } from "sonner";
 import {
   getInstructions, getMcpServers, setInstructions, setMcpServers, type McpServer,
@@ -35,13 +37,19 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
     setServers(getMcpServers());
     setInstr(getInstructions());
     if (openStore) setStore(true);
-  }, [open, openStore]);
+    // Erst mit dem Konto abgleichen (z. B. in Mythos Code verbunden), dann den Zustand jedes Connectors prüfen.
+    syncConnectorsNow().then(() => {
+      const list = getMcpServers();
+      setServers(list);
+      list.filter(s => s.enabled).forEach(s => { test(s, true); });
+    });
+  }, [open, openStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = (next: McpServer[]) => { setServers(next); setMcpServers(next); };
   // Token-Erneuerung schreibt direkt in den Speicher – Liste danach neu lesen.
   const reload = () => setServers(getMcpServers());
 
-  const test = async (s: McpServer) => {
+  const test = async (s: McpServer, quiet = false) => {
     setTools(t => ({ ...t, [s.id]: "load" }));
     try {
       const list = await listTools(s);
@@ -49,7 +57,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
     } catch (e) {
       const auth = !!(e as { auth?: boolean })?.auth;
       setTools(t => ({ ...t, [s.id]: auth ? "auth" : "err" }));
-      if (!auth) toast.error(`${s.name}: ${e instanceof Error ? e.message : "nicht erreichbar"}`);
+      if (!auth && !quiet) toast.error(`${s.name}: ${e instanceof Error ? e.message : "nicht erreichbar"}`);
     }
     reload();
   };
@@ -82,65 +90,72 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="glass-strong max-w-xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="glass-strong w-[calc(100vw-1.5rem)] max-w-xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader><DialogTitle>Anpassungen</DialogTitle></DialogHeader>
-        <Tabs defaultValue="connectors">
+        <Tabs defaultValue="connectors" className="min-w-0">
           <TabsList className="grid grid-cols-3 w-full">
             <TabsTrigger value="connectors">Connectoren</TabsTrigger>
             <TabsTrigger value="instructions">Anweisungen</TabsTrigger>
             <TabsTrigger value="more">Mehr</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="connectors" className="space-y-3 pt-2">
+          <TabsContent value="connectors" className="min-w-0 space-y-3 pt-2">
             <p className="text-xs text-muted-foreground">
-              Verbinde Mythos mit deinen Apps, etwa Notion, GitHub oder Jira. Die KI kann sie dann im Chat und bei <code className="font-mono">/goal</code> selbst benutzen. Wetter und Websuche sind schon eingebaut.
+              Verbinde Mythos mit deinen Apps, etwa Notion, GitHub oder Canva. Mythos nutzt sie dann selbst im Chat. Verbindungen gelten für dein ganzes Konto, auch in Mythos Code.
             </p>
             {servers.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-sm text-muted-foreground">
+              <div className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
                 Noch keine Connectoren verbunden.
                 <span className="mt-1 block text-xs">Im Verzeichnis findest du {CONNECTOR_CATALOG.length} geprüfte, einige gehen ganz ohne Konto.</span>
               </div>
             )}
-            {servers.map(s => {
-              const t = tools[s.id];
-              return (
-                <div key={s.id} className="rounded-xl border border-white/10 p-3 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <ConnectorLogo id={catalogIdFor(s.url)} name={s.name} size="sm" />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{s.name}</div>
-                      <div className="text-[11px] text-muted-foreground truncate">{s.url}</div>
-                    </div>
-                    <Switch checked={s.enabled} onCheckedChange={(v) => save(servers.map(x => x.id === s.id ? { ...x, enabled: v } : x))} />
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => save(servers.filter(x => x.id !== s.id))} aria-label="Entfernen">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => test(s)} disabled={t === "load"}>
-                      {t === "load" ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Wrench className="h-3 w-3 mr-1" />} Werkzeuge laden
-                    </Button>
-                    {Array.isArray(t) && <span className="text-muted-foreground truncate">{t.length} Werkzeuge: {t.slice(0, 6).join(", ")}{t.length > 6 ? " …" : ""}</span>}
-                    {t === "err" && <span className="text-destructive">nicht erreichbar</span>}
-                    {t === "auth" && <span className="text-amber-300">Anmeldung nötig</span>}
-                  </div>
-                  {s.authMode !== "none" && !s.auth && (
-                    <div className="flex items-center gap-2">
-                      {s.oauth ? (
-                        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => signOut(s)}><LogOut className="h-3 w-3 mr-1" /> Abmelden</Button>
-                      ) : (
-                        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => signIn(s)} disabled={t === "load"}><KeyRound className="h-3 w-3 mr-1" /> Anmelden</Button>
+            {servers.length > 0 && (
+              <ul className="divide-y divide-border rounded-xl border border-border">
+                {servers.map(s => {
+                  const t = tools[s.id];
+                  const canLogin = s.authMode !== "none" && !s.auth;
+                  const needsLogin = canLogin && (t === "auth" || (!s.oauth && s.authMode === "now"));
+                  const status = !s.enabled ? { text: "Aus", cls: "text-muted-foreground" }
+                    : t === "load" ? { text: "Wird geprüft …", cls: "text-muted-foreground" }
+                    : needsLogin ? { text: "Anmeldung nötig", cls: "text-amber-600 dark:text-amber-300" }
+                    : t === "err" ? { text: "Nicht erreichbar", cls: "text-red-600 dark:text-red-400" }
+                    : Array.isArray(t) ? { text: `Verbunden · ${t.length} Werkzeuge`, cls: "text-emerald-600 dark:text-emerald-400" }
+                    : { text: s.oauth || s.auth ? "Verbunden" : "Bereit", cls: "text-muted-foreground" };
+                  return (
+                    <li key={s.id} className="flex min-w-0 items-center gap-3 p-3">
+                      <ConnectorLogo id={catalogIdFor(s.url)} name={s.name} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium">{s.name}</div>
+                        <div className={`truncate text-xs ${status.cls}`} title={Array.isArray(t) ? t.join(", ") : undefined}>{status.text}</div>
+                      </div>
+                      {needsLogin && s.enabled && (
+                        <Button size="sm" className="h-8 shrink-0" onClick={() => signIn(s)}><KeyRound className="mr-1 h-3.5 w-3.5" />Anmelden</Button>
                       )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                      <Switch className="shrink-0" checked={s.enabled} aria-label={`${s.name} ein/aus`} onCheckedChange={(v) => { save(servers.map(x => x.id === s.id ? { ...x, enabled: v } : x)); if (v) test({ ...s, enabled: v }, true); }} />
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`${s.name}: weitere Aktionen`}><MoreHorizontal className="h-4 w-4" /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                          <DropdownMenuItem onClick={() => test(s)}><RefreshCw className="mr-2 h-4 w-4" />Neu prüfen</DropdownMenuItem>
+                          {canLogin && (s.oauth
+                            ? <DropdownMenuItem onClick={() => signOut(s)}><LogOut className="mr-2 h-4 w-4" />Abmelden</DropdownMenuItem>
+                            : <DropdownMenuItem onClick={() => signIn(s)}><KeyRound className="mr-2 h-4 w-4" />Anmelden</DropdownMenuItem>)}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-red-600 focus:text-red-600 dark:text-red-400" onClick={() => { if (confirm(`${s.name} entfernen? Das gilt für alle deine Geräte.`)) save(servers.filter(x => x.id !== s.id)); }}>
+                            <Trash2 className="mr-2 h-4 w-4" />Entfernen
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             <div className="grid gap-2 sm:grid-cols-2">
               <Button size="sm" className="w-full" onClick={() => setStore(true)}><Store className="h-4 w-4 mr-1" /> Connector-Verzeichnis</Button>
               <Button size="sm" variant="secondary" className="w-full" onClick={() => { setPrefill(null); setAdding(true); }}><Plus className="h-4 w-4 mr-1" /> Eigenen hinzufügen</Button>
             </div>
-            <p className="text-[11px] text-muted-foreground">Verbindungen werden nur in diesem Browser gespeichert. Eigene Server: MCP über Streamable HTTP.</p>
           </TabsContent>
 
           <TabsContent value="instructions" className="space-y-3 pt-2">

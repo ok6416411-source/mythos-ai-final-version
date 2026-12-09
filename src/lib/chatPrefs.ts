@@ -1,5 +1,5 @@
-// Einstellungen des Web-Chats, die nur im Browser gespeichert werden:
-// Projekte, eigene Anweisungen und MCP-Connectoren.
+// Einstellungen des Web-Chats im Browser: Projekte, eigene Anweisungen und MCP-Connectoren.
+// Connectoren gleicht connectorSync.ts zusätzlich mit dem Konto ab.
 
 export type McpServer = {
   id: string;
@@ -58,7 +58,9 @@ function write(key: string, value: unknown) {
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export const getMcpServers = () => read<McpServer[]>(KEYS.mcp, []);
-export const setMcpServers = (s: McpServer[]) => write(KEYS.mcp, s);
+/** Wird bei jeder Änderung der Connectoren ausgelöst (Abgleich mit dem Konto). */
+export const MCP_EVENT = "mythos-mcp";
+export const setMcpServers = (s: McpServer[]) => { write(KEYS.mcp, s); window.dispatchEvent(new Event(MCP_EVENT)); };
 
 export const getProjects = () => read<Project[]>(KEYS.projects, []);
 export const setProjects = (p: Project[]) => write(KEYS.projects, p);
