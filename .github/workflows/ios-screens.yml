@@ -1,9 +1,14 @@
 name: iPhone-App Screenshots
 
 # Baut die App für den Simulator und fotografiert die wichtigsten Bildschirme im Vorschau-Modus
-# (Beispieldaten, kein Konto, kein Netz) – hell und dunkel. Nur manuell.
+# (Beispieldaten, kein Konto, kein Netz) – hell und dunkel. Läuft bei Änderungen an der App auf Arbeits-Branches.
 on:
   workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'src/lib/mythos-handy/**'
+      - '.github/workflows/ios-screens.yml'
 
 permissions:
   contents: read
