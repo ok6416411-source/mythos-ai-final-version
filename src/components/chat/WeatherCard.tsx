@@ -119,7 +119,7 @@ export default function WeatherCard({ data }: { data: WeatherData }) {
 function Stat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col items-center gap-0.5">
-      <dt className="inline-flex items-center gap-1 text-muted-foreground"><Icon className="h-3.5 w-3.5" aria-hidden />{label}</dt>
+      <dt className="flex flex-col items-center gap-0.5 text-center text-muted-foreground sm:flex-row sm:gap-1"><Icon className="h-3.5 w-3.5" aria-hidden />{label}</dt>
       <dd className="font-medium">{value}</dd>
     </div>
   );

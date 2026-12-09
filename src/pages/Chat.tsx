@@ -1,4 +1,4 @@
-import { Settings2 } from "lucide-react";
+import { Settings2, ArrowDown } from "lucide-react";
 import { copyText } from "@/lib/copyText";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
@@ -335,6 +335,7 @@ const Chat = () => {
   const loadEpochRef = useRef(0);
   const [loadingChat, setLoadingChat] = useState(false);
   const followRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -1846,7 +1847,12 @@ const Chat = () => {
           )}
 
           {/* Messages */}
-          <div ref={scrollRef} onScroll={() => { const box = scrollRef.current; if (box) followRef.current = shouldFollowChat(box.scrollTop, box.scrollHeight, box.clientHeight); }} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0">
+          <div ref={scrollRef} onScroll={() => {
+            const box = scrollRef.current; if (!box) return;
+            followRef.current = shouldFollowChat(box.scrollTop, box.scrollHeight, box.clientHeight);
+            const far = box.scrollHeight - box.scrollTop - box.clientHeight > 400;
+            setShowJump(prev => prev === far ? prev : far);
+          }} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0">
             {messages.length === 0 && (loadingChat || (chatId && activeId !== chatId)) ? (
               <ChatSkeleton />
             ) : messages.length === 0 ? (
@@ -2011,7 +2017,18 @@ const Chat = () => {
           </div>
 
           {/* Composer */}
-          <div className="chat-composer shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+          <div className="chat-composer relative shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+            {showJump && messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { const box = scrollRef.current; if (!box) return; followRef.current = true; box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); }}
+                className="absolute -top-12 left-1/2 z-10 -translate-x-1/2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/95 text-foreground shadow-md backdrop-blur transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Zum Ende des Chats springen"
+                title="Nach unten"
+              >
+                <ArrowDown className="h-4 w-4" aria-hidden />
+              </button>
+            )}
             <div className="max-w-3xl mx-auto">
               {voiceMode && (voice.status === "listening" || voice.status === "speaking") && (
                 <div className="flex items-center justify-center gap-2 mb-2 text-xs text-foreground/70 animate-fade-in">
