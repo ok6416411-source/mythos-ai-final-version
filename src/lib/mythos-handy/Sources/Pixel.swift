@@ -118,7 +118,7 @@ struct PixelBar: View {
     var body: some View {
         let size = PixelImage.size(of: svg)
         HStack(spacing: 10) {
-            Label("\(size.w) × \(size.h)", systemImage: "square.grid.3x3")
+            Label(String(size.w) + " × " + String(size.h) + " px", systemImage: "square.grid.3x3")
                 .labelStyle(.titleAndIcon)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
