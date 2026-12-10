@@ -161,7 +161,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     }
 
     static func plain(_ text: String) -> String {
-        var t = text.replacingOccurrences(of: "```[\\s\\S]*?```", with: " (Code siehe Chat) ", options: .regularExpression)
+        var t = SmartUI.strip(text).replacingOccurrences(of: "```[\\s\\S]*?```", with: " (Code siehe Chat) ", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\[([^\\]]+)\\]\\([^)]+\\)", with: "$1", options: .regularExpression)
         t = t.replacingOccurrences(of: "[*_#`>|]", with: "", options: .regularExpression)
         return t

@@ -39,6 +39,51 @@ enum Demo {
         ]
     }
 
+    /// Intelligente Oberfläche: Rückfrage, Rechner mit Diagramm, Balkendiagramm.
+    static var uiMessages: [ChatMessage] {
+        [
+            ChatMessage(role: .user, content: "Hilf mir beim Sparen für ein neues iPhone"),
+            ChatMessage(role: .assistant, content: #"""
+            Gute Idee! Mit dem Rechner siehst du sofort, wann du es dir leisten kannst.
+
+            ```mythos-ui
+            {"blocks":[
+             {"type":"question","question":"Welches Modell willst du?","options":["iPhone 17","iPhone 17 Pro",{"label":"iPhone Air","text":"dünn und leicht"}]},
+             {"type":"calculator","title":"Sparrechner","description":"Probiere die Regler aus.","inputs":[
+               {"id":"rate","label":"Monatlich sparen","min":10,"max":300,"step":10,"value":120,"format":"eur"},
+               {"id":"n","label":"Monate","min":1,"max":24,"step":1,"value":9,"format":"int"}],
+              "outputs":[{"id":"total","label":"Gespart","expr":"rate*n","format":"eur"},{"label":"Noch bis 1.199 €","expr":"max(0,1199-rate*n)","format":"eur"}]},
+             {"type":"chart","kind":"bar","title":"Ausgaben pro Monat","labels":["Jul","Aug","Sep","Okt","Nov"],"series":[{"name":"Ausgaben","data":[420,380,510,300,290]}],"format":"eur"}
+            ]}
+            ```
+            """#),
+        ]
+    }
+
+    /// Quiz, Karten, Buttons und eine Datei-Karte.
+    static var quizMessages: [ChatMessage] {
+        [
+            ChatMessage(role: .user, content: "Mach ein kurzes Quiz über das Sonnensystem"),
+            ChatMessage(role: .assistant, content: #"""
+            Los geht's – drei Fragen:
+
+            ```mythos-ui
+            {"blocks":[
+             {"type":"quiz","questions":[
+               {"question":"Welcher Planet ist der größte?","options":["Saturn","Jupiter","Neptun"],"answer":1,"explanation":"Jupiter hat mehr als die doppelte Masse aller anderen Planeten zusammen."},
+               {"question":"Wie viele Planeten hat das Sonnensystem?","options":["7","8","9"],"answer":1,"explanation":"Seit 2006 zählt Pluto als Zwergplanet."}]},
+             {"type":"stats","items":[{"label":"Planeten","value":"8"},{"label":"Monde","value":"290+"},{"label":"Alter","value":"4,6 Mrd. J."}]},
+             {"type":"buttons","items":[{"label":"Schwieriger","prompt":"Mach es schwieriger"},{"label":"Lernkarten","prompt":"Mach Lernkarten daraus"}]}
+            ]}
+            ```
+
+            ```datei:sonnensystem.html
+            <!doctype html><html><body style="background:#000;color:#fff;font-family:sans-serif"><h1>Sonnensystem</h1></body></html>
+            ```
+            """#),
+        ]
+    }
+
     static let suggestions = ["Wie wird das Wetter am Wochenende?", "Was soll ich in Florenz unbedingt sehen?", "Mach daraus eine Packliste"]
 
     static var connectors: [Connector] {

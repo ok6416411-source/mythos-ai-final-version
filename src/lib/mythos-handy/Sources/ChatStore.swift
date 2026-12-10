@@ -139,7 +139,7 @@ final class ChatStore: ObservableObject {
     /// Ganzen Chat als Text (zum Teilen).
     func transcript() -> String {
         messages.filter { $0.role != .tool && !$0.failed }.map { m in
-            (m.role == .user ? "Du: " : "Mythos: ") + m.content
+            (m.role == .user ? "Du: " : "Mythos: ") + SmartUI.strip(m.content)
         }.joined(separator: "\n\n")
     }
 
@@ -425,9 +425,25 @@ final class ChatStore: ObservableObject {
         } else {
             parts.append("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool_call>-Blöcke, sondern antworte direkt.")
         }
-        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich).")
+        parts.append(Self.filePrompt)
+        if let ui = SmartUI.prompt { parts.append(ui) }
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort.")
         return parts.joined(separator: "\n\n")
     }
+
+    /// Wie FILE_PROMPT auf der Website: Dateien als ```datei:name.endung```-Block, die App zeigt eine Datei-Karte.
+    static let filePrompt = """
+    ## Dateien schicken
+    Du kannst dem Nutzer echte Dateien schicken. Wenn er eine Datei, ein Dokument, eine Tabelle, ein Skript, eine Webseite, ein Logo o. Ä. haben will, schreibe den kompletten Inhalt in einen Codeblock, dessen erste Zeile so aussieht:
+    ```datei:dateiname.endung
+    …Inhalt…
+    ```
+    Die App zeigt daraus eine Datei-Karte zum Sichern und Teilen; .html und .svg lassen sich direkt öffnen. Regeln:
+    - Sinnvoller Dateiname mit Endung, z. B. datei:bewerbung.md, datei:umsatz.csv, datei:spiel.html, datei:logo.svg, datei:termin.ics.
+    - Immer der vollständige Inhalt, nie gekürzt oder mit Platzhaltern.
+    - Tabellen als .csv (Semikolon als Trenner), Grafiken als .svg, Dokumente als .md oder .html. Ganze Spiele oder Mini-Apps als EINE .html-Datei mit eingebettetem CSS und JS, bedienbar per Touch.
+    - Normale Code-Beispiele zum Erklären bleiben normale Codeblöcke ohne datei:.
+    """
 
     private static func parseToolCall(_ text: String) -> ToolCall? {
         guard let start = text.range(of: "<tool_call>"), let end = text.range(of: "</tool_call>", range: start.upperBound..<text.endIndex) else { return nil }

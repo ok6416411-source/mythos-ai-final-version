@@ -416,6 +416,7 @@ struct RemoteView: View {
                                     .font(.subheadline).foregroundStyle(.red)
                             case .done:
                                 MarkdownView(text: (task.result ?? "").isEmpty ? "(keine Antwort)" : task.result ?? "")
+                                    .environment(\.smartSend) { remote.send($0) }
                             }
                         }
                         .id(task.id)

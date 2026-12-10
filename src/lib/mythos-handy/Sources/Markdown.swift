@@ -2,6 +2,7 @@
 // und Tabellen. Inline-Formatierung (fett, kursiv, Code, Links) übernimmt AttributedString.
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 enum MDBlock: Hashable {
@@ -198,7 +199,13 @@ struct MarkdownView: View {
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.accent.opacity(0.6)).frame(width: 3) }
         case let .code(lang, code):
-            CodeBlockView(language: lang, code: code)
+            if lang.lowercased() == SmartUI.language {
+                SmartUIBlockView(raw: code)
+            } else if lang.lowercased().hasPrefix("datei:") {
+                FileCardView(spec: String(lang.dropFirst(6)), content: code)
+            } else {
+                CodeBlockView(language: lang, code: code)
+            }
         case let .table(header, rows):
             TableBlockView(header: header, rows: rows)
         case .rule:
@@ -380,5 +387,101 @@ struct TableBlockView: View {
         .background(Theme.codeBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border))
+    }
+}
+
+// MARK: - Dateien, die Mythos schickt (```datei:name.endung)
+
+struct FileCardView: View {
+    /// „ordner/name.ext“ oder „name.png;base64“
+    let spec: String
+    let content: String
+    @State private var showCode = false
+    @State private var preview = false
+
+    private var path: String { spec.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespaces) ?? spec }
+    private var isBase64: Bool { spec.lowercased().hasSuffix(";base64") }
+    private var name: String { (path as NSString).lastPathComponent.isEmpty ? "datei.txt" : (path as NSString).lastPathComponent }
+    private var ext: String { (name as NSString).pathExtension.lowercased() }
+    private var data: Data {
+        if isBase64 { return Data(base64Encoded: content.filter { !$0.isWhitespace }) ?? Data() }
+        return Data(content.utf8)
+    }
+    private var canPreview: Bool { ["html", "htm", "svg"].contains(ext) && !isBase64 }
+    private var icon: String {
+        switch ext {
+        case "html", "htm", "js", "ts", "py", "java", "swift", "css", "json", "sh": return "chevron.left.forwardslash.chevron.right"
+        case "csv", "xlsx", "tsv": return "tablecells"
+        case "svg", "png", "jpg", "jpeg", "gif", "webp": return "photo"
+        case "ics": return "calendar"
+        case "md", "txt", "doc", "docx", "pdf": return "doc.text"
+        default: return "doc"
+        }
+    }
+    private var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 42, height: 42)
+                    .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(path).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Text("\(ext.uppercased()) · \(sizeText)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                ShareLink(item: SharedFile(name: name, data: data), preview: SharePreview(name)) {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 38)
+                        .glass(Circle(), interactive: true)
+                }
+                .accessibilityLabel("Datei sichern oder teilen")
+            }
+            .padding(12)
+            HStack(spacing: 18) {
+                if canPreview {
+                    Button { preview = true } label: { Label(ext == "svg" ? "Ansehen" : "Öffnen", systemImage: "play.fill") }
+                }
+                if !isBase64 {
+                    Button { withAnimation(.snappy) { showCode.toggle() } } label: {
+                        Label(showCode ? "Inhalt ausblenden" : "Inhalt anzeigen", systemImage: "text.alignleft")
+                    }
+                }
+            }
+            .font(.footnote)
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
+            if showCode {
+                CodeBlockView(language: ext, code: content)
+                    .padding([.horizontal, .bottom], 10)
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+        .sheet(isPresented: $preview) {
+            PreviewSheet(title: name, html: ext == "svg" ? CodeBlockView.svgPage(content) : content)
+        }
+    }
+}
+
+/// Datei für das Teilen-Menü („In Dateien sichern“, AirDrop, Mail …).
+struct SharedFile: Transferable {
+    let name: String
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .data) { file in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mythos-dateien", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(file.name)
+            try? FileManager.default.removeItem(at: url)
+            try file.data.write(to: url)
+            return SentTransferredFile(url)
+        }
     }
 }

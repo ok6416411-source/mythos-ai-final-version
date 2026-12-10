@@ -47,6 +47,11 @@ struct ChatView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 12)
                 .animation(.snappy(duration: 0.25), value: chat.messages.count)
+                // Klicks in intelligenten Oberflächen (Rückfragen, Quiz, „Mehr dazu“ …) schicken eine neue Nachricht.
+                .environment(\.smartSend) { text in
+                    guard !chat.busy else { Haptics.warning(); return }
+                    chat.send(text)
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
@@ -342,7 +347,7 @@ struct MessageRowView: View {
             }
         }
         .contextMenu {
-            Button { UIPasteboard.general.string = message.content } label: { Label("Kopieren", systemImage: "doc.on.doc") }
+            Button { UIPasteboard.general.string = SmartUI.strip(message.content) } label: { Label("Kopieren", systemImage: "doc.on.doc") }
         }
         .sheet(item: $viewer) { a in AttachmentViewer(attachment: a) }
     }
@@ -394,7 +399,7 @@ struct MessageRowView: View {
     private var actions: some View {
         HStack(spacing: 18) {
             Button {
-                UIPasteboard.general.string = message.content
+                UIPasteboard.general.string = SmartUI.strip(message.content)
                 copied = true
                 Haptics.success()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
@@ -419,7 +424,7 @@ struct MessageRowView: View {
                     .accessibilityLabel("Neu erzeugen")
                     .disabled(chat.busy)
             }
-            ShareLink(item: message.content) { Image(systemName: "square.and.arrow.up") }
+            ShareLink(item: SmartUI.strip(message.content)) { Image(systemName: "square.and.arrow.up") }
                 .accessibilityLabel("Teilen")
         }
         .font(.system(size: 15))

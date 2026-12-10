@@ -48,6 +48,8 @@ def assemble(destination: Path, site: str):
         for key, value in values.items():
             text = text.replace(key, value)
         path.write_text(text)
+    # Intelligente Oberfläche: dieselbe smartui.js wie Website und Mythos Code, als Resource in der App.
+    shutil.copyfile(ROOT / "src/lib/mythos-code-shared/smartui.js", destination / "Resources/smartui.js")
     with Image.open(ROOT / "public/icon-512.png") as logo:
         logo.convert("RGBA").save(destination / "Resources/Assets.xcassets/Logo.imageset/logo.png")
     icons = destination / "Resources/Assets.xcassets/AppIcon.appiconset"

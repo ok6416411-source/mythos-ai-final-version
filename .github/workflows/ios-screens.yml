@@ -8,6 +8,7 @@ on:
     branches: ['claude/**']
     paths:
       - 'src/lib/mythos-handy/**'
+      - 'src/lib/mythos-code-shared/smartui.js'
       - '.github/workflows/ios-screens.yml'
 
 permissions:
@@ -59,7 +60,7 @@ jobs:
           mkdir -p shots
           for mode in dark light; do
             xcrun simctl ui "$DEV" appearance $mode
-            for screen in chat weather empty drawer settings connectors remote; do
+            for screen in ui quiz chat weather empty drawer settings connectors remote; do
               xcrun simctl terminate "$DEV" com.mythoscraft.mythos || true
               xcrun simctl launch "$DEV" com.mythoscraft.mythos -MythosDemo -MythosScreen $screen
               sleep 6

@@ -198,6 +198,12 @@ struct MainView: View {
         case "connectors": nav.sheet = .connectors
         case "memories": nav.sheet = .memories
         case "remote": nav.screen = .remote
+        case "ui":
+            await chat.open("demo-5")
+            chat.messages = Demo.uiMessages
+        case "quiz":
+            await chat.open("demo-6")
+            chat.messages = Demo.quizMessages
         case "weather":
             await chat.open("demo-0")
             chat.messages = Array(chat.messages.prefix(2))
