@@ -1735,3 +1735,40 @@ body.light .msui-num{background:#fff}
 
   W.MythosPixel = { command, prompt, size, rasterize, toP6, toPNG };
 })();
+
+// ---------- Arbeitsweise: gründlich wie Claude, selbstständig weiter nur wenn nötig ----------
+// Gemeinsam für Website, Mythos Code und iPhone-App. Braucht eine Aufgabe mehrere Schritte, endet die Antwort
+// mit „[WEITER: nächster Schritt]“ und die App macht automatisch weiter – bei einfachen Fragen nie.
+//   MythosWork.PROMPT        → Anleitung für das Modell
+//   MythosWork.next(text)    → nächster Schritt oder null (kein Marker = fertig)
+//   MythosWork.strip(text)   → Text ohne Marker (zum Anzeigen)
+(function () {
+  const W = typeof window !== "undefined" ? window : globalThis;
+  if (W.MythosWork) return;
+  const MARK = /\[WEITER(?:\s*[:：-]\s*([^\]\n]{0,300}))?\]\s*$/i;
+  const MARK_ANY = /\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi;
+  const PROMPT = [
+    "## Arbeitsweise",
+    "- Verstehe zuerst, was der Nutzer wirklich erreichen will, und löse genau das – vollständig, nicht nur den einfachsten Teil.",
+    "- Denk komplexe Aufgaben vorher durch (Ansatz, Randfälle, mögliche Fehler). Zeig nur das Ergebnis und kurze Begründungen, keine langen Gedankengänge.",
+    "- Liefere fertige, funktionierende Ergebnisse: keine Platzhalter wie „…“, „TODO“ oder „hier deinen Code einfügen“, keine halben Dateien.",
+    "- Prüfe dich selbst, bevor du antwortest: Rechnungen nachrechnen, Code gedanklich durchlaufen, Fakten nur nennen, wenn du sicher bist – sonst ehrlich sagen, dass du unsicher bist.",
+    "- Ist etwas unklar, triff eine sinnvolle Annahme, nenne sie in einem Halbsatz und arbeite weiter. Frag nur nach, wenn es ohne die Antwort wirklich nicht geht (Geschmack, Konten, Geld, Löschen).",
+    "- So lang wie nötig, so kurz wie möglich: direkt zur Sache, keine Floskeln, keine Wiederholung der Frage. Fehler gibst du offen zu und korrigierst sie.",
+    "",
+    "## Selbstständig weiterarbeiten – nur wenn nötig",
+    "- Normale Fragen, Erklärungen, kurze Texte und einzelne Code-Stücke erledigst du in EINER Antwort, ohne Marker.",
+    "- Nur wenn eine Aufgabe zu groß für eine Antwort ist (ganzes Projekt mit mehreren Dateien, langes Dokument mit vielen Kapiteln, Recherche mit mehreren Teilen, mehrere Werkzeug-Schritte nacheinander), arbeitest du in Schritten:",
+    "  - Erster Schritt: ein kurzer Plan (- [ ] …), dann sofort den ersten Teil wirklich erledigen.",
+    "  - Jede Zwischenantwort enthält echte Arbeit, nicht nur Ankündigungen, und endet mit einer letzten Zeile genau so: [WEITER: nächster konkreter Schritt]",
+    "  - Die App macht dann automatisch weiter, der Nutzer muss nichts tippen. Wiederhole nichts, was schon erledigt ist.",
+    "  - Wenn alles fertig und geprüft ist: kurze Zusammenfassung des Ergebnisses, KEIN Marker.",
+    "- Nutze den Marker nie für Rückfragen oder zum Hinhalten.",
+  ].join("\n");
+  function next(text) {
+    const m = MARK.exec(String(text || "").trimEnd());
+    return m ? (m[1] || "").trim() || "nächster Schritt" : null;
+  }
+  const strip = (text) => String(text || "").replace(MARK_ANY, "").trimEnd();
+  W.MythosWork = { PROMPT, next, strip, MAX_STEPS: 15 };
+})();

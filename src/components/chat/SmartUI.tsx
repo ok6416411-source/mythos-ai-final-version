@@ -10,8 +10,12 @@ type SmartUIApi = {
 export const smartUI = (window as unknown as { MythosSmartUI: SmartUIApi }).MythosSmartUI;
 export const SMART_UI_PROMPT = smartUI.PROMPT;
 
+type WorkApi = { PROMPT: string; next(text: string): string | null; strip(text: string): string; MAX_STEPS: number };
+/** Arbeitsweise (gründlich, selbstständig weiter nur wenn nötig) – dieselbe wie in Mythos Code und der iPhone-App. */
+export const work = (window as unknown as { MythosWork: WorkApi }).MythosWork;
+
 /** ```mythos-ui-Blöcke aus Text entfernen (zum Kopieren und Vorlesen). */
-export const stripSmartUI = (text: string) => text.replace(/```mythos-ui[\s\S]*?(?:```|$)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+export const stripSmartUI = (text: string) => work.strip(text).replace(/```mythos-ui[\s\S]*?(?:```|$)/g, "").replace(/\n{3,}/g, "\n\n").trim();
 
 /** Im Web-Chat werden Checklisten unten angeheftet; im Verlauf steht dann nur ein Hinweis. */
 export const smartUIOptions = { pinChecklists: false };

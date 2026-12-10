@@ -38,8 +38,10 @@ final class ChatStore: ObservableObject {
         var text: String
         var step = 1
         var status = Status.running
+        /// Von Mythos selbst gestartet („[WEITER: …]“), nicht per /goal.
+        var auto = false
     }
-    static let goalMaxSteps = 20
+    static let goalMaxSteps = 40
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
         didSet { UserDefaults.standard.set(model, forKey: "mythos.model") }
     }
@@ -176,7 +178,7 @@ final class ChatStore: ObservableObject {
             }
             goal = Goal(text: target)
             shown = "Ziel: \(target)"
-        } else if goal?.status == .running {
+        } else {
             goal = nil
         }
         busy = true
@@ -189,7 +191,29 @@ final class ChatStore: ObservableObject {
         start { [weak self] in
             await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true)
             await self?.continueGoal(userId: userId)
+            await self?.continueAuto(task: shown, userId: userId)
         }
+    }
+
+    /// Große Aufgabe ohne /goal: Schreibt Mythos am Ende „[WEITER: …]“, macht die App selbst weiter – sonst nicht.
+    private func continueAuto(task: String, userId: String) async {
+        guard goal == nil || goal?.auto == true else { return }
+        var step = 1
+        while !Task.isCancelled {
+            guard let last = messages.last(where: { $0.role == .assistant }), !last.failed,
+                  let next = SmartUI.workNext(last.content) else {
+                if goal?.auto == true, goal?.status == .running { goal?.status = .done; Haptics.success() }
+                return
+            }
+            if step > SmartUI.workMaxSteps { goal?.status = .limit; return }
+            step += 1
+            goal = Goal(text: String(task.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(120)), step: step, status: .running, auto: true)
+            let cont = "Weiter: \(next)"
+            let history = historyForModel()
+            messages.append(ChatMessage(role: .user, content: cont))
+            await run(text: cont, attachments: [], history: history, userId: userId, voice: false, search: false, saveQuestion: true)
+        }
+        if goal?.auto == true, goal?.status == .running { goal?.status = .stopped }
     }
 
     /// Antwort nur in der App zeigen (Hilfe-Texte), nicht speichern.
@@ -483,7 +507,7 @@ final class ChatStore: ObservableObject {
         } else {
             parts.append("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool_call>-Blöcke, sondern antworte direkt.")
         }
-        if let g = goal, g.status == .running {
+        if let g = goal, g.status == .running, !g.auto {
             parts.append("""
             ## /goal-Modus – Schritt \(g.step) von höchstens \(Self.goalMaxSteps)
             Ziel: \(g.text)
@@ -498,6 +522,7 @@ final class ChatStore: ObservableObject {
         }
         parts.append(Self.filePrompt)
         if let ui = SmartUI.prompt { parts.append(ui) }
+        if let work = SmartUI.workPrompt { parts.append(work) }
         parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon.")
         return parts.joined(separator: "\n\n")
     }

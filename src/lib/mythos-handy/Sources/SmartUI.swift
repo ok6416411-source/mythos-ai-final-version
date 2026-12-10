@@ -22,9 +22,35 @@ enum SmartUI {
 
     static let language = "mythos-ui"
 
+    /// Arbeitsweise (gründlich, selbstständig weiter nur wenn nötig) – dieselbe wie auf der Website und in Mythos Code.
+    static let workPrompt: String? = {
+        guard !script.isEmpty, let ctx = JSContext() else { return nil }
+        ctx.evaluateScript(script)
+        let value = ctx.evaluateScript("globalThis.MythosWork && MythosWork.PROMPT")
+        guard let text = value?.toString(), value?.isString == true, !text.isEmpty else { return nil }
+        return text
+    }()
+    static let workMaxSteps = 15
+    private static let workMark = "\\[WEITER(?:\\s*[:：-]\\s*([^\\]\\n]{0,300}))?\\]"
+
+    /// „[WEITER: …]“ am Ende einer Antwort: Mythos braucht noch Schritte → nächster Schritt, sonst nil.
+    static func workNext(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let re = try? NSRegularExpression(pattern: workMark + "$", options: [.caseInsensitive]),
+              let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
+        let step = Range(m.range(at: 1), in: t).map { String(t[$0]).trimmingCharacters(in: .whitespaces) } ?? ""
+        return step.isEmpty ? "nächster Schritt" : step
+    }
+
+    /// Marker aus der Anzeige entfernen.
+    static func stripWork(_ text: String) -> String {
+        guard text.contains("[") else { return text }
+        return text.replacingOccurrences(of: "\\n?[ \\t]*" + workMark + "[ \\t]*(?=\\n|$)", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
     /// mythos-ui-Blöcke entfernen (Kopieren, Vorlesen, Teilen).
     static func strip(_ text: String) -> String {
-        text.replacingOccurrences(of: "```mythos-ui[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
+        stripWork(text).replacingOccurrences(of: "```mythos-ui[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }

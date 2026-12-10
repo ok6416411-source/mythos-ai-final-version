@@ -61,7 +61,7 @@ import { Switch } from "@/components/ui/switch";
 import { callTool, collectTools, connectorStates } from "@/lib/mcpClient";
 import { FILE_PROMPT } from "@/lib/chatFiles";
 import { defaultChatMode } from "@/lib/entry";
-import { SMART_UI_PROMPT, SMART_UI_SEND, stripSmartUI, smartUIOptions } from "@/components/chat/SmartUI";
+import { SMART_UI_PROMPT, SMART_UI_SEND, stripSmartUI, smartUIOptions, work } from "@/components/chat/SmartUI";
 import PinnedChecklist from "@/components/chat/PinnedChecklist";
 import { ChatSkeleton } from "@/components/chat/ChatSkeleton";
 import LivePreview from "@/components/preview/LivePreview";
@@ -152,7 +152,7 @@ async function fnErrorText(error: unknown, data?: { error?: string } | null): Pr
 }
 
 // /goal: so viele Arbeitsschritte darf Mythos höchstens machen, bevor es von selbst anhält.
-const GOAL_MAX_STEPS = 20;
+const GOAL_MAX_STEPS = 40;
 // Obergrenze für alle Antworten einer Runde (Schritte + Werkzeug-Aufrufe).
 const MAX_TURNS = 60;
 const GOAL_DONE = /\[ZIEL ERREICHT\]/i;
@@ -163,7 +163,8 @@ const TOOL_BLOCK = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|
 const MAX_BAD_TOOLS = 2;
 
 type ApiMsg = { role: string; content: any };
-type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit" };
+// auto: Mythos hat selbst entschieden, dass die Aufgabe mehrere Schritte braucht ([WEITER: …] am Ende der Antwort).
+type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
 type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
 
@@ -209,7 +210,7 @@ function parseToolCall(text: string): { name: string; arguments: unknown } | nul
 
 /** Technische Markierungen aus einer Antwort entfernen, bevor sie angezeigt wird. */
 const forDisplay = (text: string) =>
-  renameLegacyModels(text).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").trimEnd();
+  renameLegacyModels(text).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").replace(/\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi, "").trimEnd();
 
 const Chat = () => {
   const { user, session, profile, isAdmin, signOut } = useAuth();
@@ -907,6 +908,7 @@ const Chat = () => {
     setAttachments([]);
 
     if (goalText) setGoal({ text: goalText, step: 1, status: "läuft" });
+    else setGoal(null);
     const history: ApiMsg[] = messages.filter(m => !(m as any).ad).map(toApi);
     history.push({ role: "user", content: userContentForAI });
       if (convId) await runAgent(convId, history, text, goalText);
@@ -1157,6 +1159,7 @@ const Chat = () => {
     }
     parts.push(FILE_PROMPT);
     parts.push(SMART_UI_PROMPT);
+    parts.push(work.PROMPT);
     const status = checklistStatusPrompt(pinnedRef.current, convId);
     if (status) parts.push(status);
     parts.push(capabilitiesPrompt(SLASH_COMMANDS, isAdmin));
@@ -1189,6 +1192,9 @@ const Chat = () => {
     let final = "";
     let badTools = 0;
     let repairs = 0;
+    // Selbstständige Schritte ohne /goal: nur wenn Mythos am Ende „[WEITER: …]“ schreibt.
+    let auto = 0;
+    const stopped = () => { if (goalText || auto) setGoal(g => g && { ...g, status: "gestoppt" }); };
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId);
       // Hinweise als eigene System-Nachricht direkt vor der letzten Nutzer-Nachricht – so bleiben Slash-Befehle unverändert.
@@ -1204,7 +1210,7 @@ const Chat = () => {
         await new Promise(r => setTimeout(r, 800 * (i + 1)));
         res = await streamOnce(apiMessages, convId, "", fallbacks[i]);
       }
-      if (!res) { if (goalText) setGoal(g => g && { ...g, status: "gestoppt" }); break; }
+      if (!res) { stopped(); break; }
       // Abgeschnittener Code (offener ```-Block, HTML ohne </html>): automatisch an derselben Stelle weiterschreiben lassen.
       // Auch nach Verbindungsabbruch/Zeitlimit (interrupted) unauffällig weiterschreiben lassen.
       for (let more = 0; more < MAX_CONTINUE && !res.aborted && !stopRef.current && (res.interrupted || looksCut(res.full)); more++) {
@@ -1228,7 +1234,7 @@ const Chat = () => {
       }
       history.push({ role: "assistant", content: res.full });
       final = res.full;
-      if (res.aborted || stopRef.current) { if (goalText) setGoal(g => g && { ...g, status: "gestoppt" }); break; }
+      if (res.aborted || stopRef.current) { stopped(); break; }
 
       const call = parseToolCall(res.full);
       const entry = call ? tools.find(t => t.key === call.name) : undefined;
@@ -1284,6 +1290,19 @@ const Chat = () => {
         history.push({ role: "user", content: cont });
         continue;
       }
+      // Große Aufgabe ohne /goal: Mythos hat „[WEITER: …]“ geschrieben → automatisch weiterarbeiten lassen.
+      const nextStep = work.next(res.full);
+      if (nextStep && auto < work.MAX_STEPS && !stopRef.current) {
+        auto++;
+        setGoal({ text: userText.replace(/\s+/g, " ").slice(0, 120), step: auto + 1, status: "läuft", auto: true });
+        const cont = `Weiter: ${nextStep}`;
+        const meta = { auto: true, step: auto + 1 };
+        setMessages(prev => [...prev, { role: "user", content: cont, metadata: meta }, { role: "assistant", content: "" }]);
+        await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: cont, metadata: meta });
+        history.push({ role: "user", content: cont });
+        continue;
+      }
+      if (auto) setGoal(g => g && g.auto ? { ...g, status: nextStep ? "limit" : "erreicht" } : g);
       break;
     }
     await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
@@ -1843,12 +1862,12 @@ const Chat = () => {
             <div className="shrink-0 border-b border-violet-400/15 bg-violet-500/[0.06] animate-fade-in">
               <div className="max-w-3xl mx-auto flex items-center gap-2 px-3 sm:px-6 py-2 text-sm">
                 <Target className="h-4 w-4 text-violet-300 shrink-0" />
-                <span className="truncate flex-1"><span className="text-muted-foreground">Ziel: </span>{goal.text}</span>
+                <span className="truncate flex-1"><span className="text-muted-foreground">{goal.auto ? "Arbeitet selbstständig: " : "Ziel: "}</span>{goal.text}</span>
                 <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1.5">
                   {goal.status === "läuft" && <><Loader2 className="h-3 w-3 animate-spin" /> Schritt {goal.step}</>}
-                  {goal.status === "erreicht" && <span className="text-emerald-400">✓ Erreicht nach {goal.step} {goal.step === 1 ? "Schritt" : "Schritten"}</span>}
+                  {goal.status === "erreicht" && <span className="text-emerald-400">✓ {goal.auto ? "Fertig" : "Erreicht"} nach {goal.step} {goal.step === 1 ? "Schritt" : "Schritten"}</span>}
                   {goal.status === "gestoppt" && "Gestoppt"}
-                  {goal.status === "limit" && `Pause nach ${GOAL_MAX_STEPS} Schritten`}
+                  {goal.status === "limit" && `Pause nach ${goal.auto ? goal.step : GOAL_MAX_STEPS} Schritten`}
                 </span>
                 {goal.status === "läuft" ? (
                   <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs border-white/15" onClick={stop}>
@@ -1857,7 +1876,7 @@ const Chat = () => {
                 ) : (
                   <>
                     {(goal.status === "gestoppt" || goal.status === "limit") && !sending && (
-                      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs border-white/15" onClick={() => send(`/goal ${goal.text}`)}>Weitermachen</Button>
+                      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs border-white/15" onClick={() => send(goal.auto ? "Mach genau dort weiter, wo du aufgehört hast." : `/goal ${goal.text}`)}>Weitermachen</Button>
                     )}
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setGoal(null)} aria-label="Ziel ausblenden"><XIcon className="h-3.5 w-3.5" /></Button>
                   </>

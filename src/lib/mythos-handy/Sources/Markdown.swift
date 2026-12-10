@@ -165,7 +165,7 @@ enum Markdown {
 
 struct MarkdownView: View {
     let text: String
-    private var blocks: [MDBlock] { Markdown.parse(text) }
+    private var blocks: [MDBlock] { Markdown.parse(SmartUI.stripWork(text)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

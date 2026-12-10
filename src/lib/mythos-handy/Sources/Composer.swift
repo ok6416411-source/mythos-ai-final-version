@@ -153,6 +153,18 @@ struct Composer: View {
         }
     }
 
+    private func goalStatus(_ goal: ChatStore.Goal) -> String {
+        if goal.auto {
+            switch goal.status {
+            case .running: return "Arbeitet selbstständig · Schritt \(goal.step)"
+            case .done: return "Fertig nach \(goal.step) Schritten"
+            case .stopped: return "Gestoppt"
+            case .limit: return "Pause nach \(goal.step) Schritten – schreib „weiter“"
+            }
+        }
+        return goal.status == .running ? "Schritt \(goal.step) von höchstens \(ChatStore.goalMaxSteps)" : "Ziel \(goal.status.rawValue)"
+    }
+
     /// /goal-Anzeige: Ziel, Schritt und Stopp – wie die Ziel-Leiste im Web.
     private func goalChip(_ goal: ChatStore.Goal) -> some View {
         HStack(spacing: 8) {
@@ -160,7 +172,7 @@ struct Composer: View {
                 .foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 0) {
                 Text(goal.text).font(.footnote.weight(.semibold)).lineLimit(1)
-                Text(goal.status == .running ? "Schritt \(goal.step) von höchstens \(ChatStore.goalMaxSteps)" : "Ziel \(goal.status.rawValue)")
+                Text(goalStatus(goal))
                     .font(.caption2).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)

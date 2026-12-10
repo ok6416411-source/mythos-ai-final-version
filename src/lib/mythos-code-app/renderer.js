@@ -280,7 +280,8 @@ const estTokens = (system, msgs) => {
 async function systemPrompt(run) {
   return "Du bist Mythos Code, ein autonomer Coding-Agent als Desktop-App (Windows). Arbeitsordner: " + (run.folder || "(keiner)") +
     (run.git ? " · Git-Branch: " + run.git.branch : "") + ". Pfade relativ zum Arbeitsordner.\n" + await window.mythos.systemPrompt(run.folder, run.chat.goal || "") +
-    "\n\n" + appCommandsPrompt() + (window.MythosSmartUI ? "\n\n" + window.MythosSmartUI.PROMPT : "");
+    "\n\n" + appCommandsPrompt() + (window.MythosSmartUI ? "\n\n" + window.MythosSmartUI.PROMPT : "") +
+    (window.MythosWork ? "\n\n" + window.MythosWork.PROMPT + "\nIn Mythos Code gilt zusätzlich: Solange du Werkzeuge benutzt, arbeitest du ohnehin automatisch weiter. Den Marker brauchst du nur, wenn eine Antwort ohne Werkzeug noch nicht das Ende ist." : "");
 }
 // Mythos soll seine eigenen Befehle kennen und sie dem Nutzer empfehlen können (statt zu raten).
 function appCommandsPrompt() {
@@ -595,6 +596,8 @@ async function runAgent(c, opts) {
   run.git = run.folder ? await window.mythos.git.info(run.folder).catch(() => null) : null;
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
   const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
+  // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
+  let pushOn = 0, autoNext = 0;
   let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0;
   const tracker = verifyTracker();
   const question = String((c.history.filter((m) => m.role === "user").pop() || {}).content || "");
@@ -624,7 +627,9 @@ async function runAgent(c, opts) {
     if (opts && opts.fresh && cfg.multi && await multiAgentPhase(run, c)) changed = true;
     if (opts && opts.fresh) c.history.push({ role: "user", content: "ARBEITSWEISE: Lege bei mehrstufigen Aufgaben zuerst mit dem todo-Werkzeug einen Plan an. Untersuche das Projekt (ls/search/read), bevor du änderst. Ändere gezielt und vollständig. Wenn ein Befehl oder Werkzeug fehlschlägt: Ursache lesen, anderen Weg probieren – nie aufgeben. Prüfe am Ende wirklich: verify (Build/Typecheck/Tests) und bei Webseiten serve/start + check. Server immer mit start, nie mit run. Höre erst auf, wenn ALLES erledigt und geprüft ist, und antworte dann im Antwortformat." });
     for (; steps < max && !run.stopped; steps++) {
-      if (goal) { c.goalStep = (c.goalStep || 0) + 1; if (c === chat) renderGoal(); await goalCompact(run, c); if (run.stopped) break; }
+      if (goal) { c.goalStep = (c.goalStep || 0) + 1; if (c === chat) renderGoal(); }
+      // Lange Arbeit (mit oder ohne /goal): Verlauf rechtzeitig zusammenfassen, damit Mythos den Faden nicht verliert.
+      await goalCompact(run, c, goal || question); if (run.stopped) break;
       takeInject();
       let res;
       try { res = await ask(); }
@@ -641,7 +646,7 @@ async function runAgent(c, opts) {
       if (run.stopped) break;
       const out = res.text, think = res.think;
       c.history.push({ role: "assistant", content: out });
-      const pb = parseToolBlock(out), text = pb.text;
+      const pb = parseToolBlock(out), text = window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text;
       // Text mit Werkzeug = Zwischenstand (normal zeigen). Text OHNE Werkzeug ist eine mögliche Schlussantwort:
       // erst zeigen, wenn klar ist, dass Mythos wirklich fertig ist – sonst als kleiner Zwischenstand,
       // damit nicht drei „Abschlussberichte“ hintereinander im Chat stehen.
@@ -656,9 +661,23 @@ async function runAgent(c, opts) {
         const vn = tracker.nudge(text, question);
         if (vn) { interim(); activityPush(run, "🔎", "Arbeit selbst prüfen"); c.history.push({ role: "user", content: vn + PRUEF_HINWEIS(tracker) }); saveChat(c); continue; }
         if (tracker.pending() || open.length) {
+          // Erst selbst weitermachen statt sofort anzuhalten – nur wenn es wirklich festhängt, fragt Mythos dich.
+          if (pushOn++ < 6) {
+            interim(); activityPush(run, "↻", "Arbeitet weiter – noch nicht alles erledigt");
+            c.history.push({ role: "user", content: "Noch nicht fertig: " + (open.length ? open.length + " Punkte offen (" + open.map((x) => x.text).join("; ") + ")" : "die Prüfung (verify/check) steht noch aus") +
+              ". Arbeite selbstständig weiter, bis alles erledigt und geprüft ist. Ist etwas wirklich blockiert (z. B. fehlender Zugang oder eine Entscheidung, die nur der Nutzer treffen kann), erkläre es kurz und hake es nicht ab." });
+            saveChat(c); continue;
+          }
           if (text) addTo(c, "interim", text);
           noteTo(c, "⚠ Noch nicht fertig: Prüfungen oder Aufgaben sind offen. Mit /weiter fortsetzen.");
           break;
+        }
+        // Mythos hat selbst „[WEITER: …]“ geschrieben: die Aufgabe braucht noch Schritte → ohne Rückfrage weiter.
+        const nextStep = window.MythosWork && window.MythosWork.next(out);
+        if (nextStep && autoNext < 30) {
+          autoNext++; if (text) addTo(c, "a", text);
+          activityPush(run, "↻", "Weiter: " + nextStep.slice(0, 80));
+          c.history.push({ role: "user", content: "Weiter: " + nextStep }); saveChat(c); continue;
         }
         // /goal: Mythos hat aufgehört, ohne das Ziel als erreicht zu melden -> weiter antreiben.
         if (goal && !/ZIEL ERREICHT/.test(out)) {
@@ -785,7 +804,7 @@ function renderGoal() {
   $("btnGoalEnd").style.display = busy ? "none" : "";
 }
 /** /goal ohne Limit: langen Verlauf zwischendurch selbst zusammenfassen, damit Mythos endlos weiterarbeiten kann. */
-async function goalCompact(run, c) {
+async function goalCompact(run, c, task) {
   if (c.history.length < 120) return;
   run.phase = "Verlauf zusammenfassen"; schedulePaint(run);
   const tail = c.history.slice(-12); while (tail.length && tail[0].role !== "user") tail.shift();
@@ -795,11 +814,11 @@ async function goalCompact(run, c) {
     const sum = (await call(run, [{ role: "user", content: COMPACT_PROMPT + transcript }], "Du fasst Coding-Chats präzise zusammen.")).text.replace(TOOL_BLOCK_RE, "").trim();
     if (!sum) return;
     c.history = [
-      { role: "user", content: "ZIEL (/goal): " + c.goal + "\n\nZusammenfassung der bisherigen Arbeit (automatisch komprimiert):\n\n" + sum },
-      { role: "assistant", content: "Verstanden – ich arbeite auf Basis dieser Zusammenfassung am Ziel weiter." },
+      { role: "user", content: (c.goal ? "ZIEL (/goal): " + c.goal : "AUFGABE: " + String(task || "").slice(0, 4000)) + "\n\nZusammenfassung der bisherigen Arbeit (automatisch komprimiert):\n\n" + sum },
+      { role: "assistant", content: "Verstanden – ich arbeite auf Basis dieser Zusammenfassung weiter." },
     ].concat(tail);
     c.compactedAt = c.view ? c.view.length : c.compactedAt;
-    noteTo(c, "📦 Langer Verlauf automatisch zusammengefasst – Mythos arbeitet weiter am Ziel.");
+    noteTo(c, "📦 Langer Verlauf automatisch zusammengefasst – Mythos arbeitet weiter.");
   } catch (e) { /* nicht schlimm: dann eben mit gekürztem Verlauf weiter */ }
   finally { run.phase = ""; }
 }
