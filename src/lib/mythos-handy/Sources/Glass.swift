@@ -17,6 +17,19 @@ extension View {
     }
 }
 
+extension View {
+    /// Apples eigene Scroll-Kante unten aus: Sie zeichnet hinter der Eingabe einen harten grauen Block, wenn
+    /// darüber etwas liegt, das nicht mitscrollt. Die weiche Kante kommt von ScrollEdgeFade.
+    @ViewBuilder
+    func ownBottomEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectHidden(true, for: .bottom)
+        } else {
+            self
+        }
+    }
+}
+
 @available(iOS 26.0, *)
 private func mythosGlass(tint: Color?, interactive: Bool) -> Glass {
     var glass = Glass.regular
@@ -66,6 +79,10 @@ struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 12
     @ViewBuilder var content: Content
     var body: some View { content }
+}
+
+extension View {
+    func ownBottomEdge() -> some View { self }
 }
 #endif
 

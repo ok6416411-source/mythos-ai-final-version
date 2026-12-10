@@ -426,6 +426,7 @@ struct RemoteView: View {
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)
+            .ownBottomEdge()
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: remote.tasks) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             .bottomBar {

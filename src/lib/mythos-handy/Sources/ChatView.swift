@@ -56,6 +56,7 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .ownBottomEdge()
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
                     EmptyChatView(name: firstName) { starter in apply(starter) }
@@ -95,6 +96,16 @@ struct ChatView: View {
                 .animation(.snappy, value: atBottom)
         }
         .background(Theme.background.ignoresSafeArea())
+        .onAppear {
+            // Nur Vorschau-Modus: Anhang im Eingabefeld zeigen.
+            if Demo.on && Demo.screen == "attach" && pending.isEmpty {
+                var a = PendingAttachment(name: "bild.jpg", mime: "image/jpeg")
+                a.preview = UIImage(named: "Logo")
+                a.uploaded = ChatAttachment(url: "https://example.com/bild.jpg", name: "bild.jpg", mime: "image/jpeg")
+                pending = [a]
+                draft = "Was ist auf dem Bild?"
+            }
+        }
         .alert("Hinweis", isPresented: Binding(get: { chat.error != nil }, set: { if !$0 { chat.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -335,18 +346,22 @@ struct MessageRowView: View {
             if !message.attachments.isEmpty {
                 HStack(spacing: 6) {
                     Spacer(minLength: 40)
+                    // Ein einzelnes Bild groß wie bei Claude, mehrere als Reihe.
+                    let single = message.attachments.count == 1 && message.attachments[0].isImage
                     ForEach(message.attachments) { a in
-                        AttachmentThumb(attachment: a).onTapGesture { viewer = a }
+                        AttachmentThumb(attachment: a, size: single ? 200 : 92).onTapGesture { viewer = a }
                     }
                 }
             }
-            HStack {
-                Spacer(minLength: 48)
-                Text(message.content)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                HStack {
+                    Spacer(minLength: 48)
+                    Text(message.content)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
             }
         }
         .contextMenu {
@@ -540,6 +555,7 @@ struct ToolResultView: View {
 /// Vorschaubild eines Anhangs in der eigenen Nachricht.
 struct AttachmentThumb: View {
     let attachment: ChatAttachment
+    var size: CGFloat = 92
 
     var body: some View {
         Group {
@@ -556,7 +572,7 @@ struct AttachmentThumb: View {
                 .background(Theme.bubble)
             }
         }
-        .frame(width: 92, height: 92)
+        .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
     }

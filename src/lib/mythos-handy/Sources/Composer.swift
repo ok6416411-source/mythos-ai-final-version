@@ -19,23 +19,29 @@ struct Composer: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var showFiles = false
+    @State private var showAdd = false
+    @State private var afterAdd: AddAction?
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var uploading: Bool { pending.contains { !$0.ready && $0.failed == nil } }
     private var canSend: Bool { (hasText || pending.contains(where: \.ready)) && !uploading }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // Wie bei Claude: Anhänge und Schalter stecken im Eingabefeld selbst, nicht als eigener Block darüber.
+        VStack(alignment: .leading, spacing: 0) {
             if !pending.isEmpty {
                 AttachmentStrip(items: $pending)
-                    .padding(.horizontal, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.horizontal, 8)
+                    .padding(.top, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)))
             }
             if chat.webSearch || !connectors.mutedInChat.isEmpty {
-                chips.transition(.opacity)
+                chips
+                    .padding(.top, 8)
+                    .transition(.opacity)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                plusMenu
+                plusButton
                     .padding(.bottom, 4)
                 TextField(dictation.listening ? "Ich höre zu …" : "Mythos fragen", text: $text, axis: .vertical)
                     .lineLimit(1...7)
@@ -47,15 +53,26 @@ struct Composer: View {
                 actionButton
                     .padding(.bottom, 4)
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 4)
-            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
+        .padding(.horizontal, 4)
+        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 6)
         .animation(.snappy(duration: 0.22), value: pending.count)
         .animation(.snappy(duration: 0.22), value: chat.webSearch)
+        .onAppear { if Demo.on && Demo.screen == "add" { showAdd = true } }
+        .sheet(isPresented: $showAdd, onDismiss: runAfterAdd) {
+            AddSheet(text: $text) { action in
+                afterAdd = action
+                showAdd = false
+            }
+            .environmentObject(chat)
+            .environmentObject(connectors)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(34)
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -79,36 +96,11 @@ struct Composer: View {
 
     // MARK: Teile
 
-    private var plusMenu: some View {
-        Menu {
-            Section {
-                Button { showCamera = true } label: { Label("Kamera", systemImage: "camera") }
-                Button { showPhotos = true } label: { Label("Fotos", systemImage: "photo.on.rectangle") }
-                Button { showFiles = true } label: { Label("Dateien", systemImage: "paperclip") }
-            }
-            Section {
-                Toggle(isOn: $chat.webSearch) { Label("Websuche", systemImage: "globe") }
-                Button {
-                    if !text.hasPrefix("/grafik") { text = "/grafik " + text }
-                    focused.wrappedValue = true
-                } label: { Label("Grafik erstellen", systemImage: "paintpalette") }
-            }
-            Section("Connectoren") {
-                ForEach(connectors.items) { c in
-                    Toggle(isOn: Binding(
-                        get: { c.enabled && !connectors.mutedInChat.contains(c.url) },
-                        set: { on in
-                            if !c.enabled { Task { await connectors.setEnabled(c.url, true) } }
-                            if on { connectors.mutedInChat.remove(c.url) } else { connectors.mutedInChat.insert(c.url) }
-                        }
-                    )) {
-                        Label(c.name + (c.status == .needsLogin ? " – Anmeldung nötig" : ""), systemImage: c.status == .needsLogin ? "exclamationmark.circle" : "square.stack.3d.up")
-                    }
-                }
-                Button { nav.sheet = .connectors } label: {
-                    Label(connectors.items.isEmpty ? "Connector hinzufügen" : "Connectoren verwalten", systemImage: "plus.circle")
-                }
-            }
+    private var plusButton: some View {
+        Button {
+            Haptics.tap()
+            focused.wrappedValue = false
+            showAdd = true
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .medium))
@@ -117,7 +109,23 @@ struct Composer: View {
                 .background(Theme.selected, in: Circle())
                 .contentShape(Circle())
         }
+        .buttonStyle(PressStyle())
         .accessibilityLabel("Hinzufügen")
+    }
+
+    /// Erst wenn das Blatt zu ist, Kamera/Fotos/Dateien öffnen (zwei Fenster gleichzeitig mag iOS nicht).
+    private func runAfterAdd() {
+        guard let action = afterAdd else { return }
+        afterAdd = nil
+        switch action {
+        case .camera: showCamera = true
+        case .photos: showPhotos = true
+        case .files: showFiles = true
+        case .grafik:
+            if !text.hasPrefix("/grafik") { text = "/grafik " + text }
+            focused.wrappedValue = true
+        case .connectors: nav.sheet = .connectors
+        }
     }
 
     private var chips: some View {
@@ -285,5 +293,118 @@ struct Composer: View {
     private func set(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
         guard let i = pending.firstIndex(where: { $0.id == id }) else { return }
         change(&pending[i])
+    }
+}
+
+enum AddAction { case camera, photos, files, grafik, connectors }
+
+/// Blatt hinter dem „+“ wie bei Claude: Kamera, Fotos, Dateien als große Kacheln, darunter Websuche,
+/// Grafik und die Connectoren mit Logo und Schalter. Der Chat bleibt dahinter sichtbar.
+struct AddSheet: View {
+    @EnvironmentObject private var chat: ChatStore
+    @EnvironmentObject private var connectors: ConnectorStore
+    @Binding var text: String
+    let done: (AddAction?) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 10) {
+                    tile("Kamera", "camera") { done(.camera) }
+                    tile("Fotos", "photo.on.rectangle") { done(.photos) }
+                    tile("Dateien", "paperclip") { done(.files) }
+                }
+
+                VStack(spacing: 0) {
+                    Toggle(isOn: $chat.webSearch) {
+                        row("Websuche", "globe", detail: "Aktuelle Infos aus dem Internet")
+                    }
+                    .tint(Theme.accent)
+                    .padding(.vertical, 10)
+                    Divider().padding(.leading, 44)
+                    Button { done(.grafik) } label: {
+                        row("Grafik erstellen", "paintpalette", detail: "Mythos zeichnet ein Bild")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, 10)
+                }
+                .padding(.horizontal, 16)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Connectoren").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 6)
+                    VStack(spacing: 0) {
+                        ForEach(connectors.items) { c in
+                            Toggle(isOn: Binding(
+                                get: { c.enabled && !connectors.mutedInChat.contains(c.url) },
+                                set: { on in
+                                    Haptics.tap()
+                                    if !c.enabled { Task { await connectors.setEnabled(c.url, true) } }
+                                    if on { connectors.mutedInChat.remove(c.url) } else { connectors.mutedInChat.insert(c.url) }
+                                }
+                            )) {
+                                HStack(spacing: 12) {
+                                    ConnectorLogo(connector: c, size: 30)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(c.name).font(.body)
+                                        Text(c.statusText).font(.caption)
+                                            .foregroundStyle(c.status == .needsLogin ? .orange : .secondary)
+                                    }
+                                }
+                            }
+                            .tint(Theme.accent)
+                            .padding(.vertical, 9)
+                            Divider().padding(.leading, 42)
+                        }
+                        Button { done(.connectors) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: connectors.items.isEmpty ? "plus.circle.fill" : "slider.horizontal.3")
+                                    .font(.title3)
+                                    .foregroundStyle(Theme.accent)
+                                    .frame(width: 30)
+                                Text(connectors.items.isEmpty ? "Connector hinzufügen" : "Connectoren verwalten")
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 12)
+                    }
+                    .padding(.horizontal, 16)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func tile(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 22, weight: .medium))
+                Text(title).font(.subheadline.weight(.medium))
+            }
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 86)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private func row(_ title: String, _ icon: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent).frame(width: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
