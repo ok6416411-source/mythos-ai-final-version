@@ -30,6 +30,16 @@ final class ChatStore: ObservableObject {
     @Published var error: String?
     @Published var suggestions: [String] = []
     @Published var webSearch = false
+    /// /goal: Mythos arbeitet selbstständig Schritt für Schritt, bis das Ziel erreicht ist (wie im Web).
+    @Published var goal: Goal?
+
+    struct Goal: Equatable {
+        enum Status: String { case running = "läuft", done = "erreicht", stopped = "gestoppt", limit = "Limit erreicht" }
+        var text: String
+        var step = 1
+        var status = Status.running
+    }
+    static let goalMaxSteps = 20
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
         didSet { UserDefaults.standard.set(model, forKey: "mythos.model") }
     }
@@ -72,6 +82,7 @@ final class ChatStore: ObservableObject {
         currentId = id
         messages = []
         suggestions = []
+        goal = nil
         if Demo.on { messages = Demo.messages; return }
         loadingChat = true
         defer { if epoch == openEpoch { loadingChat = false } }
@@ -110,6 +121,7 @@ final class ChatStore: ObservableObject {
         messages = []
         suggestions = []
         webSearch = false
+        goal = nil
     }
 
     func delete(_ conversation: Conversation) async {
@@ -145,13 +157,28 @@ final class ChatStore: ObservableObject {
 
     // MARK: Senden
 
-    func stop() { sendTask?.cancel() }
+    func stop() {
+        if goal?.status == .running { goal?.status = .stopped }
+        sendTask?.cancel()
+    }
 
     /// Neue Nachricht. `voice`: kurze, vorlesbare Antwort (Sprachmodus).
     func send(_ raw: String, attachments: [ChatAttachment] = [], voice: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty, !busy, let userId = backend.session?.userId else { return }
-        let shown = text.isEmpty ? "Was siehst du hier?" : text
+        var shown = text.isEmpty ? "Was siehst du hier?" : text
+        // /goal <ziel>: Ziel merken, dann läuft die Antwort-Schleife weiter, bis es erreicht ist.
+        if let m = text.range(of: "^/goal\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
+            let target = String(text[m.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if target.isEmpty {
+                localReply("So geht's:\n```\n/goal <dein Ziel>\n```\nBeispiel: `/goal Schreib mir einen kompletten Businessplan für einen Minecraft-Server`\n\nMythos macht dann einen Plan und arbeitet Schritt für Schritt selbstständig weiter, bis das Ziel erreicht ist. Mit dem Stopp-Knopf hältst du es jederzeit an.")
+                return
+            }
+            goal = Goal(text: target)
+            shown = "Ziel: \(target)"
+        } else if goal?.status == .running {
+            goal = nil
+        }
         busy = true
         error = nil
         suggestions = []
@@ -161,6 +188,37 @@ final class ChatStore: ObservableObject {
         let search = webSearch
         start { [weak self] in
             await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true)
+            await self?.continueGoal(userId: userId)
+        }
+    }
+
+    /// Antwort nur in der App zeigen (Hilfe-Texte), nicht speichern.
+    func localReply(_ text: String) {
+        messages.append(ChatMessage(role: .assistant, content: text))
+    }
+
+    func stopGoal() {
+        if goal?.status == .running { goal?.status = .stopped }
+        stop()
+    }
+
+    /// /goal: nach jeder Antwort prüfen, ob das Ziel erreicht ist, sonst den nächsten Schritt anstoßen.
+    private func continueGoal(userId: String) async {
+        while let g = goal, g.status == .running {
+            guard !Task.isCancelled else { goal?.status = .stopped; return }
+            let last = messages.last(where: { $0.role == .assistant })
+            if last == nil || last?.failed == true { goal?.status = .stopped; return }
+            if last?.content.range(of: "[ZIEL ERREICHT]", options: .caseInsensitive) != nil {
+                goal?.status = .done
+                Haptics.success()
+                return
+            }
+            if g.step >= Self.goalMaxSteps { goal?.status = .limit; return }
+            goal?.step += 1
+            let cont = "Weiter mit Schritt \(g.step + 1)."
+            let history = historyForModel()
+            messages.append(ChatMessage(role: .user, content: cont))
+            await run(text: cont, attachments: [], history: history, userId: userId, voice: false, search: false, saveQuestion: true)
         }
     }
 
@@ -425,9 +483,22 @@ final class ChatStore: ObservableObject {
         } else {
             parts.append("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool_call>-Blöcke, sondern antworte direkt.")
         }
+        if let g = goal, g.status == .running {
+            parts.append("""
+            ## /goal-Modus – Schritt \(g.step) von höchstens \(Self.goalMaxSteps)
+            Ziel: \(g.text)
+
+            Du arbeitest selbstständig wie ein Agent, bis das Ziel vollständig erreicht ist. Regeln:
+            \(g.step == 1 ? "- Beginne mit einem kurzen Plan als Checkliste (- [ ] …) und erledige dann direkt den ersten Punkt." : "- Mach mit dem nächsten offenen Punkt deines Plans weiter. Wiederhole nichts, was schon erledigt ist.")
+            - Jede Antwort ist ein echter Arbeitsschritt mit konkretem Ergebnis (Text, Code, Recherche, Werkzeug-Aufruf), nicht nur Ankündigungen.
+            - Frag nicht nach Erlaubnis und warte nicht auf den Nutzer. Triff sinnvolle Annahmen und nenne sie kurz.
+            - Ist noch etwas offen, beende die Antwort mit einer Zeile „Als Nächstes: …".
+            - Erst wenn das Ziel komplett erreicht ist: kurze Zusammenfassung des Ergebnisses und als allerletzte Zeile genau [ZIEL ERREICHT]
+            """)
+        }
         parts.append(Self.filePrompt)
         if let ui = SmartUI.prompt { parts.append(ui) }
-        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort.")
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon.")
         return parts.joined(separator: "\n\n")
     }
 

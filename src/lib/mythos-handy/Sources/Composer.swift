@@ -29,6 +29,29 @@ struct Composer: View {
     var body: some View {
         // Wie bei Claude: Anhänge und Schalter stecken im Eingabefeld selbst, nicht als eigener Block darüber.
         VStack(alignment: .leading, spacing: 0) {
+            let slash = SlashCommand.matches(for: text)
+            if !slash.isEmpty {
+                SlashListView(items: slash) { c in
+                    Haptics.tap()
+                    if c.args.isEmpty {
+                        text = c.cmd
+                        onSend()
+                    } else {
+                        text = c.cmd + " "
+                        focused.wrappedValue = true
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, 6)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                Divider().padding(.horizontal, 12)
+            }
+            if let goal = chat.goal {
+                goalChip(goal)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            }
             if !pending.isEmpty {
                 AttachmentStrip(items: $pending)
                     .padding(.horizontal, 8)
@@ -61,6 +84,8 @@ struct Composer: View {
         .padding(.bottom, 6)
         .animation(.snappy(duration: 0.22), value: pending.count)
         .animation(.snappy(duration: 0.22), value: chat.webSearch)
+        .animation(.snappy(duration: 0.2), value: SlashCommand.matches(for: text).count)
+        .animation(.snappy(duration: 0.2), value: chat.goal)
         .onAppear { if Demo.on && Demo.screen == "add" { showAdd = true } }
         .sheet(isPresented: $showAdd, onDismiss: runAfterAdd) {
             AddSheet(text: $text) { action in
@@ -126,6 +151,31 @@ struct Composer: View {
             focused.wrappedValue = true
         case .connectors: nav.sheet = .connectors
         }
+    }
+
+    /// /goal-Anzeige: Ziel, Schritt und Stopp – wie die Ziel-Leiste im Web.
+    private func goalChip(_ goal: ChatStore.Goal) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: goal.status == .done ? "checkmark.seal.fill" : "target")
+                .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(goal.text).font(.footnote.weight(.semibold)).lineLimit(1)
+                Text(goal.status == .running ? "Schritt \(goal.step) von höchstens \(ChatStore.goalMaxSteps)" : "Ziel \(goal.status.rawValue)")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button {
+                if goal.status == .running { chat.stopGoal() } else { chat.goal = nil }
+            } label: {
+                Text(goal.status == .running ? "Stopp" : "Ausblenden").font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Theme.selected, in: Capsule())
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var chips: some View {

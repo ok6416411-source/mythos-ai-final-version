@@ -6,6 +6,7 @@ struct ChatView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var backend: Backend
+    @EnvironmentObject private var remote: RemoteStore
     @AppStorage("mythos.chatDraft") private var draft = ""
     @State private var pending: [PendingAttachment] = []
     @State private var atBottom = true
@@ -98,6 +99,7 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
             // Nur Vorschau-Modus: Anhang im Eingabefeld zeigen.
+            if Demo.on && Demo.screen == "slash" { draft = "/" }
             if Demo.on && Demo.screen == "attach" && pending.isEmpty {
                 var a = PendingAttachment(name: "bild.jpg", mime: "image/jpeg")
                 a.preview = UIImage(named: "Logo")
@@ -208,11 +210,59 @@ struct ChatView: View {
 
     private func send(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("/"), pending.isEmpty, runAppCommand(t) {
+            draft = ""
+            return
+        }
         let files = pending.compactMap(\.uploaded)
         guard !chat.busy, !t.isEmpty || !files.isEmpty, pending.allSatisfy({ $0.ready || $0.failed != nil }) else { return }
         chat.send(t, attachments: files)
         draft = ""
         withAnimation(.snappy) { pending = [] }
+    }
+
+    /// /-Befehle, die die App selbst erledigt. false = an die KI schicken (z. B. /grafik, /research, /goal).
+    private func runAppCommand(_ text: String) -> Bool {
+        let parts = text.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+        let cmd = parts.first.map { $0.lowercased() } ?? ""
+        let arg = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        switch cmd {
+        case "/neu", "/new":
+            chat.newChat()
+            focused = true
+        case "/suche", "/search":
+            nav.sheet = .search
+        case "/connectoren", "/connectors", "/konnektoren":
+            nav.sheet = .connectors
+        case "/erinnerungen", "/memory":
+            nav.sheet = .memories
+        case "/anpassen":
+            nav.sheet = .instructions
+        case "/einstellungen", "/settings":
+            nav.sheet = .settings
+        case "/sprache", "/voice":
+            voiceMode = true
+        case "/koppeln", "/pc":
+            if arg.isEmpty || remote.pair(fromText: arg) {
+                nav.show(.remote)
+            } else {
+                chat.error = "Der Link passt nicht. Gib am PC in Mythos Code /koppeln ein und füge den Link hier oder unter „PC fernsteuern“ ein."
+            }
+        case "/codeprogramm":
+            UIApplication.shared.open(Config.page("/downloads"))
+        case "/hilfe", "/help", "/befehle":
+            chat.localReply(SlashCommand.helpText)
+        case "/quiz":
+            guard !chat.busy else { return true }
+            chat.send("Mach mir ein kurzes interaktives Quiz über \(arg.isEmpty ? "ein spannendes Thema deiner Wahl" : arg).")
+        case "/spiel", "/game":
+            guard !chat.busy else { return true }
+            chat.send("Lass uns ein Spiel spielen!")
+        default:
+            return false
+        }
+        Haptics.tap()
+        return true
     }
 
     private func apply(_ starter: Starter) {

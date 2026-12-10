@@ -1,0 +1,91 @@
+// „/“-Befehle in der App: dieselben wie im Web, soweit sie auf dem iPhone Sinn ergeben, plus App-Befehle
+// (neuer Chat, Connectoren, Sprachmodus …). Tippt man „/“, erscheint die Liste über dem Eingabefeld.
+import SwiftUI
+
+struct SlashCommand: Identifiable, Hashable {
+    let cmd: String
+    let args: String
+    let icon: String
+    let desc: String
+    /// Braucht der Befehl Text dahinter? Dann setzt ein Tipp nur den Befehl ein, sonst wird er sofort ausgeführt.
+    var needsArg: Bool { args.hasPrefix("<") }
+    var id: String { cmd }
+
+    static let all: [SlashCommand] = [
+        // An die KI (wie auf der Website)
+        SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
+        SlashCommand(cmd: "/goal", args: "<ziel>", icon: "target", desc: "Ziel setzen – Mythos arbeitet Schritt für Schritt selbstständig"),
+        SlashCommand(cmd: "/research", args: "<thema>", icon: "doc.text.magnifyingglass", desc: "Gründliche Recherche mit Websuche"),
+        SlashCommand(cmd: "/wetter", args: "[ort]", icon: "cloud.sun", desc: "Live-Wetter mit 7-Tage-Vorhersage"),
+        SlashCommand(cmd: "/translate", args: "<sprache> [text]", icon: "character.bubble", desc: "Übersetzen – ohne Text die letzte Antwort"),
+        SlashCommand(cmd: "/summarize", args: "", icon: "text.redaction", desc: "Diesen Chat zusammenfassen"),
+        SlashCommand(cmd: "/quiz", args: "[thema]", icon: "questionmark.bubble", desc: "Interaktives Quiz zum Antippen"),
+        SlashCommand(cmd: "/spiel", args: "", icon: "gamecontroller", desc: "Party-Spiel: Imposter, Wer bin ich?, 20-€-Draft"),
+        SlashCommand(cmd: "/identity", args: "<name>", icon: "person.crop.circle.badge.questionmark", desc: "Persona in diesem Chat wechseln"),
+        // App
+        SlashCommand(cmd: "/koppeln", args: "[link]", icon: "desktopcomputer", desc: "Mythos Code auf dem PC koppeln und fernsteuern"),
+        SlashCommand(cmd: "/sprache", args: "", icon: "waveform", desc: "Sprachmodus: sprechen und vorlesen lassen"),
+        SlashCommand(cmd: "/neu", args: "", icon: "square.and.pencil", desc: "Neuen Chat beginnen"),
+        SlashCommand(cmd: "/suche", args: "", icon: "magnifyingglass", desc: "Alte Chats durchsuchen"),
+        SlashCommand(cmd: "/connectoren", args: "", icon: "square.stack.3d.up", desc: "Connectoren verwalten und hinzufügen"),
+        SlashCommand(cmd: "/erinnerungen", args: "", icon: "brain", desc: "Was Mythos sich über dich merkt"),
+        SlashCommand(cmd: "/anpassen", args: "", icon: "slider.horizontal.3", desc: "Eigene Anweisungen für Mythos"),
+        SlashCommand(cmd: "/einstellungen", args: "", icon: "gearshape", desc: "Einstellungen öffnen"),
+        SlashCommand(cmd: "/codeprogramm", args: "", icon: "arrow.down.circle", desc: "Mythos Code für Windows herunterladen"),
+        SlashCommand(cmd: "/hilfe", args: "", icon: "list.bullet", desc: "Alle Befehle anzeigen"),
+    ]
+
+    /// Passende Befehle, solange der Nutzer noch den Befehl selbst tippt („/gr“ → /grafik).
+    static func matches(for text: String) -> [SlashCommand] {
+        guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return [] }
+        let q = text.lowercased()
+        let list = all.filter { $0.cmd.hasPrefix(q) }
+        return list.count == 1 && list[0].cmd == q && list[0].needsArg ? [] : list
+    }
+
+    static var helpText: String {
+        "**Befehle in der App**\n\n" + all.map { "- `\($0.cmd)\($0.args.isEmpty ? "" : " " + $0.args)` – \($0.desc)" }.joined(separator: "\n")
+            + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste."
+    }
+}
+
+/// Liste über dem Eingabefeld.
+struct SlashListView: View {
+    let items: [SlashCommand]
+    let pick: (SlashCommand) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(items) { c in
+                    Button { pick(c) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: c.icon)
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(Theme.accent)
+                                .frame(width: 30, height: 30)
+                                .background(Theme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 6) {
+                                    Text(c.cmd).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                    if !c.args.isEmpty {
+                                        Text(c.args).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Text(c.desc).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: min(CGFloat(items.count) * 50 + 8, 260))
+    }
+}
