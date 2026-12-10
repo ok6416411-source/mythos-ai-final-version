@@ -9,6 +9,7 @@ struct ChatView: View {
     @AppStorage("mythos.chatDraft") private var draft = ""
     @State private var pending: [PendingAttachment] = []
     @State private var atBottom = true
+    @State private var jumpRequest = 0
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var confirmDelete = false
@@ -61,16 +62,9 @@ struct ChatView: View {
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if !atBottom && !chat.messages.isEmpty {
-                    GlassIconButton(systemImage: "arrow.down", size: 40, label: "Nach unten") {
-                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    }
-                    .padding(.bottom, 10)
-                    .transition(.scale.combined(with: .opacity))
-                }
+            .onChange(of: jumpRequest) { _, _ in
+                withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .animation(.snappy, value: atBottom)
             .onChange(of: chat.messages.last?.content.count) { _, _ in
                 if atBottom || chat.busy { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -90,6 +84,15 @@ struct ChatView: View {
         // Einziger Besitzer der Tastatur-Ausweichung: SwiftUI schiebt die Eingabe mit.
         .bottomBar {
             Composer(text: $draft, pending: $pending, focused: $focused, onSend: { send(draft) }, onVoice: { voiceMode = true })
+                // „Nach unten“ schwebt über der weichen Kante, ohne die Leiste höher zu machen.
+                .overlay(alignment: .top) {
+                    if !atBottom && !chat.messages.isEmpty {
+                        GlassIconButton(systemImage: "arrow.down", size: 40, label: "Nach unten") { jumpRequest += 1 }
+                            .offset(y: -52)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy, value: atBottom)
         }
         .background(Theme.background.ignoresSafeArea())
         .alert("Hinweis", isPresented: Binding(get: { chat.error != nil }, set: { if !$0 { chat.error = nil } })) {

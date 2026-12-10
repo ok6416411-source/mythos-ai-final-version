@@ -8,9 +8,11 @@ extension View {
     @ViewBuilder
     func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if #available(iOS 26.0, *) {
-            self.safeAreaBar(edge: .bottom, spacing: 0, content: content)
+            let bar = content()
+            self.safeAreaBar(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
         } else {
-            self.safeAreaInset(edge: .bottom, spacing: 0, content: content)
+            let bar = content()
+            self.safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
         }
     }
 }
@@ -51,7 +53,8 @@ struct GlassGroup<Content: View>: View {
 #else
 extension View {
     func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0, content: content)
+        let bar = content()
+        return safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
     }
 
     func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
@@ -65,6 +68,31 @@ struct GlassGroup<Content: View>: View {
     var body: some View { content }
 }
 #endif
+
+/// Weiche Kante hinter der Eingabe wie bei Claude und ChatGPT: Text, der darunter scrollt, verschwimmt
+/// und blendet aus, statt scharf durch das Glas zu scheinen. Reicht etwas über die Leiste hinaus nach oben.
+struct ScrollEdgeFade: View {
+    var reach: CGFloat = 56
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                             .init(color: .black.opacity(0.85), location: 0.45),
+                                             .init(color: .black, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
+            LinearGradient(stops: [.init(color: Theme.background.opacity(0), location: 0),
+                                   .init(color: Theme.background.opacity(0.7), location: 0.45),
+                                   .init(color: Theme.background.opacity(0.94), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .padding(.top, -reach)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
 
 extension View {
     func glassFallback<S: Shape>(_ shape: S, tint: Color?) -> some View {
