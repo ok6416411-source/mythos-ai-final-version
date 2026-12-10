@@ -297,7 +297,7 @@ body.light .msui-num{background:#fff}
   // ---------- Bilder: URL, sonst Wikipedia / Wikimedia Commons nach Stichwort ----------
   const imgCache = new Map();
   async function json(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
-  async function findImage(q) {
+  async function findImage(q, exactOnly) {
     for (const lang of ["de", "en"]) {
       try {
         const j = await json("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(q.replace(/ /g, "_")));
@@ -305,6 +305,7 @@ body.light .msui-num{background:#fff}
         if (src && !/\.svg/i.test(src)) return src;
       } catch (e) { /* weiter */ }
     }
+    if (exactOnly) return null;
     try {
       const j = await json("https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch=" +
         encodeURIComponent(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url&iiurlwidth=480");
@@ -313,26 +314,35 @@ body.light .msui-num{background:#fff}
     } catch (e) { /* nichts gefunden */ }
     return null;
   }
-  function imageUrl(q, blob) {
-    const key = (blob ? "b:" : "u:") + q;
+  function imageUrl(q, blob, exactOnly) {
+    const key = (blob ? "b:" : "u:") + (exactOnly ? "x:" : "") + q;
     if (!imgCache.has(key)) {
       imgCache.set(key, (async () => {
-        let url = /^https:\/\//i.test(q) ? q : await findImage(q);
+        let url = /^https:\/\//i.test(q) ? q : await findImage(q, exactOnly);
         if (url && blob) { try { const r = await fetch(url); url = r.ok ? URL.createObjectURL(await r.blob()) : null; } catch (e) { url = null; } }
         return url;
       })().catch(() => null));
     }
     return imgCache.get(key);
   }
+  function looksLikeName(t) {
+    const words = String(t || "").trim().split(/\s+/).filter(Boolean);
+    return words.length >= 1 && words.length <= 4 && t.length <= 48 && /^[A-ZÄÖÜ]/.test(words[0]) && !/[:?!0-9%€$]/.test(t)
+      && !/^(Schritt|Tipp|Option|Variante|Plan|Idee|Punkt|Frage|Antwort|Fazit|Vorteil|Nachteil|Ergebnis)\b/i.test(t);
+  }
   function imageBox(item, ctx, cls) {
     const box = mk("div", "msui-img" + (cls ? " " + cls : ""));
-    const q = typeof item === "string" ? item : item.image || item.bild || "";
     const icon = typeof item === "object" && (item.icon || item.emoji);
     const label = typeof item === "object" ? str(item.title || item.caption || item.name) : "";
+    let q = typeof item === "string" ? item : item.image || item.bild || "";
+    // Kein Bild angegeben, aber ein Name („Kylian Mbappé“, „Eiffelturm“): passendes Foto suchen statt nur Initialen.
+    // Nur exakte Wikipedia-Treffer, damit allgemeine Titel („Schritt 1“) kein zufälliges Bild bekommen.
+    const auto = !q && !icon && looksLikeName(label);
+    if (auto) q = label;
     const fallback = () => { box.textContent = ""; if (icon) box.appendChild(mk("span", "", icon)); else if (label) box.appendChild(mk("span", "ini", label.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase())); };
     fallback();
     if (q && typeof q === "string") {
-      imageUrl(q.trim(), ctx.blobImages).then((url) => {
+      imageUrl(q.trim(), ctx.blobImages, auto).then((url) => {
         if (!url) return;
         const im = mk("img"); im.alt = label || q; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
         im.onload = () => { box.textContent = ""; box.appendChild(im); };
@@ -486,7 +496,7 @@ body.light .msui-num{background:#fff}
     items.forEach((it) => {
       if (typeof it === "string") it = { title: it };
       const c = mk("div", "msui-card" + (row ? " row" : ""));
-      if (it.image || it.bild || it.icon || it.emoji || !row) c.appendChild(imageBox(it, ctx));
+      if (it.image || it.bild || it.icon || it.emoji || !row || looksLikeName(it.title || it.name)) c.appendChild(imageBox(it, ctx));
       const inn = mk("div", "in");
       if (it.title || it.name) inn.appendChild(mk("div", "t", it.title || it.name));
       if (it.subtitle) inn.appendChild(mk("div", "s", it.subtitle));
@@ -1604,6 +1614,11 @@ body.light .msui-num{background:#fff}
     "die Antwort kommt als Nachricht „Antwort auf …“ zu dir zurück. Nutze das statt Fragen im Fließtext, wenn du wirklich etwas wissen musst. Danach mit der Antwort direkt weiterarbeiten.\n" +
     "- quiz: {\"type\":\"quiz\",\"questions\":[{\"question\":\"…\",\"options\":[\"A\",\"B\",\"C\"],\"answer\":1,\"explanation\":\"…\"}]}\n" +
     "- gallery: {\"type\":\"gallery\",\"items\":[{\"image\":\"Stichwort\",\"caption\":\"…\"}]}\n" +
+    "- image: {\"type\":\"image\",\"image\":\"Stichwort oder https-Bild-URL\",\"caption\":\"…\"} – ein großes Foto.\n" +
+    "ECHTE FOTOS: Du kannst wie ChatGPT echte Bilder aus dem Internet zeigen (Wikipedia/Wikimedia, automatisch per Stichwort). " +
+    "Nutze das von selbst, wenn ein Bild hilft: Personen, Sportler, Promis, Orte, Städte, Gebäude, Tiere, Pflanzen, Autos, Produkte, Kunstwerke, Gerichte, " +
+    "„Wie sieht … aus?“, „Zeig mir …“. Einzelnes Motiv → image, mehrere → gallery, Vergleich/Steckbrief → cards/compare mit image je Eintrag. " +
+    "Gib als Stichwort den exakten Wikipedia-Artikelnamen (z. B. \"Kylian Mbappé\", \"Martin Ødegaard\", \"Neuschwanstein\"). Sag nie, dass du keine Bilder zeigen kannst.\n" +
     "- prompt: {\"type\":\"prompt\",\"title\":\"…\",\"text\":\"Prompt zum Kopieren/Ausprobieren\"}\n" +
     "- draft (20-€-Draft, Bietspiel gegen dich): Will jemand das „20-€-Spiel“/„20-Dollar-Draft“ spielen, schlage ZUERST 3 Themen vor: {\"type\":\"draft\",\"themes\":[{\"title\":\"Fußball-Startelf\",\"emoji\":\"⚽\",\"text\":\"kurz\"},{…},{…}]} (der Nutzer kann auch eigenes Thema eingeben). " +
     "Kommt „Starte das 20-€-Draft mit dem Thema „X““, antworte mit EINEM Satz und dem Spiel: {\"type\":\"draft\",\"theme\":\"X\",\"emoji\":\"🍔\",\"budget\":20,\"slots\":5,\"deck\":[{\"name\":\"Wagyu-Patty\",\"emoji\":\"🥩\",\"value\":9,\"note\":\"kurzer Witz/Fakt\"}, …]} " +

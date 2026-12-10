@@ -13,6 +13,7 @@ enum MDBlock: Hashable {
     case quote(String)
     case code(String, String)
     case table([String], [[String]])
+    case image(String, String)
     case rule
 }
 
@@ -46,6 +47,15 @@ enum Markdown {
                 continue
             }
             if trimmed.isEmpty { flush(); i += 1; continue }
+            // Bild aus dem Internet: ![Beschreibung](https://…)
+            if let m = trimmed.range(of: "^!\\[([^\\]]*)\\]\\((https://[^)\\s]+)\\)$", options: .regularExpression) {
+                flush()
+                let t = String(trimmed[m])
+                let alt = t.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
+                let url = t.drop(while: { $0 != "(" }).dropFirst().dropLast()
+                blocks.append(.image(String(url), String(alt)))
+                i += 1; continue
+            }
             if let level = headingLevel(trimmed) {
                 flush()
                 blocks.append(.heading(level, String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
@@ -208,6 +218,8 @@ struct MarkdownView: View {
             }
         case let .table(header, rows):
             TableBlockView(header: header, rows: rows)
+        case let .image(url, alt):
+            WebImageView(url: url, alt: alt)
         case .rule:
             Divider()
         }
@@ -482,6 +494,39 @@ struct SharedFile: Transferable {
             try? FileManager.default.removeItem(at: url)
             try file.data.write(to: url)
             return SentTransferredFile(url)
+        }
+    }
+}
+
+/// Foto aus dem Internet in einer Antwort (Markdown-Bild).
+struct WebImageView: View {
+    let url: String
+    let alt: String
+    @State private var full = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AsyncImage(url: URL(string: url)) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFit()
+                        .onTapGesture { full = true }
+                case .failure:
+                    Label(alt.isEmpty ? "Bild nicht verfügbar" : alt, systemImage: "photo")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                default:
+                    Theme.codeBackground.frame(height: 200).overlay(ProgressView())
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: 360)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if !alt.isEmpty {
+                Text(alt).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .sheet(isPresented: $full) {
+            AttachmentViewer(attachment: ChatAttachment(url: url, name: alt.isEmpty ? "Bild" : alt, mime: "image/jpeg"))
         }
     }
 }

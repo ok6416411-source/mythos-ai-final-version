@@ -206,6 +206,9 @@ final class SmartUIPool {
               send:function(t){post('send',t)},openLink:function(u){post('open',u)},copy:function(t){post('copy',t)}});
             root.appendChild(el);
           }catch(e){root.textContent='Diese Oberfläche konnte nicht angezeigt werden.'}
+          // Bilder sofort laden: „lazy“ wartet in einer eingebetteten WebView ohne eigenes Scrollen sonst ewig.
+          var eager=function(){var l=root.querySelectorAll('img');for(var i=0;i<l.length;i++){if(l[i].loading!=='eager')l[i].loading='eager'}};
+          new MutationObserver(eager).observe(root,{subtree:true,childList:true});eager();
           var last=0;var report=function(){var h=Math.ceil(root.getBoundingClientRect().height);if(h!==last){last=h;post('h',h)}};
           new ResizeObserver(report).observe(root);report();
           window.addEventListener('load',report);setTimeout(report,400);setTimeout(report,1500);

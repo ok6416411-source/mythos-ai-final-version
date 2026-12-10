@@ -60,6 +60,25 @@ enum Demo {
         ]
     }
 
+    /// Fotos aus dem Internet: Karten mit und ohne Bild-Stichwort, ein großes Bild.
+    static var photoMessages: [ChatMessage] {
+        [
+            ChatMessage(role: .user, content: "Wer waren die wichtigsten Spieler?"),
+            ChatMessage(role: .assistant, content: #"""
+            Das sind die Protagonisten:
+
+            ```mythos-ui
+            {"blocks":[
+             {"type":"cards","title":"Die Protagonisten des Spiels","items":[
+               {"title":"Kylian Mbappé","subtitle":"Real Madrid · Stürmer","text":"Doppelpack und absoluter Albtraum für die Abwehr im Konterspiel.","badges":["2 Tore"]},
+               {"title":"Martin Ødegaard","subtitle":"FC Arsenal · Mittelfeld","image":"Martin Ødegaard","text":"Bringt Arsenal mit dem Anschlusstreffer zurück ins Spiel und drückt auf den Ausgleich.","badges":["Kapitän"]}]},
+             {"type":"image","image":"Schloss Neuschwanstein","caption":"Schloss Neuschwanstein"}
+            ]}
+            ```
+            """#),
+        ]
+    }
+
     /// Quiz, Karten, Buttons und eine Datei-Karte.
     static var quizMessages: [ChatMessage] {
         [
