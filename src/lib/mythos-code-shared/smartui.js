@@ -344,7 +344,8 @@ body.light .msui-num{background:#fff}
     if (q && typeof q === "string") {
       imageUrl(q.trim(), ctx.blobImages, auto).then((url) => {
         if (!url) return;
-        const im = mk("img"); im.alt = label || q; im.loading = "lazy"; im.referrerPolicy = "no-referrer";
+        // Nicht „lazy“: das Bild hängt erst nach onload im DOM, und ein loses „lazy“-Bild lädt in WebKit (iPhone, Safari) nie.
+        const im = mk("img"); im.alt = label || q; im.decoding = "async"; im.referrerPolicy = "no-referrer";
         im.onload = () => { box.textContent = ""; box.appendChild(im); };
         im.src = url;
       });
