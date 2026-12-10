@@ -26,3 +26,4 @@ dist-ssr
 
 # Von scripts/build-desktop.mjs erzeugt
 build/desktop/
+__pycache__/
