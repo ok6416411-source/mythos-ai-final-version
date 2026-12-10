@@ -11,6 +11,8 @@ struct ChatView: View {
     @State private var pending: [PendingAttachment] = []
     @State private var atBottom = true
     @State private var jumpRequest = 0
+    /// Folgt die Ansicht der Antwort nach unten? Aus, sobald man selbst scrollt; wieder an, wenn man unten ist.
+    @State private var follow = true
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var confirmDelete = false
@@ -42,7 +44,7 @@ struct ChatView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                     Color.clear.frame(height: 1).id("bottom")
-                        .onAppear { atBottom = true }
+                        .onAppear { atBottom = true; follow = true }
                         .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, 18)
@@ -56,7 +58,8 @@ struct ChatView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
+            .startAtBottom()
+            .onUserScroll({ follow = false }, ended: { if atBottom { follow = true } })
             .ownBottomEdge()
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
@@ -65,15 +68,21 @@ struct ChatView: View {
                 }
             }
             .onChange(of: jumpRequest) { _, _ in
+                follow = true
                 withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
+            // Während Mythos schreibt nur mitlaufen, wenn man nicht selbst hochgescrollt hat.
             .onChange(of: chat.messages.last?.content.count) { _, _ in
-                if atBottom || chat.busy { proxy.scrollTo("bottom", anchor: .bottom) }
+                if follow { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: chat.messages.count) { _, _ in
+                // Eigene neue Nachricht: immer nach unten. Sonst (Werkzeug, /goal-Schritt) nur, wenn man unten ist.
+                if chat.messages.last?.role == .user { follow = true }
+                guard follow else { return }
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: chat.currentId) { _, _ in
+                follow = true
                 DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: focused) { _, isFocused in

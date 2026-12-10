@@ -88,6 +88,33 @@ extension View {
 
 /// Weiche Kante hinter der Eingabe wie bei Claude und ChatGPT: Text, der darunter scrollt, verschwimmt
 /// und blendet aus, statt scharf durch das Glas zu scheinen. Reicht etwas über die Leiste hinaus nach oben.
+extension View {
+    /// Chat startet unten. Ab iOS 18 nur beim Öffnen – sonst hält SwiftUI die Ansicht beim Wachsen der
+    /// Antwort am unteren Rand fest, und man kann nicht hochscrollen, während Mythos schreibt.
+    @ViewBuilder
+    func startAtBottom() -> some View {
+        if #available(iOS 18.0, *) {
+            self.defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            self.defaultScrollAnchor(.bottom)
+        }
+    }
+
+    /// Meldet, wenn der Nutzer selbst scrollt (Finger auf dem Chat).
+    @ViewBuilder
+    func onUserScroll(_ began: @escaping () -> Void, ended: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollPhaseChange { _, phase in
+                if phase == .interacting { began() } else if phase == .idle { ended() }
+            }
+        } else {
+            self.simultaneousGesture(DragGesture(minimumDistance: 10)
+                .onChanged { v in if v.translation.height > 8 { began() } }
+                .onEnded { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { ended() } })
+        }
+    }
+}
+
 struct ScrollEdgeFade: View {
     var reach: CGFloat = 56
 
