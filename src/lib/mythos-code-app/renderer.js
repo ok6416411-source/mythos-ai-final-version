@@ -243,9 +243,14 @@ function paintRun(run) {
   const col = { appendChild(x) { const kids = e.box.children; if (kids[col.i] !== x) e.box.insertBefore(x, kids[col.i] || null); col.i++; }, i: 0 };
   const vis = visibleText(run.stream).trim();
   if (!e.activity || !e.activity.isConnected) { e.activity = el("details", "activity"); e.activity.open = true; e.actSum = el("summary"); e.actSpin = el("span", "dots"); for (let k = 0; k < 4; k++) e.actSpin.appendChild(el("i")); e.actTitle = el("span", "", "Denkt nach …"); e.actTime = el("span", "elapsed"); e.actChev = el("span", "chev", "›"); e.actSteps = el("div", "steps"); e.actSafe = el("div", "safe", "Live-Aktivitäten zeigen sichere Arbeitsschritte, keine privaten internen Gedanken."); e.actSum.append(e.actSpin, e.actTitle, e.actTime, e.actChev); e.activity.append(e.actSum, e.actSteps, e.actSafe); }
-  e.actTime.textContent = fmtLong(Date.now() - run.t0); const lastAct = (run.activity || [])[(run.activity || []).length - 1]; e.actTitle.textContent = run.phase || (lastAct ? lastAct.text : "Denkt nach …");
+  if (!run.mode && run.stream) run.mode = modusOf(run.stream);
+  const liveAct = run.asking && run.out == null ? streamActivity(stripModus(run.stream)) : "";
+  e.actTime.textContent = fmtLong(Date.now() - run.t0); const lastAct = (run.activity || [])[(run.activity || []).length - 1];
+  e.actTitle.textContent = run.phase || (liveAct && liveAct !== "denkt nach…" ? liveAct : "") || (lastAct ? lastAct.text : run.mode === "gross" ? "Plant die Aufgabe …" : "Denkt nach …");
   const acts = run.activity || []; e.activity.classList.toggle("empty", !acts.length); if (e.activityCount !== acts.length) { e.actSteps.textContent = ""; acts.forEach((a, k) => { const row = el("div", "step" + (k === acts.length - 1 ? " now" : "")); const ic = el("span", "ic", a.icon || "•"); const tx = el("span", "txt", a.text); tx.title = a.text; const tm = el("time", "", a.at ? new Date(a.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""); row.append(ic, tx, tm); e.actSteps.appendChild(row); }); e.actSteps.scrollTop = 1e9; e.activityCount = acts.length; }
-  col.appendChild(e.activity);
+  // Kurze Anfrage ohne Werkzeuge: nur die Antwort, kein Arbeitsprotokoll.
+  const quiet = run.mode === "kurz" && !acts.length;
+  if (quiet && vis) e.activity.remove(); else col.appendChild(e.activity);
   if (vis) {
     if (!e.stream || !e.stream.isConnected) { e.stream = el("div", "m a streaming"); const img = el("img"); img.src = "icon.png"; e.body = el("div", "body"); e.stream.append(img, e.body); e.drawn = null; }
     if (e.drawn !== vis) { e.body.textContent = ""; md(e.body, vis); e.drawn = vis; }
@@ -281,8 +286,24 @@ async function systemPrompt(run) {
   return "Du bist Mythos Code, ein autonomer Coding-Agent als Desktop-App (Windows). Arbeitsordner: " + (run.folder || "(keiner)") +
     (run.git ? " · Git-Branch: " + run.git.branch : "") + ". Pfade relativ zum Arbeitsordner.\n" + await window.mythos.systemPrompt(run.folder, run.chat.goal || "") +
     "\n\n" + appCommandsPrompt() + (window.MythosSmartUI ? "\n\n" + window.MythosSmartUI.PROMPT : "") +
+    "\n\n" + MODUS_PROMPT +
     (window.MythosWork ? "\n\n" + window.MythosWork.PROMPT + "\nIn Mythos Code gilt zusätzlich: Solange du Werkzeuge benutzt, arbeitest du ohnehin automatisch weiter. Den Marker brauchst du nur, wenn eine Antwort ohne Werkzeug noch nicht das Ende ist." : "");
 }
+// Unsichtbare Einordnung jeder neuen Anfrage: kurz (direkt antworten) oder groß (Plan + jeder Schritt sichtbar).
+const MODUS_PROMPT = "MODUS (unsichtbar, die App blendet den Tag aus): Beginne deine ERSTE Antwort auf jede neue Nachricht des Nutzers mit genau einem Tag – " +
+  "<modus>kurz</modus> für Fragen, Erklärungen und kleine Änderungen, die du in einem Schritt erledigst; " +
+  "<modus>gross</modus> für alles, was mehrere Dateien, Befehle, Installationen oder Prüfungen braucht (Spiele, Apps, Webseiten, Projekte, Builds). " +
+  "Bei kurz: direkt und knapp antworten, kein Plan. Bei gross: als Erstes mit todo einen Plan aus konkreten Punkten anlegen, dann Punkt für Punkt mit Werkzeugen abarbeiten, " +
+  "jeden fertigen Punkt abhaken, am Ende wirklich prüfen. Danach nie wieder einen Modus-Tag schreiben.";
+const MODUS_RE = /^\s*<modus>\s*(kurz|gro(?:ss|ß))\s*<\/modus>\s*/i;
+// Halb gestreamter Tag am Anfang („<mo“, „<modus>gr“) noch nicht zeigen.
+const stripModus = (t) => String(t || "").replace(MODUS_RE, "").replace(/^\s*<(?:m(?:o(?:d(?:u(?:s(?:>[a-zß]{0,5}(?:<\/?[a-z]{0,5}>?)?)?)?)?)?)?)?$/i, "");
+const modusOf = (t) => { const m = MODUS_RE.exec(String(t || "")); return m ? (/^k/i.test(m[1]) ? "kurz" : "gross") : ""; };
+// Vor dem Abschluss einer großen Aufgabe: jede Anforderung einzeln gegen den Code prüfen.
+const ANFORDERUNGS_CHECK = "Bevor du fertig bist: Geh den ursprünglichen Auftrag Punkt für Punkt durch (jede einzelne Anforderung) und prüfe mit read im Code, ob sie vollständig und funktionierend umgesetzt ist – nicht nur angedeutet. " +
+  "Fehlt etwas, setze es jetzt um und prüfe erneut. Entferne Code, der eine Prüfung nur vortäuscht (z. B. console.log(\"erfolgreich\")), und unpassende Inhalte (z. B. Emojis in Level-Karten oder Daten). " +
+  "Erst danach die Abschlussantwort mit einer kurzen Liste: Anforderung → wo/wie umgesetzt.";
+
 // Mythos soll seine eigenen Befehle kennen und sie dem Nutzer empfehlen können (statt zu raten).
 function appCommandsPrompt() {
   return "DEINE APP-BEFEHLE (der Nutzer tippt sie in die Eingabe; du kannst sie selbst nicht ausführen, aber empfehlen, wenn sie passen. " +
@@ -443,7 +464,9 @@ function renderTokens() {
   $("tokens").title = "Gemessen für diesen Chat: " + fmtTok(t.in) + " Eingabe + " + fmtTok(t.out) + " Ausgabe" + (t.unknown ? "; Anbieterwerte fehlen für " + t.unknown + " Aufrufe" : "");
 }
 // Antwort live mitlesen: sichtbarer Text ohne <tool>-Block (auch nicht halb angefangen).
+const pb0 = (out) => /<tool(?:_call|_use)?[\s>]/i.test(String(out || ""));
 function visibleText(full) {
+  full = stripModus(full);
   const k = full.search(/<tool(?:_call|_use)?[\s>]/i); if (k >= 0) return full.slice(0, k);
   // Halb angefangenes Tag am Ende („<to“, „<tool_ca“) noch nicht zeigen.
   const p = full.match(/<(?:t(?:o(?:o(?:l(?:_(?:c(?:a(?:l(?:l)?)?)?|u(?:s(?:e)?)?)?)?)?)?)?)?$/i);
@@ -452,9 +475,9 @@ function visibleText(full) {
 // Live-Status aus der Antwort, z. B. „✍ schreibt src/main.js · 12 KB“ (wie streamActivity in tools.js).
 function streamActivity(full) {
   if (!full) return "denkt nach…";
-  const k = full.lastIndexOf("<tool>");
-  if (k < 0 || full.indexOf("</tool>", k) >= 0) return "";
-  const t = full.slice(k + 6), kb = (t.length / 1024).toFixed(1).replace(".", ",") + " KB";
+  const open = [...full.matchAll(/<(tool(?:_call|_use)?)>/gi)].pop();
+  if (!open || full.indexOf("</" + open[1] + ">", open.index) >= 0) return "";
+  const t = full.slice(open.index + open[0].length), kb = (t.length / 1024).toFixed(1).replace(".", ",") + " KB";
   const f = (key) => { const m = t.match(new RegExp('"' + key + '"\\s*:\\s*"([^"\\\\]{0,120})')); return m ? m[1] : ""; };
   const name = f("name"), path = f("path");
   if (name === "write" || name === "edit") return "✍ " + (name === "write" ? "schreibt " : "ändert ") + (path || "eine Datei") + " · " + kb;
@@ -597,7 +620,7 @@ async function runAgent(c, opts) {
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
   const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
-  let pushOn = 0, autoNext = 0;
+  let pushOn = 0, autoNext = 0, reqChecked = false;
   let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0;
   const tracker = verifyTracker();
   const question = String((c.history.filter((m) => m.role === "user").pop() || {}).content || "");
@@ -625,7 +648,7 @@ async function runAgent(c, opts) {
   try {
     // Multi-Agent: neue Aufgaben erst aufteilen und parallel bearbeiten lassen.
     if (opts && opts.fresh && cfg.multi && await multiAgentPhase(run, c)) changed = true;
-    if (opts && opts.fresh) c.history.push({ role: "user", content: "ARBEITSWEISE: Lege bei mehrstufigen Aufgaben zuerst mit dem todo-Werkzeug einen Plan an. Untersuche das Projekt (ls/search/read), bevor du änderst. Ändere gezielt und vollständig. Wenn ein Befehl oder Werkzeug fehlschlägt: Ursache lesen, anderen Weg probieren – nie aufgeben. Prüfe am Ende wirklich: verify (Build/Typecheck/Tests) und bei Webseiten serve/start + check. Server immer mit start, nie mit run. Höre erst auf, wenn ALLES erledigt und geprüft ist, und antworte dann im Antwortformat." });
+    if (opts && opts.fresh) c.history.push({ role: "user", content: "ARBEITSWEISE (nur wenn es eine große Aufgabe ist, <modus>gross</modus> – bei <modus>kurz</modus> einfach direkt antworten): Lege zuerst mit dem todo-Werkzeug einen Plan an. Untersuche das Projekt (ls/search/read), bevor du änderst. Ändere gezielt und vollständig. Wenn ein Befehl oder Werkzeug fehlschlägt: Ursache lesen, anderen Weg probieren – nie aufgeben. Prüfe am Ende wirklich: verify (Build/Typecheck/Tests) und bei Webseiten serve/start + check. Server immer mit start, nie mit run. Höre erst auf, wenn ALLES erledigt und geprüft ist, und antworte dann im Antwortformat." });
     for (; steps < max && !run.stopped; steps++) {
       if (goal) { c.goalStep = (c.goalStep || 0) + 1; if (c === chat) renderGoal(); }
       // Lange Arbeit (mit oder ohne /goal): Verlauf rechtzeitig zusammenfassen, damit Mythos den Faden nicht verliert.
@@ -646,7 +669,8 @@ async function runAgent(c, opts) {
       if (run.stopped) break;
       const out = res.text, think = res.think;
       c.history.push({ role: "assistant", content: out });
-      const pb = parseToolBlock(out), text = window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text;
+      if (!run.mode) run.mode = modusOf(out) || (pb0(out) ? "gross" : "kurz");
+      const pb = parseToolBlock(out), text = stripModus(window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text);
       // Text mit Werkzeug = Zwischenstand (normal zeigen). Text OHNE Werkzeug ist eine mögliche Schlussantwort:
       // erst zeigen, wenn klar ist, dass Mythos wirklich fertig ist – sonst als kleiner Zwischenstand,
       // damit nicht drei „Abschlussberichte“ hintereinander im Chat stehen.
@@ -684,6 +708,10 @@ async function runAgent(c, opts) {
           if (text) addTo(c, "a", text);
           if (++nudges % 40 === 0) noteTo(c, "🎯 Mythos hängt beim Ziel – versucht es weiter mit einem anderen Ansatz (Stopp mit Esc).");
           c.history.push({ role: "user", content: prompts.nudge }); saveChat(c); continue;
+        }
+        if (run.mode === "gross" && changed && !reqChecked && !goal) {
+          reqChecked = true; interim(); activityPush(run, "☑", "Prüft, ob alle Anforderungen erfüllt sind");
+          c.history.push({ role: "user", content: ANFORDERUNGS_CHECK }); saveChat(c); continue;
         }
         // Automatisch testen: nach Änderungen Tests laufen lassen, Fehler von Mythos reparieren lassen.
         const testDir = tracker.projectDir() ? run.folder.replace(/[\\/]+$/, "") + "/" + tracker.projectDir() : run.folder;
