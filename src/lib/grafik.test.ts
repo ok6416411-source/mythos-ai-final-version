@@ -39,3 +39,26 @@ describe("Grafik live zeichnen", () => {
     expect(grafikPrompt("Drache").startsWith("/grafik")).toBe(true);
   });
 });
+
+import { pixelImagePrompt, pixelSize } from "./grafik";
+
+describe("/image – Pixelbild", () => {
+  it("baut einen Auftrag in fester Größe", () => {
+    expect(pixelImagePrompt("/image ein Drache")).toContain('width="1024" height="1024"');
+    expect(pixelImagePrompt("/image hd Sonnenuntergang")).toContain('viewBox="0 0 1920 1080"');
+    expect(pixelImagePrompt("/bild 800x600 Katze")).toContain("800×600");
+    expect(pixelImagePrompt("/image")).toBeNull();
+    expect(pixelImagePrompt("zeichne einen Hund")).toBeNull();
+    expect(pixelImagePrompt("/image Drache")!.startsWith("/grafik")).toBe(true);
+  });
+  it("rechnet kleine Grafiken auf mindestens 1024 hoch", () => {
+    expect(pixelSize('<svg viewBox="0 0 512 512">')).toEqual({ w: 1024, h: 1024 });
+    expect(pixelSize('<svg viewBox="0 0 1920 1080">')).toEqual({ w: 1920, h: 1080 });
+  });
+  it("schreibt gültige P6-Daten", () => {
+    const P = (globalThis as any).MythosPixel;
+    const out: Uint8Array = P.toP6({ width: 1, height: 2, data: new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]) });
+    expect(new TextDecoder().decode(out.slice(0, 11))).toBe("P6\n1 2\n255\n");
+    expect([...out.slice(11)]).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});

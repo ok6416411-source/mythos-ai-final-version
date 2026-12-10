@@ -8,7 +8,7 @@ import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGen
 import WeatherCard, { type WeatherData } from "@/components/chat/WeatherCard";
 import { isWeatherQuestion, rememberWeatherPlace, requestWeatherLocation, weatherHint } from "@/lib/weatherHint";
 import { isImageRequest } from "@/lib/imageIntent";
-import { grafikPrompt, grafikRequest } from "@/lib/grafik";
+import { grafikPrompt, grafikRequest, pixelImagePrompt } from "@/lib/grafik";
 import { draftDeckPrompt, draftTheme } from "@/lib/draft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -80,6 +80,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 const SLASH_COMMANDS = [
+  { cmd: "/image",     args: "<motiv> [hd]",    icon: ImageIcon, desc: "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern" },
   { cmd: "/grafik",    args: "<motiv>",         icon: ImageIcon, desc: "Grafik zeichnen lassen (Logo, Poster, Szene, Icon …) – erscheint direkt als Bild" },
   { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
   { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },
@@ -892,9 +893,11 @@ const Chat = () => {
       return parts;
     };
     // Grafik-Wunsch (/grafik oder „zeichne …“, „mach ein Logo …“): als SVG-Auftrag an die KI.
-    const grafikMotif = grafikRequest(text, attachments.length > 0);
+    // /image bzw. /bild: Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080), als PNG oder P6 speicherbar.
+    const pixelPrompt = pixelImagePrompt(text);
+    const grafikMotif = pixelPrompt ? null : grafikRequest(text, attachments.length > 0);
     const draftT = draftTheme(text);
-    const userContentForAI = buildContent(draftT ? draftDeckPrompt(draftT) : grafikMotif ? grafikPrompt(grafikMotif) : text);
+    const userContentForAI = buildContent(pixelPrompt ?? (draftT ? draftDeckPrompt(draftT) : grafikMotif ? grafikPrompt(grafikMotif) : text));
     setMessages(prev => [...prev, { role: "assistant", content: "" }]);
     // Nicht auf das Speichern warten: die KI-Anfrage startet sofort (spart eine Server-Runde).
     supabase.from("messages").insert({

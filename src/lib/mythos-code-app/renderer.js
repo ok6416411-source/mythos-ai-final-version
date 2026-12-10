@@ -1189,6 +1189,7 @@ const COMMANDS = [
   ["/befehl-neu", "<name>", "Eigenen Befehl anlegen"],
   ["/tasten", "", "Tastenkürzel anzeigen"],
   ["/update", "", "Nach einer neuen Version von Mythos Code suchen"],
+  ["/image", "<motiv> [hd]", "🖼 Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern"],
   ["/goal", "<ziel>", "Mythos arbeitet ohne Schrittlimit selbstständig, bis das Ziel erreicht ist (Stopp jederzeit) – danach Zusammenfassung"],
   ["/weiter", "", "Unterbrochene oder gestoppte Arbeit fortsetzen"],
   ["/neu", "", "Neuen Chat starten (auch während ein anderer arbeitet)"],
@@ -1452,7 +1453,13 @@ async function command(q) {
   const cmd = q.split(/\s+/)[0].toLowerCase(), arg = q.slice(cmd.length).trim();
   if (cmd !== "/goal" && cmd !== "/ziel" && editing != null) { editing = null; renderEdit(); }
   // Keine Bild-KI mehr: Grafiken zeichnet Mythos selbst als SVG.
-  if (cmd === "/bild" || cmd === "/image") return arg ? submit(chat, "Zeichne als Grafik (SVG-Datei): " + arg, []) : note("Beschreib einfach, was du willst – Mythos zeichnet es als Grafik (SVG).");
+  // /image: Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080). Mythos zeichnet den Code, die App rechnet daraus PNG/P6.
+  if (cmd === "/bild" || cmd === "/image" || cmd === "/img") {
+    const px = window.MythosPixel && window.MythosPixel.command(q);
+    if (!px || !px.motif) return note("🖼 Beschreib dein Bild, z. B. `/image ein Drache über einer Burg` oder `/image hd Sonnenuntergang am Meer` (1920×1080). Speichern als PNG oder P6.");
+    pushUser(chat, "🖼 " + px.motif + " · " + px.w + "×" + px.h, window.MythosPixel.prompt(px.motif, px.w, px.h), { q: q, att: [] });
+    return runAgent(chat, { fresh: true });
+  }
   if (cmd === "/discord") return dcCommand(arg);
   if (cmd === "/koppeln") {
     if (/^(aus|stop|trennen)$/i.test(arg)) { relayStop(); delete cfg.relayKey; delete cfg.relaySince; window.mythos.setCfg(cfg); note("📱 Kopplung getrennt. Der alte Link funktioniert nicht mehr."); return; }

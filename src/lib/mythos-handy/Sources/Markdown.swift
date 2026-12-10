@@ -261,11 +261,13 @@ struct CodeBlockView: View {
                     Button { withAnimation(.snappy) { showCode.toggle() } } label: {
                         Label(showCode ? "Code ausblenden" : "Code anzeigen", systemImage: "chevron.left.forwardslash.chevron.right")
                     }
-                    ShareLink(item: code, preview: SharePreview("grafik.svg")) { Label("Teilen", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: code, preview: SharePreview("grafik.svg")) { Label("SVG", systemImage: "square.and.arrow.up") }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .buttonStyle(.borderless)
+                // Als echtes Pixelbild sichern: PNG oder P6 (.ppm), mindestens 1024 px an der langen Seite.
+                if code.contains("</svg>") { PixelBar(svg: code) }
                 if showCode { codeBox }
             }
             .sheet(isPresented: $preview) { PreviewSheet(title: "Grafik", html: Self.svgPage(code)) }

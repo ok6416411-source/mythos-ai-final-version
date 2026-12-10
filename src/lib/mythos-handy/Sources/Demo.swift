@@ -61,6 +61,33 @@ enum Demo {
     }
 
     /// Fotos aus dem Internet: Karten mit und ohne Bild-Stichwort, ein großes Bild.
+    /// /image: Pixelbild mit PNG-/P6-Knöpfen.
+    static var pixelMessages: [ChatMessage] {
+        [
+            ChatMessage(role: .user, content: "/image Leuchtturm bei Sonnenuntergang"),
+            ChatMessage(role: .assistant, content: #"""
+            Hier ist dein Bild:
+
+            ```svg
+            <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+            <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1b4a"/><stop offset=".55" stop-color="#f2765a"/><stop offset="1" stop-color="#ffd08a"/></linearGradient>
+            <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff4c2"/><stop offset="1" stop-color="#ffb25c" stop-opacity="0"/></radialGradient>
+            <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0735f"/><stop offset="1" stop-color="#1d2546"/></linearGradient>
+            <filter id="blur"><feGaussianBlur stdDeviation="6"/></filter></defs>
+            <rect width="1024" height="1024" fill="url(#s)"/>
+            <circle cx="380" cy="600" r="220" fill="url(#sun)"/><circle cx="380" cy="600" r="70" fill="#fff1c9"/>
+            <rect y="640" width="1024" height="384" fill="url(#sea)"/>
+            <path d="M0 640 C 200 620 340 660 520 640 S 860 620 1024 645 V 700 H 0 Z" fill="#c9604f" opacity=".6" filter="url(#blur)"/>
+            <path d="M560 1024 L600 640 Q 700 600 800 640 L 860 1024 Z" fill="#1a1530"/>
+            <path d="M690 640 L705 380 H745 L760 640 Z" fill="#f4efe6"/><path d="M693 590 H757 L760 620 H690 Z M698 500 H752 L755 530 H695 Z M702 420 H748 L750 450 H700 Z" fill="#c8323a"/>
+            <rect x="695" y="350" width="60" height="34" rx="6" fill="#2a2440"/><circle cx="725" cy="366" r="12" fill="#ffe9a8"/>
+            <path d="M725 366 L1024 300 V 430 Z" fill="#fff3c4" opacity=".25"/>
+            </svg>
+            ```
+            """#),
+        ]
+    }
+
     static var photoMessages: [ChatMessage] {
         [
             ChatMessage(role: .user, content: "Wer waren die wichtigsten Spieler?"),

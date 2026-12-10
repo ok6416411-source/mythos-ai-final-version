@@ -312,7 +312,7 @@ final class ChatStore: ObservableObject {
 
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 5 Runden).
         var forModel = history
-        var question = Self.content(grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
+        var question = Self.content(PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
         var finalAnswer = ""
         for round in 0..<5 {
             guard !Task.isCancelled else { break }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { openInMythosBrowser } from "@/components/EmbeddedBrowser";
-import { closePartialSvg } from "@/lib/grafik";
+import { closePartialSvg, pixelSize, savePixelImage } from "@/lib/grafik";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy, Download, Play, FileArchive, FileText, FileCode2, FileImage, FileSpreadsheet, Box, Loader2 } from "lucide-react";
@@ -150,6 +150,32 @@ function SvgDrawing({ code }: { code: string }) {
   );
 }
 
+/** Fertige Grafik als echtes Pixelbild speichern: PNG oder P6 (.ppm), mindestens 1024 px an der langen Seite. */
+function PixelBar({ code }: { code: string }) {
+  const [busy, setBusy] = useState<"" | "png" | "ppm">("");
+  const size = useMemo(() => pixelSize(code), [code]);
+  const save = async (kind: "png" | "ppm") => {
+    setBusy(kind);
+    try { const s = await savePixelImage(code, kind); toast.success(`${kind === "png" ? "PNG" : "P6-Bild"} gespeichert (${s.w}×${s.h})`); }
+    catch { toast.error("Das Bild konnte nicht erzeugt werden."); }
+    finally { setBusy(""); }
+  };
+  const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-[12px] hover:bg-muted disabled:opacity-60";
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
+      <span className="text-[11.5px] text-muted-foreground">Pixelbild {size.w} × {size.h}</span>
+      <div className="ml-auto flex gap-1.5">
+        <button type="button" className={btn} disabled={!!busy} onClick={() => save("png")} title="Als PNG speichern">
+          {busy === "png" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} PNG
+        </button>
+        <button type="button" className={btn} disabled={!!busy} onClick={() => save("ppm")} title="Als P6-Bild (.ppm) speichern">
+          {busy === "ppm" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} P6
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CodeCard({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
   const ext = EXT[lang] || "txt";
@@ -191,6 +217,7 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
           <img src={svgUrl} alt="Grafik" className="mx-auto max-h-[70vh] w-full object-contain" />
         </button>
       )}
+      {isSvg && <PixelBar code={code} />}
       {isSvg && (
         <button type="button" onClick={() => setShowCode(!showCode)} className="w-full border-t border-border/70 px-3 py-1.5 text-left text-[11px] text-muted-foreground hover:text-foreground">
           {showCode ? "Code ausblenden" : "SVG-Code anzeigen"}

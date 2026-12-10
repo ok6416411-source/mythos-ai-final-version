@@ -21,6 +21,7 @@ targets:
         NSSpeechRecognitionUsageDescription: Mythos AI wandelt deine Sprache in Text um, wenn du diktierst oder den Sprachmodus nutzt.
         NSCameraUsageDescription: Mythos AI verwendet die Kamera, wenn du ein Foto anhängen möchtest.
         NSPhotoLibraryUsageDescription: Mythos AI verwendet ausgewählte Fotos als Chat-Anhang.
+        NSPhotoLibraryAddUsageDescription: Mythos AI sichert Bilder, die du speichern möchtest, in deinen Fotos.
         NSLocationWhenInUseUsageDescription: Mythos AI nutzt deinen ungefähren Standort nur für Wetterfragen, wenn du es in den Einstellungen erlaubst.
         CFBundleURLTypes:
           - CFBundleURLName: com.mythoscraft.mythos

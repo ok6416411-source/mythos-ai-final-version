@@ -35,6 +35,52 @@
     return wrap;
   }
 
+  // Grafik (```svg oder datei:*.svg) → Bild im Chat, speicherbar als echtes Pixelbild (PNG oder P6/.ppm).
+  const isSvgCode = (lang, code) => (/^(svg|xml)?$/i.test(lang || "")) && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code);
+  function toBase64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function pixelCard(code, closed, base) {
+    const wrap = mk("div", "codeblock pixelcard");
+    if (!closed || !/<\/svg>\s*$/i.test(code.trim())) {
+      const n = (code.match(/<(path|rect|circle|ellipse|polygon|polyline|line|text|use)\b/gi) || []).length;
+      wrap.appendChild(mk("div", "pxwait", "🎨 Bild wird gezeichnet … " + n + (n === 1 ? " Form" : " Formen")));
+      return wrap;
+    }
+    const P = window.MythosPixel, sz = P ? P.size(code) : { w: 0, h: 0 };
+    const head = mk("div", "codehead");
+    head.appendChild(mk("span", "", "Bild · " + sz.w + " × " + sz.h + " px"));
+    const acts = mk("div", "pxacts");
+    const save = (label, kind) => {
+      const b = mk("button", "copy", label);
+      b.title = kind === "png" ? "Als PNG speichern" : "Als P6-Bild (.ppm) speichern";
+      b.onclick = async () => {
+        b.textContent = "…";
+        try {
+          const c = await P.rasterize(code);
+          const bytes = kind === "png" ? new Uint8Array(await (await P.toPNG(c)).arrayBuffer()) : P.toP6(c);
+          const r = await window.mythos.files.saveAs({ name: (base || "mythos-bild") + "-" + c.width + "x" + c.height + "." + kind, content: toBase64(bytes), base64: true }, window.mythosFolder && window.mythosFolder());
+          b.textContent = r && r.ok ? "✓ Gespeichert" : r && r.error ? "Fehler" : label;
+        } catch (e) { b.textContent = "Fehler"; }
+        setTimeout(() => (b.textContent = label), 2500);
+      };
+      return b;
+    };
+    let pre = null;
+    const show = mk("button", "copy", "Code");
+    show.onclick = () => { if (pre) { pre.remove(); pre = null; return; } pre = mk("pre", "", code); wrap.appendChild(pre); };
+    if (P) acts.append(save("PNG", "png"), save("P6", "ppm"));
+    acts.appendChild(show);
+    head.appendChild(acts);
+    const img = mk("img", "pximg");
+    img.alt = "Bild";
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(code.replace(/<script[\s\S]*?<\/script>/gi, ""));
+    wrap.append(head, img);
+    return wrap;
+  }
+
   // ```datei:name.ext (oder file:…, ;base64) → Datei-Karte zum Speichern.
   const fileInfo = (info) => {
     const m = /^(?:datei|file)[:=]"?([^\s";]+\.[a-zA-Z0-9]{1,12})"?(;base64)?/i.exec(info || "");
@@ -108,7 +154,10 @@
           continue;
         }
         const f = fileInfo(fence[2]);
-        box.appendChild(f ? fileCard(f, code.join("\n")) : codeBlock(/^[\w+#.-]*/.exec(fence[2])[0], code.join("\n")));
+        const lang = /^[\w+#.-]*/.exec(fence[2])[0], src = code.join("\n");
+        if (f && /\.svg$/i.test(f.name) && !f.base64) { box.appendChild(pixelCard(src, closed, f.name.replace(/\.svg$/i, "").split("/").pop())); continue; }
+        if (!f && isSvgCode(lang, src)) { box.appendChild(pixelCard(src, closed)); continue; }
+        box.appendChild(f ? fileCard(f, src) : codeBlock(lang, src));
         continue;
       }
       const h = line.match(/^(#{1,6})\s+(.*)$/);

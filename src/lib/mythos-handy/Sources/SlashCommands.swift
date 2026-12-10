@@ -13,6 +13,7 @@ struct SlashCommand: Identifiable, Hashable {
 
     static let all: [SlashCommand] = [
         // An die KI (wie auf der Website)
+        SlashCommand(cmd: "/image", args: "<motiv> [hd]", icon: "photo.artframe", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
         SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
         SlashCommand(cmd: "/goal", args: "<ziel>", icon: "target", desc: "Ziel setzen – Mythos arbeitet Schritt für Schritt selbstständig"),
         SlashCommand(cmd: "/research", args: "<thema>", icon: "doc.text.magnifyingglass", desc: "Gründliche Recherche mit Websuche"),

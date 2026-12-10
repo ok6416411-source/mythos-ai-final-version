@@ -1638,3 +1638,100 @@ body.light .msui-num{background:#fff}
 
   W.MythosSmartUI = { render, parse, PROMPT, LANG: "mythos-ui" };
 })();
+
+// ---------- /image: Pixelbilder (PNG oder P6/PPM) aus Mythos' Zeichen-Code ----------
+// Eine Text-KI kann ein 1024×1024-Bild nicht Pixel für Pixel ausgeben (≈ 3 Mio. Zahlen, weit über jedem
+// Antwort-Limit). Deshalb schreibt Mythos das Bild als kompakten SVG-Code, und das Gerät rechnet daraus das
+// echte Pixelbild in voller Größe. Gemeinsam genutzt von Website, Mythos Code und iPhone-App.
+//   MythosPixel.command("/image hd Drache") → { motif, w, h } | null
+//   MythosPixel.prompt(motif, w, h)          → Auftrag an das Modell
+//   MythosPixel.size(svg, minSide)           → { w, h } Pixelgröße
+//   MythosPixel.rasterize(svg)               → Promise<Canvas> (nur im Browser)
+//   MythosPixel.toP6(canvas) / toPNG(canvas) → Uint8Array (P6-Datei) / Promise<Blob>
+(function () {
+  const W = typeof window !== "undefined" ? window : globalThis;
+  if (W.MythosPixel) return;
+  const SIZES = [
+    [/\b(4k|uhd|2160p?)\b/i, 3840, 2160],
+    [/\b(hd|full ?hd|fhd|1080p?|16:9|querformat|breitbild|wallpaper|desktop|banner)\b/i, 1920, 1080],
+    [/\b(hochformat|9:16|handy-?hintergrund|story|reel)\b/i, 1080, 1920],
+  ];
+
+  function command(text) {
+    const m = /^\s*\/(image|bild|img)\b\s*([\s\S]*)$/i.exec(String(text || ""));
+    if (!m) return null;
+    let motif = m[2].trim(), w = 1024, h = 1024;
+    const exact = /\b(\d{3,4})\s*[x×]\s*(\d{3,4})\b/.exec(motif);
+    if (exact) { w = Math.min(4096, +exact[1]); h = Math.min(4096, +exact[2]); motif = motif.replace(exact[0], "").trim(); }
+    else for (const [re, sw, sh] of SIZES) if (re.test(motif)) { w = sw; h = sh; motif = motif.replace(/^(?:in\s+)?(?:hd|4k|uhd|full ?hd|fhd)\b[:,]?\s*/i, "").trim(); break; }
+    return { motif: motif, w: w, h: h };
+  }
+
+  function prompt(motif, w, h) {
+    w = w || 1024; h = h || 1024;
+    return [
+      "/grafik – Pixelbild " + w + "×" + h + ": «" + motif + "»",
+      "",
+      "Die App rechnet deinen SVG-Code in ein echtes Pixelbild mit genau " + w + "×" + h + " Pixeln um (PNG / P6). Male ein fertiges, bildschirmfüllendes Bild – kein Icon, kein Clipart.",
+      "So (verbindlich):",
+      "- Wiederhole diesen Auftrag NICHT. Höchstens ein kurzer Satz (z. B. „Hier ist dein Bild:“), dann sofort GENAU EINEN ```svg Codeblock – keine Rückfragen.",
+      "- Wurzel exakt: <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + w + "\" height=\"" + h + "\" viewBox=\"0 0 " + w + " " + h + "\">. Das Motiv füllt die ganze Fläche, kein leerer Rand.",
+      "- Bildqualität wie ein digitales Gemälde: Hintergrund/Himmel mit Verläufen, Tiefe durch Ebenen (hinten blasser und weicher, vorne kräftig und scharf), eine klare Lichtquelle mit Highlights und Schatten, organische Formen als <path> mit Kurven, linear-/radialGradient für Plastizität.",
+      "- Nutze Filter: feTurbulence + feDisplacementMap/feColorMatrix für Texturen (Wolken, Fell, Stein, Wasser), feGaussianBlur für Ferne, Nebel und Glow, feDropShadow für Schatten, zum Schluss eine leichte Vignette.",
+      "- Viele Details (mindestens 50 Formen), stimmige Farbpalette, alles aus dem Wunsch klar erkennbar. Text nur, wenn er ausdrücklich gewünscht ist.",
+      "- Keine externen Bilder, Schriften oder Skripte, kein <foreignObject>.",
+      "- Bei Änderungswünschen am vorigen Bild: es übernehmen und nur verbessern, gleiche Größe.",
+    ].join("\n");
+  }
+
+  // Pixelgröße aus width/height bzw. viewBox; kleine Grafiken (Logo 512) werden auf minSide hochgerechnet.
+  function size(svg, minSide) {
+    minSide = minSide || 1024;
+    const tag = (/<svg\b[^>]*>/i.exec(svg) || [""])[0];
+    const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag);
+    const num = (a) => { const m = new RegExp("\\s" + a + "\\s*=\\s*[\"']\\s*([\\d.]+)\\s*(px)?[\"']", "i").exec(tag); return m ? +m[1] : 0; };
+    let w = vb ? +vb[1] : num("width"), h = vb ? +vb[2] : num("height");
+    if (!(w > 0 && h > 0)) { w = 1024; h = 1024; }
+    const k = Math.max(1, minSide / Math.max(w, h));
+    const cap = Math.min(1, 4096 / Math.max(w * k, h * k));
+    return { w: Math.round(w * k * cap), h: Math.round(h * k * cap) };
+  }
+
+  function rasterize(svg, minSide) {
+    const s = size(svg, minSide);
+    let src = String(svg).replace(/<script[\s\S]*?<\/script>/gi, "");
+    // In voller Auflösung zeichnen lassen statt ein kleines Bild hochzuskalieren.
+    src = src.replace(/<svg\b([^>]*)>/i, (all, attrs) => {
+      let a = attrs.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "");
+      if (!/xmlns\s*=/.test(a)) a += ' xmlns="http://www.w3.org/2000/svg"';
+      if (!/viewBox\s*=/i.test(a)) { const o = size(svg, 1); a += ' viewBox="0 0 ' + o.w + " " + o.h + '"'; }
+      return "<svg" + a + ' width="' + s.w + '" height="' + s.h + '">';
+    });
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = s.w; c.height = s.h;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, s.w, s.h); // P6 kennt keine Transparenz
+        ctx.drawImage(img, 0, 0, s.w, s.h);
+        resolve(c);
+      };
+      img.onerror = () => reject(new Error("Grafik konnte nicht gezeichnet werden"));
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(src);
+    });
+  }
+
+  // P6 = Kopf „P6\n<breite> <höhe>\n255\n“ + je Pixel 3 Bytes (R, G, B), Zeile für Zeile.
+  function toP6(source) {
+    const d = source.getContext ? source.getContext("2d").getImageData(0, 0, source.width, source.height) : source;
+    const head = new TextEncoder().encode("P6\n" + d.width + " " + d.height + "\n255\n");
+    const out = new Uint8Array(head.length + d.width * d.height * 3);
+    out.set(head);
+    for (let i = 0, j = head.length; i < d.data.length; i += 4) { out[j++] = d.data[i]; out[j++] = d.data[i + 1]; out[j++] = d.data[i + 2]; }
+    return out;
+  }
+  const toPNG = (canvas) => new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));
+
+  W.MythosPixel = { command, prompt, size, rasterize, toP6, toPNG };
+})();

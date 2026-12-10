@@ -1,6 +1,41 @@
 // /grafik – Grafiken als SVG zeichnen lassen. Läuft über den normalen Chat (keine neue Server-Funktion nötig):
 // die Anfrage wird so umformuliert, dass die KI genau einen SVG-Codeblock liefert, der im Chat als Bild erscheint.
 import { isImageRequest } from "@/lib/imageIntent";
+import "@/lib/mythos-code-shared/smartui.js"; // stellt MythosPixel bereit (gleich in Code-App und iPhone-App)
+
+type PixelApi = {
+  command(text: string): { motif: string; w: number; h: number } | null;
+  prompt(motif: string, w: number, h: number): string;
+  size(svg: string, minSide?: number): { w: number; h: number };
+  rasterize(svg: string, minSide?: number): Promise<HTMLCanvasElement>;
+  toP6(canvas: HTMLCanvasElement): Uint8Array;
+  toPNG(canvas: HTMLCanvasElement): Promise<Blob | null>;
+};
+const pixel = () => (globalThis as unknown as { MythosPixel: PixelApi }).MythosPixel;
+
+/** `/image …` bzw. `/bild …`: Auftrag für ein Pixelbild (1024×1024, „hd“ 1920×1080) – sonst null. */
+export function pixelImagePrompt(text: string): string | null {
+  const c = pixel().command(text);
+  return c && c.motif ? pixel().prompt(c.motif, c.w, c.h) : null;
+}
+
+/** Pixelgröße, in der eine Grafik gespeichert wird (mindestens 1024 an der langen Seite). */
+export const pixelSize = (svg: string) => pixel().size(svg);
+
+/** SVG in ein echtes Pixelbild umrechnen und als PNG oder P6 (.ppm) speichern. */
+export async function savePixelImage(svg: string, kind: "png" | "ppm", name = "mythos-bild"): Promise<{ w: number; h: number }> {
+  const canvas = await pixel().rasterize(svg);
+  const blob = kind === "png"
+    ? await pixel().toPNG(canvas)
+    : new Blob([pixel().toP6(canvas)], { type: "image/x-portable-pixmap" });
+  if (!blob) throw new Error("Bild konnte nicht erzeugt werden");
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = `${name}-${canvas.width}x${canvas.height}.${kind}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return { w: canvas.width, h: canvas.height };
+}
 
 const DRAW = /^\s*(?:bitte\s+)?(?:zeichne|zeichnen|male|mal mir|skizzier\w*|illustrier\w*|entwirf|entwerf\w*|gestalte|design\w*)\b|\b(?:grafik|logo|icon|poster|banner|thumbnail|wallpaper|hintergrundbild|illustration|zeichnung|avatar|profilbild|sticker|emblem|wappen)\b/i;
 const NOT_DRAW = /\b(app|website|webseite|spiel|game|seite|html|code|programm|skript|script|3d|three|animation|animier|plugin|mod|datei|tabelle|text|gedicht|song|lied|video|film)\b/i;
@@ -8,7 +43,7 @@ const NOT_DRAW = /\b(app|website|webseite|spiel|game|seite|html|code|programm|sk
 /** Will der Nutzer eine Grafik? `/grafik …` immer; sonst Bild-/Zeichen-Wünsche ohne App-/Code-Bezug. */
 export function grafikRequest(text: string, hasAttachments: boolean): string | null {
   const t = text.trim();
-  const m = t.match(/^\/(?:grafik|bild|image|zeichne)\b\s*([\s\S]*)$/i);
+  const m = t.match(/^\/(?:grafik|zeichne)\b\s*([\s\S]*)$/i);
   if (m) return m[1].trim() || null;
   if (hasAttachments || t.startsWith("/") || t.length > 500) return null;
   if (NOT_DRAW.test(t)) return null;
