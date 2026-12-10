@@ -23,6 +23,23 @@ def read_env(path: Path) -> dict:
     return values
 
 
+def connector_catalog() -> list:
+    """Connector-Verzeichnis der Website (src/lib/connectorCatalog.ts) als Liste für die App."""
+    text = (ROOT / "src/lib/connectorCatalog.ts").read_text()
+    body = text[text.index("CONNECTOR_CATALOG: CatalogEntry[] = ["):]
+    body = body[: body.index("\n];")]
+    entries = []
+    for block in re.findall(r"\{\s*id:[\s\S]*?\}", body):
+        entry = {}
+        for key, value in re.findall(r'(\w+):\s*("(?:[^"\\]|\\.)*"|true|false)', block):
+            entry[key] = json.loads(value)
+        if entry.get("id") and entry.get("url"):
+            entries.append(entry)
+    if len(entries) < 20:
+        raise ValueError(f"Connector catalog looks broken ({len(entries)} entries)")
+    return entries
+
+
 def assemble(destination: Path, site: str):
     parsed = urlparse(site)
     if parsed.scheme != "https" or not parsed.hostname or parsed.query or parsed.fragment:
@@ -50,6 +67,8 @@ def assemble(destination: Path, site: str):
         path.write_text(text)
     # Intelligente Oberfläche: dieselbe smartui.js wie Website und Mythos Code, als Resource in der App.
     shutil.copyfile(ROOT / "src/lib/mythos-code-shared/smartui.js", destination / "Resources/smartui.js")
+    # Connector-Verzeichnis wie auf der Website.
+    (destination / "Resources/connectors.json").write_text(json.dumps(connector_catalog(), ensure_ascii=False))
     with Image.open(ROOT / "public/icon-512.png") as logo:
         logo.convert("RGBA").save(destination / "Resources/Assets.xcassets/Logo.imageset/logo.png")
     icons = destination / "Resources/Assets.xcassets/AppIcon.appiconset"

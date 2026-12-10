@@ -9,6 +9,7 @@ on:
       - 'public/icon.png'
       - 'scripts/build-ios.py'
       - 'src/lib/mythos-code-shared/smartui.js'
+      - 'src/lib/connectorCatalog.ts'
       - '.github/workflows/build-ios.yml'
   workflow_dispatch:
 
@@ -66,6 +67,7 @@ jobs:
           test -d output/Build/Products/Release-iphoneos/Mythos.app
           test -f output/Build/Products/Release-iphoneos/Mythos.app/Assets.car
           test -f output/Build/Products/Release-iphoneos/Mythos.app/smartui.js
+          test -f output/Build/Products/Release-iphoneos/Mythos.app/connectors.json
           cp -R output/Build/Products/Release-iphoneos/Mythos.app ipa/Payload/
           cd ipa && zip -qr ../MythosAI.ipa Payload
       - uses: actions/upload-artifact@v4

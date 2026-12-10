@@ -9,6 +9,8 @@ on:
     paths:
       - 'src/lib/mythos-handy/**'
       - 'src/lib/mythos-code-shared/smartui.js'
+      - 'src/lib/connectorCatalog.ts'
+      - 'scripts/build-ios.py'
       - '.github/workflows/ios-screens.yml'
 
 permissions:

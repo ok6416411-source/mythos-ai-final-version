@@ -247,6 +247,9 @@ private struct UsageRow: View {
 struct ConnectorsView: View {
     @EnvironmentObject private var connectors: ConnectorStore
     @State private var adding = false
+    @State private var query = ""
+    @State private var tokenFor: CatalogEntry?
+    @State private var manualInfo: CatalogEntry?
 
     var body: some View {
         List {
@@ -258,29 +261,23 @@ struct ConnectorsView: View {
                     let urls = idx.map { connectors.items[$0].url }
                     Task { for u in urls { await connectors.remove(u) } }
                 }
-                Button { adding = true } label: { Label("Connector hinzufügen", systemImage: "plus.circle.fill") }
+                Button { adding = true } label: { Label("Eigenen Connector hinzufügen", systemImage: "plus.circle.fill") }
+            } header: {
+                Text(connectors.items.isEmpty ? "Deine Connectoren" : "Verbunden · \(connectors.items.count)")
             } footer: {
-                Text("Connectoren hängen an deinem Konto: Was du hier, auf der Website oder in Mythos Code verbindest, ist überall verbunden. Mythos nutzt ihre Werkzeuge im Chat selbst, wenn sie helfen.")
+                Text(connectors.localOnly
+                     ? "Dein Konto kann Connectoren gerade noch nicht speichern. Bis dahin merkt sich dieses iPhone sie und übernimmt sie später automatisch ins Konto."
+                     : "Connectoren hängen an deinem Konto: Was du hier, auf der Website oder in Mythos Code verbindest, ist überall verbunden. Mythos nutzt ihre Werkzeuge im Chat selbst, wenn sie helfen.")
             }
-            Section("Beliebt") {
-                ForEach(PopularConnector.all.filter { p in !connectors.items.contains { $0.url == p.url } }) { p in
-                    Button {
-                        Task { _ = await connectors.add(url: p.url, name: p.name, apiKey: "") }
-                    } label: {
-                        HStack(spacing: 12) {
-                            ConnectorLogo(connector: Connector(url: p.url, name: p.name, enabled: true, config: [:]), size: 34)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.name).foregroundStyle(.primary)
-                                Text(p.note).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Theme.accent)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            ConnectorDirectoryView(query: query, tokenFor: $tokenFor, manualInfo: $manualInfo)
+        }
+        .searchable(text: $query, prompt: "Connector suchen")
+        .sheet(item: $tokenFor) { e in TokenSheet(entry: e).environmentObject(connectors) }
+        .alert(manualInfo?.name ?? "", isPresented: Binding(get: { manualInfo != nil }, set: { if !$0 { manualInfo = nil } })) {
+            Button("Website öffnen") { UIApplication.shared.open(Config.page("/chat")) }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Dieser Anbieter erlaubt keine automatische Anmeldung. Richte ihn einmal auf der Website mit eigenem OAuth-Zugang ein – danach ist er auch hier verbunden.")
         }
         .navigationTitle("Connectoren")
         .navigationBarTitleDisplayMode(.inline)
@@ -344,22 +341,6 @@ private struct ConnectorRow: View {
             Button(role: .destructive) { Task { await connectors.remove(connector.url) } } label: { Label("Entfernen", systemImage: "trash") }
         }
     }
-}
-
-struct PopularConnector: Identifiable {
-    let name: String, url: String, note: String
-    var id: String { url }
-
-    static let all = [
-        PopularConnector(name: "Context7", url: "https://mcp.context7.com/mcp", note: "Aktuelle Doku zu Bibliotheken · ohne Konto"),
-        PopularConnector(name: "DeepWiki", url: "https://mcp.deepwiki.com/mcp", note: "Fragen zu GitHub-Projekten · ohne Konto"),
-        PopularConnector(name: "Exa Websuche", url: "https://mcp.exa.ai/mcp", note: "Websuche · ohne Konto"),
-        PopularConnector(name: "Notion", url: "https://mcp.notion.com/mcp", note: "Seiten und Datenbanken"),
-        PopularConnector(name: "Linear", url: "https://mcp.linear.app/mcp", note: "Issues und Projekte"),
-        PopularConnector(name: "Canva", url: "https://mcp.canva.com/mcp", note: "Designs erstellen und bearbeiten"),
-        PopularConnector(name: "GitHub", url: "https://api.githubcopilot.com/mcp/", note: "Repos, Issues, Pull Requests"),
-        PopularConnector(name: "Atlassian", url: "https://mcp.atlassian.com/v1/mcp", note: "Jira und Confluence"),
-    ]
 }
 
 private struct AddConnectorView: View {

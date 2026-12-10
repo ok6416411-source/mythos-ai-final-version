@@ -329,6 +329,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   const sources = root.folder("Sources")!;
   for (const [path, text] of Object.entries(HANDY_SOURCES)) sources.file(path.split("/").pop()!, fill(text, backend));
   root.folder("Resources")!.file("smartui.js", SMART_UI);
+  root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG));
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);
   assets.folder("AccentColor.colorset")!.file("Contents.json", HANDY_ACCENT_CONTENTS);

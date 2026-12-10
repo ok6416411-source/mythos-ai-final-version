@@ -62,6 +62,11 @@ final class ConnectorStore: ObservableObject {
     /// Im Chat gerade ausgeschaltete Connectoren (nur für diese Sitzung, wie das Plus-Menü der Website).
     @Published var mutedInChat: Set<String> = []
 
+    /// Fehlt die Tabelle user_connectors auf dem Server noch (Migration nicht eingespielt), merkt sich die App
+    /// die Connectoren im Schlüsselbund – wie die Website im Browser. Sobald die Tabelle da ist, wandern sie ins Konto.
+    @Published private(set) var localOnly = false
+    private static let localKey = "mythos.connectors"
+
     private struct Session { var id: String?; var ready = false }
     private var sessions: [String: Session] = [:]
     private var rpcId = 1
@@ -82,8 +87,16 @@ final class ConnectorStore: ObservableObject {
         loading = items.isEmpty
         defer { loading = false }
         do {
-            let data = try await Backend.shared.rest("user_connectors?select=url,name,enabled,config,oauth&order=created_at.asc")
-            let rows = (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+            var rows: [[String: Any]]
+            do {
+                let data = try await Backend.shared.rest("user_connectors?select=url,name,enabled,config,oauth&order=created_at.asc")
+                rows = (try JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+                localOnly = false
+                await uploadLocal(into: &rows)
+            } catch where Self.tableMissing(error) {
+                localOnly = true
+                rows = Self.localRows()
+            }
             let old = Dictionary(uniqueKeysWithValues: items.map { ($0.url, $0) })
             items = rows.compactMap { row in
                 guard let url = row["url"] as? String else { return nil }
@@ -131,6 +144,7 @@ final class ConnectorStore: ObservableObject {
 
     func setEnabled(_ url: String, _ on: Bool) async {
         set(url) { $0.enabled = on; $0.status = on ? .unknown : .off; if !on { $0.tools = [] } }
+        if localOnly { saveLocal(); if on { await check(url) }; return }
         _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "PATCH", json: ["enabled": on])
         if on { await check(url) }
     }
@@ -138,6 +152,7 @@ final class ConnectorStore: ObservableObject {
     func remove(_ url: String) async {
         items.removeAll { $0.url == url }
         sessions[url] = nil
+        if localOnly { saveLocal(); return }
         _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "DELETE")
     }
 
@@ -155,10 +170,17 @@ final class ConnectorStore: ObservableObject {
         var config: [String: Any] = ["authMode": "ondemand"]
         let key = apiKey.trimmingCharacters(in: .whitespaces)
         if !key.isEmpty { config["auth"] = key.lowercased().hasPrefix("bearer ") ? key : "Bearer " + key; config["authMode"] = "none" }
+        let row: [String: Any] = ["user_id": uid, "url": text, "name": String(name.prefix(80)), "enabled": true, "config": config]
         do {
-            _ = try await Backend.shared.rest("user_connectors?on_conflict=user_id,url", method: "POST",
-                                              json: ["user_id": uid, "url": text, "name": String(name.prefix(80)), "enabled": true, "config": config],
+            if localOnly { throw APIError(message: "(404)", status: 404) }
+            _ = try await Backend.shared.rest("user_connectors?on_conflict=user_id,url", method: "POST", json: row,
                                               prefer: "resolution=merge-duplicates")
+        } catch where Self.tableMissing(error) {
+            // Server noch ohne Connector-Tabelle: auf dem iPhone merken.
+            localOnly = true
+            var rows = Self.localRows().filter { ($0["url"] as? String) != text }
+            rows.append(row)
+            Self.storeLocal(rows)
         } catch {
             notice = "Speichern fehlgeschlagen: \(error.localizedDescription)"
             return false
@@ -172,7 +194,51 @@ final class ConnectorStore: ObservableObject {
 
     private func saveOAuth(_ url: String, _ oauth: [String: Any]) async {
         set(url) { $0.oauth = oauth }
+        if localOnly { saveLocal(); return }
         _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "PATCH", json: ["oauth": oauth])
+    }
+
+    // MARK: Ohne Server-Tabelle (Schlüsselbund)
+
+    private static func tableMissing(_ error: Error) -> Bool {
+        if (error as? APIError)?.status == 404 { return true }
+        let text = (error as? APIError)?.message ?? error.localizedDescription
+        return text.contains("(404)") || text.contains("PGRST205") || text.contains("user_connectors")
+    }
+
+    private static func localRows() -> [[String: Any]] {
+        guard let data = Keychain.get(localKey) else { return [] }
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]) ?? []
+    }
+
+    private static func storeLocal(_ rows: [[String: Any]]) {
+        Keychain.set(rows.isEmpty ? nil : try? JSONSerialization.data(withJSONObject: rows), for: localKey)
+    }
+
+    private func saveLocal() {
+        let uid = Backend.shared.session?.userId ?? ""
+        Self.storeLocal(items.map { c in
+            var row: [String: Any] = ["user_id": uid, "url": c.url, "name": c.name, "enabled": c.enabled, "config": c.config]
+            if let o = c.oauth { row["oauth"] = o }
+            return row
+        })
+    }
+
+    /// Auf dem iPhone gemerkte Connectoren ins Konto übernehmen, sobald der Server die Tabelle hat.
+    private func uploadLocal(into rows: inout [[String: Any]]) async {
+        let local = Self.localRows()
+        guard !local.isEmpty, let uid = Backend.shared.session?.userId else { return }
+        var left: [[String: Any]] = []
+        for var row in local {
+            row["user_id"] = uid
+            if (try? await Backend.shared.rest("user_connectors?on_conflict=user_id,url", method: "POST", json: row,
+                                               prefer: "resolution=merge-duplicates")) != nil {
+                if !rows.contains(where: { ($0["url"] as? String) == (row["url"] as? String) }) { rows.append(row) }
+            } else {
+                left.append(row)
+            }
+        }
+        Self.storeLocal(left)
     }
 
     private func set(_ url: String, _ change: (inout Connector) -> Void) {
@@ -337,6 +403,7 @@ final class ConnectorStore: ObservableObject {
     }
 
     private func latestOAuth(_ url: String) async -> [String: Any]? {
+        if localOnly { return items.first(where: { $0.url == url })?.oauth }
         guard let data = try? await Backend.shared.rest("user_connectors?select=oauth&url=eq.\(Self.q(url))"),
               let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
         return rows.first?["oauth"] as? [String: Any]
@@ -517,15 +584,28 @@ final class LoginPresenter: NSObject, ASWebAuthenticationPresentationContextProv
 
 /// Logo eines Connectors (Website-Symbol der Marke), sonst der Anfangsbuchstabe.
 struct ConnectorLogo: View {
-    let connector: Connector
+    let domain: String
+    let name: String
     var size: CGFloat = 32
 
+    init(connector: Connector, size: CGFloat = 32) {
+        domain = connector.brandDomain
+        name = connector.name
+        self.size = size
+    }
+
+    init(url: String, name: String, size: CGFloat = 32) {
+        domain = Connector(url: url, name: name, enabled: true, config: [:]).brandDomain
+        self.name = name
+        self.size = size
+    }
+
     var body: some View {
-        AsyncImage(url: URL(string: "https://www.google.com/s2/favicons?domain=\(connector.brandDomain)&sz=128")) { phase in
+        AsyncImage(url: URL(string: "https://www.google.com/s2/favicons?domain=\(domain)&sz=128")) { phase in
             if let image = phase.image {
                 image.resizable().interpolation(.high).scaledToFit().padding(size * 0.14)
             } else {
-                Text(String(connector.name.prefix(1)).uppercased())
+                Text(String(name.prefix(1)).uppercased())
                     .font(.system(size: size * 0.45, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
