@@ -118,13 +118,18 @@ final class ChatStore: ObservableObject {
             }
             // Antwort fehlt noch (App war im falschen Moment zu): Der Server schreibt sie fertig und speichert sie.
             // Statt einer leeren Stelle „schreibt noch“ zeigen und automatisch nachladen.
-            if let last = rows.last, last.role == "user", let at = last.createdDate, Date().timeIntervalSince(at) < 15 * 60 {
-                var wait = ChatMessage(id: "pending-\(id)", role: .assistant, content: "")
-                wait.streaming = true
-                wait.status = "Mythos schreibt die Antwort fertig …"
-                wait.startedAt = at
-                messages.append(wait)
-                if watch { waitForServer(id: id, since: at) }
+            if let last = rows.last, last.role == "user", let at = last.createdDate {
+                let doneHere = (finishedLocally[id] ?? .distantPast) >= at
+                if !doneHere, Date().timeIntervalSince(at) < Self.serverWindow {
+                    var wait = ChatMessage(id: "pending-\(id)", role: .assistant, content: "")
+                    wait.streaming = true
+                    wait.status = "Mythos schreibt die Antwort fertig …"
+                    wait.startedAt = at
+                    messages.append(wait)
+                    if watch { waitForServer(id: id, since: at) }
+                } else {
+                    messages.append(missingAnswer(id))
+                }
             }
         } catch {
             if epoch == openEpoch { self.error = error.localizedDescription }
@@ -132,12 +137,22 @@ final class ChatStore: ObservableObject {
     }
 
     private var serverWait: Task<Void, Never>?
+    /// Chats, deren letzte Antwort auf diesem Gerät vollständig ankam (dann schreibt der Server nichts mehr nach).
+    private var finishedLocally: [String: Date] = [:]
+    /// So lange kann der Server höchstens nachschreiben (Funktionen laufen nur wenige Minuten).
+    private static let serverWindow: TimeInterval = 6 * 60
+
+    private func missingAnswer(_ id: String) -> ChatMessage {
+        var m = ChatMessage(id: "pending-\(id)", role: .assistant, content: "Hier ist keine Antwort angekommen.")
+        m.failed = true
+        return m
+    }
 
     /// Alle 3 s nachsehen, ob der Server die Antwort gespeichert hat (höchstens 15 Minuten nach der Frage).
     private func waitForServer(id: String, since: Date) {
         guard serverWait == nil else { return }
         serverWait = Task { [weak self] in
-            while !Task.isCancelled, Date().timeIntervalSince(since) < 15 * 60 {
+            while !Task.isCancelled, Date().timeIntervalSince(since) < Self.serverWindow {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 guard let self, !Task.isCancelled else { return }
                 guard self.currentId == id, !self.busy, self.messages.last?.id == "pending-\(id)" else { break }
@@ -150,6 +165,10 @@ final class ChatStore: ObservableObject {
                     }
                     break
                 }
+            }
+            // Nichts gekommen: statt ewig „schreibt fertig“ ehrlich sagen und „Erneut versuchen“ anbieten.
+            if let self, !Task.isCancelled, self.currentId == id, let i = self.messages.lastIndex(where: { $0.id == "pending-\(id)" }), self.messages[i].streaming {
+                self.messages[i] = self.missingAnswer(id)
             }
             self?.serverWait = nil
         }
@@ -539,10 +558,15 @@ final class ChatStore: ObservableObject {
             return nil
         }
 
+        // Die Antwort ist hier vollständig angekommen – der Server speichert nichts mehr nach.
+        finishedLocally[convId] = Date()
         let call = Self.parseToolCall(full)
         let answer = cleanAnswer(full).trimmingCharacters(in: .whitespacesAndNewlines)
         if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
             messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
+        } else if answer.isEmpty && call == nil && weatherRaw == nil && imageURL == nil {
+            // Nichts Brauchbares gekommen: ehrlich sagen und „Erneut versuchen“ anbieten statt einer leeren Stelle.
+            fail(replyId, "Mythos hat diesmal keine Antwort geschrieben.")
         } else {
             update(replyId) {
                 if $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
@@ -625,14 +649,34 @@ final class ChatStore: ObservableObject {
     """
 
     private static func parseToolCall(_ text: String) -> ToolCall? {
-        guard let start = text.range(of: "<tool_call>"), let end = text.range(of: "</tool_call>", range: start.upperBound..<text.endIndex) else { return nil }
-        var json = String(text[start.upperBound..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-        json = json.replacingOccurrences(of: "^```(?:json)?\\s*|\\s*```$", with: "", options: .regularExpression)
-        guard let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
-              let name = obj["name"] as? String else { return nil }
-        var args = (obj["arguments"] as? [String: Any]) ?? [:]
-        if args.isEmpty, let s = obj["arguments"] as? String, let parsed = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { args = parsed }
-        return ToolCall(name: name, arguments: args)
+        // Üblich: <tool_call>{…}</tool_call>. Modelle vergessen aber gern das Ende-Tag oder schreiben ```tool_call.
+        var body: Substring?
+        if let start = text.range(of: "<tool_call>") {
+            let rest = text[start.upperBound...]
+            body = rest.range(of: "</tool_call>").map { rest[..<$0.lowerBound] } ?? rest
+        } else if let start = text.range(of: "```tool_call") {
+            body = text[start.upperBound...]
+        }
+        guard var json = body.map(String.init) else { return nil }
+        json = json.replacingOccurrences(of: "^\\s*```(?:json)?\\s*", with: "", options: .regularExpression)
+        // Erstes vollständiges {…} herausschneiden (Text oder ``` danach stören sonst).
+        guard let open = json.firstIndex(of: "{") else { return nil }
+        var depth = 0, inStr = false, esc = false, close: String.Index?
+        for i in json[open...].indices {
+            let ch = json[i]
+            if inStr {
+                if esc { esc = false } else if ch == "\\" { esc = true } else if ch == "\"" { inStr = false }
+                continue
+            }
+            if ch == "\"" { inStr = true } else if ch == "{" { depth += 1 } else if ch == "}" { depth -= 1; if depth == 0 { close = i; break } }
+        }
+        guard let close else { return nil }
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(json[open...close].utf8))) as? [String: Any],
+              let name = (obj["name"] ?? obj["tool"] ?? obj["function"]) as? String else { return nil }
+        let rawArgs = obj["arguments"] ?? obj["parameters"] ?? obj["args"] ?? obj["input"]
+        var args = (rawArgs as? [String: Any]) ?? [:]
+        if args.isEmpty, let s = rawArgs as? String, let parsed = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { args = parsed }
+        return ToolCall(name: name.trimmingCharacters(in: .whitespaces), arguments: args)
     }
 
     // MARK: Danach
@@ -772,6 +816,7 @@ func grafikPrompt(_ text: String) -> String? {
 /// Interne Werkzeug-Blöcke nie anzeigen.
 func cleanAnswer(_ text: String) -> String {
     var t = text.replacingOccurrences(of: "<tool_call>[\\s\\S]*?(</tool_call>|$)", with: "", options: .regularExpression)
+    t = t.replacingOccurrences(of: "```tool_call[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
     t = t.replacingOccurrences(of: "<think>[\\s\\S]*?(</think>|$)", with: "", options: .regularExpression)
     return t
 }

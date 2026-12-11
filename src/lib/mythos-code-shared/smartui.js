@@ -1564,6 +1564,51 @@ body.light .msui-num{background:#fff}
     try { return JSON.parse(t); } catch (e) { /* evtl. Kommentare/Kommas */ }
     try { return JSON.parse(t.replace(/^\s*\/\/.*$/gm, "").replace(/,\s*([}\]])/g, "$1")); } catch (e) { return null; }
   }
+  // Abgeschnittenes oder leicht kaputtes JSON retten (Antwort brach ab, Text danach, Zeilenumbrüche in Strings …):
+  // offene Strings und Klammern schließen, notfalls bis zum letzten vollständigen Eintrag zurückschneiden.
+  function repair(raw) {
+    let t = String(raw || "");
+    const i0 = t.search(/[{\[]/);
+    if (i0 < 0) return null;
+    t = t.slice(i0);
+    const scan = (body) => {
+      const stack = []; let inStr = false, esc = false, out = "", end = -1;
+      for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        if (inStr) {
+          if (esc) { esc = false; out += ch; continue; }
+          if (ch === "\\") { esc = true; out += ch; continue; }
+          if (ch === '"') inStr = false;
+          out += ch === "\n" ? "\\n" : ch === "\r" ? "" : ch === "\t" ? "\\t" : ch;
+          continue;
+        }
+        out += ch;
+        if (ch === '"') inStr = true;
+        else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
+        else if (ch === "}" || ch === "]") { stack.pop(); if (!stack.length) { end = out.length; break; } }
+      }
+      return { out, stack, inStr, esc, end };
+    };
+    const tidy = (x) => x.replace(/^\s*\/\/.*$/gm, "").replace(/,\s*([}\]])/g, "$1");
+    const tryParse = (x) => { try { return JSON.parse(tidy(x)); } catch (e) { return null; } };
+    const first = scan(t);
+    if (first.end > 0) { const v = tryParse(first.out.slice(0, first.end)); if (v) return v; }
+    let body = first.end > 0 ? first.out.slice(0, first.end) : first.out;
+    for (let tries = 0; tries < 80 && body.length > 1; tries++) {
+      const r = scan(body);
+      let closed = r.out;
+      if (r.esc) closed = closed.slice(0, -1);
+      if (r.inStr) closed += '"';
+      closed = closed.replace(/[,:\s]+$/, "");
+      const v = tryParse(closed + r.stack.reverse().join(""));
+      if (v && typeof v === "object") return v;
+      const k = Math.max(body.lastIndexOf(","), body.lastIndexOf("{"), body.lastIndexOf("["));
+      if (k <= 0) break;
+      body = body.slice(0, body[k] === "," ? k : k + 1);
+    }
+    return null;
+  }
+
   function render(raw, opts) {
     ensureCss();
     const o = opts || {};
@@ -1575,7 +1620,7 @@ body.light .msui-num{background:#fff}
       pinChecklists: !!o.pinChecklists,
     };
     const root = mk("div", "msui");
-    const spec = typeof raw === "string" ? parse(raw) : raw;
+    const spec = typeof raw === "string" ? (parse(raw) || (o.streaming === false ? repair(raw) : null)) : raw;
     if (!spec) { root.appendChild(mk("div", "msui-wait", o.streaming === false ? "Diese Oberfläche konnte nicht angezeigt werden." : "Oberfläche wird gebaut…")); return root; }
     const blocks = Array.isArray(spec) ? spec : spec.blocks ? (spec.title ? [{ type: "text", text: "**" + spec.title + "**" }] : []).concat(spec.blocks) : [spec];
     blocks.forEach((b) => {
@@ -1636,7 +1681,7 @@ body.light .msui-num{background:#fff}
     "„Plane einen Ausflug“ → map + timeline + checklist; „Zeig Entwicklung meiner Ausgaben“ → chart; „Lernplan/Quiz“ → steps/quiz. " +
     "Für ganze Spiele oder Apps weiterhin eine ```datei:spiel.html``` schicken.";
 
-  W.MythosSmartUI = { render, parse, PROMPT, LANG: "mythos-ui" };
+  W.MythosSmartUI = { render, parse, repair, PROMPT, LANG: "mythos-ui" };
 })();
 
 // ---------- /image: Pixelbilder (PNG oder P6/PPM) aus Mythos' Zeichen-Code ----------

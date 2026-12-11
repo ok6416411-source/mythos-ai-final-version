@@ -55,6 +55,37 @@ enum SmartUI {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let jsc: JSContext? = {
+        guard !script.isEmpty, let ctx = JSContext() else { return nil }
+        ctx.evaluateScript(script)
+        return ctx
+    }()
+
+    /// Abgeschnittenen oder leicht kaputten Block retten (dieselbe Reparatur wie im Web): gültiges JSON oder nil.
+    static func repaired(_ raw: String) -> String? {
+        guard let ctx = jsc else { return nil }
+        ctx.setObject(raw, forKeyedSubscript: "msuiRaw" as NSString)
+        let v = ctx.evaluateScript("(function(){try{var r=MythosSmartUI.repair(msuiRaw);return r?JSON.stringify(r):null}catch(e){return null}})()")
+        guard let v, v.isString, let text = v.toString(), text.count > 2 else { return nil }
+        return text
+    }
+
+    /// Lesbarer Text aus einem Block, der gar nicht mehr zu retten ist (Titel fett, Texte darunter).
+    static func readable(_ raw: String) -> String {
+        let pattern = "\"(title|subtitle|question|text|label|value|caption|description|name|note|hint|time)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return "" }
+        var lines: [String] = []
+        for m in re.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)) {
+            guard let k = Range(m.range(at: 1), in: raw), let v = Range(m.range(at: 2), in: raw) else { continue }
+            var value = String(raw[v])
+            if let d = ("\"" + value + "\"").data(using: .utf8), let s = try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]) as? String { value = s }
+            value = value.replacingOccurrences(of: "\\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+            lines.append(raw[k] == "title" || raw[k] == "question" ? "**\(value)**" : value)
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
     /// Ist der Block schon fertig geschriebenes JSON? (Wie smartui.js: Kommentare und letzte Kommas werden verziehen.)
     static func isComplete(_ raw: String) -> Bool {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,6 +119,7 @@ struct SmartUIBlockView: View {
     @State private var height: CGFloat
     @State private var settled = false
     @State private var showCode = false
+    @State private var rescued: String?
 
     init(raw: String) {
         self.raw = raw
@@ -102,15 +134,30 @@ struct SmartUIBlockView: View {
                 SmartUIWeb(raw: raw, dark: scheme == .dark, height: $height, send: send)
                     .frame(height: height)
                     .frame(maxWidth: .infinity)
+            } else if settled, let rescued {
+                // Abgeschnittener Block, aber zu retten: zeigen, was da ist.
+                SmartUIWeb(raw: rescued, dark: scheme == .dark, height: $height, send: send)
+                    .frame(height: height)
+                    .frame(maxWidth: .infinity)
             } else if complete || settled {
-                // Kaputter Block (oder App ohne smartui.js): ehrlich sagen und den Inhalt zeigen können.
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Diese Oberfläche konnte nicht angezeigt werden.", systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button(showCode ? "Inhalt ausblenden" : "Inhalt anzeigen") { showCode.toggle() }
-                        .font(.footnote).buttonStyle(.borderless)
+                // Gar nicht zu retten: den lesbaren Inhalt zeigen statt nur einer Fehlermeldung.
+                let text = SmartUI.readable(raw)
+                VStack(alignment: .leading, spacing: 10) {
+                    if !text.isEmpty { MarkdownView(text: text) }
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        Text(showCode ? "Rohdaten ausblenden" : text.isEmpty ? "Inhalt anzeigen" : "Rohdaten anzeigen")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                    .onTapGesture { Haptics.select(); showCode.toggle() }
+                    .accessibilityAddTraits(.isButton)
                     if showCode {
-                        Text(raw).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        ScrollView(.horizontal) {
+                            Text(raw).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        }
                     }
                 }
                 .padding(14)
@@ -130,9 +177,12 @@ struct SmartUIBlockView: View {
         // Bleibt ein unfertiger Block 4 s gleich, ist er kaputt (statt ewig „wird gebaut“).
         .task(id: raw) {
             settled = false
+            rescued = nil
             guard !complete else { return }
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled { settled = true }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            rescued = SmartUI.repaired(raw)
+            settled = true
         }
     }
 }

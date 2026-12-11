@@ -257,7 +257,14 @@ final class ConnectorStore: ObservableObject {
 
     /// Führt ein Werkzeug aus und gibt den Text des Ergebnisses zurück.
     func callTool(key: String, arguments: [String: Any]) async -> String {
-        guard let hit = activeTools.first(where: { $0.key == key }) else {
+        // Genauer Name, sonst verziehen: „canva.generate-design“, „generate-design“, andere Schreibweise.
+        let norm = { (s: String) in s.lowercased().replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression) }
+        let wanted = norm(key)
+        let match = activeTools.first(where: { $0.key == key })
+            ?? activeTools.first(where: { norm($0.key) == wanted })
+            ?? activeTools.first(where: { norm($0.tool.name) == wanted })
+            ?? activeTools.first(where: { !wanted.isEmpty && norm($0.key).hasSuffix(norm(key.components(separatedBy: CharacterSet(charactersIn: "_.:/")).last ?? key)) })
+        guard let hit = match else {
             return "Fehler: Das Werkzeug „\(key)“ gibt es nicht. Verfügbar: " + activeTools.map(\.key).joined(separator: ", ")
         }
         do {
