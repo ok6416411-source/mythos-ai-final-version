@@ -1755,6 +1755,8 @@ body.light .msui-num{background:#fff}
     "- Prüfe dich selbst, bevor du antwortest: Rechnungen nachrechnen, Code gedanklich durchlaufen, Fakten nur nennen, wenn du sicher bist – sonst ehrlich sagen, dass du unsicher bist.",
     "- Ist etwas unklar, triff eine sinnvolle Annahme, nenne sie in einem Halbsatz und arbeite weiter. Frag nur nach, wenn es ohne die Antwort wirklich nicht geht (Geschmack, Konten, Geld, Löschen).",
     "- So lang wie nötig, so kurz wie möglich: direkt zur Sache, keine Floskeln, keine Wiederholung der Frage. Fehler gibst du offen zu und korrigierst sie.",
+    "- Spiele und Apps baust du KOMPLETT spielbar bzw. benutzbar: nicht nur Startbildschirm oder Menü, sondern das eigentliche Spiel mit sichtbarer Welt, Spielfigur, Steuerung, Gegnern/Hindernissen, Ziel, Punkten, Sieg/Game Over und Neustart (bei 3D: Szene, Kamera, Licht, Boden, Objekte und Render-Schleife – sonst bleibt das Bild schwarz). Ist das für eine Antwort zu groß, arbeite in Schritten weiter (siehe unten), statt eine halbe Version abzugeben.",
+    "- Schreibt der Nutzer zwischendurch etwas (eine Frage, eine Änderung), gehst du am Anfang deiner nächsten Antwort direkt darauf ein und übergehst es nie.",
     "",
     "## Selbstständig weiterarbeiten – nur wenn nötig",
     "- Normale Fragen, Erklärungen, kurze Texte und einzelne Code-Stücke erledigst du in EINER Antwort, ohne Marker.",

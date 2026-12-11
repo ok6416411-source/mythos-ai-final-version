@@ -388,17 +388,22 @@ async function cliDevTool(t) {
   const live = t.name === "start" || t.name === "verify" ? (s) => process.stdout.write(C.d + s + C.x) : null;
   const r = await devTool(t, ROOT, { onChunk: live, track: (p) => { child = p; } });
   child = null;
-  let text = r.result, image = null;
+  let text = r.result, image = null, images = null;
   if (t.name === "check" && wantsRender(r)) {
-    say(C.d + "   🌐 Browser-Test …" + C.x);
-    const h = await headlessRender(r.url).catch(() => null);
-    if (h && h.ok) { text = checkReport(r.url, r.http, renderVerdict(h)); image = h.image; }
+    say(C.d + "   🌐 Browser-Test (spielt Spiele auch durch) …" + C.x);
+    // Erst mit DevTools-Protokoll (klickt, drückt Tasten, Screenshots im Spiel), sonst einfacher Headless-Lauf.
+    const h = (await cdpRender(r.url, { keys: t.keys, steps: t.steps }).catch(() => null)) || (await headlessRender(r.url).catch(() => null));
+    if (h && h.ok) {
+      text = checkReport(r.url, r.http, renderVerdict(h)); image = h.image;
+      const extra = h.play && h.play.shots ? h.play.shots.map((s) => s.image).filter(Boolean) : [];
+      if (extra.length) images = [h.image].concat(extra).filter(Boolean).slice(0, 5);
+    }
     else text = checkReport(r.url, r.http, null, "ℹ Kein Chrome/Edge gefunden – nur HTTP-Prüfung (Pfad mit MYTHOS_CHROME setzen).");
   }
   startTick();
   const show = text.split("\n").filter((l) => /^[✓✗⚠ℹ]|^ERGEBNIS|^Prüfbericht|^Seitenprüfung|^Läuft|^Befehl|^FEHLER/.test(l)).slice(0, 14);
   say(show.map((l) => (/✗|FEHLER/.test(l) ? C.r : /✓/.test(l) ? C.g : C.d) + "   " + l + C.x).join("\n"));
-  return image ? { text, image } : text;
+  return image ? { text, image, images } : text;
 }
 
 // Mythos Cloud: Backend + KI-Gateway für die gebaute App verbinden und mythos-cloud.js anlegen.
@@ -521,7 +526,7 @@ async function turnInner(history) {
     if (/Fehlschläge in Folge/.test(loopHint) && !stopped) loopHint += await secondOpinion(history, resText);
     // Screenshot nur in der neuesten Prüfung mitschicken (spart Tokens).
     if (res.image) history.forEach((m) => { if (m.shot) { delete m.images; delete m.shot; } });
-    history.push(res.image ? { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)", images: [res.image], shot: true } : { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + loopHint });
+    history.push(res.image ? { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)", images: res.images || [res.image], shot: true } : { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + loopHint });
   }
   if (!stopped) say(C.y + "Schrittlimit (" + max + ") erreicht – mit /weiter macht Mythos weiter." + C.x);
   return stopped ? "stopped" : "limit";

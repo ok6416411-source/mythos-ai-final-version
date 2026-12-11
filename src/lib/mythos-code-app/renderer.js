@@ -302,6 +302,7 @@ const modusOf = (t) => { const m = MODUS_RE.exec(String(t || "")); return m ? (/
 // Vor dem Abschluss einer großen Aufgabe: jede Anforderung einzeln gegen den Code prüfen.
 const ANFORDERUNGS_CHECK = "Bevor du fertig bist: Geh den ursprünglichen Auftrag Punkt für Punkt durch (jede einzelne Anforderung) und prüfe mit read im Code, ob sie vollständig und funktionierend umgesetzt ist – nicht nur angedeutet. " +
   "Fehlt etwas, setze es jetzt um und prüfe erneut. Entferne Code, der eine Prüfung nur vortäuscht (z. B. console.log(\"erfolgreich\")), und unpassende Inhalte (z. B. Emojis in Level-Karten oder Daten). " +
+  "Bei Spielen und Apps zusätzlich: mit check und \"steps\" wirklich durchspielen bzw. durchklicken (Start, Spiel selbst, Steuerung, Gegner/Treffer, Game Over) und JEDEN Screenshot ansehen – ein Startbildschirm oder ein schwarzes Spielbild ist NICHT fertig. " +
   "Erst danach die Abschlussantwort mit einer kurzen Liste: Anforderung → wo/wie umgesetzt.";
 
 // Mythos soll seine eigenen Befehle kennen und sie dem Nutzer empfehlen können (statt zu raten).
@@ -576,7 +577,10 @@ function pushResult(hist, r, extra) {
   const text = "Werkzeug-Ergebnis:\n" + r.result + (extra || "");
   if (!r.image) { hist.push({ role: "user", content: text }); return; }
   hist.forEach((m) => { if (m.shot) { delete m.images; delete m.shot; } });
-  hist.push({ role: "user", content: text + "\n\n(Screenshot der Seite anbei – sieh ihn dir genau an: Sieht sie so aus, wie der Nutzer es will? Leer, kaputt oder unschön → beheben.)", images: [r.image], shot: true });
+  const many = r.images && r.images.length > 1;
+  hist.push({ role: "user", content: text + (many
+    ? "\n\n(" + r.images.length + " Screenshots anbei, in der Reihenfolge aus dem Bericht – sieh dir JEDEN genau an, besonders die aus dem Spiel: Ist alles da, was der Nutzer verlangt hat? Leer, schwarz, kaputt oder unvollständig → weiterbauen und erneut prüfen.)"
+    : "\n\n(Screenshot der Seite anbei – sieh ihn dir genau an: Sieht sie so aus, wie der Nutzer es will? Leer, kaputt oder unschön → beheben.)"), images: many ? r.images : [r.image], shot: true });
 }
 /** Seitenprüfung im Chat zeigen. */
 function showCheck(c, r) {
@@ -637,7 +641,7 @@ async function runAgent(c, opts) {
     }
     const inj = run.inject || []; run.inject = [];
     inj.forEach((it) => { const files = (it.att || []).filter((f) => !f.image);
-      c.history.push({ role: "user", content: "ZWISCHENNACHRICHT DES NUTZERS (hat Vorrang, passe deinen Plan sofort an):\n" + it.q + (files.length ? "\n\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : "") }); });
+      c.history.push({ role: "user", content: "ZWISCHENNACHRICHT DES NUTZERS (hat Vorrang): Beginne deine nächste Antwort mit einer direkten Antwort darauf – beantworte die Frage bzw. sag in 1–2 Sätzen, was du jetzt änderst. Erst danach weiterarbeiten (mit angepasstem Plan). Nicht stillschweigend übergehen.\n\nNachricht: " + it.q + (files.length ? "\n\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : "") }); });
     return inj.length; };
   const ask = async () => {
     const sys = await systemPrompt(run);

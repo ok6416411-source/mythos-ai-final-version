@@ -11,7 +11,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"logs","id":"p1"}</tool>  Ausgabe eines Hintergrundprozesses lesen (ohne id: alle laufenden auflisten)',
   '<tool>{"name":"stop","id":"p1"}</tool>  Hintergrundprozess beenden ("all" = alle)',
   '<tool>{"name":"serve","path":"."}</tool>  Eingebauter Webserver für statische Seiten (Ordner mit index.html, z. B. "." oder "dist"). Liefert die Adresse. Kein npx/http-server/Express nötig.',
-  '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht (in der App) einen Screenshot. url darf auch ein Pfad sein ("index.html").',
+  '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht Screenshots. url darf auch ein Pfad sein ("index.html"). Bei Spielen spielt check automatisch: Start-Knopf klicken, Tasten/Maus, Screenshots IM Spiel – ein schwarzes/leeres Spielbild ist ein Fehler. Eigener Ablauf mit "steps": [{"click":"Spielen"},{"wait":1500},{"key":["w:1500","space"]},{"mouse":[300,0]},{"click":[640,400]},{"shot":"Nach dem Schießen"},{"eval":"window.game && game.enemies.length"}] – so prüfst du Menüs, Level, Gegner, Treffer, Game Over.',
   '<tool>{"name":"verify","path":"MeinProjekt"}</tool>  Projekt automatisch prüfen (path = Projektordner, wenn der Arbeitsordner größer ist, z. B. C:\\ oder der Benutzer-Ordner): installiert fehlende Pakete, führt Typecheck, Lint, Build und Tests aus (was es im Projekt gibt) und meldet ✓/✗ je Prüfung mit Fehlerausgabe.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
@@ -63,6 +63,7 @@ const TOOL_PROMPT = [
   "- Einfache Webseite/Spiel ohne Framework: index.html direkt im Projektordner, CSS/JS daneben mit relativen Pfaden (./style.css, ./script.js), normales <script src> ohne import von npm-Paketen. Starten mit serve. Kein Express, kein Build nötig.",
   "- React/Vue/Svelte/TypeScript: als Vite-Projekt (package.json mit vite, index.html im Projektroot mit <script type=\"module\" src=\"/src/main.tsx\">, <div id=\"root\">), dann run \"npm install\", dann start \"npm run dev\". Eine index.html, die .tsx/.ts/.jsx lädt, NIE direkt öffnen oder mit serve ausliefern – das ergibt eine weiße Seite. Fertiger Build: run \"npm run build\", dann serve \"dist\".",
   "- Eigener Node-Server (Express o. Ä.): MUSS „/“ beantworten – app.use(express.static(path.join(__dirname, \"public\"))) mit public/index.html, oder app.get(\"/\", …). Port = process.env.PORT || 3000, beim Start die volle Adresse ausgeben: console.log(\"Server läuft: http://localhost:\" + port).",
+  "- SPIELE KOMPLETT BAUEN: Ein Spiel ist erst fertig, wenn man es wirklich spielen kann – nicht, wenn der Startbildschirm steht. Pflicht: sichtbare Welt/Level, Spielfigur, Steuerung, Gegner bzw. Hindernisse, Ziel, Punkte/Leben, Sieg und Game Over, Neustart, Sounds/Effekte wo sinnvoll. Für 3D (three.js): Szene + Kamera + Licht + Boden/Objekte + Render-Schleife, sonst bleibt das Bild schwarz. Baue in sinnvollen Dateien (z. B. js/world.js, js/player.js, js/enemies.js) statt einer halbfertigen Riesen-Datei, und prüfe nach jedem großen Teil mit check samt steps, ob man es IM SPIEL sieht.",
   "- Weiße Seite heißt fast immer: JavaScript-Fehler, eine Datei lädt nicht (404) oder falscher Pfad. check zeigt dir Konsolenfehler und fehlende Dateien – behebe die Ursache.",
   "",
   "ANTWORTEN: Vor einem Werkzeug höchstens ein kurzer Satz. Die Abschlussantwort (ohne Werkzeug) knapp und strukturiert in Markdown:",
@@ -73,7 +74,8 @@ const TOOL_PROMPT = [
   "**Offen** – nur, wenn etwas fehlt oder der Nutzer etwas tun muss",
   "Keine langen Fließtexte, keinen Code wiederholen. Bei reinen Fragen ohne Codeänderung einfach direkt und gegliedert antworten.",
 
-  "EHRLICHKEIT (Pflicht): Schreibe ✓, „fertig“, „getestet“ oder „veröffentlicht“ NUR, wenn ein Werkzeug-Ergebnis es in diesem Lauf bestätigt hat. Ohne publish-Ergebnis mit Link ist nichts online. check ✓ heißt nur „lädt ohne Fehler“.",
+  "EHRLICHKEIT (Pflicht): Schreibe ✓, „fertig“, „getestet“ oder „veröffentlicht“ NUR, wenn ein Werkzeug-Ergebnis es in diesem Lauf bestätigt hat. Ohne publish-Ergebnis mit Link ist nichts online. check ✓ heißt nur „lädt ohne Fehler“. Sieh dir JEDEN Screenshot an und vergleiche mit dem Auftrag: fehlt etwas (z. B. Gegner, Waffen, Bauen, Karte), ist die Aufgabe NICHT fertig.",
+  "ZWISCHENNACHRICHTEN: Schreibt der Nutzer während du arbeitest, geh in deiner nächsten Antwort ausdrücklich darauf ein (beantworte die Frage bzw. sag in 1–2 Sätzen, was du änderst) und arbeite dann angepasst weiter. Nie stillschweigend übergehen.",
   "ORDNER: Ist der Arbeitsordner groß (Laufwerk, Benutzer-Ordner, Desktop), lege neue Projekte in einem eigenen Unterordner an und gib bei verify/check/publish diesen Ordner als path an.",
   "ABSCHLUSS: Genau EIN kurzer Abschlussbericht am Ende – keine Zwischen-Berichte wiederholen. Wenn du nach 2 Versuchen feststeckst (z. B. Zahlen hin- und herprobieren), höre auf und beschreibe ehrlich das Problem.",
 ].join("\n");
@@ -1197,6 +1199,192 @@ async function headlessRender(url) {
   try { const b = fs.readFileSync(shot); if (b.length > 2000) image = { media_type: "image/png", data: b.toString("base64") }; } catch { /* kein Screenshot */ }
   return { ok: !!html, browser: path.basename(bin), title: (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "", text: text.length, sample: text.replace(/\s+/g, " ").slice(0, 200), vis, errors, image, shot: image ? shot : "" };
 }
+// ---------- Spiel-/Bedien-Test: wie ein Mensch klicken, Tasten halten, Maus bewegen – über das Chrome DevTools Protocol ----------
+// cdp(method, params) → Promise. App: webContents.debugger, CLI: Chrome mit --remote-debugging-port. Echte (vertrauenswürdige)
+// Eingaben, damit auch Pointer-Lock-/Klick-zum-Starten-Spiele reagieren. Prüft nicht nur den Startbildschirm, sondern das Spiel selbst.
+const PAGE_INFO_JS = `(() => {
+  const b = document.body; if (!b) return { text: 0, vis: 0, sample: "", overlay: "" };
+  const t = (b.innerText || "").trim();
+  let vis = 0, canvas = 0;
+  for (const el of b.querySelectorAll("img,svg,canvas,video,button,input,textarea,select,iframe")) { const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 4) { vis++; if (el.tagName === "CANVAS" && r.width > 120 && r.height > 80) canvas++; } }
+  const ov = document.querySelector("vite-error-overlay");
+  const overlay = ov ? ((ov.shadowRoot && ov.shadowRoot.textContent) || "Vite-Fehler").replace(/\\s+/g, " ").trim() : (document.querySelector("nextjs-portal") ? "Next.js-Fehleranzeige" : "");
+  const game = canvas > 0 || /\\b(spiel|game|score|punkte|level|leben|lives|highscore)\\b/i.test(t + " " + document.title);
+  return { text: t.length, vis, canvas, game, sample: t.replace(/\\s+/g, " ").slice(0, 200), overlay, title: document.title };
+})()`;
+const PLAY_KEYS = { right: ["ArrowRight", "ArrowRight", 39], left: ["ArrowLeft", "ArrowLeft", 37], up: ["ArrowUp", "ArrowUp", 38], down: ["ArrowDown", "ArrowDown", 40],
+  space: [" ", "Space", 32], enter: ["Enter", "Enter", 13], escape: ["Escape", "Escape", 27], esc: ["Escape", "Escape", 27], shift: ["Shift", "ShiftLeft", 16], ctrl: ["Control", "ControlLeft", 17], tab: ["Tab", "Tab", 9] };
+function playKey(spec) {
+  const [raw, ms] = String(spec).toLowerCase().replace(/^arrow/, "").split(":");
+  const name = raw.replace(/^key/, "");
+  let k = PLAY_KEYS[name];
+  if (!k && /^[a-z0-9]$/.test(name)) k = [name, /\d/.test(name) ? "Digit" + name : "Key" + name.toUpperCase(), name.toUpperCase().charCodeAt(0)];
+  return k ? { key: k[0], code: k[1], vk: k[2], ms: Math.max(50, Math.min(4000, Number(ms) || 300)), label: name } : null;
+}
+const START_RE = "^\\s*[▶►]?\\s*(spiel(en)?(\\s*starten)?|start(en)?|play(\\s*now|\\s*game)?|los(\\s*geht'?s)?|jetzt spielen|neues spiel|new game|beginnen|begin|weiter|continue|ok|enter|klick(e)?\\s*(zum|um zu)\\s*(starten|spielen)|click\\s*to\\s*(start|play)|press\\s*(any key|enter|space)|drücke?\\s*(eine taste|enter|leertaste))";
+const FIND_JS = (label) => `(() => {
+  const want = ${label ? JSON.stringify(String(label).toLowerCase()) : "null"}, re = new RegExp(${JSON.stringify(START_RE)}, "i");
+  let best = null;
+  for (const el of document.querySelectorAll("button,a,[role=button],input[type=button],input[type=submit],[onclick],div,span,p,h1,h2,h3,li,label")) {
+    const r = el.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+    const st = getComputedStyle(el); if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0 || st.pointerEvents === "none") continue;
+    const t = (el.innerText || el.value || "").trim().toLowerCase(); if (!t || t.length > 60) continue;
+    if (want ? !t.includes(want) : !re.test(t)) continue;
+    const clickable = /^(BUTTON|A|INPUT)$/.test(el.tagName) || el.getAttribute("role") === "button" || el.hasAttribute("onclick") || st.cursor === "pointer";
+    const score = (clickable ? 0 : 10) + t.length / 60;
+    if (!best || score < best.score) best = { score, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), text: t.slice(0, 40) };
+  }
+  return best;
+})()`;
+// Bildstatistik im Browser selbst ausrechnen (kein Bild-Decoder nötig): dominante Farbe, Anteil, Unterschied zu einem zweiten Bild.
+const STATS_JS = (a, b) => `(async () => {
+  const load = (d) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Bild")); i.src = d; });
+  const px = async (d) => { const i = await load(d); const c = document.createElement("canvas"); c.width = 160; c.height = 100; const g = c.getContext("2d"); g.drawImage(i, 0, 0, 160, 100); return g.getImageData(0, 0, 160, 100).data; };
+  const A = await px(${JSON.stringify(a)}), B = ${b ? "await px(" + JSON.stringify(b) + ")" : "null"};
+  const h = new Map(); let lum = 0;
+  for (let i = 0; i < A.length; i += 4) { const k = ((A[i] >> 4) << 8) | ((A[i + 1] >> 4) << 4) | (A[i + 2] >> 4); h.set(k, (h.get(k) || 0) + 1); lum += A[i] * 0.3 + A[i + 1] * 0.59 + A[i + 2] * 0.11; }
+  let top = 0, key = 0; for (const [k, n] of h) if (n > top) { top = n; key = k; }
+  const n = A.length / 4; let diff = 0;
+  if (B) { for (let i = 0; i < A.length; i += 4) if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 40) diff++; diff /= n; }
+  return { uniform: top / n, color: "#" + [key >> 8, (key >> 4) & 15, key & 15].map((x) => (x * 17).toString(16).padStart(2, "0")).join(""), lum: Math.round(lum / n), diff, colors: h.size };
+})()`;
+async function cdpEval(cdp, expr) {
+  const r = await cdp("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true, userGesture: true });
+  if (r && r.exceptionDetails) throw new Error(((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || "Fehler").split("\n")[0]);
+  return r && r.result ? r.result.value : undefined;
+}
+/** o: { capture(small) → {media_type,data}, steps?, keys?, size? } → { shots, log, input, started, evals } */
+async function playTest(cdp, o) {
+  const W = (o.size && o.size[0]) || 1280, H = (o.size && o.size[1]) || 800;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const log = [], shots = [], evals = [];
+  const url = (im) => (im ? "data:" + im.media_type + ";base64," + im.data : "");
+  const stats = async (a, b) => { try { return await cdpEval(cdp, STATS_JS(url(a), b ? url(b) : "")); } catch { return null; } };
+  const small = () => o.capture(true).catch(() => null);
+  const shot = async (label) => { const big = await o.capture(false).catch(() => null), sm = await small(); if (!big) return null; const s = { label, image: big, small: sm, stats: sm ? await stats(sm) : null }; shots.push(s); return s; };
+  const mouse = (type, x, y, extra) => cdp("Input.dispatchMouseEvent", Object.assign({ type, x, y, button: "none", buttons: 0 }, extra || {}));
+  let mx = W / 2, my = H / 2;
+  const click = async (x, y) => { mx = x; my = y; await mouse("mouseMoved", x, y); await mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 }); await wait(60); await mouse("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 }); };
+  const move = async (dx, dy) => { for (let i = 1; i <= 12; i++) { await mouse("mouseMoved", Math.round(mx + (dx * i) / 12), Math.round(my + (dy * i) / 12)); await wait(25); } mx += dx; my += dy; mx = Math.max(1, Math.min(W - 1, mx)); my = Math.max(1, Math.min(H - 1, my)); };
+  const key = async (k) => {
+    const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, nativeVirtualKeyCode: k.vk };
+    await cdp("Input.dispatchKeyEvent", Object.assign({ type: k.key.length === 1 ? "keyDown" : "rawKeyDown" }, base, k.key.length === 1 ? { text: k.key } : {}));
+    const t0 = Date.now(); while (Date.now() - t0 < k.ms - 90) { await wait(Math.min(90, k.ms)); await cdp("Input.dispatchKeyEvent", Object.assign({ type: k.key.length === 1 ? "keyDown" : "rawKeyDown", autoRepeat: true }, base)).catch(() => {}); }
+    await wait(Math.min(90, k.ms)); await cdp("Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, base));
+  };
+  const clickText = async (label) => {
+    const hit = await cdpEval(cdp, FIND_JS(label)).catch(() => null);
+    if (hit) { await click(hit.x, hit.y); log.push("Klick auf „" + hit.text + "“"); return true; }
+    return false;
+  };
+  const steps = Array.isArray(o.steps) && o.steps.length ? o.steps.slice(0, 25) : null;
+  let input = null, started = null;
+  if (steps) {
+    for (const s of steps) {
+      if (!s || typeof s !== "object") continue;
+      if (s.click != null) {
+        if (Array.isArray(s.click)) { await click(Number(s.click[0]) || W / 2, Number(s.click[1]) || H / 2); log.push("Klick bei " + s.click.join(",")); }
+        else if (!(await clickText(String(s.click)))) log.push("✗ Kein sichtbares Element mit Text „" + s.click + "“ gefunden");
+        await wait(400);
+      } else if (s.key || s.keys) {
+        const list = [].concat(s.key || s.keys).map(playKey).filter(Boolean);
+        const before = await small();
+        for (const k of list) await key(k);
+        await wait(250);
+        const after = await small(), st = before && after ? await stats(before, after) : null;
+        log.push("Tasten " + list.map((k) => k.label + " " + k.ms + " ms").join(", ") + (st ? " → " + (Math.round(st.diff * 1000) / 10).toLocaleString("de-DE") + " % des Bildes verändert" : ""));
+        input = { idle: 0, moved: st ? st.diff : 0, keys: list.map((k) => k.label + " " + k.ms + " ms").join(", ") };
+      } else if (s.mouse) { await move(Number(s.mouse[0]) || 0, Number(s.mouse[1]) || 0); log.push("Maus bewegt " + s.mouse.join(",")); }
+      else if (s.wait) { await wait(Math.max(50, Math.min(8000, Number(s.wait) || 500))); }
+      else if (s.eval) { const v = await cdpEval(cdp, String(s.eval)).catch((e) => "FEHLER: " + e.message); evals.push(String(s.eval).slice(0, 80) + " → " + JSON.stringify(v === undefined ? null : v).slice(0, 300)); }
+      else if (s.shot != null) { if (shots.length < 5) await shot(String(s.shot || "Schritt " + (shots.length + 1))); }
+    }
+    if (!shots.length) await shot("Ende");
+  } else {
+    // Automatisch: Start-Knopf/-Bildschirm überwinden, dann wirklich spielen und das Spiel selbst ansehen.
+    if (await clickText(null)) started = log[log.length - 1];
+    else { await click(W / 2, H / 2); await key(playKey("enter:120")); started = "Klick in die Mitte + Enter (kein Start-Knopf gefunden)"; log.push(started); }
+    await wait(1800);
+    const g0 = await small(); await wait(700); const g1 = await small();
+    const idle = g0 && g1 ? ((await stats(g0, g1)) || {}).diff || 0 : 0;
+    await shot("Im Spiel (nach dem Start)");
+    const list = (Array.isArray(o.keys) && o.keys.length ? o.keys : ["w:900", "d:500", "space:150", "a:500", "right:700", "up:200", "left:400", "s:300"]).map(playKey).filter(Boolean);
+    const b0 = await small();
+    for (const k of list) await key(k);
+    await move(260, -40); await click(mx, my);
+    await wait(300);
+    const b1 = await small();
+    const moved = b0 && b1 ? ((await stats(b0, b1)) || {}).diff || 0 : 0;
+    input = { idle, moved, keys: list.map((k) => k.label + " " + k.ms + " ms").join(", ") + ", Maus + Klick" };
+    await shot("Nach Tasten, Maus und Klick");
+  }
+  return { shots: shots.map((s) => ({ label: s.label, image: s.image, stats: s.stats })), log, input, started, evals };
+}
+/** Seite in Chrome per DevTools-Protokoll prüfen (CLI) – mit echtem Durchspielen. null = nicht möglich (kein Chrome / altes Node). */
+async function cdpRender(url, opts) {
+  opts = opts || {};
+  if (typeof WebSocket !== "function" || typeof fetch !== "function") return null;
+  const bin = findChrome();
+  if (!bin) return null;
+  const dir = path.join(process.env.TEMP || process.env.TMPDIR || "/tmp", "mythos-cdp-" + process.pid + "-" + Date.now());
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* egal */ }
+  const args = ["--headless=new", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--user-data-dir=" + dir, "--remote-debugging-port=0",
+    "--window-size=1280,800", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required", "about:blank"];
+  if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.push("--no-sandbox");
+  const proc = spawn(bin, args, { windowsHide: true, stdio: "ignore" });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let ws = null;
+  try {
+    let port = 0;
+    for (let i = 0; i < 150 && !port; i++) { await wait(100); try { port = Number(fs.readFileSync(path.join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]) || 0; } catch { /* noch nicht da */ } }
+    if (!port) return null;
+    const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+    const page = targets.find((t) => t.type === "page");
+    if (!page) return null;
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("DevTools-Verbindung fehlgeschlagen")); });
+    let seq = 0; const pending = new Map(), errors = [], failed = [], reqs = new Map(); let loaded = false;
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : String(ev.data)); } catch { return; }
+      if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); if (m.error) p.no(new Error(m.error.message)); else p.ok(m.result); return; }
+      const P = m.params || {};
+      if (m.method === "Page.loadEventFired") loaded = true;
+      else if (m.method === "Runtime.exceptionThrown" && errors.length < 30) { const d = P.exceptionDetails || {}; errors.push(((d.exception && d.exception.description) || d.text || "Fehler").split("\n")[0] + (d.url ? " (" + d.url.split("/").pop() + ":" + (d.lineNumber + 1) + ")" : "")); }
+      else if (m.method === "Runtime.consoleAPICalled" && P.type === "error" && errors.length < 30) errors.push((P.args || []).map((a) => (a.value != null ? String(a.value) : a.description || "")).join(" ").slice(0, 400));
+      else if (m.method === "Log.entryAdded" && P.entry && P.entry.level === "error" && !/favicon/.test(P.entry.url || "") && errors.length < 30) errors.push(P.entry.text + (P.entry.url ? " (" + P.entry.url.split("/").pop() + ")" : ""));
+      else if (m.method === "Network.requestWillBeSent") reqs.set(P.requestId, P.request && P.request.url);
+      else if (m.method === "Network.responseReceived" && P.response && P.response.status >= 400 && !/favicon/.test(P.response.url)) failed.push("HTTP " + P.response.status + " " + P.response.url);
+      else if (m.method === "Network.loadingFailed" && !/ERR_ABORTED/.test(P.errorText || "") && !/favicon/.test(reqs.get(P.requestId) || "")) failed.push(P.errorText + " " + (reqs.get(P.requestId) || ""));
+    };
+    const cdp = (method, params) => new Promise((ok, no) => {
+      const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params: params || {} }));
+      setTimeout(() => { if (pending.delete(id)) no(new Error("Zeitüberschreitung: " + method)); }, 25000);
+    });
+    await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Log.enable").catch(() => {}); await cdp("Network.enable");
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await cdp("Page.navigate", { url });
+    for (let i = 0; i < 200 && !loaded; i++) await wait(100);
+    await wait(2500);
+    let info = { text: 0, vis: 0, sample: "", overlay: "" };
+    try { info = await cdpEval(cdp, PAGE_INFO_JS); } catch (e) { errors.push("Seite konnte nicht ausgewertet werden: " + e.message); }
+    const capture = async (sm) => {
+      const r = await cdp("Page.captureScreenshot", sm ? { format: "png", clip: { x: 0, y: 0, width: 1280, height: 800, scale: 0.125 } } : { format: "jpeg", quality: 70 });
+      return r && r.data ? { media_type: sm ? "image/png" : "image/jpeg", data: r.data } : null;
+    };
+    const image = await capture(false).catch(() => null);
+    let play = null;
+    if ((Array.isArray(opts.steps) && opts.steps.length) || (opts.keys !== false && (info.game || (Array.isArray(opts.keys) && opts.keys.length)))) {
+      play = await playTest(cdp, { capture, steps: opts.steps, keys: opts.keys }).catch((e) => ({ error: e.message || String(e) }));
+    }
+    return Object.assign({ ok: true, browser: path.basename(bin), errors: [...new Set(errors)], failed: [...new Set(failed)], image, play }, info);
+  } catch {
+    return null;
+  } finally {
+    try { if (ws) ws.close(); } catch { /* egal */ }
+    killProc(proc);
+    setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* egal */ } }, 1500);
+  }
+}
 /** Browser-Ergebnis in Prüfzeilen übersetzen. r = { text, vis, errors, failed?, overlay?, sample } */
 function renderVerdict(r) {
   const lines = []; let fail = 0;
@@ -1208,6 +1396,23 @@ function renderVerdict(r) {
   if (errs.length) { fail++; lines.push("✗ Konsolenfehler (" + errs.length + "):\n" + errs.slice(0, 12).map((e) => "    " + e.slice(0, 400)).join("\n")); }
   else lines.push("✓ Keine Konsolenfehler");
   if (r.failed && r.failed.length) { fail++; lines.push("✗ Nicht geladene Dateien:\n" + r.failed.slice(0, 12).map((e) => "    " + e).join("\n")); }
+  // Durchgespielt (Start-Knopf, Tasten, Maus): sieht das Spiel selbst richtig aus – nicht nur der Startbildschirm?
+  const play = r.play;
+  if (play && play.error) lines.push("ℹ Spiel-Test nicht möglich: " + play.error);
+  if (play && !play.error) {
+    if (play.log && play.log.length) lines.push("ℹ Spiel-Test: " + play.log.join(" → "));
+    (play.shots || []).forEach((s, i) => {
+      const st = s.stats;
+      if (!st) return;
+      const dark = st.lum < 18, light = st.lum > 240;
+      if (st.uniform >= 0.93) { fail++; lines.push("✗ Bild " + (i + 2) + " „" + s.label + "“ ist fast komplett einfarbig (" + Math.round(st.uniform * 100) + " % " + (dark ? "schwarz" : light ? "weiß" : st.color) + "). Dort wird nichts gezeichnet – Welt, Kamera, Licht, Render-Schleife oder Spielstart prüfen. Ein Spiel ist erst fertig, wenn man im Spiel wirklich etwas sieht."); }
+      else if (st.colors < 6) lines.push("⚠ Bild " + (i + 2) + " „" + s.label + "“ zeigt kaum etwas (" + st.colors + " Farben) – sieh dir den Screenshot genau an.");
+      else lines.push("✓ Bild " + (i + 2) + " „" + s.label + "“ zeigt Inhalt (" + st.colors + " Farbtöne, " + Math.round(st.uniform * 100) + " % Hauptfarbe).");
+    });
+    if (play.evals && play.evals.length) lines.push("ℹ Werte aus dem Spiel:\n" + play.evals.map((e) => "    " + e).join("\n"));
+    if (play.input && !r.input) r.input = play.input;
+    lines.push("ℹ Screenshots anbei: 1) Seite nach dem Laden" + (play.shots || []).map((s, i) => ", " + (i + 2) + ") " + s.label).join("") + ". Prüfe JEDEN: Ist alles da, was der Nutzer verlangt hat?");
+  }
   // Tastatur-Test (Spiele/Canvas): ändert sich das Bild durch Eingaben wirklich?
   if (r.input) {
     const pct = (x) => (Math.round(x * 1000) / 10).toLocaleString("de-DE") + " %";
@@ -1216,7 +1421,7 @@ function renderVerdict(r) {
     else if (r.input.moved >= 0.004 && r.input.moved > r.input.idle * 1.5 + 0.002) lines.push("✓ Tastatur-Test (" + keys + "): Das Bild reagiert – " + pct(r.input.moved) + " der Pixel haben sich durch die Eingaben verändert (ohne Eingabe " + pct(r.input.idle) + ").");
     else if (r.input.idle >= 0.02) lines.push("⚠ Tastatur-Test (" + keys + "): Das Bild bewegt sich auch OHNE Eingaben (" + pct(r.input.idle) + ") – ob die Steuerung wirkt, ist so nicht sicher zu sagen. Sieh dir den Screenshot nach den Eingaben genau an.");
     else { fail++; lines.push("✗ Tastatur-Test (" + keys + "): Das Bild hat sich durch die Eingaben NICHT verändert (" + pct(r.input.moved) + "). Die Steuerung funktioniert vermutlich nicht – prüfe die Tasten-Abfrage (keydown/keyup auf window), ob die Spiel-Schleife läuft und ob der Spieler gezeichnet wird." + (r.input.needsClick ? " (Es gibt einen Start-Knopf/-Bildschirm – der Test hat einmal in die Mitte geklickt.)" : "")); }
-    lines.push("ℹ Der Screenshot zeigt den Stand NACH dem Tastatur-Test.");
+    if (!play) lines.push("ℹ Der Screenshot zeigt den Stand NACH dem Tastatur-Test.");
   }
   return { lines, fail };
 }

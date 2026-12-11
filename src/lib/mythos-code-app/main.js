@@ -370,12 +370,16 @@ async function appDevTool(t, root, runId) {
   const r = await devTool(t, root, { onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p) });
   if (t.name === "verify") children.delete(runId);
   if (t.name === "check" && wantsRender(r)) {
-    const rv = await renderCheck(r.url, { keys: t.keys }).catch((e) => { logError(e); return null; });
+    const rv = await renderCheck(r.url, { keys: t.keys, steps: t.steps }).catch((e) => { logError(e); return null; });
     r.result = rv ? checkReport(r.url, r.http, renderVerdict(rv)) : checkReport(r.url, r.http, null, "ℹ Browser-Test nicht möglich – nur HTTP-Prüfung.");
     if (rv && rv.image) r.image = rv.image;
+    // Mehrere Screenshots (Start, im Spiel, nach Eingaben) an die KI; im Chat das Bild aus dem Spiel zeigen.
+    const extra = rv && rv.play && rv.play.shots ? rv.play.shots.map((x) => x.image).filter(Boolean) : [];
+    if (extra.length) { r.images = [rv.image].concat(extra).filter(Boolean).slice(0, 5); r.image = extra[0]; }
   }
   const out = { result: r.result };
   if (r.image) out.image = r.image;
+  if (r.images) out.images = r.images;
   if (r.url) out.url = r.url;
   if (t.name === "start" && r.code == null && r.id) out.bg = { id: r.id, url: r.url || "" };
   return out;
@@ -426,41 +430,32 @@ function renderCheck(url, opts) {
           const ov = document.querySelector("vite-error-overlay");
           const overlay = ov ? ((ov.shadowRoot && ov.shadowRoot.textContent) || "Vite-Fehler").replace(/\s+/g, " ").trim()
             : (document.querySelector("nextjs-portal") ? "Next.js-Fehleranzeige" : "");
-          return { text: t.length, vis, canvas, sample: t.replace(/\s+/g, " ").slice(0, 200), overlay, title: document.title };
+          const game = canvas > 0 || /\\b(spiel|game|score|punkte|level|leben|lives|highscore)\\b/i.test(t + " " + document.title);
+          return { text: t.length, vis, canvas, game, sample: t.replace(/\s+/g, " ").slice(0, 200), overlay, title: document.title };
         })()`), new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 5000))]);
       } catch (e) { errors.push("Seite konnte nicht ausgewertet werden: " + e.message); }
       try {
         const img = await wc.capturePage();
         if (!img.isEmpty()) { const small = img.getSize().width > 1024 ? img.resize({ width: 1024 }) : img; image = { media_type: "image/jpeg", data: small.toJPEG(70).toString("base64") }; }
       } catch { /* kein Screenshot */ }
-      // Tastatur-Test bei Spielen/Canvas (oder wenn Mythos ihn mit "keys" anfordert): Bild ohne und mit Eingaben vergleichen.
-      let input = null;
-      if (opts.keys !== false && (info.canvas > 0 || (Array.isArray(opts.keys) && opts.keys.length))) {
+      // Spiel-/Bedien-Test wie ein Mensch (echte Eingaben über das DevTools-Protokoll): Start-Knopf, Tasten, Maus,
+      // Screenshots IM Spiel – nicht nur der Startbildschirm. Eigener Ablauf über opts.steps.
+      let play = null;
+      if ((Array.isArray(opts.steps) && opts.steps.length) || (opts.keys !== false && (info.game || info.canvas > 0 || (Array.isArray(opts.keys) && opts.keys.length)))) {
         try {
-          const plan = keyPlan(opts.keys);
-          const snap = async () => { const im = await wc.capturePage(); return im.isEmpty() ? null : im.resize({ width: 160 }).toBitmap(); };
-          const diff = (a, b) => { if (!a || !b || a.length !== b.length) return 0; let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 40) n++; return n / (a.length / 4); };
-          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-          const a0 = await snap(); await wait(700); const a1 = await snap();
-          const idle = diff(a0, a1);
-          // Einmal in die Mitte klicken (viele Spiele starten erst per Klick/Fokus), dann Tasten wie ein Mensch halten.
-          const needsClick = await wc.executeJavaScript(`(() => { const t = (document.body && document.body.innerText || "").toLowerCase(); const c = document.querySelector("canvas") || document.body; const r = c.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) c.dispatchEvent(new (ty.startsWith("pointer") ? PointerEvent : MouseEvent)(ty, { bubbles: true, clientX: x, clientY: y })); try { c.focus && c.focus(); } catch (e) {} return /start|spielen|play|klick|press|drück/.test(t); })()`).catch(() => false);
-          await wait(250);
-          const b0 = await snap();
-          for (const k of plan) {
-            const ev = JSON.stringify({ key: k.key, code: k.code, keyCode: k.keyCode, which: k.keyCode, bubbles: true, cancelable: true });
-            await wc.executeJavaScript(`(() => { const t = document.activeElement && document.activeElement !== document.body ? document.activeElement : (document.querySelector("canvas") || document.body); t.dispatchEvent(new KeyboardEvent("keydown", ${ev})); })()`).catch(() => {});
-            await wait(k.ms);
-            await wc.executeJavaScript(`(() => { const t = document.activeElement && document.activeElement !== document.body ? document.activeElement : (document.querySelector("canvas") || document.body); t.dispatchEvent(new KeyboardEvent("keyup", ${ev})); })()`).catch(() => {});
-            await wait(60);
-          }
-          await wait(250);
-          const b1 = await snap();
-          input = { idle, moved: diff(b0, b1), needsClick: !!needsClick, keys: plan.map((k) => k.label + " " + k.ms + " ms").join(", ") };
-          const after = await wc.capturePage();
-          if (!after.isEmpty()) { const small = after.getSize().width > 1024 ? after.resize({ width: 1024 }) : after; image = { media_type: "image/jpeg", data: small.toJPEG(70).toString("base64") }; }
-        } catch (e) { input = { error: e.message || String(e) }; }
+          try { wc.debugger.attach("1.3"); } catch { /* schon verbunden */ }
+          const cdp = (m, p) => wc.debugger.sendCommand(m, p || {});
+          const capture = async (small) => {
+            const im = await wc.capturePage(); if (im.isEmpty()) return null;
+            if (small) return { media_type: "image/png", data: im.resize({ width: 160, height: 100 }).toPNG().toString("base64") };
+            const s = im.getSize().width > 1024 ? im.resize({ width: 1024 }) : im;
+            return { media_type: "image/jpeg", data: s.toJPEG(70).toString("base64") };
+          };
+          play = await Promise.race([playTest(cdp, { capture, steps: opts.steps, keys: opts.keys }), new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 90000))]);
+        } catch (e) { play = { error: e.message || String(e) }; }
       }
+      info.play = play;
+      const input = null;
       info.input = input;
       const failed = checkFails.get(id) || []; checkFails.delete(id);
       if (loadErr) errors.unshift("Seite lädt nicht: " + loadErr);
