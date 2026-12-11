@@ -48,6 +48,7 @@ extension UIColor {
 
 struct RootView: View {
     @EnvironmentObject private var backend: Backend
+    @EnvironmentObject private var remote: RemoteStore
 
     var body: some View {
         Group {
@@ -60,6 +61,10 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: backend.session == nil)
+        // Abmelden trennt auch den PC (der Schlüssel gehört zum Konto); nach dem Anmelden verbindet sich die App neu.
+        .onChange(of: backend.session == nil) { _, signedOut in
+            if signedOut { remote.signedOut() } else { Task { await remote.linkAccount() } }
+        }
     }
 }
 

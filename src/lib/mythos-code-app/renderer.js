@@ -1341,9 +1341,31 @@ async function relayWork(me) {
     }
   } finally { me.busy = false; }
 }
+/** Konto-Verbindung wie bei Claude: Der Relay-Schlüssel hängt am Mythos-Konto, das iPhone (und die
+ *  Website /code) holen sich denselben Schlüssel über ihre Anmeldung – kein Link, kein Code nötig. */
+async function relayAccount(reset) {
+  if (!cfg.key) return false;
+  if (!cfg.deviceId) { cfg.deviceId = b64u(crypto.getRandomValues(new Uint8Array(12))); }
+  try {
+    const r = await post("remote", { kind: "account", api_key: cfg.key, reset: !!reset, device_id: cfg.deviceId, device_name: cfg.deviceName || "Windows-PC" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.relay_key) return false;
+    if (cfg.relayKey !== j.relay_key) { cfg.relayKey = j.relay_key; delete cfg.relaySince; }
+    cfg.relayAccount = true; cfg.relayOff = false;
+    window.mythos.setCfg(cfg);
+    return true;
+  } catch { return false; }
+}
 async function remotePairStart(fresh) {
-  if (fresh || !cfg.relayKey) { cfg.relayKey = b64u(crypto.getRandomValues(new Uint8Array(32))); delete cfg.relaySince; window.mythos.setCfg(cfg); }
+  const viaAccount = await relayAccount(fresh);
+  if (!viaAccount && (fresh || !cfg.relayKey)) { cfg.relayKey = b64u(crypto.getRandomValues(new Uint8Array(32))); delete cfg.relaySince; cfg.relayOff = false; window.mythos.setCfg(cfg); }
   await relayStart();
+  if (viaAccount) {
+    note("📱 **Mythos vom Handy steuern:** Öffne die **Mythos-iPhone-App** und tippe in der Seitenleiste auf **PC**. Sie verbindet sich automatisch über dein Konto, du musst nichts koppeln.\n\n" +
+      "Im Browser geht es genauso: [" + remoteLink(false) + "](" + remoteLink(false) + ") öffnen und mit demselben Konto anmelden.\n\n" +
+      "Neuen Schlüssel erzeugen (alle Handys werden getrennt und verbinden sich neu): **/koppeln neu** · Fernsteuerung aus: **/koppeln aus**");
+    return;
+  }
   const link = remoteLink(true);
   const sent = cfg.notify ? await window.mythos.push(cfg.notify, "Mythos Code", "📱 Tippe hier, um Mythos vom Handy aus Aufgaben zu schicken:\n" + link) : false;
   note("📱 **Mythos vom Handy schreiben:** Öffne auf dem Handy diesen Link:\n\n[" + link + "](" + link + ")\n\n" +
@@ -1509,7 +1531,7 @@ async function command(q) {
   }
   if (cmd === "/discord") return dcCommand(arg);
   if (cmd === "/koppeln") {
-    if (/^(aus|stop|trennen)$/i.test(arg)) { relayStop(); delete cfg.relayKey; delete cfg.relaySince; window.mythos.setCfg(cfg); note("📱 Kopplung getrennt. Der alte Link funktioniert nicht mehr."); return; }
+    if (/^(aus|stop|trennen)$/i.test(arg)) { relayStop(); delete cfg.relayKey; delete cfg.relaySince; cfg.relayOff = true; window.mythos.setCfg(cfg); note("📱 Fernsteuerung aus. Einschalten mit **/koppeln**."); return; }
     return remotePairStart(/^(neu|new)$/i.test(arg));
   }
 
@@ -2190,7 +2212,8 @@ function show() {
   renderHeader(); refreshGit(); configureMcp().then(() => syncConnectors(true)); renderModels(); loadCustomCommands(); setTimeout(() => checkTrust(cfg.folder), 600);
   renderSched(); setTimeout(checkSchedule, 1500);
   if (cfg.discordToken && !dc) dcConnect();
-  if (cfg.relayKey && !relay) relayStart();
+  // Fernsteuerung per Konto: automatisch an, solange sie nicht mit /koppeln aus abgeschaltet wurde.
+  if (!cfg.relayOff) relayAccount().then((ok) => { if (ok || (cfg.relayKey && !relay)) relayStart(); });
   $("multi").checked = !!cfg.multi; $("wake").checked = !!cfg.wake; if (cfg.wake) setTimeout(wakeOn, 800);
   if (cfg.treeOpen && cfg.folder) { document.body.classList.add("tree-open"); renderTree(); }
   if (cfg.termOpen) { document.body.classList.add("term-open"); termCwd = cfg.folder || ""; renderTermPrompt(); }

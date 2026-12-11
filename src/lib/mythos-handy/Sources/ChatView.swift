@@ -223,6 +223,12 @@ struct ChatView: View {
             draft = ""
             return
         }
+        // Eingefügter /koppeln-Link: direkt mit dem PC verbinden statt ihn an die KI zu schicken.
+        if pending.isEmpty, !t.contains(" "), t.range(of: "(/code#|koppeln#)k=[A-Za-z0-9_-]{40,}", options: .regularExpression) != nil,
+           remote.pair(fromText: t) {
+            draft = ""
+            return
+        }
         let files = pending.compactMap(\.uploaded)
         guard !chat.busy, !t.isEmpty || !files.isEmpty, pending.allSatisfy({ $0.ready || $0.failed != nil }) else { return }
         chat.send(t, attachments: files)

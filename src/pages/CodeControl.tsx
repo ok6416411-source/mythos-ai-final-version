@@ -1,5 +1,5 @@
-// Mythos vom Handy schreiben: Messenger für die Mythos-Code-App auf dem PC. Gekoppelt wird über den Link,
-// den der PC bei /koppeln schickt (…/code#k=…). Keine Anmeldung und kein eigener Server: die Nachrichten
+// Mythos vom Handy schreiben: Messenger für die Mythos-Code-App auf dem PC. Angemeldet kommt der Schlüssel
+// vom Konto (remote kind "account"), sonst aus dem /koppeln-Link (…/code#k=…). Die Nachrichten
 // laufen Ende-zu-Ende verschlüsselt über ntfy.sh (siehe src/lib/mythosRelay.ts).
 import { useEffect, useRef, useState } from "react";
 import TopNav from "@/components/TopNav";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2, MonitorSmartphone, Send, Unlink } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { RELAY, open, relayKeys, send as relaySend, type RelayKeys } from "@/lib/mythosRelay";
 
 const LS_KEY = "mythos.relayKey";
@@ -50,6 +51,19 @@ const CodeControl = () => {
     try { return JSON.parse(ls.get(LS_TASKS) || "[]"); } catch { return []; }
   });
   const end = useRef<HTMLDivElement>(null);
+
+  // Angemeldet? Dann den Schlüssel des Kontos holen – PC und Browser finden sich ohne Link (wie bei Claude).
+  useEffect(() => {
+    let off = false;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session || off) return;
+      const { data: acc } = await supabase.functions.invoke("remote", { body: { kind: "account" } });
+      const k = (acc as { relay_key?: string } | null)?.relay_key;
+      if (!k || off || k === ls.get(LS_KEY)) return;
+      ls.del(LS_TASKS); ls.del(LS_SINCE); ls.set(LS_KEY, k); setTasks([]); setPairKey(k);
+    }).catch(() => {});
+    return () => { off = true; };
+  }, []);
 
   useEffect(() => { ls.set(LS_TASKS, JSON.stringify(tasks.slice(-60))); }, [tasks]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [tasks]);
@@ -122,8 +136,8 @@ const CodeControl = () => {
             </div>
             <h1 className="font-display text-2xl font-bold">Mythos vom Handy schreiben</h1>
             <p className="text-sm text-muted-foreground">
-              Gib in der Mythos-Code-App auf deinem PC <code className="font-mono">/koppeln</code> ein. Mythos schickt dir einen Link,
-              zum Beispiel in deinen Discord-Kanal. Tipp ihn auf dem Handy an, dann bist du verbunden.
+              Melde dich hier mit demselben Konto an wie in der Mythos-Code-App auf deinem PC, dann verbindet sich alles von selbst.
+              Ohne Anmeldung: am PC <code className="font-mono">/koppeln</code> eingeben und den Link öffnen.
             </p>
           </div>
         ) : (

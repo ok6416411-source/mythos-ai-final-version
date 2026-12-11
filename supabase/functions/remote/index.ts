@@ -93,6 +93,34 @@ Deno.serve(async (req) => {
       return { pair };
     };
 
+    // ---- Konto-Verbindung (wie bei Claude): PC und Handy mit demselben Konto bekommen denselben
+    // Relay-Schlüssel, ohne Link oder Code. PC meldet sich mit seinem API-Schlüssel, Handy/Website mit
+    // der Anmeldung (Supabase-JWT). Der Schlüssel liegt im privaten Bucket unter accounts/<user>.json.
+    if (kind === "account") {
+      let userId: string | null = (await auth(body.api_key))?.userId ?? null;
+      if (!userId) {
+        const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+        if (token) { const { data } = await admin.auth.getUser(token); userId = data?.user?.id ?? null; }
+      }
+      if (!userId) return json({ error: "Bitte anmelden." }, 401);
+      const path = `accounts/${userId}.json`;
+      let acc = await get<{ relay_key: string; created_at: string; devices?: Record<string, { name: string; seen: string }> }>(path);
+      const fresh = body.reset === true;
+      if (!acc || fresh || !/^[A-Za-z0-9_-]{43}$/.test(acc.relay_key || "")) {
+        const raw = crypto.getRandomValues(new Uint8Array(32));
+        const relay_key = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        acc = { relay_key, created_at: now(), devices: fresh ? {} : acc?.devices || {} };
+        await put(path, acc);
+      }
+      if (typeof body.device_id === "string" && /^[\w-]{8,64}$/.test(body.device_id)) {
+        acc.devices = acc.devices || {};
+        acc.devices[body.device_id] = { name: String(body.device_name || "PC").slice(0, 60), seen: now() };
+        await put(path, acc);
+      }
+      const devices = Object.entries(acc.devices || {}).map(([id, d]) => ({ id, name: d.name, seen: d.seen }));
+      return json({ relay_key: acc.relay_key, devices });
+    }
+
     if (kind === "create") {
       const a = await auth(body.api_key);
       if (!a) return json({ error: "Ungültiger API-Schlüssel – bitte in der App ab- und wieder anmelden." }, 401);

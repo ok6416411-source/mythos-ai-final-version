@@ -1,5 +1,5 @@
 // Fernsteuerung der Mythos-Code-App am PC. Gleiches Verfahren wie src/lib/mythosRelay.ts:
-// Ende-zu-Ende verschlüsselt (AES-GCM) über ntfy.sh, der Schlüssel kommt aus dem /koppeln-Link (…#k=…).
+// Verschlüsselt (AES-GCM) über ntfy.sh. Der Schlüssel kommt vom Konto (remote kind "account"), ersatzweise aus dem /koppeln-Link.
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -66,6 +66,11 @@ final class RemoteStore: ObservableObject {
     @Published var notice: String?
     /// Zählt hoch, wenn ein Kopplungs-Link geöffnet wurde (MainView springt dann zum PC-Tab).
     @Published private(set) var pairRequestCount = 0
+    /// PCs, die mit demselben Konto angemeldet sind (vom Server, für die Anzeige).
+    @Published private(set) var devices: [String] = []
+    @Published private(set) var searching = false
+    /// true = Schlüssel kommt vom Konto (kein Link nötig).
+    @Published private(set) var viaAccount = UserDefaults.standard.bool(forKey: "mythos.remoteAccount")
 
     private static let relay = "https://ntfy.sh/"
     private let keyName = "relayKey"
@@ -86,7 +91,41 @@ final class RemoteStore: ObservableObject {
         }
     }
 
-    // MARK: Koppeln
+    // MARK: Konto-Verbindung (wie bei Claude)
+
+    private let accountOffKey = "mythos.remoteAccountOff"
+
+    /// Holt den Relay-Schlüssel des angemeldeten Kontos. Mythos Code am PC holt sich denselben,
+    /// dadurch finden sich beide ohne Link oder Code.
+    func linkAccount(force: Bool = false) async {
+        if !force, UserDefaults.standard.bool(forKey: accountOffKey) { return }
+        guard Backend.shared.session != nil, !searching else { return }
+        searching = true
+        defer { searching = false }
+        guard let res = try? await Backend.shared.call("remote", ["kind": "account"], timeout: 20),
+              let encoded = res["relay_key"] as? String, let k = RelayKeys(encoded) else {
+            if force { notice = "Verbinden über dein Konto hat nicht geklappt. Bitte gleich nochmal versuchen." }
+            return
+        }
+        devices = ((res["devices"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+        UserDefaults.standard.set(false, forKey: accountOffKey)
+        UserDefaults.standard.set(true, forKey: "mythos.remoteAccount")
+        viaAccount = true
+        if k.inbox != keys?.inbox {
+            Keychain.set(Data(encoded.utf8), for: keyName)
+            UserDefaults.standard.removeObject(forKey: sinceKey)
+            tasks = []
+            persist()
+            keys = k
+            paired = true
+            online = false
+            restart()
+        } else if listener == nil {
+            restart()
+        }
+    }
+
+    // MARK: Koppeln per Link (Ersatzweg ohne Anmeldung am PC)
 
     /// Nimmt einen /koppeln-Link (oder nur den Schlüssel) entgegen. true = gekoppelt.
     @discardableResult
@@ -118,7 +157,16 @@ final class RemoteStore: ObservableObject {
         return true
     }
 
+    func signedOut() {
+        disconnect()
+        UserDefaults.standard.set(false, forKey: accountOffKey)
+        devices = []
+    }
+
     func disconnect() {
+        UserDefaults.standard.set(true, forKey: accountOffKey)
+        UserDefaults.standard.set(false, forKey: "mythos.remoteAccount")
+        viaAccount = false
         listener?.cancel()
         listener = nil
         Keychain.set(nil, for: keyName)
@@ -134,8 +182,8 @@ final class RemoteStore: ObservableObject {
     // MARK: Verbindung
 
     func resume() {
-        guard paired, listener == nil else { return }
-        restart()
+        if paired, listener == nil { restart() }
+        Task { await linkAccount() }
     }
 
     func pause() {
@@ -306,13 +354,13 @@ struct RemoteView: View {
             .confirmationDialog("Vom PC trennen?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
                 Button("Trennen", role: .destructive) { remote.disconnect() }
             } message: {
-                Text("Zum erneuten Verbinden am PC /koppeln eingeben.")
+                Text("Du kannst dich jederzeit wieder über dein Konto verbinden.")
             }
             .alert("Hinweis", isPresented: Binding(get: { remote.notice != nil }, set: { if !$0 { remote.notice = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(remote.notice ?? "") }
         }
-        .onAppear { remote.unread = 0 }
+        .onAppear { remote.unread = 0; Task { await remote.linkAccount() } }
     }
 
     private var pairingView: some View {
@@ -323,9 +371,29 @@ struct RemoteView: View {
                     .foregroundStyle(Theme.accent)
                     .padding(.top, 40)
                 Text("PC fernsteuern").font(.title2.bold())
-                Text("Gib in der Mythos-Code-App auf deinem PC **/koppeln** ein. Öffne den Link, den Mythos dir schickt (z. B. in Discord), oder kopiere ihn und tippe hier auf „Link einfügen“.")
+                Text("Melde dich in **Mythos Code** auf deinem PC mit demselben Konto an. Dann verbindet sich die App von selbst, ohne Koppeln.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
+                Button {
+                    Task { await remote.linkAccount(force: true) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if remote.searching { ProgressView().tint(Theme.onAccent) }
+                        Text(remote.searching ? "Verbinde …" : "Mit meinem Konto verbinden").bold()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(Theme.onAccent)
+                .disabled(remote.searching)
+
+                DisclosureGroup("Ohne Anmeldung am PC: mit Link koppeln") {
+                  VStack(spacing: 12) {
+                Text("Am PC **/koppeln** eingeben, den Link kopieren und hier einfügen.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
                 Button {
                     if !remote.pair(fromText: UIPasteboard.general.string ?? "") {
                         remote.notice = "In der Zwischenablage ist kein Kopplungs-Link. Kopiere zuerst den Link von /koppeln."
@@ -335,8 +403,9 @@ struct RemoteView: View {
                         .bold()
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .foregroundStyle(Theme.onAccent)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                .foregroundStyle(.primary)
 
                 HStack {
                     TextField("oder Link hier eingeben", text: $pasteText)
@@ -350,8 +419,12 @@ struct RemoteView: View {
                 .frame(minHeight: 48)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                  }
+                }
+                .font(.subheadline)
+                .tint(.secondary)
 
-                Label("Ende-zu-Ende verschlüsselt. Der Schlüssel bleibt auf deinem iPhone und deinem PC.", systemImage: "lock.fill")
+                Label("Verschlüsselt übertragen. Nur Geräte mit deinem Konto können mitlesen.", systemImage: "lock.fill")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -366,8 +439,14 @@ struct RemoteView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 8) {
                         Circle().fill(remote.online ? Color.green : Color.orange).frame(width: 8, height: 8)
-                        Text(remote.online ? "PC ist online" : remote.connected ? "Verbunden, warte auf den PC …" : "Verbinde …")
-                            .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(remote.online ? "\(remote.devices.first ?? "PC") ist online" : remote.connected ? "Warte auf den PC …" : "Verbinde …")
+                                .font(.subheadline)
+                            if !remote.online, remote.viaAccount {
+                                Text("Starte Mythos Code am PC, angemeldet mit deinem Konto.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                     }
                     .padding(14)

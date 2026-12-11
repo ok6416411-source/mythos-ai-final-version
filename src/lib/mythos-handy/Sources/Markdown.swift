@@ -37,10 +37,14 @@ enum Markdown {
             if trimmed.hasPrefix("```") {
                 flush()
                 let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                // Eingerückter Block (z. B. in einer Liste): Einrückung der Zaun-Zeile von jeder Code-Zeile abziehen.
+                let indent = line.prefix { $0 == " " || $0 == "\t" }.count
                 var code: [String] = []
                 i += 1
                 while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    code.append(lines[i]); i += 1
+                    let l = lines[i]
+                    let lead = min(indent, l.prefix { $0 == " " || $0 == "\t" }.count)
+                    code.append(String(l.dropFirst(lead))); i += 1
                 }
                 blocks.append(.code(lang, code.joined(separator: "\n")))
                 i += 1
@@ -87,7 +91,7 @@ enum Markdown {
             if bulletText(line) != nil {
                 flush()
                 var items: [String] = []
-                while i < lines.count {
+                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
                     if let item = bulletText(lines[i]) { items.append(item) }
                     else if isContinuation(lines[i]), !items.isEmpty { items[items.count - 1] += " " + lines[i].trimmingCharacters(in: .whitespaces) }
                     else { break }
@@ -99,7 +103,7 @@ enum Markdown {
             if let (start, _) = numberedItem(line) {
                 flush()
                 var items: [String] = []
-                while i < lines.count {
+                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
                     if let (_, item) = numberedItem(lines[i]) { items.append(item) }
                     else if isContinuation(lines[i]), !items.isEmpty { items[items.count - 1] += " " + lines[i].trimmingCharacters(in: .whitespaces) }
                     else { break }
