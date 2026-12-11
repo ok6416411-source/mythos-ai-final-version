@@ -9,7 +9,7 @@ import { CRAFT_CATEGORY_PREFIX, abilities, learnedRules, relevantCraftKnowledge,
 import { PLUGIN_CATEGORY_PREFIX, formatServerArticles, isServerQuestion, relevantServerArticles, serverKnowledgeText } from "../_shared/serverKnowledge.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { tierOf as planTierOf, admitTask, recordUsage, validTaskId, limitInfo, LIMIT_HEADERS } from "../_shared/tokens.ts";
-import { forwardUsageStream } from "../_shared/usageStream.ts";
+import { MAX_SERVER_CONTINUE, CONTINUE_PROMPT, addUsage, looksCut, pipeStream } from "../_shared/continueStream.ts";
 import { prepareVideos } from "../_shared/video.ts";
 import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, placeFromMemories, weatherPrompt, type Weather, type WeatherHint } from "../_shared/weather.ts";
 import type { TokenUsage } from "../_shared/usageParse.ts";
@@ -631,8 +631,22 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
               : "❌ Antwort fehlgeschlagen. Bitte nochmal versuchen.";
             c.enqueue(sse({ choices: [{ delta: { content: msg } }] })); c.enqueue(sseDone());
           } else {
-            const usage = await forwardUsageStream(resp.body, value => { collect(value); c.enqueue(value); });
+            // Antwort weiterreichen; bricht sie mitten im Code ab (Längenlimit, offener Block), nahtlos weiterschreiben lassen.
+            let r = await pipeStream(resp.body, value => { collect(value); c.enqueue(value); });
+            let usage = r.usage, full = r.text;
+            for (let more = 0; more < MAX_SERVER_CONTINUE && !gone && looksCut(full, r.finish); more++) {
+              c.enqueue(sse({ tool: "Antwort ist lang – schreibe weiter" }));
+              const cont: Record<string, unknown> = { ...body, messages: [...(body.messages as unknown[]), { role: "assistant", content: full }, { role: "user", content: CONTINUE_PROMPT }] };
+              const cap = Math.max(Number(resolved.maxOut) || 0, 16000);
+              if (isOpenAI) { cont.max_completion_tokens = cap; delete cont.max_tokens; } else { cont.max_tokens = cap; delete cont.max_completion_tokens; }
+              const next = await aiFetch("gateway", { method: "POST", headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(cont) });
+              if (!next.ok || !next.body) { await next.text().catch(() => ""); break; }
+              r = await pipeStream(next.body, value => { collect(value); c.enqueue(value); }, full);
+              usage = addUsage(usage, r.usage); full += r.text;
+              if (!r.text.trim()) break;
+            }
             await finishUsage(c, usage);
+            c.enqueue(sseDone());
           }
         } catch (e) {
           console.error("stream error:", e);
