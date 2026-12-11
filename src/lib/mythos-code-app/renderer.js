@@ -1333,7 +1333,11 @@ async function relayWork(me) {
       const task = me.queue.shift();
       await relaySend({ t: "ack", id: task.id });
       let text, status = "done";
-      try { text = await runRemoteText(task.text, "Handy"); } catch (e) { text = "⚠ " + e.message; status = "error"; }
+      // Arbeitsschritte live ans Handy (höchstens alle 3 s, ntfy begrenzt die Nachrichtenzahl).
+      let lastSent = "", lastAt = 0, pending = null, timer = 0;
+      const flush = () => { timer = 0; if (!pending) return; const s = JSON.stringify(pending); pending = null; if (s === lastSent) return; lastSent = s; lastAt = Date.now(); return relaySend({ t: "progress", id: task.id, ...JSON.parse(s) }); };
+      const progress = (p, final) => { pending = p; if (final) { clearTimeout(timer); return flush(); } if (!timer) timer = setTimeout(flush, Math.max(0, 3000 - (Date.now() - lastAt))); };
+      try { text = await runRemoteText(task.text, "Handy", progress); } catch (e) { text = "⚠ " + e.message; status = "error"; }
       // ntfy-Nachrichten sind auf 4 KB begrenzt → lange Antworten in Teilen schicken.
       const parts = []; for (let i = 0; i < text.length; i += 700) parts.push(text.slice(i, i + 700));
       if (!parts.length) parts.push("");
@@ -1375,7 +1379,7 @@ async function remotePairStart(fresh) {
 }
 
 /** Aufgabe von unterwegs (Handy-Seite, Discord) im aktuellen Chat ausführen und die Antwort als Text zurückgeben. */
-async function runRemoteText(text, from) {
+async function runRemoteText(text, from, onProgress) {
   const c = chat;
   text = String(text || "").trim();
   if (/^(stop|stopp|abbrechen)$/i.test(text)) {
@@ -1398,9 +1402,19 @@ async function runRemoteText(text, from) {
   if (/^\/(goal|ziel)\s+\S/i.test(text) && !$("auto").checked) return "Für /goal braucht Mythos Vollzugriff. Schreib zuerst „/vollzugriff an“.";
   if (!text.startsWith("/") && !$("auto").checked) noteTo(c, "💬 " + from + ": Mythos fragt vor Änderungen am PC nach (Vollzugriff ist aus).");
   const startLen = c.view.length;
+  // Sichere Arbeitsschritte (wie im Protokoll am PC, keine internen Gedanken) für die Fernsteuerung.
+  let steps = [];
+  const snap = (final) => {
+    const r = runOf(c);
+    if (r && r.activity) steps = r.activity.map((a) => String(a.text).slice(0, 100));
+    if (!onProgress) return;
+    const now = r ? (r.phase || (r.asking && r.out == null ? streamActivity(stripModus(r.stream)) : "") || "") : "";
+    return onProgress({ steps: steps.slice(-15), total: steps.length, now: final ? "" : String(now).slice(0, 120), started: r ? r.t0 : undefined }, final);
+  };
   await submit(c, text, []);
   await new Promise((r) => setTimeout(r, 300));
-  while (isBusy(c)) await new Promise((r) => setTimeout(r, 500));
+  while (isBusy(c)) { snap(false); await new Promise((r) => setTimeout(r, 700)); }
+  if (onProgress && steps.length) await snap(true);
   const out = c.view.slice(startLen);
   const answer = out.filter((v) => v.cls === "a" || v.cls === "sum").map((v) => v.text);
   const notes = out.filter((v) => v.cls === "note" || v.cls === "done").map((v) => v.text);

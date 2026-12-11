@@ -13,8 +13,8 @@ import { RELAY, open, relayKeys, send as relaySend, type RelayKeys } from "@/lib
 const LS_KEY = "mythos.relayKey";
 const LS_TASKS = "mythos.relayTasks"; // Verlauf wie in einem Messenger
 const LS_SINCE = "mythos.relaySince";
-type Task = { id: string; prompt: string; status: "pending" | "running" | "done" | "error"; result?: string; parts?: string[] };
-type Msg = { t: string; id?: string; status?: string; part?: number; of?: number; text?: string };
+type Task = { id: string; prompt: string; status: "pending" | "running" | "done" | "error"; result?: string; parts?: string[]; steps?: string[]; total?: number; now?: string };
+type Msg = { t: string; id?: string; status?: string; part?: number; of?: number; text?: string; steps?: string[]; total?: number; now?: string };
 
 const QUICK = [
   { label: "Status", text: "status" },
@@ -89,12 +89,13 @@ const CodeControl = () => {
         setTasks((prev) => prev.map((t) => {
           if (t.id !== msg.id || t.status === "done" || t.status === "error") return t;
           if (msg.t === "ack") return { ...t, status: "running" };
+          if (msg.t === "progress") return { ...t, status: "running", steps: msg.steps || t.steps, total: msg.total, now: msg.now || undefined };
           if (msg.t !== "result") return t;
           const parts = [...(t.parts || [])];
           parts[msg.part ?? 0] = msg.text || "";
           const complete = parts.filter((p) => p != null).length >= (msg.of || 1);
           return complete
-            ? { id: t.id, prompt: t.prompt, status: msg.status === "error" ? "error" : "done", result: parts.join("") }
+            ? { id: t.id, prompt: t.prompt, status: msg.status === "error" ? "error" : "done", result: parts.join(""), steps: t.steps, total: t.total }
             : { ...t, status: "running", parts };
         }));
       };
@@ -159,9 +160,21 @@ const CodeControl = () => {
               {tasks.map((t) => (
                 <div key={t.id} className="space-y-1.5">
                   <div className="glass rounded-xl rounded-br-sm px-3.5 py-2.5 ml-8 text-sm whitespace-pre-wrap">{t.prompt}</div>
+                  {t.steps && t.steps.length > 0 && (
+                    <details open={t.status === "pending" || t.status === "running"} className="glass rounded-xl mr-8 px-3.5 py-2 text-sm">
+                      <summary className="cursor-pointer flex items-center gap-2 text-muted-foreground">
+                        {t.status === "running" || t.status === "pending" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span className="text-green-500">✓</span>}
+                        <span className="truncate">{t.status === "running" || t.status === "pending" ? (t.now || t.steps[t.steps.length - 1]) : (t.total || t.steps.length) + " Schritte erledigt"}</span>
+                      </summary>
+                      <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                        {(t.total || 0) > t.steps.length && <li className="opacity-60">… {(t.total || 0) - t.steps.length} frühere Schritte</li>}
+                        {t.steps.map((s, k) => <li key={k} className="flex gap-2"><span className="opacity-60">•</span><span>{s}</span></li>)}
+                      </ul>
+                    </details>
+                  )}
                   <div className="glass-strong rounded-xl rounded-bl-sm px-3.5 py-2.5 mr-8 text-sm whitespace-pre-wrap break-words">
                     {t.status === "pending" || t.status === "running" ? (
-                      <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t.status === "running" ? "Mythos arbeitet …" : "Wartet auf den PC …"}</span>
+                      <span className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t.status === "running" ? (t.now || "Mythos arbeitet …") : "Wartet auf den PC …"}</span>
                     ) : (t.result || "(keine Antwort)")}
                   </div>
                 </div>

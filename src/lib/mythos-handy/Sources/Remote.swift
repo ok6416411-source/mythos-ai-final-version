@@ -54,6 +54,11 @@ struct RemoteTask: Codable, Identifiable, Equatable {
     var status: Status
     var result: String?
     var parts: [String?]?
+    /// Sichere Arbeitsschritte vom PC (wie das Protokoll in Mythos Code), live mitgeschickt.
+    var steps: [String]?
+    var stepTotal: Int?
+    var now: String?
+    var started: Date?
 }
 
 @MainActor
@@ -243,7 +248,14 @@ final class RemoteStore: ObservableObject {
         guard let id = msg["id"] as? String, let i = tasks.firstIndex(where: { $0.id == id }),
               tasks[i].status != .done, tasks[i].status != .error else { return }
         online = true
-        if type == "ack" {
+        if type == "progress" {
+            tasks[i].status = .running
+            if let s = msg["steps"] as? [String] { tasks[i].steps = s }
+            tasks[i].stepTotal = msg["total"] as? Int
+            let now = (msg["now"] as? String) ?? ""
+            tasks[i].now = now.isEmpty ? nil : now
+            if let ms = msg["started"] as? Double { tasks[i].started = Date(timeIntervalSince1970: ms / 1000) }
+        } else if type == "ack" {
             tasks[i].status = .running
         } else if type == "result" {
             let of = max(1, (msg["of"] as? Int) ?? 1)
@@ -255,6 +267,7 @@ final class RemoteStore: ObservableObject {
                 tasks[i].status = (msg["status"] as? String) == "error" ? .error : .done
                 tasks[i].result = parts.compactMap { $0 }.joined()
                 tasks[i].parts = nil
+                tasks[i].now = nil
                 unread += 1
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
@@ -483,12 +496,17 @@ struct RemoteView: View {
                                     .padding(.horizontal, 14).padding(.vertical, 10)
                                     .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             }
+                            if let steps = task.steps, !steps.isEmpty {
+                                RemoteSteps(task: task)
+                            }
                             switch task.status {
                             case .pending, .running:
-                                HStack(spacing: 8) {
-                                    ProgressView().controlSize(.small)
-                                    Text(task.status == .running ? "Mythos arbeitet am PC …" : "Wartet auf den PC …")
-                                        .font(.subheadline).foregroundStyle(.secondary)
+                                if task.steps?.isEmpty ?? true {
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small)
+                                        Text(task.status == .running ? (task.now ?? "Mythos arbeitet am PC …") : "Wartet auf den PC …")
+                                            .font(.subheadline).foregroundStyle(.secondary)
+                                    }
                                 }
                             case .error:
                                 Label(task.result ?? "Fehlgeschlagen", systemImage: "exclamationmark.triangle")
@@ -552,5 +570,62 @@ struct RemoteComposer: View {
         .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+}
+
+/// Arbeitsprotokoll einer Aufgabe am PC: wie „Denkt nach …“ in Mythos Code, aufklappbar.
+struct RemoteSteps: View {
+    let task: RemoteTask
+    @State private var open = true
+
+    private var working: Bool { task.status == .pending || task.status == .running }
+    private var count: Int { task.stepTotal ?? task.steps?.count ?? 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    if working { ProgressView().controlSize(.small) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Text(working ? (task.now ?? task.steps?.last ?? "Arbeitet …") : "\(count) Schritte erledigt")
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                    if working, let started = task.started {
+                        Text(started, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open, let steps = task.steps {
+                VStack(alignment: .leading, spacing: 7) {
+                    if count > steps.count {
+                        Text("… \(count - steps.count) frühere Schritte").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    ForEach(Array(steps.enumerated()), id: \.offset) { k, step in
+                        let current = working && k == steps.count - 1
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(current ? Theme.accent : Color.secondary.opacity(0.5)).frame(width: 5, height: 5)
+                            Text(step)
+                                .font(.footnote)
+                                .foregroundStyle(current ? .primary : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 12)
+                .transition(.opacity)
+            }
+        }
+        .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onChange(of: task.status) { _, status in
+            if status == .done { withAnimation(.snappy) { open = false } }
+        }
     }
 }
