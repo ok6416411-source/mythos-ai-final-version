@@ -30,9 +30,12 @@ struct MessageMeta: Decodable {
     var imageURL: String?
     var attachments: [ChatAttachment]?
     var tool: String?
+    var thought: Double?
+    var args: String?
+    var seconds: Double?
 
     private struct Image: Decodable { let url: String? }
-    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool }
+    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool, thought, args, seconds }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -41,6 +44,9 @@ struct MessageMeta: Decodable {
         imageURL = (try? c.decode(Image.self, forKey: .image))?.url
         attachments = try? c.decode([ChatAttachment].self, forKey: .attachments)
         tool = try? c.decode(String.self, forKey: .tool)
+        thought = try? c.decode(Double.self, forKey: .thought)
+        args = try? c.decode(String.self, forKey: .args)
+        seconds = try? c.decode(Double.self, forKey: .seconds)
     }
 }
 
@@ -49,6 +55,14 @@ struct MessageRow: Decodable {
     let role: String
     let content: String?
     let metadata: MessageMeta?
+    var created_at: String?
+
+    /// Zeitpunkt der Zeile (Supabase liefert z. B. 2026-12-11T15:55:01.123456+00:00).
+    var createdDate: Date? {
+        guard let s = created_at else { return nil }
+        let plain = s.replacingOccurrences(of: "\\.\\d+", with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: plain)
+    }
 }
 
 struct ChatMessage: Identifiable, Equatable {
@@ -67,6 +81,12 @@ struct ChatMessage: Identifiable, Equatable {
     var serverId: String?
     /// Kurzer Arbeitsstatus während der Antwort, z. B. „Sucht im Web …“
     var status: String?
+    /// Beginn der Antwort und wie lange Mythos nachgedacht hat, bevor das erste Wort kam (Sekunden).
+    var startedAt: Date?
+    var thought: Double?
+    /// Werkzeug: was genau gemacht wird (z. B. „„Projektplan““) und wie lange es gedauert hat.
+    var toolDetail: String?
+    var toolSeconds: Double?
     var streaming = false
     var failed = false
 

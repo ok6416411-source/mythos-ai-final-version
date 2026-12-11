@@ -184,8 +184,46 @@ struct PressStyle: ButtonStyle {
 }
 
 enum Haptics {
+    /// Vibration beim Antworten (Einstellungen → Darstellung). Standard: an.
+    static var enabled: Bool { UserDefaults.standard.object(forKey: "mythos.haptics") as? Bool ?? true }
     static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func select() { guard enabled else { return }; UISelectionFeedbackGenerator().selectionChanged() }
     static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
     static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+}
+
+/// Feines Vibrieren, während Mythos schreibt (wie bei ChatGPT/Claude): ein weicher Start, leise Ticks beim Tippen,
+/// ein Erfolgs-Signal am Ende. Gedrosselt, damit es sich wie Schreiben anfühlt und nicht wie Rattern.
+@MainActor
+final class StreamHaptics {
+    private let ticker = UIImpactFeedbackGenerator(style: .soft)
+    private let start = UIImpactFeedbackGenerator(style: .medium)
+    private var last = Date.distantPast
+    private var started = false
+
+    func prepare() { guard Haptics.enabled else { return }; ticker.prepare(); start.prepare() }
+
+    /// Erstes Wort ist da.
+    func begin() {
+        guard Haptics.enabled, !started, UIApplication.shared.applicationState == .active else { return }
+        started = true
+        start.impactOccurred(intensity: 0.55)
+        last = Date()
+    }
+
+    /// Neue Wörter: höchstens alle ~110 ms ein ganz leiser Tick.
+    func tick() {
+        guard Haptics.enabled, started, UIApplication.shared.applicationState == .active else { return }
+        let now = Date()
+        guard now.timeIntervalSince(last) > 0.11 else { return }
+        last = now
+        ticker.impactOccurred(intensity: 0.32)
+        ticker.prepare()
+    }
+
+    func finish(ok: Bool) {
+        guard Haptics.enabled, UIApplication.shared.applicationState == .active else { return }
+        if ok { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    }
 }

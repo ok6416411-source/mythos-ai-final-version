@@ -79,6 +79,7 @@ final class ChatStore: ObservableObject {
 
     func open(_ id: String) async {
         guard !busy else { return }
+        serverWait?.cancel(); serverWait = nil
         openEpoch += 1
         let epoch = openEpoch
         currentId = id
@@ -97,9 +98,9 @@ final class ChatStore: ObservableObject {
         await reload(id: id, epoch: openEpoch)
     }
 
-    private func reload(id: String, epoch: Int) async {
+    private func reload(id: String, epoch: Int, watch: Bool = true) async {
         do {
-            let data = try await backend.rest("messages?select=id,role,content,metadata&conversation_id=eq.\(id)&order=created_at.asc")
+            let data = try await backend.rest("messages?select=id,role,content,metadata,created_at&conversation_id=eq.\(id)&order=created_at.asc")
             let rows = try JSONDecoder().decode([MessageRow].self, from: data)
             guard epoch == openEpoch, currentId == id, !busy else { return }
             messages = rows.compactMap { row in
@@ -109,15 +110,57 @@ final class ChatStore: ObservableObject {
                                     imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
                                     toolName: row.metadata?.tool)
                 m.serverId = row.id
+                m.thought = row.metadata?.thought
+                m.toolSeconds = row.metadata?.seconds
+                if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
                 return m
+            }
+            // Antwort fehlt noch (App war im falschen Moment zu): Der Server schreibt sie fertig und speichert sie.
+            // Statt einer leeren Stelle „schreibt noch“ zeigen und automatisch nachladen.
+            if let last = rows.last, last.role == "user", let at = last.createdDate, Date().timeIntervalSince(at) < 15 * 60 {
+                var wait = ChatMessage(id: "pending-\(id)", role: .assistant, content: "")
+                wait.streaming = true
+                wait.status = "Mythos schreibt die Antwort fertig …"
+                wait.startedAt = at
+                messages.append(wait)
+                if watch { waitForServer(id: id, since: at) }
             }
         } catch {
             if epoch == openEpoch { self.error = error.localizedDescription }
         }
     }
 
+    private var serverWait: Task<Void, Never>?
+
+    /// Alle 3 s nachsehen, ob der Server die Antwort gespeichert hat (höchstens 15 Minuten nach der Frage).
+    private func waitForServer(id: String, since: Date) {
+        guard serverWait == nil else { return }
+        serverWait = Task { [weak self] in
+            while !Task.isCancelled, Date().timeIntervalSince(since) < 15 * 60 {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                guard self.currentId == id, !self.busy, self.messages.last?.id == "pending-\(id)" else { break }
+                await self.reload(id: id, epoch: self.openEpoch, watch: false)
+                if self.messages.last?.id != "pending-\(id)" {
+                    if let last = self.messages.last, last.role == .assistant {
+                        Haptics.success()
+                        let elapsed = Date().timeIntervalSince(since)
+                        if elapsed >= 30 { Notifier.answerReady(convId: id, title: self.title(of: id), preview: last.content, elapsed: elapsed, viewing: true) }
+                    }
+                    break
+                }
+            }
+            self?.serverWait = nil
+        }
+    }
+
+    func title(of id: String) -> String {
+        conversations.first { $0.id == id }?.displayTitle ?? "Mythos"
+    }
+
     func newChat() {
         guard !busy else { return }
+        serverWait?.cancel(); serverWait = nil
         openEpoch += 1
         currentId = nil
         messages = []
@@ -270,10 +313,8 @@ final class ChatStore: ObservableObject {
 
     private func start(_ work: @escaping () async -> Void) {
         sendTask = Task { [weak self] in
-            // Kurz im Hintergrund weiterlaufen dürfen, falls man die App während der Antwort verlässt.
-            let bg = UIApplication.shared.beginBackgroundTask(withName: "mythos.answer")
+            // Hintergrund-Zeit holt sich jede einzelne Antwort selbst (BackgroundWork in answer()).
             await work()
-            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
             self?.busy = false
             self?.sendTask = nil
         }
@@ -348,14 +389,19 @@ final class ChatStore: ObservableObject {
             let toolId = UUID().uuidString
             var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
             toolMsg.streaming = true
-            toolMsg.status = "Nutzt \(call.name.replacingOccurrences(of: "__", with: " · ")) …"
+            toolMsg.startedAt = Date()
+            toolMsg.toolDetail = ToolText.detail(call.arguments)
+            toolMsg.status = ToolText.title(call.name).action + " …"
             messages.append(toolMsg)
+            Haptics.select()
             let result = await connectors?.callTool(key: call.name, arguments: call.arguments) ?? "Fehler: keine Connectoren"
-            update(toolId) { $0.content = result; $0.streaming = false; $0.status = nil }
+            let took = Date().timeIntervalSince(toolMsg.startedAt ?? Date())
+            update(toolId) { $0.content = result; $0.streaming = false; $0.status = nil; $0.toolSeconds = took }
+            if result.hasPrefix("Fehler") { Haptics.warning() } else { Haptics.select() }
             let argsJSON = (try? JSONSerialization.data(withJSONObject: call.arguments)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             let toolRow = await insert([
                 "conversation_id": convId, "role": "tool", "content": result,
-                "metadata": ["tool": call.name, "args": argsJSON],
+                "metadata": ["tool": call.name, "args": argsJSON, "seconds": (took * 10).rounded() / 10],
             ])
             update(toolId) { $0.serverId = toolRow }
             forModel.append(["role": "user", "content": question])
@@ -377,7 +423,19 @@ final class ChatStore: ObservableObject {
     private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String) async -> Outcome? {
         var reply = ChatMessage(role: .assistant, content: "")
         reply.streaming = true
-        reply.status = "Denkt nach …"
+        reply.status = Self.firstStatus(for: lastText)
+        reply.startedAt = Date()
+        let haptics = StreamHaptics()
+        haptics.prepare()
+        // Geht die App während der Antwort in den Hintergrund, gibt iOS noch etwa 30 s zum Fertigschreiben.
+        let background = BackgroundWork("Mythos-Antwort") { [weak self] in
+            guard let self, let m = self.messages.first(where: { $0.id == replyId }), m.streaming else { return }
+            Notifier.stillWorking(convId: convId, title: self.title(of: convId))
+        }
+        defer { background.end() }
+        let askedAt = Date()
+        let permission = Task { try? await Task.sleep(nanoseconds: 20_000_000_000); if !Task.isCancelled { await Notifier.askOnce() } }
+        defer { permission.cancel() }
         messages.append(reply)
         let replyId = reply.id
 
@@ -413,10 +471,12 @@ final class ChatStore: ObservableObject {
                 if let tool = event["tool"] as? String {
                     let step = tool.replacingOccurrences(of: "^\\p{Extended_Pictographic}\\s*", with: "", options: .regularExpression)
                     steps.append(step)
+                    Haptics.select()
                     update(replyId) { $0.steps = steps; $0.status = step }
                 } else if let q = event["search"] as? String {
                     let step = "Sucht im Web: \(q)"
                     steps.append(step)
+                    Haptics.select()
                     update(replyId) { $0.steps = steps; $0.status = "Sucht im Web …" }
                 } else if let w = event["weather"] {
                     weatherRaw = w
@@ -438,11 +498,22 @@ final class ChatStore: ObservableObject {
                           let piece = delta["content"] as? String, !piece.isEmpty {
                     full += piece
                     if full.contains("</tool_call>") { break } // Werkzeug-Aufruf komplett: nicht weiterlesen
+                    haptics.begin()
+                    haptics.tick()
                     // Höchstens ~20 Mal pro Sekunde neu zeichnen: flüssig und sparsam.
                     if Date().timeIntervalSince(lastPaint) > 0.05 {
                         lastPaint = Date()
                         let shown = cleanAnswer(full)
-                        update(replyId) { $0.content = shown; if !shown.isEmpty { $0.status = nil } }
+                        if shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let r = full.range(of: "<tool_call>") {
+                            let name = full[r.upperBound...].range(of: "\"name\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression).map { String(full[r.upperBound...][$0]) }
+                                .flatMap { $0.split(separator: "\"").dropFirst(2).first.map(String.init) }
+                            let status = name.map { "Wählt Werkzeug: " + ToolText.title($0).full } ?? "Wählt ein Werkzeug …"
+                            update(replyId) { $0.status = status }
+                        }
+                        update(replyId) {
+                            if !shown.isEmpty, $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
+                            $0.content = shown; if !shown.isEmpty { $0.status = nil }
+                        }
                     }
                 }
             }
@@ -457,8 +528,9 @@ final class ChatStore: ObservableObject {
                 update(replyId) { $0.content = cleanAnswer(full); $0.streaming = false; $0.status = nil }
             }
             if !stopped {
+                // Der Server schreibt weiter und speichert selbst – nachladen, sobald die Antwort da ist.
                 Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
                     await self?.refreshCurrent()
                 }
             }
@@ -470,10 +542,19 @@ final class ChatStore: ObservableObject {
         if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
             messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
         } else {
-            update(replyId) { $0.content = answer; $0.streaming = false; $0.status = nil }
+            update(replyId) {
+                if $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
+                $0.content = answer; $0.streaming = false; $0.status = nil
+            }
+            haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil)
+            let elapsed = Date().timeIntervalSince(askedAt)
+            if elapsed >= 30, !answer.isEmpty {
+                Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId)
+            }
         }
         if !answer.isEmpty || weatherRaw != nil || imageURL != nil {
             var meta: [String: Any] = ["client": "ios"]
+            if let t = messages.first(where: { $0.id == replyId })?.thought { meta["thought"] = (t * 10).rounded() / 10 }
             if let weatherRaw { meta["weather"] = weatherRaw }
             if !steps.isEmpty { meta["steps"] = steps }
             if let imageURL { meta["image"] = ["url": imageURL, "prompt": lastText] }
@@ -634,6 +715,17 @@ final class ChatStore: ObservableObject {
     private func update(_ id: String, _ change: (inout ChatMessage) -> Void) {
         guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
         change(&messages[i])
+    }
+
+    /// Erster Status passend zur Frage – statt immer nur „Denkt nach …“.
+    static func firstStatus(for text: String) -> String {
+        let t = text.lowercased()
+        if t.hasPrefix("/grafik") || t.hasPrefix("/image") || t.hasPrefix("/bild") { return "Plant das Bild …" }
+        if t.range(of: "\\b(wetter|regen|temperatur|grad|sonne|schnee)\\b", options: .regularExpression) != nil { return "Schaut nach dem Wetter …" }
+        if t.range(of: "\\b(code|html|css|javascript|python|swift|spiel|game|app|website|webseite|skript|programm|bug|fehler)\\b", options: .regularExpression) != nil { return "Plant die Lösung …" }
+        if t.range(of: "\\b(aktuell|heute|news|neueste|preis|kurs|ergebnis)\\b", options: .regularExpression) != nil { return "Sucht nach aktuellen Infos …" }
+        if t.count > 400 { return "Liest deine Nachricht …" }
+        return "Denkt nach …"
     }
 
     private func fail(_ id: String, _ text: String) {

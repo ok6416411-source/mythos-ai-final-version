@@ -62,6 +62,30 @@ enum Demo {
 
     /// Fotos aus dem Internet: Karten mit und ohne Bild-Stichwort, ein großes Bild.
     /// /image: Pixelbild mit PNG-/P6-Knöpfen.
+    /// Werkzeuge und Nachdenk-Anzeige mitten in der Arbeit.
+    static var workMessages: [ChatMessage] {
+        var done = ChatMessage(role: .assistant, content: "Die Woche wird mild: bis 14 °C, ab Donnerstag Regen.",
+                               steps: ["Wetterdaten für Berlin abrufen", "Sucht im Web: Wetter Berlin Woche"])
+        done.thought = 6
+        var search = ChatMessage(role: .tool, content: #"{"results":[{"title":"Projektplan Q1"},{"title":"Projektplan Website"},{"title":"Projektplan alt"}]}"#, toolName: "notion__notion-search")
+        search.toolDetail = "„Projektplan“"
+        search.toolSeconds = 0.8
+        var fetch = ChatMessage(role: .tool, content: "", toolName: "notion__notion-fetch")
+        fetch.streaming = true
+        fetch.startedAt = Date().addingTimeInterval(-3)
+        fetch.toolDetail = "„Projektplan Q1“"
+        var thinking = ChatMessage(role: .assistant, content: "", steps: ["Notion · Sucht „Projektplan“"])
+        thinking.streaming = true
+        thinking.status = "Wählt Werkzeug: Notion · Liest"
+        thinking.startedAt = Date().addingTimeInterval(-7)
+        return [
+            ChatMessage(role: .user, content: "Wie wird das Wetter diese Woche in Berlin?"),
+            done,
+            ChatMessage(role: .user, content: "Such in Notion meinen Projektplan und fass ihn zusammen"),
+            search, fetch, thinking,
+        ]
+    }
+
     static var pixelMessages: [ChatMessage] {
         [
             ChatMessage(role: .user, content: "/image Leuchtturm bei Sonnenuntergang"),

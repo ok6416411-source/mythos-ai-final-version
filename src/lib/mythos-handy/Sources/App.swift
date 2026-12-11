@@ -9,6 +9,8 @@ struct MythosHandyApp: App {
     @StateObject private var remote = RemoteStore()
     @AppStorage("mythos.appearance") private var appearance = "system"
 
+    init() { Notifier.shared.install() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -168,6 +170,12 @@ struct MainView: View {
                 .tint(Theme.accent)
         }
         .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
+        // Mitteilung „Antwort fertig“ angetippt: genau diesen Chat öffnen.
+        .onReceive(Notifier.shared.$openChat.compactMap { $0 }) { id in
+            Notifier.shared.openChat = nil
+            nav.show(.chat)
+            Task { await chat.open(id) }
+        }
         .onChange(of: nav.screen) { _, value in if value == .remote { remote.unread = 0 } }
         .onChange(of: remote.unread) { _, count in if nav.screen == .remote && count > 0 { remote.unread = 0 } }
         .onAppear { remote.resume() }
@@ -206,6 +214,9 @@ struct MainView: View {
         case "ui":
             await chat.open("demo-5")
             chat.messages = Demo.uiMessages
+        case "work":
+            await chat.open("demo-7")
+            chat.messages = Demo.workMessages
         case "pixel":
             await chat.open("demo-7")
             chat.messages = Demo.pixelMessages

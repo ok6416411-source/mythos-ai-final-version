@@ -437,8 +437,9 @@ struct MessageRowView: View {
 
     private var assistantRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !message.steps.isEmpty {
-                StepsView(steps: message.steps, running: message.streaming)
+            if ThinkingPanel.shows(message) {
+                ThinkingPanel(message: message)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if let weather = message.weather {
                 WeatherCardView(data: weather)
@@ -468,8 +469,8 @@ struct MessageRowView: View {
             } else if !message.content.isEmpty {
                 MarkdownView(text: message.content)
             }
-            if message.streaming, let status = message.status {
-                ThinkingView(text: status)
+            if message.streaming, !message.content.isEmpty {
+                WritingLine(content: message.content, status: message.status)
                     .transition(.opacity)
             }
             if !message.streaming && !message.failed && !message.content.isEmpty {
@@ -517,103 +518,339 @@ struct MessageRowView: View {
     }
 }
 
-/// „Denkt nach …“ mit sanft pulsierendem Punkt.
-struct ThinkingView: View {
-    let text: String
-    @State private var pulse = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(Theme.accent)
-                .frame(width: 9, height: 9)
-                .scaleEffect(pulse ? 1.25 : 0.75)
-                .opacity(pulse ? 1 : 0.5)
-                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: pulse)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-        }
-        .onAppear { pulse = true }
-    }
-}
-
-/// Sichtbare Arbeitsschritte (Websuche, Wetter …), nie Rohgedanken des Modells.
-private struct StepsView: View {
-    let steps: [String]
-    let running: Bool
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "list.bullet.indent")
-                    Text(running ? "Arbeitet …" : "\(steps.count) \(steps.count == 1 ? "Schritt" : "Schritte")")
-                    Image(systemName: "chevron.right").font(.caption2.bold()).rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                        Label(step, systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.leading, 4)
-            }
-        }
-    }
-}
-
-/// Ergebnis eines Connector-Werkzeugs: kompakt, aufklappbar.
-struct ToolResultView: View {
+/// Nachdenk-Anzeige wie bei Claude: animiertes Mythos-Zeichen, schimmernder Status, Laufzeit und die
+/// Arbeitsschritte live. Sobald die Antwort kommt, wird sie zu „Nachgedacht 6 s · 2 Schritte ›“ (aufklappbar).
+/// Zeigt nur sichere Arbeitsschritte, nie Rohgedanken des Modells.
+struct ThinkingPanel: View {
     let message: ChatMessage
     @State private var open = false
 
-    private var title: String {
-        let parts = (message.toolName ?? "Werkzeug").components(separatedBy: "__")
-        return parts.count == 2 ? "\(parts[0].capitalized) · \(parts[1].replacingOccurrences(of: "_", with: " "))" : (message.toolName ?? "Werkzeug")
+    static func shows(_ m: ChatMessage) -> Bool {
+        if m.failed { return false }
+        if m.streaming && m.content.isEmpty { return true }
+        return !m.steps.isEmpty || (m.thought ?? 0) >= 2
     }
 
+    private var thinking: Bool { message.streaming && message.content.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: message.content.hasPrefix("Fehler") ? "exclamationmark.triangle" : "square.stack.3d.up")
-                        .foregroundStyle(message.content.hasPrefix("Fehler") ? Color.orange : Theme.accent)
-                    Text(message.streaming ? (message.status ?? "Nutzt Werkzeug …") : title)
-                        .lineLimit(1)
-                    if message.streaming { ProgressView().controlSize(.mini) }
-                    Spacer(minLength: 0)
-                    if !message.streaming {
-                        Image(systemName: "chevron.right").font(.caption2.bold()).rotationEffect(.degrees(open ? 90 : 0))
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                guard !thinking, !message.steps.isEmpty else { return }
+                Haptics.select()
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 9) {
+                    MythosSpark(active: thinking)
+                    if thinking {
+                        TimelineView(.periodic(from: message.startedAt ?? .now, by: 1)) { ctx in
+                            let secs = max(0, Int(ctx.date.timeIntervalSince(message.startedAt ?? ctx.date)))
+                            HStack(spacing: 6) {
+                                Text(Self.status(message.status, secs))
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .shimmer()
+                                    .contentTransition(.opacity)
+                                    .animation(.easeInOut(duration: 0.25), value: message.status)
+                                if secs >= 2 {
+                                    Text("\(secs) s").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(summary).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        if !message.steps.isEmpty {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if open {
-                ScrollView {
-                    Text(message.content)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
+            .accessibilityLabel(thinking ? (message.status ?? "Denkt nach") : summary)
+
+            if (thinking || open), !message.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(Array(message.steps.enumerated()), id: \.offset) { k, step in
+                        let current = thinking && k == message.steps.count - 1
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Group {
+                                if current { ProgressView().controlSize(.mini) }
+                                else { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent.opacity(0.8)) }
+                            }
+                            .font(.caption)
+                            .frame(width: 14)
+                            Text(step)
+                                .font(.footnote)
+                                .foregroundStyle(current ? .primary : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
-                .frame(maxHeight: 220)
+                .padding(.leading, 4)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Theme.border).frame(width: 1).offset(x: -4)
+                }
+                .animation(.snappy, value: message.steps.count)
             }
         }
-        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+        .onChange(of: thinking) { _, now in if !now { withAnimation(.snappy) { open = false } } }
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if let t = message.thought, t >= 2 { parts.append("Nachgedacht \(Int(t.rounded())) s") }
+        let n = message.steps.count
+        if n > 0 { parts.append("\(n) \(n == 1 ? "Schritt" : "Schritte")") }
+        return parts.isEmpty ? "Fertig" : parts.joined(separator: " · ")
+    }
+
+    /// Ehrlicher Status: der aktuelle Schritt; dauert das Nachdenken länger, wird das gesagt statt still zu warten.
+    static func status(_ s: String?, _ secs: Int) -> String {
+        let base = s ?? "Denkt nach …"
+        guard base == "Denkt nach …" || base == "Plant die Lösung …" else { return base }
+        if secs >= 40 { return "Arbeitet an einer langen Antwort …" }
+        if secs >= 15 { return "Denkt gründlich nach …" }
+        if secs >= 6, base == "Plant die Lösung …" { return "Überlegt den besten Ansatz …" }
+        return base
+    }
+}
+
+/// Unter einer Antwort, die gerade entsteht: was Mythos schreibt („Schreibt Code · 84 Zeilen“).
+struct WritingLine: View {
+    let content: String
+    let status: String?
+
+    private var text: String? {
+        if let status, !status.isEmpty { return status }
+        let fences = content.components(separatedBy: "```").count - 1
+        guard fences % 2 == 1, let start = content.range(of: "```", options: .backwards) else { return nil }
+        let code = content[start.upperBound...]
+        let firstLine = code.prefix { $0 != "\n" }
+        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count - 1
+        let lang = firstLine.trimmingCharacters(in: .whitespaces)
+        let what = lang.hasPrefix("datei:") ? String(lang.dropFirst(6)) : lang.isEmpty ? "Code" : lang.uppercased()
+        return "Schreibt \(what) · \(max(1, lines)) \(lines == 1 ? "Zeile" : "Zeilen")"
+    }
+
+    var body: some View {
+        if let text {
+            HStack(spacing: 8) {
+                MythosSpark(active: true).scaleEffect(0.8)
+                Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary).shimmer()
+            }
+        }
+    }
+}
+
+/// Mythos-Zeichen: dreht und pulsiert sanft, solange gearbeitet wird; danach ruhig.
+struct MythosSpark: View {
+    let active: Bool
+    @State private var spin = false
+
+    var body: some View {
+        Image(systemName: "sparkle")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.accent)
+            .rotationEffect(.degrees(active && spin ? 360 : 0))
+            .scaleEffect(active && spin ? 1.08 : 1)
+            .animation(active ? .linear(duration: 2.4).repeatForever(autoreverses: false) : .default, value: spin)
+            .symbolEffect(.pulse, options: .repeating, isActive: active)
+            .onAppear { spin = true }
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Lichtschimmer über Text, wie bei „Denkt nach …“ in Claude und ChatGPT.
+struct Shimmer: ViewModifier {
+    @State private var phase: CGFloat = -0.6
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, Color.primary.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: max(40, g.size.width * 0.45))
+                        .offset(x: phase * g.size.width)
+                }
+                .mask(content)
+                .allowsHitTesting(false)
+            }
+            .onAppear { withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1.2 } }
+    }
+}
+
+extension View {
+    func shimmer() -> some View { modifier(Shimmer()) }
+}
+
+/// Ein Werkzeug (Connector) bei der Arbeit: was genau gemacht wird, mit Logo, Laufzeit und Ergebnis.
+/// Läuft: „Notion · Sucht“ + „„Projektplan““ + Zeit. Fertig: „✓ 12 Einträge · 0,8 s“, aufklappbar mit Vorschau.
+struct ToolResultView: View {
+    let message: ChatMessage
+    @EnvironmentObject private var connectors: ConnectorStore
+    @State private var open = false
+
+    private var info: (service: String, action: String, full: String) { ToolText.title(message.toolName ?? "Werkzeug") }
+    private var failed: Bool { message.content.hasPrefix("Fehler") }
+    private var connector: Connector? {
+        let prefix = (message.toolName ?? "").components(separatedBy: "__").first ?? ""
+        return connectors.items.first { $0.prefix == prefix }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                guard !message.streaming else { return }
+                Haptics.select()
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    Group {
+                        if let connector { ConnectorLogo(connector: connector, size: 28) }
+                        else { Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Theme.accent) }
+                    }
+                    .frame(width: 28, height: 28)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(info.service).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
+                            Text("· " + info.action).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                        if message.streaming {
+                            Text(message.toolDetail ?? "Läuft …").font(.caption).foregroundStyle(.secondary).lineLimit(1).shimmer()
+                        } else {
+                            Text(ToolText.summary(message.content, detail: message.toolDetail))
+                                .font(.caption)
+                                .foregroundStyle(failed ? Color.orange : .secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if message.streaming {
+                        if let s = message.startedAt {
+                            TimelineView(.periodic(from: s, by: 1)) { ctx in
+                                Text("\(max(0, Int(ctx.date.timeIntervalSince(s)))) s").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                            }
+                        }
+                        ProgressView().controlSize(.small)
+                    } else {
+                        if let t = message.toolSeconds {
+                            Text(t < 10 ? String(format: "%.1f s", t).replacingOccurrences(of: ".", with: ",") : "\(Int(t)) s")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                        }
+                        Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(failed ? Color.orange : Theme.accent)
+                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+
+            if open {
+                Divider().padding(.horizontal, 12)
+                ScrollView {
+                    Text(ToolText.formatted(message.content))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(maxHeight: 260)
+                .transition(.opacity)
+            }
+        }
+        .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .animation(.snappy, value: message.streaming)
+    }
+}
+
+/// Werkzeug-Namen und -Ergebnisse menschlich lesbar machen.
+enum ToolText {
+    /// "notion__notion-search" → ("Notion", "Sucht", "Notion · Sucht")
+    static func title(_ key: String) -> (service: String, action: String, full: String) {
+        let parts = key.components(separatedBy: "__")
+        let service = pretty(parts.first ?? key)
+        var tool = (parts.count > 1 ? parts[1] : key).lowercased()
+        let svc = (parts.first ?? "").lowercased()
+        if !svc.isEmpty, tool.hasPrefix(svc) { tool = String(tool.dropFirst(svc.count)) }
+        let words = tool.split(whereSeparator: { "_- .".contains($0) }).map(String.init)
+        let verbs: [(String, String)] = [
+            ("search", "Sucht"), ("query", "Fragt ab"), ("find", "Sucht"), ("fetch", "Liest"), ("get", "Liest"), ("read", "Liest"),
+            ("retrieve", "Liest"), ("view", "Liest"), ("list", "Listet auf"), ("create", "Erstellt"), ("add", "Fügt hinzu"),
+            ("insert", "Fügt ein"), ("new", "Erstellt"), ("update", "Ändert"), ("edit", "Ändert"), ("patch", "Ändert"),
+            ("set", "Setzt"), ("delete", "Löscht"), ("remove", "Entfernt"), ("send", "Sendet"), ("post", "Veröffentlicht"),
+            ("publish", "Veröffentlicht"), ("run", "Führt aus"), ("execute", "Führt aus"), ("generate", "Erzeugt"),
+            ("upload", "Lädt hoch"), ("download", "Lädt herunter"), ("move", "Verschiebt"), ("comment", "Kommentiert"),
+        ]
+        var action = ""
+        var rest = words
+        if let i = words.firstIndex(where: { w in verbs.contains { $0.0 == w } }), let v = verbs.first(where: { $0.0 == words[i] }) {
+            action = v.1
+            rest.remove(at: i)
+        }
+        let object = rest.joined(separator: " ")
+        if action.isEmpty { action = object.isEmpty ? "Arbeitet" : pretty(object) }
+        else if !object.isEmpty { action += " " + object }
+        return (service, action, service + " · " + action)
+    }
+
+    /// Wichtigstes Argument als kurzer Text: Suchbegriff, Adresse, Titel …
+    static func detail(_ args: [String: Any]) -> String? {
+        let preferred = ["query", "q", "search", "searchTerm", "prompt", "url", "title", "name", "path", "text", "message", "id", "page_id", "libraryName", "topic", "repoName"]
+        func show(_ v: Any) -> String? {
+            if let s = v as? String { let t = s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces); return t.isEmpty ? nil : t }
+            if let n = v as? NSNumber { return n.stringValue }
+            if let a = v as? [Any] { return "\(a.count) Einträge" }
+            return nil
+        }
+        for k in preferred { if let v = args[k], let s = show(v) { return "„" + String(s.prefix(80)) + (s.count > 80 ? "…" : "") + "“" } }
+        let rest = args.compactMap { k, v in show(v).map { "\(k): \(String($0.prefix(40)))" } }.sorted().prefix(2)
+        return rest.isEmpty ? nil : rest.joined(separator: " · ")
+    }
+
+    /// Kurzfassung des Ergebnisses.
+    static func summary(_ result: String, detail: String?) -> String {
+        let r = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        if r.hasPrefix("Fehler") { return String(r.prefix(140)) }
+        if r.isEmpty { return "Fertig, ohne Ergebnis" }
+        var count: Int?
+        if let obj = try? JSONSerialization.jsonObject(with: Data(r.utf8)) {
+            if let a = obj as? [Any] { count = a.count }
+            else if let d = obj as? [String: Any] {
+                for k in ["results", "items", "data", "pages", "issues", "documents", "files", "records", "entries"] { if let a = d[k] as? [Any] { count = a.count; break } }
+            }
+        }
+        let prefix = detail.map { $0 + " · " } ?? ""
+        if let count { return prefix + "\(count) \(count == 1 ? "Ergebnis" : "Ergebnisse")" }
+        let line = r.split(separator: "\n").first.map(String.init) ?? r
+        if r.count <= 90 { return prefix + line }
+        return prefix + (r.count >= 1000 ? String(format: "%.1f", Double(r.count) / 1000).replacingOccurrences(of: ".", with: ",") + " Tsd. Zeichen" : "\(r.count) Zeichen") + " gelesen"
+    }
+
+    /// JSON hübsch eingerückt, sonst der Text.
+    static func formatted(_ result: String) -> String {
+        let r = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let obj = try? JSONSerialization.jsonObject(with: Data(r.utf8)),
+           let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .withoutEscapingSlashes]),
+           let s = String(data: data, encoding: .utf8) { return String(s.prefix(12000)) }
+        return String(r.prefix(12000))
+    }
+
+    static func pretty(_ s: String) -> String {
+        s.replacingOccurrences(of: "[_-]+", with: " ", options: .regularExpression).split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 }
 

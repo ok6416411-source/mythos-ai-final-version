@@ -9,6 +9,8 @@ struct SettingsView: View {
     @EnvironmentObject private var connectors: ConnectorStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("mythos.appearance") private var appearance = "system"
+    @AppStorage("mythos.haptics") private var haptics = true
+    @AppStorage(Notifier.enabledKey) private var notifyLong = true
     @AppStorage(WeatherPrefs.locationKey) private var useLocation = false
     @State private var place = WeatherPrefs.place
     @State private var web: WebPage?
@@ -89,18 +91,25 @@ struct SettingsView: View {
                 }
                 .onChange(of: place) { _, value in WeatherPrefs.place = value }
 
-                Section("Darstellung") {
+                Section {
                     Picker("Design", selection: $appearance) {
                         Text("System").tag("system")
                         Text("Hell").tag("light")
                         Text("Dunkel").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    Toggle("Vibrieren beim Antworten", isOn: $haptics)
+                    Toggle("Mitteilung bei langen Antworten", isOn: $notifyLong)
+                        .onChange(of: notifyLong) { _, on in if on { Task { await Notifier.askOnce() } } }
+                } header: {
+                    Text("Darstellung")
+                } footer: {
+                    Text("Dauert eine Antwort länger als 30 Sekunden, meldet sich Mythos, sobald sie fertig ist – auch wenn du kurz in eine andere App wechselst.")
                 }
 
                 Section("Mythos Code") {
                     LabeledContent {
-                        Text(remote.paired ? (remote.online ? "Online" : "Gekoppelt") : "Nicht gekoppelt")
+                        Text(remote.paired ? (remote.online ? "Online" : "Verbunden") : "Nicht verbunden")
                     } label: { Label("PC", systemImage: "desktopcomputer") }
                 }
 
