@@ -3,6 +3,7 @@
 // per OAuth selbst anmelden (ASWebAuthenticationSession mit PKCE und automatischer Registrierung).
 import AuthenticationServices
 import CryptoKit
+import Network
 import Security
 import SwiftUI
 
@@ -481,7 +482,11 @@ final class ConnectorStore: ObservableObject {
             let tokenEndpoint = (meta?["token_endpoint"] as? String) ?? "\(issuerOrigin)/token"
             let resource = (prm?["resource"] as? String) ?? url
             let scope = (prm?["scopes_supported"] as? [String])?.joined(separator: " ")
-            let redirect = "mythosai://mcp-callback"
+            // Manche Anbieter (Canva, Vercel …) lassen keine App-Adresse zu, wohl aber die lokale Adresse 127.0.0.1 (RFC 8252).
+            // Dann nimmt ein kleiner Empfänger in der App die Rückleitung an und gibt sie an das Anmeldefenster weiter.
+            let app = "mythosai://mcp-callback"
+            var redirect = Self.loopbackHosts.contains(mcp.host ?? "") || Self.loopbackHosts.contains(URL(string: authEndpoint)?.host ?? "")
+                ? LoopbackCatcher.redirect : app
 
             // 2. Client: eigener (aus den Einstellungen) oder automatisch registrieren.
             var clientId: String
@@ -493,18 +498,28 @@ final class ConnectorStore: ObservableObject {
                 guard let reg = (meta?["registration_endpoint"] as? String).flatMap(URL.init(string:)) else {
                     throw McpError(message: "\(c.name) erlaubt keine automatische Anmeldung aus Apps. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
                 }
-                var req = URLRequest(url: reg)
-                req.httpMethod = "POST"
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.setValue("application/json", forHTTPHeaderField: "Accept")
-                req.httpBody = try JSONSerialization.data(withJSONObject: [
-                    "client_name": "Mythos AI (iPhone)", "client_uri": Config.site.absoluteString, "redirect_uris": [redirect],
-                    "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none",
-                    "application_type": "native",
-                ])
-                let (data, response) = try await URLSession.shared.data(for: req)
+                func register(_ uri: String) async throws -> (Int, Data) {
+                    var req = URLRequest(url: reg)
+                    req.httpMethod = "POST"
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    req.setValue("application/json", forHTTPHeaderField: "Accept")
+                    req.httpBody = try JSONSerialization.data(withJSONObject: [
+                        "client_name": "Mythos AI (iPhone)", "client_uri": Config.site.absoluteString, "redirect_uris": [uri],
+                        "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none",
+                        "application_type": "native",
+                    ])
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+                }
+                var (status, data) = try await register(redirect)
+                // App-Adresse abgelehnt („invalid_redirect_uri“)? Dann über 127.0.0.1.
+                if (400..<500).contains(status), redirect != LoopbackCatcher.redirect,
+                   String(decoding: data, as: UTF8.self).range(of: "redirect", options: .caseInsensitive) != nil {
+                    redirect = LoopbackCatcher.redirect
+                    (status, data) = try await register(redirect)
+                }
                 let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                guard ((response as? HTTPURLResponse)?.statusCode ?? 0) < 300, let id = json["client_id"] as? String else {
+                guard status < 300, let id = json["client_id"] as? String else {
                     throw McpError(message: "\(c.name) lässt die App nicht direkt zu. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
                 }
                 clientId = id
@@ -526,6 +541,9 @@ final class ConnectorStore: ObservableObject {
             if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
             comps?.queryItems = query
             guard let authURL = comps?.url else { throw McpError(message: "Anmeldeadresse ungültig") }
+            let catcher = redirect == LoopbackCatcher.redirect ? LoopbackCatcher() : nil
+            try catcher?.start()
+            defer { catcher?.stop() }
             let callback = try await openLogin(authURL)
             let answer = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if let err = answer.first(where: { $0.name == "error" })?.value {
@@ -568,10 +586,50 @@ final class ConnectorStore: ObservableObject {
         }
     }
 
+    /// Anbieter, die schon bei der Anmeldung (nicht erst bei der Registrierung) nur 127.0.0.1 zulassen.
+    static let loopbackHosts: Set<String> = ["mcp.canva.com"]
+
     static func random(_ bytes: Int) -> String {
         var data = Data(count: bytes)
         _ = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
         return data.base64URL
+    }
+}
+
+/// Nimmt die Rückleitung an http://127.0.0.1:53682/mcp-callback an und leitet sie an mythosai://mcp-callback weiter –
+/// so schließt sich das Anmeldefenster von iOS wie gewohnt und die App bekommt den Code.
+final class LoopbackCatcher {
+    static let port: UInt16 = 53682
+    static let redirect = "http://127.0.0.1:53682/mcp-callback"
+    private var listener: NWListener?
+
+    func start() throws {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Self.port)!)
+        let listener = try NWListener(using: params)
+        listener.newConnectionHandler = { conn in
+            conn.start(queue: .main)
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 32_768) { data, _, _, _ in
+                let request = String(decoding: data ?? Data(), as: UTF8.self)
+                let target = request.split(separator: "\r\n").first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                let response: String
+                if target.hasPrefix("/mcp-callback") {
+                    let query = target.firstIndex(of: "?").map { String(target[$0...]) } ?? ""
+                    response = "HTTP/1.1 302 Found\r\nLocation: mythosai://mcp-callback\(query)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                } else {
+                    response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                }
+                conn.send(content: Data(response.utf8), completion: .contentProcessed { _ in conn.cancel() })
+            }
+        }
+        listener.start(queue: .main)
+        self.listener = listener
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
     }
 }
 
