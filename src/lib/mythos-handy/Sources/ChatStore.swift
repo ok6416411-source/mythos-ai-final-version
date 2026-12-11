@@ -427,6 +427,7 @@ final class ChatStore: ObservableObject {
         reply.streaming = true
         reply.status = Self.firstStatus(for: lastText)
         reply.startedAt = Date()
+        let replyId = reply.id
         let haptics = StreamHaptics()
         haptics.prepare()
         // Geht die App während der Antwort in den Hintergrund, gibt iOS noch etwa 30 s zum Fertigschreiben.
@@ -439,7 +440,6 @@ final class ChatStore: ObservableObject {
         let permission = Task { try? await Task.sleep(nanoseconds: 20_000_000_000); if !Task.isCancelled { await Notifier.askOnce() } }
         defer { permission.cancel() }
         messages.append(reply)
-        let replyId = reply.id
 
         var msgs = history
         if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
