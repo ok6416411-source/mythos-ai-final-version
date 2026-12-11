@@ -74,15 +74,18 @@ enum Demo {
         fetch.streaming = true
         fetch.startedAt = Date().addingTimeInterval(-3)
         fetch.toolDetail = "„Projektplan Q1“"
+        var canva = ChatMessage(role: .tool, content: "Fehler: Canva hat die Anfrage abgelehnt (401).", toolName: "canva__generate-design")
+        canva.toolSeconds = 1.4
+        canva.toolArgs = #"{"brief":"Poster für ein Sommerfest","design_type":"poster","user_intent":"Poster erstellen"}"#
         var thinking = ChatMessage(role: .assistant, content: "", steps: ["Notion · Sucht „Projektplan“"])
         thinking.streaming = true
-        thinking.status = "Wählt Werkzeug: Notion · Liest"
+        thinking.status = "Lesen in Notion …"
         thinking.startedAt = Date().addingTimeInterval(-7)
         return [
             ChatMessage(role: .user, content: "Wie wird das Wetter diese Woche in Berlin?"),
             done,
             ChatMessage(role: .user, content: "Such in Notion meinen Projektplan und fass ihn zusammen"),
-            search, fetch, thinking,
+            canva, search, fetch, thinking,
         ]
     }
 

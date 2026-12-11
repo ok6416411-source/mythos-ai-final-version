@@ -87,6 +87,8 @@ struct ChatMessage: Identifiable, Equatable {
     /// Werkzeug: was genau gemacht wird (z. B. „„Projektplan““) und wie lange es gedauert hat.
     var toolDetail: String?
     var toolSeconds: Double?
+    /// Eingabe des Werkzeugs als JSON (für die Detailansicht).
+    var toolArgs: String?
     var streaming = false
     var failed = false
 

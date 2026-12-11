@@ -112,6 +112,7 @@ final class ChatStore: ObservableObject {
                 m.serverId = row.id
                 m.thought = row.metadata?.thought
                 m.toolSeconds = row.metadata?.seconds
+                m.toolArgs = row.metadata?.args
                 if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
                 return m
             }
@@ -391,7 +392,8 @@ final class ChatStore: ObservableObject {
             toolMsg.streaming = true
             toolMsg.startedAt = Date()
             toolMsg.toolDetail = ToolText.detail(call.arguments)
-            toolMsg.status = ToolText.title(call.name).action + " …"
+            toolMsg.toolArgs = (try? JSONSerialization.data(withJSONObject: call.arguments)).flatMap { String(data: $0, encoding: .utf8) }
+            toolMsg.status = ToolText.phrase(call.name, state: .running)
             messages.append(toolMsg)
             Haptics.select()
             let result = await connectors?.callTool(key: call.name, arguments: call.arguments) ?? "Fehler: keine Connectoren"
@@ -507,7 +509,7 @@ final class ChatStore: ObservableObject {
                         if shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let r = full.range(of: "<tool_call>") {
                             let name = full[r.upperBound...].range(of: "\"name\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression).map { String(full[r.upperBound...][$0]) }
                                 .flatMap { $0.split(separator: "\"").dropFirst(2).first.map(String.init) }
-                            let status = name.map { "Wählt Werkzeug: " + ToolText.title($0).full } ?? "Wählt ein Werkzeug …"
+                            let status = name.map { ToolText.phrase($0, state: .running) + " …" } ?? "Wählt ein Werkzeug …"
                             update(replyId) { $0.status = status }
                         }
                         update(replyId) {

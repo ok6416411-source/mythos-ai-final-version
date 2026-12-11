@@ -689,96 +689,246 @@ extension View {
     func shimmer() -> some View { modifier(Shimmer()) }
 }
 
-/// Ein Werkzeug (Connector) bei der Arbeit: was genau gemacht wird, mit Logo, Laufzeit und Ergebnis.
-/// Läuft: „Notion · Sucht“ + „„Projektplan““ + Zeit. Fertig: „✓ 12 Einträge · 0,8 s“, aufklappbar mit Vorschau.
+/// Ein Werkzeug (Connector) im Chat – schlicht wie bei Claude: „••• Erstellen in Canva ›“, danach
+/// „In Canva erstellt ›“ bzw. „Konnte nicht in Canva erstellen ⚠ ›“. Antippen zeigt Eingabe und Ergebnis.
 struct ToolResultView: View {
     let message: ChatMessage
     @EnvironmentObject private var connectors: ConnectorStore
-    @State private var open = false
+    @State private var details = false
 
-    private var info: (service: String, action: String, full: String) { ToolText.title(message.toolName ?? "Werkzeug") }
-    private var failed: Bool { message.content.hasPrefix("Fehler") }
-    private var connector: Connector? {
-        let prefix = (message.toolName ?? "").components(separatedBy: "__").first ?? ""
-        return connectors.items.first { $0.prefix == prefix }
-    }
+    private var failed: Bool { !message.streaming && message.content.hasPrefix("Fehler") }
+    private var state: ToolText.State { message.streaming ? .running : failed ? .failed : .done }
+    private var label: String { ToolText.phrase(message.toolName ?? "Werkzeug", state: state) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                guard !message.streaming else { return }
-                Haptics.select()
-                withAnimation(.snappy) { open.toggle() }
-            } label: {
-                HStack(alignment: .center, spacing: 10) {
-                    Group {
-                        if let connector { ConnectorLogo(connector: connector, size: 28) }
-                        else { Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Theme.accent) }
-                    }
-                    .frame(width: 28, height: 28)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(info.service).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-                            Text("· " + info.action).font(.footnote).foregroundStyle(.secondary)
+        Button {
+            Haptics.select()
+            details = true
+        } label: {
+            HStack(spacing: 8) {
+                if message.streaming { WorkingDots() }
+                Text(label)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .modifier(ShimmerIf(active: message.streaming))
+                if failed { Image(systemName: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .sheet(isPresented: $details) {
+            ToolDetailSheet(message: message, title: label, state: state,
+                            connector: connectors.items.first { $0.prefix == ((message.toolName ?? "").components(separatedBy: "__").first ?? "") })
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// Drei Punkte, die nacheinander aufleuchten (läuft gerade).
+struct WorkingDots: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let step = Int(ctx.date.timeIntervalSinceReferenceDate * 4) % 4
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(Theme.accent).frame(width: 5, height: 5).opacity(i == step % 3 ? 1 : 0.3)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: step)
+        }
+        .frame(width: 22)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ShimmerIf: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if active { content.shimmer() } else { content }
+    }
+}
+
+/// Details eines Werkzeugs: Logo, Status, Eingabe (jedes Feld einzeln) und Ergebnis bzw. Fehler.
+struct ToolDetailSheet: View {
+    let message: ChatMessage
+    let title: String
+    let state: ToolText.State
+    let connector: Connector?
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    private var fields: [(String, String)] { ToolText.fields(message.toolArgs) }
+    private var toolId: String { (message.toolName ?? "").components(separatedBy: "__").dropFirst().joined(separator: "__") }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(alignment: .top, spacing: 12) {
+                        Group {
+                            if let connector { ConnectorLogo(connector: connector, size: 30) }
+                            else { Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Theme.accent) }
                         }
-                        .lineLimit(1)
-                        if message.streaming {
-                            Text(message.toolDetail ?? "Läuft …").font(.caption).foregroundStyle(.secondary).lineLimit(1).shimmer()
-                        } else {
-                            Text(ToolText.summary(message.content, detail: message.toolDetail))
-                                .font(.caption)
-                                .foregroundStyle(failed ? Color.orange : .secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    if message.streaming {
-                        if let s = message.startedAt {
-                            TimelineView(.periodic(from: s, by: 1)) { ctx in
-                                Text("\(max(0, Int(ctx.date.timeIntervalSince(s)))) s").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                        .frame(width: 30, height: 30)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.body.weight(.medium))
+                            HStack(spacing: 5) {
+                                switch state {
+                                case .running: ProgressView().controlSize(.mini); Text("Läuft …")
+                                case .failed: Image(systemName: "exclamationmark.triangle"); Text("Fehlgeschlagen")
+                                case .done: Image(systemName: "checkmark.circle"); Text("Erfolgreich")
+                                }
+                                if let t = message.toolSeconds {
+                                    Text("· " + (t < 10 ? String(format: "%.1f s", t).replacingOccurrences(of: ".", with: ",") : "\(Int(t)) s"))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(state == .failed ? Color.red.opacity(0.85) : state == .done ? Theme.accent : .secondary)
+                            if !toolId.isEmpty {
+                                Text("Werkzeug: \(toolId)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.tertiary)
                             }
                         }
-                        ProgressView().controlSize(.small)
-                    } else {
-                        if let t = message.toolSeconds {
-                            Text(t < 10 ? String(format: "%.1f s", t).replacingOccurrences(of: ".", with: ",") : "\(Int(t)) s")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                    }
+
+                    if !fields.isEmpty {
+                        section("Eingabe") {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(fields.enumerated()), id: \.offset) { k, f in
+                                    if k > 0 { Divider().padding(.vertical, 12) }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(f.0).font(.footnote).foregroundStyle(.secondary)
+                                        Text(f.1).font(.body).textSelection(.enabled)
+                                    }
+                                }
+                            }
                         }
-                        Image(systemName: failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .foregroundStyle(failed ? Color.orange : Theme.accent)
-                        Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+
+                    if state != .running {
+                        section(state == .failed ? "Fehler" : "Ergebnis", warning: state == .failed) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                let text = state == .failed
+                                    ? message.content.replacingOccurrences(of: "^Fehler:?\\s*", with: "", options: .regularExpression)
+                                    : ToolText.formatted(message.content)
+                                Text(text.isEmpty ? "(kein Inhalt)" : text)
+                                    .font(ToolText.isJSON(message.content) ? .system(.footnote, design: .monospaced) : .body)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if state == .done, !message.content.isEmpty {
+                                    Button {
+                                        UIPasteboard.general.string = message.content
+                                        copied = true
+                                        Haptics.success()
+                                    } label: { Label(copied ? "Kopiert" : "Kopieren", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                                        .font(.footnote)
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
+                .padding(20)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-
-            if open {
-                Divider().padding(.horizontal, 12)
-                ScrollView {
-                    Text(ToolText.formatted(message.content))
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Schließen")
                 }
-                .frame(maxHeight: 260)
-                .transition(.opacity)
             }
         }
-        .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .animation(.snappy, value: message.streaming)
+    }
+
+    @ViewBuilder
+    private func section<Content: View>(_ title: String, warning: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text(title)
+            } icon: {
+                if warning { Image(systemName: "exclamationmark.triangle") }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(warning ? Color.red.opacity(0.85) : .secondary)
+            content()
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border))
+        }
     }
 }
 
 /// Werkzeug-Namen und -Ergebnisse menschlich lesbar machen.
 enum ToolText {
+    enum State { case running, done, failed }
+
+    /// Wie bei Claude: „Erstellen in Canva“ (läuft), „In Canva erstellt“ (fertig), „Konnte nicht in Canva erstellen“.
+    static func phrase(_ key: String, state: State) -> String {
+        let parts = key.components(separatedBy: "__")
+        let service = pretty(parts.first ?? key)
+        var tool = (parts.count > 1 ? parts[1] : key).lowercased()
+        let svc = (parts.first ?? "").lowercased()
+        if !svc.isEmpty, tool.hasPrefix(svc) { tool = String(tool.dropFirst(svc.count)) }
+        let words = tool.split(whereSeparator: { "_- .".contains($0) }).map(String.init)
+        let verbs: [(String, String, String)] = [ // englisch, Infinitiv, Partizip
+            ("search", "Suchen", "gesucht"), ("find", "Suchen", "gesucht"), ("query", "Abfragen", "abgefragt"),
+            ("fetch", "Lesen", "gelesen"), ("get", "Lesen", "gelesen"), ("read", "Lesen", "gelesen"), ("retrieve", "Lesen", "gelesen"),
+            ("view", "Ansehen", "angesehen"), ("list", "Auflisten", "aufgelistet"), ("create", "Erstellen", "erstellt"),
+            ("generate", "Erstellen", "erstellt"), ("new", "Erstellen", "erstellt"), ("add", "Hinzufügen", "hinzugefügt"),
+            ("insert", "Einfügen", "eingefügt"), ("update", "Ändern", "geändert"), ("edit", "Bearbeiten", "bearbeitet"),
+            ("patch", "Ändern", "geändert"), ("set", "Setzen", "gesetzt"), ("delete", "Löschen", "gelöscht"),
+            ("remove", "Entfernen", "entfernt"), ("send", "Senden", "gesendet"), ("post", "Veröffentlichen", "veröffentlicht"),
+            ("publish", "Veröffentlichen", "veröffentlicht"), ("run", "Ausführen", "ausgeführt"), ("execute", "Ausführen", "ausgeführt"),
+            ("upload", "Hochladen", "hochgeladen"), ("download", "Herunterladen", "heruntergeladen"), ("export", "Exportieren", "exportiert"),
+            ("import", "Importieren", "importiert"), ("move", "Verschieben", "verschoben"), ("copy", "Kopieren", "kopiert"),
+            ("resize", "Anpassen", "angepasst"), ("comment", "Kommentieren", "kommentiert"), ("merge", "Zusammenführen", "zusammengeführt"),
+        ]
+        let verb = words.lazy.compactMap { w in verbs.first { $0.0 == w } }.first ?? ("", "Nutzen", "genutzt")
+        switch state {
+        case .running: return "\(verb.1) in \(service)"
+        case .done: return "In \(service) \(verb.2)"
+        case .failed: return "Konnte nicht in \(service) \(verb.1.lowercased())"
+        }
+    }
+
+    /// Eingabe als beschriftete Felder: "user_intent" → „User intent“, Objekte eingerückt als JSON.
+    static func fields(_ json: String?) -> [(String, String)] {
+        guard let json, let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return [] }
+        func label(_ k: String) -> String {
+            let spaced = k.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+                .replacingOccurrences(of: "[_\\-.]+", with: " ", options: .regularExpression).lowercased()
+            return spaced.prefix(1).uppercased() + spaced.dropFirst()
+        }
+        func value(_ v: Any) -> String {
+            if let s = v as? String { return s }
+            if let n = v as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? (n.boolValue ? "Ja" : "Nein") : n.stringValue }
+            if let a = v as? [Any], a.allSatisfy({ $0 is String || $0 is NSNumber }) { return a.map { value($0) }.joined(separator: ", ") }
+            if let d = try? JSONSerialization.data(withJSONObject: v, options: [.prettyPrinted, .withoutEscapingSlashes]), let s = String(data: d, encoding: .utf8) { return s }
+            return String(describing: v)
+        }
+        let order = ["query", "q", "search", "brief", "prompt", "title", "name", "text", "url"]
+        return obj.sorted { a, b in
+            let ia = order.firstIndex(of: a.key) ?? 99, ib = order.firstIndex(of: b.key) ?? 99
+            return ia == ib ? a.key < b.key : ia < ib
+        }.map { (label($0.key), value($0.value)) }
+    }
+
+    static func isJSON(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (t.hasPrefix("{") || t.hasPrefix("[")) && (try? JSONSerialization.jsonObject(with: Data(t.utf8))) != nil
+    }
+
     /// "notion__notion-search" → ("Notion", "Sucht", "Notion · Sucht")
     static func title(_ key: String) -> (service: String, action: String, full: String) {
         let parts = key.components(separatedBy: "__")
