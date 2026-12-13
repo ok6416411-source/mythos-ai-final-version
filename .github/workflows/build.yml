@@ -1,0 +1,25 @@
+name: Build CLI, EXE and IPA
+
+on:
+  push:
+    branches: [ "neu" ]
+
+jobs:
+  build-all:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v1
+      - name: Install dependencies
+        run: bun install
+      - name: Build Web & App
+        run: bun run build
+      - name: Build CLI & Executables
+        run: |
+          echo "Building CLI and binaries..."
+          bun build ./src/main.tsx --compile --outfile dist/mythos-cli
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mythos-builds
+          path: dist/
