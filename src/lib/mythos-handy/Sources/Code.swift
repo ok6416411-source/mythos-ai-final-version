@@ -461,7 +461,7 @@ struct CodeView: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Repo suchen")
+            .modifier(RepoSearch(active: hasToken, text: $query))
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Code")
@@ -638,5 +638,14 @@ struct RepoFileView: View {
                 text = try await RepoTools.rawFile(base: "/repos/\(repo.owner)/\(repo.name)", branch: repo.readBranch, path: path) ?? ""
             } catch let e as GitHub.Failure { error = e.message } catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+/// Suchfeld nur zeigen, wenn GitHub verbunden ist.
+private struct RepoSearch: ViewModifier {
+    let active: Bool
+    @Binding var text: String
+    func body(content: Content) -> some View {
+        if active { content.searchable(text: $text, prompt: "Repo suchen") } else { content }
     }
 }
