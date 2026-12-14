@@ -102,7 +102,7 @@ enum Demo {
         var running = ChatMessage(role: .tool, content: "", toolName: "repo__ci")
         running.streaming = true
         running.startedAt = Date().addingTimeInterval(-2)
-        var canva = ChatMessage(role: .tool, content: #"{"job":{"status":"success","result":{"design":{"title":"Sonnensystem","thumbnail":{"url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Planets2013.svg/640px-Planets2013.svg.png"}}}}}"#,
+        var canva = ChatMessage(role: .tool, content: #"{"job":{"status":"success","result":{"design":{"title":"Sonnensystem","thumbnail":{"url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Planets2013.svg/500px-Planets2013.svg.png"}}}}}"#,
                                 toolName: "canva__get-create-design-async-job")
         canva.toolSeconds = 5.2
         return [
