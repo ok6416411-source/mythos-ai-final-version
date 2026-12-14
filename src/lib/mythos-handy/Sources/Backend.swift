@@ -188,7 +188,7 @@ final class Backend: ObservableObject {
     }
 
     /// Text als MP3 von der Mythos-Stimme (Fish Audio über die Server-Funktion „tts“).
-    func speech(text: String, voice: String, speed: Double) async throws -> Data {
+    func speech(text: String, voice: String, speed: Double, language: String? = nil) async throws -> Data {
         if Demo.on { throw APIError(message: "Vorschau") }
         var req = URLRequest(url: Config.api("/functions/v1/tts"))
         req.httpMethod = "POST"
@@ -196,7 +196,9 @@ final class Backend: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "voice": voice, "speed": speed])
+        var payload: [String: Any] = ["text": text, "voice": voice, "speed": speed]
+        if let language { payload["language"] = language }
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, response) = try await Self.load(req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""

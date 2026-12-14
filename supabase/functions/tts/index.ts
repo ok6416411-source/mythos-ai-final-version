@@ -5,7 +5,7 @@
 // fallen dann auf die beste Stimme im Gerät zurück.
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "../_shared/ai.ts";
-import { DEFAULT_VOICE as FISH_DEFAULT, FISH_MODEL, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey } from "../_shared/voices.ts";
+import { DEFAULT_VOICE as FISH_DEFAULT, ENGLISH_VOICE, FISH_MODEL, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,12 +85,13 @@ async function gemini(text: string, voice: string, errors: string[]): Promise<Ui
 }
 
 /** Fish Audio: liefert den MP3-Datenstrom oder null (Fehlergrund in errors). */
-async function fish(text: string, voice: string, speed: number, errors: string[]): Promise<Response | null> {
+async function fish(text: string, voice: string, speed: number, language: string | undefined, errors: string[]): Promise<Response | null> {
   const url = Deno.env.get("SUPABASE_URL")!;
   const key = await fishKey(createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!));
   if (!key) { errors.push("fish: kein Schlüssel"); return null; }
   const payload = JSON.stringify({
-    text, reference_id: voice, format: "mp3", mp3_bitrate: 128, latency: "balanced", language: "de",
+    text, reference_id: voice, format: "mp3", mp3_bitrate: 128, latency: "balanced",
+    ...(language ? { language } : {}),
     normalize: true, prosody: { speed, volume: 0, normalize_loudness: true },
   });
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -122,7 +123,7 @@ const FISH_TO_GEMINI: Record<string, string> = {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method === "GET") {
-    return json({ voices: Object.entries(FISH_VOICES).map(([id, v]) => ({ id, ...v })), default: FISH_DEFAULT });
+    return json({ voices: Object.entries(FISH_VOICES).map(([id, v]) => ({ id, ...v, english: ENGLISH_VOICE[id]?.name })), default: FISH_DEFAULT });
   }
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   try {
@@ -134,7 +135,10 @@ Deno.serve(async (req) => {
     const errors: string[] = [];
     if (FISH_VOICES[requested]) {
       const speed = Math.min(1.6, Math.max(0.7, Number(body?.speed) || 1));
-      const r = await fish(text, requested, speed, errors);
+      const sent = typeof body?.language === "string" ? body.language.toLowerCase().slice(0, 2) : "";
+      const language = /^[a-z]{2}$/.test(sent) ? sent : guessLanguage(text);
+      const reference = language === "en" ? ENGLISH_VOICE[requested]?.id ?? requested : requested;
+      const r = await fish(text, reference, speed, language, errors);
       if (r) return new Response(r.body, { headers: { ...corsHeaders, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "x-tts-provider": "fish" } });
       console.warn("[tts] fish", errors.join(" | "));
     }

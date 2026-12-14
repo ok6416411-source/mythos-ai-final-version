@@ -2,6 +2,7 @@
 // Alles mit Apples eigenen Frameworks; die Erkennung läuft wenn möglich direkt auf dem iPhone.
 import AVFoundation
 import MediaPlayer
+import NaturalLanguage
 import Speech
 import SwiftUI
 
@@ -12,7 +13,8 @@ final class Dictation: ObservableObject {
     @Published private(set) var level: Float = 0
     @Published var problem: String?
 
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
+    /// Pro Start neu für die gewählte Sprache; bleibt gehalten, solange die Erkennung läuft.
+    private var recognizer: SFSpeechRecognizer?
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -33,8 +35,11 @@ final class Dictation: ObservableObject {
             problem = "Bitte erlaube Mikrofon und Spracherkennung in den iPhone-Einstellungen unter Mythos AI."
             return
         }
+        if recognizer?.locale.identifier != SpeechLanguage.locale.identifier {
+            recognizer = SFSpeechRecognizer(locale: SpeechLanguage.locale)
+        }
         guard let recognizer, recognizer.isAvailable else {
-            problem = "Die Spracherkennung ist gerade nicht verfügbar."
+            problem = "Die Spracherkennung für \(SpeechLanguage.name(SpeechLanguage.locale)) ist gerade nicht verfügbar."
             return
         }
         do {
@@ -127,15 +132,16 @@ enum MythosVoice {
         let id: String
         let name: String
         let note: String
+        var english: String? = nil
     }
 
     static let system = "system"
     static let options: [Option] = [
-        Option(id: "90042f762dbf49baa2e7776d011eee6b", name: "Jonas", note: "ruhig, klar – Erzähler"),
-        Option(id: "c5b66a80d90749fc914c714e793d1a2f", name: "Katrin", note: "sanft, im Gespräch"),
-        Option(id: "d83fade735f4447698a08986de772c82", name: "Max", note: "tief, gelassen"),
-        Option(id: "693f341f13af4242947e174a58b3baaa", name: "Lena", note: "sachlich, freundlich"),
-        Option(id: "88b18e0d81474a0ca08e2ea6f9df5ff4", name: "Mia", note: "hell, lebendig"),
+        Option(id: "90042f762dbf49baa2e7776d011eee6b", name: "Jonas", note: "ruhig, klar – Erzähler", english: "Adrian"),
+        Option(id: "c5b66a80d90749fc914c714e793d1a2f", name: "Katrin", note: "sanft, im Gespräch", english: "Sarah"),
+        Option(id: "d83fade735f4447698a08986de772c82", name: "Max", note: "tief, gelassen", english: "Ethan"),
+        Option(id: "693f341f13af4242947e174a58b3baaa", name: "Lena", note: "sachlich, freundlich", english: "Selene"),
+        Option(id: "88b18e0d81474a0ca08e2ea6f9df5ff4", name: "Mia", note: "hell, lebendig", english: "Ezzy"),
         Option(id: system, name: "iPhone-Stimme", note: "ohne Internet, direkt auf dem Gerät"),
     ]
 
@@ -198,6 +204,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private var player: AVAudioPlayer?
     private var playDone: CheckedContinuation<Void, Never>?
     private var generation = 0
+    /// Erkannte Sprache des aktuellen Textes (z. B. "de", "en", "fr") – Stimme und Aussprache passen sich an.
+    private var language: String?
     /// Nach „kein Schlüssel“ / „Kontingent leer“ eine Weile direkt die iPhone-Stimme nehmen statt jedes Mal zu warten.
     private var fishPausedUntil = Date.distantPast
     /// Sprachmodus aktiv: Audio-Sitzung bleibt für Mikrofon + Lautsprecher offen.
@@ -223,6 +231,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         speakingId = id
         nowPlaying(title: "Mythos liest vor", voice: voice)
         let plain = Speaker.plain(text)
+        language = Speaker.language(of: plain)
         if voice == MythosVoice.system || Date() < fishPausedUntil {
             speakSystem(plain)
         } else {
@@ -253,7 +262,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         guard !parts.isEmpty else { finished(gen); return }
         let speed = MythosVoice.speed
         func fetch(_ i: Int) -> Task<Data?, Never> {
-            Task { try? await Backend.shared.speech(text: parts[i], voice: voice, speed: speed) }
+            Task { [language] in try? await Backend.shared.speech(text: parts[i], voice: voice, speed: speed, language: language) }
         }
         loading = true
         var next: Task<Data?, Never>? = fetch(0)
@@ -262,7 +271,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
             var data = await current.value
             if data == nil, gen == generation {
                 // Einmal erneut versuchen (z. B. kurz ausgelastet), dann auf die iPhone-Stimme wechseln.
-                do { data = try await Backend.shared.speech(text: parts[i], voice: voice, speed: speed) }
+                do { data = try await Backend.shared.speech(text: parts[i], voice: voice, speed: speed, language: language) }
                 catch {
                     notice = error.localizedDescription
                     if let api = error as? APIError, [401, 502, 503].contains(api.status) {
@@ -302,7 +311,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private func speakSystem(_ text: String) {
         loading = false
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Speaker.bestVoice()
+        utterance.voice = Speaker.bestVoice(for: language)
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.04 * Float(MythosVoice.speed))
         synth.speak(utterance)
     }
@@ -377,10 +386,26 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     // MARK: Text
 
-    static func bestVoice() -> AVSpeechSynthesisVoice? {
-        let german = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("de") }
-        return german.first { $0.quality == .premium } ?? german.first { $0.quality == .enhanced }
-            ?? AVSpeechSynthesisVoice(language: "de-DE")
+    static func bestVoice(for language: String? = nil) -> AVSpeechSynthesisVoice? {
+        let lang = language ?? "de"
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(lang) }
+        // Bei mehreren Regionen die des iPhones bevorzugen (z. B. en-GB statt en-US).
+        let region = Locale.current.region?.identifier
+        let matching = all.filter { region != nil && $0.language.hasSuffix(region!) }
+        for pool in [matching, all] {
+            if let v = pool.first(where: { $0.quality == .premium }) ?? pool.first(where: { $0.quality == .enhanced }) { return v }
+        }
+        return matching.first ?? all.first ?? AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "de-DE")
+    }
+
+    /// Sprache eines Textes (ISO-Code wie "de", "en", "fr"); bei kurzen/unklaren Texten nil.
+    static func language(of text: String) -> String? {
+        let r = NLLanguageRecognizer()
+        r.processString(String(text.prefix(1200)))
+        guard let best = r.languageHypotheses(withMaximum: 1).first, best.value > 0.5 else { return nil }
+        let code = best.key.rawValue
+        if code.hasPrefix("zh") { return "zh" }
+        return String(code.prefix(2))
     }
 
     static func plain(_ text: String) -> String {
@@ -518,7 +543,18 @@ struct VoiceSettingsView: View {
     @AppStorage("mythos.voice") private var voice = MythosVoice.options[0].id
     @AppStorage("mythos.voiceSpeed") private var speed = 1.0
     @ObservedObject private var speaker = Speaker.shared
+    @AppStorage(SpeechLanguage.key) private var speechLocale = SpeechLanguage.auto
     private static let sample = "Hallo, ich bin Mythos. So klinge ich, wenn ich dir etwas vorlese oder wir miteinander reden."
+    private static let sampleEnglish = "Hi, I'm Mythos. This is how I sound when I read to you or when we talk in English."
+
+    private func probeButton(id: String, title: String, text: String) -> some View {
+        Button {
+            speaker.speakingId == id ? speaker.stop() : speaker.speak(text, id: id, voice: voice)
+        } label: {
+            Label(speaker.speakingId == id ? "Probe stoppen" : title,
+                  systemImage: speaker.speakingId == id ? "stop.fill" : "play.fill")
+        }
+    }
 
     var body: some View {
         List {
@@ -547,7 +583,8 @@ struct VoiceSettingsView: View {
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(option.name).font(.body.weight(.medium)).foregroundStyle(.primary)
-                                Text(option.note).font(.footnote).foregroundStyle(.secondary)
+                                Text(option.note + (option.english.map { " · Englisch: \($0)" } ?? ""))
+                                    .font(.footnote).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if option.id == voice {
@@ -561,7 +598,7 @@ struct VoiceSettingsView: View {
             } header: {
                 Text("Stimme")
             } footer: {
-                Text("Antippen wählt die Stimme und spielt eine Probe ab. Mythos nutzt sie beim Vorlesen und im Sprachmodus – auch im Hintergrund und bei gesperrtem Bildschirm.")
+                Text("Antippen wählt die Stimme und spielt eine Probe ab. Mythos erkennt die Sprache jeder Antwort: Englisch spricht die englische Partnerstimme, alle anderen Sprachen (z. B. Französisch, Spanisch, Türkisch, Japanisch) die gewählte Stimme selbst. Läuft auch im Hintergrund und bei gesperrtem Bildschirm.")
             }
 
             Section {
@@ -574,12 +611,21 @@ struct VoiceSettingsView: View {
                     }
                     Slider(value: $speed, in: 0.8...1.4, step: 0.1)
                 }
-                Button {
-                    speaker.speakingId == "probe" ? speaker.stop() : speaker.speak(Self.sample, id: "probe", voice: voice)
-                } label: {
-                    Label(speaker.speakingId == "probe" ? "Probe stoppen" : "Probe hören",
-                          systemImage: speaker.speakingId == "probe" ? "stop.fill" : "play.fill")
-                }
+                probeButton(id: "probe", title: "Probe hören", text: Self.sample)
+                probeButton(id: "probe-en", title: "Englische Probe", text: Self.sampleEnglish)
+            }
+
+            Section {
+                Picker(selection: $speechLocale) {
+                    Text("Automatisch (\(SpeechLanguage.name(SpeechLanguage.deviceLocale)))").tag(SpeechLanguage.auto)
+                    ForEach(SpeechLanguage.options, id: \.identifier) { locale in
+                        Text(SpeechLanguage.name(locale)).tag(locale.identifier)
+                    }
+                } label: { Label("Ich spreche", systemImage: "mic") }
+            } header: {
+                Text("Sprachmodus und Diktat")
+            } footer: {
+                Text("In dieser Sprache hört Mythos dir zu (\(SpeechLanguage.options.count) Sprachen auf diesem iPhone). Antworten kommen in der Sprache, in der du fragst.")
             }
 
             if let notice = speaker.notice {
@@ -594,5 +640,36 @@ struct VoiceSettingsView: View {
         .navigationTitle("Stimme")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { if speaker.speakingId?.hasPrefix("probe") == true { speaker.stop() } }
+    }
+}
+
+/// Sprache, in der Mythos im Sprachmodus und beim Diktat zuhört: automatisch die iPhone-Sprache oder eine feste Wahl.
+enum SpeechLanguage {
+    static let key = "mythos.speechLocale"
+    static let auto = "auto"
+
+    /// Alle Sprachen, die die Spracherkennung auf diesem iPhone kann – nach Namen sortiert.
+    static let options: [Locale] = SFSpeechRecognizer.supportedLocales()
+        .sorted { name($0).localizedCompare(name($1)) == .orderedAscending }
+
+    /// iPhone-Sprache, wenn die Erkennung sie kann; sonst Deutsch.
+    static var deviceLocale: Locale {
+        let supported = SFSpeechRecognizer.supportedLocales()
+        for id in Locale.preferredLanguages {
+            let wanted = Locale(identifier: id)
+            if let exact = supported.first(where: { $0.identifier.replacingOccurrences(of: "_", with: "-") == id }) { return exact }
+            if let lang = wanted.language.languageCode?.identifier,
+               let same = supported.first(where: { $0.language.languageCode?.identifier == lang }) { return same }
+        }
+        return Locale(identifier: "de-DE")
+    }
+
+    static var locale: Locale {
+        let chosen = UserDefaults.standard.string(forKey: key) ?? auto
+        return chosen == auto ? deviceLocale : Locale(identifier: chosen)
+    }
+
+    static func name(_ locale: Locale) -> String {
+        Locale(identifier: "de-DE").localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 }
