@@ -35,10 +35,15 @@ export function guessLanguage(text: string): string | undefined {
   return undefined;
 }
 
+let cachedKey: { value: string | null; at: number } | null = null;
+
+// Schlüssel 60 s im Speicher halten: beim Live-Vorlesen kommt pro Satz eine Anfrage, das spart je eine Datenbankabfrage.
 // deno-lint-ignore no-explicit-any
 export async function fishKey(db: any): Promise<string | null> {
   const env = Deno.env.get("FISH_AUDIO_KEY");
   if (env) return env;
+  if (cachedKey && Date.now() - cachedKey.at < 60_000) return cachedKey.value;
   const { data } = await db.from("app_secrets").select("value").eq("name", "FISH_AUDIO_KEY").maybeSingle();
-  return (data?.value as string | undefined) || null;
+  cachedKey = { value: (data?.value as string | undefined) || null, at: Date.now() };
+  return cachedKey.value;
 }

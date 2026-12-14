@@ -570,7 +570,8 @@ final class ChatStore: ObservableObject {
         msgs.append(["role": "user", "content": question])
         var body: [String: Any] = [
             "conversationId": convId, "taskId": UUID().uuidString, "userId": userId,
-            "mythos": model, "messages": msgs, "mode": "general",
+            // Sprachmodus: Instant-Stufe – kurze Antwort, kommt fast sofort.
+            "mythos": voice ? "v1:instant" : model, "messages": msgs, "mode": "general",
         ]
         if voice { body["voice"] = true }
         if let hint = await WeatherPrefs.hint(for: lastText) { body["weather"] = hint }

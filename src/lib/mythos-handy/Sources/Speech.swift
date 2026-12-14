@@ -90,7 +90,8 @@ final class Dictation: ObservableObject {
     private func armSilence() {
         silenceTimer?.invalidate()
         guard onPause != nil else { return }
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+        // Im Sprachmodus kurz warten, beim Diktat etwas länger (dort wird nichts automatisch gesendet).
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: keepSession ? 1.0 : 1.6, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.finish() }
         }
     }
@@ -192,6 +193,7 @@ enum KeepAlive {
 }
 
 /// Liest Antworten vor (ohne Markdown-Zeichen und Code) – mit der gewählten Mythos-Stimme, sonst der iPhone-Stimme.
+/// Spricht live: Sätze werden vorgelesen, sobald sie fertig geschrieben sind, während der Rest der Antwort noch kommt.
 /// Läuft auch im Hintergrund und bei gesperrtem Bildschirm weiter; Steuerung auf dem Sperrbildschirm.
 @MainActor
 final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
@@ -204,13 +206,20 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private var player: AVAudioPlayer?
     private var playDone: CheckedContinuation<Void, Never>?
     private var generation = 0
-    /// Erkannte Sprache des aktuellen Textes (z. B. "de", "en", "fr") – Stimme und Aussprache passen sich an.
-    private var language: String?
     /// Nach „kein Schlüssel“ / „Kontingent leer“ eine Weile direkt die iPhone-Stimme nehmen statt jedes Mal zu warten.
     private var fishPausedUntil = Date.distantPast
+    /// Erkannte Sprache des aktuellen Textes (z. B. "de", "en", "fr") – Stimme und Aussprache passen sich an.
+    private var language: String?
     /// Sprachmodus aktiv: Audio-Sitzung bleibt für Mikrofon + Lautsprecher offen.
     var conversation = false
     var onFinish: (() -> Void)?
+
+    // Live-Vorlesen: Warteschlange fertiger Sätze, Stand im (bereinigten) Text, kommt noch etwas nach?
+    private var queue: [String] = []
+    private var consumed = 0
+    private var moreComing = false
+    private var voice = MythosVoice.selected
+    private var worker: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -222,25 +231,61 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         if speakingId == id { stop() } else { speak(text, id: id) }
     }
 
+    /// Ganzen Text vorlesen.
     func speak(_ text: String, id: String, voice: String = MythosVoice.selected) {
+        begin(id: id, voice: voice)
+        feed(text, id: id, final: true)
+    }
+
+    /// Live-Vorlesen starten (Text kommt mit `feed` nach und nach).
+    func begin(id: String, voice: String = MythosVoice.selected) {
         stopPlayback()
         generation += 1
-        let gen = generation
+        queue = []
+        consumed = 0
+        moreComing = true
+        language = nil
+        self.voice = voice
         configureSession()
         KeepAlive.start()
         speakingId = id
-        nowPlaying(title: "Mythos liest vor", voice: voice)
-        let plain = Speaker.plain(text)
-        language = Speaker.language(of: plain)
-        if voice == MythosVoice.system || Date() < fishPausedUntil {
-            speakSystem(plain)
-        } else {
-            Task { await speakFish(plain, voice: voice, gen: gen) }
+        loading = true
+        nowPlaying(title: "Mythos spricht", voice: voice)
+        let gen = generation
+        worker = Task { await self.work(gen) }
+    }
+
+    /// Neuer Stand des Textes. Fertige Sätze kommen sofort in die Warteschlange; `final` = Antwort ist komplett.
+    func feed(_ text: String, id: String, final: Bool = false) {
+        guard speakingId == id else { return }
+        var plain = Speaker.plain(text)
+        // Noch offener Code-Block: alles ab dem öffnenden ``` weglassen, bis er fertig ist.
+        if !final, plain.components(separatedBy: "```").count % 2 == 0, let open = plain.range(of: "```", options: .backwards) {
+            plain = String(plain[..<open.lowerBound])
         }
+        if language == nil, plain.count >= 40 || final { language = Speaker.language(of: plain) }
+        guard plain.count > consumed else { if final { moreComing = false }; return }
+        let rest = String(plain.dropFirst(consumed))
+        if final {
+            queue.append(contentsOf: Speaker.chunks(rest))
+            consumed = plain.count
+            moreComing = false
+            return
+        }
+        // Bis zum letzten Satzende nehmen; der erste Satz darf kurz sein (schneller Start), danach etwas längere Stücke.
+        let minLength = queue.isEmpty && consumed == 0 ? 12 : 60
+        guard let cut = Speaker.lastBoundary(in: rest, minLength: minLength) else { return }
+        let piece = String(rest[..<cut])
+        consumed += piece.count
+        queue.append(contentsOf: Speaker.chunks(piece))
     }
 
     func stop() {
         generation += 1
+        worker?.cancel()
+        worker = nil
+        queue = []
+        moreComing = false
         stopPlayback()
         loading = false
         speakingId = nil
@@ -255,48 +300,64 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         playDone = nil
     }
 
-    // MARK: Mythos-Stimme (Fish Audio), Stück für Stück mit Vorladen
+    // MARK: Abspielen: nächstes Stück schon laden, während das aktuelle läuft
 
-    private func speakFish(_ text: String, voice: String, gen: Int) async {
-        let parts = Speaker.chunks(text)
-        guard !parts.isEmpty else { finished(gen); return }
-        let speed = MythosVoice.speed
-        func fetch(_ i: Int) -> Task<Data?, Never> {
-            Task { [language] in try? await Backend.shared.speech(text: parts[i], voice: voice, speed: speed, language: language) }
+    private func work(_ gen: Int) async {
+        var prefetched: (text: String, task: Task<Data?, Never>)?
+        while gen == generation {
+            guard let next = prefetched ?? takeNext(gen) else {
+                if !moreComing && queue.isEmpty { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                continue
+            }
+            prefetched = nil
+            let data = await next.task.value
+            guard gen == generation else { return }
+            prefetched = takeNext(gen)
+            loading = false
+            if let data, let p = try? AVAudioPlayer(data: data) {
+                notice = nil
+                p.delegate = self
+                p.prepareToPlay()
+                player = p
+                await withCheckedContinuation { cont in
+                    playDone = cont
+                    if !p.play() { playDone = nil; cont.resume() }
+                }
+            } else {
+                await speakSystem(next.text)
+            }
         }
-        loading = true
-        var next: Task<Data?, Never>? = fetch(0)
-        for i in parts.indices {
-            guard gen == generation, let current = next else { return }
-            var data = await current.value
-            if data == nil, gen == generation {
-                // Einmal erneut versuchen (z. B. kurz ausgelastet), dann auf die iPhone-Stimme wechseln.
-                do { data = try await Backend.shared.speech(text: parts[i], voice: voice, speed: speed, language: language) }
+        prefetched?.task.cancel()
+        finished(gen)
+    }
+
+    /// Nächstes Stück aus der Warteschlange holen und sein Audio laden (Mythos-Stimme) – nil, wenn gerade keins da ist.
+    private func takeNext(_ gen: Int) -> (text: String, task: Task<Data?, Never>)? {
+        guard gen == generation, !queue.isEmpty else { return nil }
+        let text = queue.removeFirst()
+        let voice = voice, speed = MythosVoice.speed, language = language
+        if voice == MythosVoice.system || Date() < fishPausedUntil {
+            return (text, Task<Data?, Never> { nil })
+        }
+        return (text, Task { [weak self] in
+            for attempt in 0..<2 {
+                do { return try await Backend.shared.speech(text: text, voice: voice, speed: speed, language: language) }
                 catch {
-                    notice = error.localizedDescription
-                    if let api = error as? APIError, [401, 502, 503].contains(api.status) {
-                        fishPausedUntil = Date().addingTimeInterval(300)
-                    }
+                    self?.fishFailed(error)
+                    if let api = error as? APIError, [401, 502, 503].contains(api.status) { return nil }
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
                 }
             }
-            guard gen == generation else { return }
-            next = i + 1 < parts.count ? fetch(i + 1) : nil
-            loading = false
-            guard let data, let p = try? AVAudioPlayer(data: data) else {
-                next?.cancel()
-                speakSystem(parts[i...].joined(separator: " "))
-                return
-            }
-            notice = nil
-            p.delegate = self
-            p.prepareToPlay()
-            player = p
-            await withCheckedContinuation { cont in
-                playDone = cont
-                if !p.play() { playDone = nil; cont.resume() }
-            }
+            return nil
+        })
+    }
+
+    private func fishFailed(_ error: Error) {
+        notice = error.localizedDescription
+        if let api = error as? APIError, [401, 502, 503].contains(api.status) {
+            fishPausedUntil = Date().addingTimeInterval(300)
         }
-        finished(gen)
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -308,18 +369,27 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     // MARK: iPhone-Stimme
 
-    private func speakSystem(_ text: String) {
-        loading = false
+    private func speakSystem(_ text: String) async {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Speaker.bestVoice(for: language)
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.04 * Float(MythosVoice.speed))
-        synth.speak(utterance)
+        await withCheckedContinuation { cont in
+            playDone = cont
+            synth.speak(utterance)
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            guard !self.synth.isSpeaking else { return }
-            self.finished(self.generation)
+            self.playDone?.resume()
+            self.playDone = nil
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in
+            self.playDone?.resume()
+            self.playDone = nil
         }
     }
 
@@ -327,6 +397,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         guard gen == generation, speakingId != nil else { return }
         speakingId = nil
         loading = false
+        worker = nil
         if !conversation { endSession() }
         onFinish?()
     }
@@ -416,6 +487,30 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Ende des letzten vollständigen Satzes (nach . ! ? … : oder Zeilenumbruch), frühestens nach `minLength` Zeichen.
+    static func lastBoundary(in text: String, minLength: Int) -> String.Index? {
+        var best: String.Index?
+        var i = text.startIndex
+        var count = 0
+        while i < text.endIndex {
+            let c = text[i]
+            let next = text.index(after: i)
+            count += 1
+            if count >= minLength {
+                if c == "\n" { best = next }
+                else if ".!?…:;".contains(c), next == text.endIndex ? false : text[next].isWhitespace {
+                    // „z. B.“, „ca.“ und Zahlen wie „3.5“ nicht als Satzende werten.
+                    let before = text[..<i].suffix(4).lowercased()
+                    if !(c == "." && (before.hasSuffix(" z") || before.hasSuffix(" b") || before.hasSuffix("ca") || before.hasSuffix("bzw") || before.last?.isNumber == true)) {
+                        best = next
+                    }
+                }
+            }
+            i = next
+        }
+        return best
+    }
+
     /// In Sätze zerlegen und zu Stücken bündeln: das erste kurz (schneller Start), die weiteren bis ~450 Zeichen.
     static func chunks(_ text: String) -> [String] {
         var sentences: [String] = []
@@ -490,6 +585,7 @@ struct VoiceModeView: View {
                     if dictation.listening { dictation.stop(); phase = "Pausiert – tippe aufs Mikrofon" } else { listen() }
                 }
                 GlassIconButton(systemImage: "stop.fill", size: 64, label: "Antwort stoppen") {
+                    lastAnswerId = chat.messages.last(where: { $0.role == .assistant })?.id
                     speaker.stop()
                     chat.stop()
                     listen()
@@ -511,13 +607,34 @@ struct VoiceModeView: View {
             speaker.onFinish = nil
             speaker.endConversation()
         }
+        // Live: Sätze vorlesen, sobald sie geschrieben sind – nicht erst am Ende der Antwort.
+        .onChange(of: chat.messages.last?.content) { _, _ in liveFeed(final: false) }
         .onChange(of: chat.busy) { _, busy in
-            guard !busy, let last = chat.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
-            lastAnswerId = last.id
-            if last.failed || last.content.isEmpty { phase = last.content.isEmpty ? "Keine Antwort" : last.content; listen(); return }
-            phase = speaker.loading ? "Stimme lädt …" : "Mythos spricht …"
-            speaker.speak(last.content, id: last.id)
+            guard !busy else { return }
+            liveFeed(final: true)
+            if speaker.speakingId == nil, !dictation.listening { listen() }
         }
+    }
+
+    private func liveFeed(final: Bool) {
+        guard let last = chat.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
+        if last.failed {
+            lastAnswerId = last.id
+            speaker.stop()
+            phase = last.content.isEmpty ? "Keine Antwort" : last.content
+            return
+        }
+        let done = final || !last.streaming
+        if speaker.speakingId != last.id {
+            guard !last.content.isEmpty else {
+                if done { lastAnswerId = last.id; phase = "Keine Antwort" }
+                return
+            }
+            speaker.begin(id: last.id)
+            phase = "Mythos spricht …"
+        }
+        speaker.feed(last.content, id: last.id, final: done)
+        if done { lastAnswerId = last.id }
     }
 
     private func listen() {
