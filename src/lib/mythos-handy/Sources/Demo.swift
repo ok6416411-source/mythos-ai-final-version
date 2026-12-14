@@ -89,6 +89,43 @@ enum Demo {
         ]
     }
 
+    /// Code-Sitzung im Repo, Canva-Bild direkt unter dem Werkzeug, HTML-Spiel als Live-Vorschau.
+    static var codeMessages: [ChatMessage] {
+        var tree = ChatMessage(role: .tool, content: "Branch main – 4 Einträge:\nREADME.md\nindex.html\nsrc/\nsrc/game.js", toolName: "repo__baum")
+        tree.toolSeconds = 0.6
+        var read = ChatMessage(role: .tool, content: "src/game.js (120 Zeilen)", toolName: "repo__lesen")
+        read.toolArgs = #"{"pfad":"src/game.js"}"#
+        read.toolSeconds = 0.4
+        var write = ChatMessage(role: .tool, content: "Geschrieben: src/game.js (134 Zeilen) · Commit a1b2c3d auf mythos/20261214-1712", toolName: "repo__ersetzen")
+        write.toolArgs = #"{"pfad":"src/game.js","alt":"speed = 2","neu":"speed = 3"}"#
+        write.toolSeconds = 1.1
+        var running = ChatMessage(role: .tool, content: "", toolName: "repo__ci")
+        running.streaming = true
+        running.startedAt = Date().addingTimeInterval(-2)
+        var canva = ChatMessage(role: .tool, content: #"{"job":{"status":"success","result":{"design":{"title":"Sonnensystem","thumbnail":{"url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Planets2013.svg/640px-Planets2013.svg.png"}}}}}"#,
+                                toolName: "canva__get-create-design-async-job")
+        canva.toolSeconds = 5.2
+        return [
+            ChatMessage(role: .user, content: "Mach den Spieler schneller und prüf, ob die Tests laufen"),
+            tree, read, write,
+            ChatMessage(role: .assistant, content: "Ich habe die Geschwindigkeit in `src/game.js` von 2 auf 3 erhöht. Jetzt prüfe ich die GitHub Actions."),
+            running,
+            ChatMessage(role: .user, content: "Erstelle in Canva eine Präsentation über das Sonnensystem"),
+            canva,
+            ChatMessage(role: .assistant, content: #"""
+            Fertig! Dazu ein kleines Spiel:
+
+            ```datei:sterne.html
+            <!doctype html><html><head><style>body{margin:0;background:#0b1026;color:#fff;font:16px system-ui;display:grid;place-items:center;height:100vh}</style></head>
+            <body><canvas id="c" width="320" height="200"></canvas><script>
+            const c=document.getElementById('c').getContext('2d');for(let i=0;i<120;i++){c.fillStyle='rgba(255,255,255,'+Math.random()+')';c.fillRect(Math.random()*320,Math.random()*200,2,2)}
+            c.fillStyle='#ffd166';c.beginPath();c.arc(160,100,28,0,7);c.fill();addEventListener('keydown',e=>{});
+            </script></body></html>
+            ```
+            """#),
+        ]
+    }
+
     static var pixelMessages: [ChatMessage] {
         [
             ChatMessage(role: .user, content: "/image Leuchtturm bei Sonnenuntergang"),

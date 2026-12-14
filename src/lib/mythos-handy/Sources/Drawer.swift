@@ -29,9 +29,9 @@ struct DrawerView: View {
                         item("bubble.left.and.text.bubble.right", "Chat", selected: nav.screen == .chat) {
                             nav.show(.chat)
                         }
-                        item("desktopcomputer", "PC fernsteuern", selected: nav.screen == .remote,
-                             badge: remote.unread > 0 ? "\(remote.unread)" : remote.paired ? (remote.online ? "online" : nil) : nil) {
-                            nav.show(.remote)
+                        item("chevron.left.forwardslash.chevron.right", "Code", selected: nav.screen == .code || nav.screen == .remote,
+                             badge: remote.unread > 0 ? "\(remote.unread)" : remote.paired ? (remote.online ? "PC online" : nil) : nil) {
+                            nav.show(.code)
                         }
                         item("square.stack.3d.up", "Connectoren", badge: connectors.items.isEmpty ? nil : "\(connectors.items.filter(\.enabled).count)") {
                             nav.sheet = .connectors

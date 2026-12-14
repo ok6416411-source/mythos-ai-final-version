@@ -17,6 +17,7 @@ struct ChatView: View {
     @State private var newTitle = ""
     @State private var confirmDelete = false
     @State private var voiceMode = false
+    @State private var showFiles = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -24,6 +25,9 @@ struct ChatView: View {
             chatBody
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbarContent }
+        }
+        .sheet(isPresented: $showFiles) {
+            if let repo = chat.repo { NavigationStack { RepoFilesView(repo: repo) } }
         }
     }
 
@@ -63,7 +67,7 @@ struct ChatView: View {
             .ownBottomEdge()
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
-                    EmptyChatView(name: firstName) { starter in apply(starter) }
+                    EmptyChatView(name: firstName, repo: chat.repo) { starter in apply(starter) }
                         .transition(.opacity)
                 }
             }
@@ -171,6 +175,11 @@ struct ChatView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     HStack(spacing: 3) {
+                        if let repo = chat.repo {
+                            Image(systemName: "arrow.triangle.branch").font(.system(size: 9, weight: .semibold))
+                            Text(repo.name).lineLimit(1)
+                            Text("·")
+                        }
                         Text(chat.modelName)
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                     }
@@ -195,6 +204,13 @@ struct ChatView: View {
                     focused = true
                 } label: { Label("Neuer Chat", systemImage: "square.and.pencil") }
                     .disabled(chat.busy)
+                if let repo = chat.repo {
+                    Button { showFiles = true } label: { Label("Dateien im Repo", systemImage: "folder") }
+                    if let url = URL(string: "https://github.com/\(repo.fullName)/tree/\(repo.readBranch)") {
+                        Link(destination: url) { Label("Auf GitHub öffnen", systemImage: "arrow.up.right.square") }
+                    }
+                    Divider()
+                }
                 if let id = chat.currentId {
                     Button { chat.togglePin(id) } label: {
                         Label(chat.pinned.contains(id) ? "Nicht mehr anpinnen" : "Anpinnen", systemImage: chat.pinned.contains(id) ? "pin.slash" : "pin")
@@ -249,6 +265,8 @@ struct ChatView: View {
             nav.sheet = .search
         case "/connectoren", "/connectors", "/konnektoren":
             nav.sheet = .connectors
+        case "/code", "/repo":
+            nav.show(.code)
         case "/erinnerungen", "/memory":
             nav.sheet = .memories
         case "/anpassen":
@@ -306,6 +324,7 @@ struct Starter: Identifiable {
 
 struct EmptyChatView: View {
     let name: String
+    var repo: RepoBinding? = nil
     let onPick: (Starter) -> Void
 
     private var greeting: String {
@@ -314,7 +333,17 @@ struct EmptyChatView: View {
         return name.isEmpty ? base : "\(base), \(name)"
     }
 
-    private let starters = [
+    private var starters: [Starter] { repo == nil ? chatStarters : codeStarters }
+
+    private let codeStarters = [
+        Starter(icon: "doc.text.magnifyingglass", title: "Erklär mir dieses Projekt", action: .send("Verschaff dir einen Überblick über das Repo und erklär mir kurz, was das Projekt macht, wie es aufgebaut ist und wo die wichtigsten Teile liegen.")),
+        Starter(icon: "ladybug", title: "Finde und behebe Fehler", action: .fill("Finde und behebe diesen Fehler: ")),
+        Starter(icon: "plus.square.on.square", title: "Neue Funktion bauen", action: .fill("Baue diese Funktion ein: ")),
+        Starter(icon: "checkmark.seal", title: "Tests schreiben", action: .send("Schau dir an, welche Teile ungetestet sind, und schreib sinnvolle Tests dafür. Prüf danach mit den GitHub Actions, ob sie durchlaufen.")),
+        Starter(icon: "text.book.closed", title: "README verbessern", action: .send("Lies das Projekt und schreib eine bessere, vollständige README.md.")),
+    ]
+
+    private let chatStarters = [
         Starter(icon: "cloud.sun", title: "Wie wird das Wetter heute?", action: .send("Wie wird das Wetter heute?")),
         Starter(icon: "paintpalette", title: "Erstelle eine Grafik", action: .fill("/grafik ")),
         Starter(icon: "pencil.line", title: "Schreiben oder bearbeiten", action: .fill("Hilf mir, diesen Text zu verbessern: ")),
@@ -331,11 +360,20 @@ struct EmptyChatView: View {
                     .scaledToFit()
                     .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text(greeting)
+                Text(repo == nil ? greeting : "Code")
                     .font(.system(size: 32, weight: .semibold, design: .serif))
-                Text("Wobei kann ich helfen?")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                if let repo {
+                    Label(repo.fullName + " · " + (repo.directPush ? repo.defaultBranch : "eigener Branch"), systemImage: "arrow.triangle.branch")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Was soll ich im Repo machen?")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Wobei kann ich helfen?")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 26)
             Spacer()
@@ -710,10 +748,11 @@ struct ToolResultView: View {
     let message: ChatMessage
     @EnvironmentObject private var connectors: ConnectorStore
     @State private var details = false
+    @State private var bigImage: ChatAttachment?
 
     private var failed: Bool { !message.streaming && message.content.hasPrefix("Fehler") }
     private var state: ToolText.State { message.streaming ? .running : failed ? .failed : .done }
-    private var label: String { ToolText.phrase(message.toolName ?? "Werkzeug", state: state) }
+    private var label: String { ToolText.phrase(message.toolName ?? "Werkzeug", state: state, args: message.toolArgs) }
 
     private var images: [URL] { state == .done ? ToolText.imageURLs(message.content) : [] }
 
@@ -745,7 +784,7 @@ struct ToolResultView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(images, id: \.self) { url in
-                            Link(destination: url) {
+                            Button { Haptics.select(); bigImage = ChatAttachment(url: url.absoluteString, name: ToolText.title(message.toolName ?? "Bild").service, mime: "image/png") } label: {
                                 AsyncImage(url: url) { phase in
                                     if let image = phase.image {
                                         image.resizable().scaledToFill()
@@ -753,15 +792,17 @@ struct ToolResultView: View {
                                         Rectangle().fill(Theme.surface).overlay(ProgressView())
                                     }
                                 }
-                                .frame(width: images.count == 1 ? 240 : 150, height: images.count == 1 ? 240 : 150)
+                                .frame(width: images.count == 1 ? 260 : 150, height: images.count == 1 ? 260 : 150)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
         }
+        .sheet(item: $bigImage) { a in AttachmentViewer(attachment: a) }
         .sheet(isPresented: $details) {
             ToolDetailSheet(message: message, title: label, state: state,
                             connector: connectors.items.first { $0.prefix == ((message.toolName ?? "").components(separatedBy: "__").first ?? "") })
@@ -915,7 +956,8 @@ enum ToolText {
     enum State { case running, done, failed }
 
     /// Wie bei Claude: „Erstellen in Canva“ (läuft), „In Canva erstellt“ (fertig), „Konnte nicht in Canva erstellen“.
-    static func phrase(_ key: String, state: State) -> String {
+    static func phrase(_ key: String, state: State, args: String? = nil) -> String {
+        if key.hasPrefix(RepoTools.prefix) { return repoPhrase(String(key.dropFirst(RepoTools.prefix.count)), state: state, args: args) }
         let parts = key.components(separatedBy: "__")
         let service = pretty(parts.first ?? key)
         var tool = (parts.count > 1 ? parts[1] : key).lowercased()
@@ -943,6 +985,31 @@ enum ToolText {
         }
     }
 
+    /// Repo-Werkzeuge wie bei Claude Code: „Liest src/App.tsx“, „Schreibt README.md“, „Sucht „login““.
+    static func repoPhrase(_ tool: String, state: State, args: String?) -> String {
+        let obj = args.flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] } ?? [:]
+        let path = (obj["pfad"] as? String) ?? (obj["path"] as? String) ?? ""
+        let text = (obj["text"] as? String) ?? ""
+        let what: (String, String, String) // läuft, fertig, fehlgeschlagen
+        switch tool.lowercased() {
+        case "baum", "tree", "liste", "list": what = ("Liest die Dateistruktur", "Dateistruktur gelesen", "Dateistruktur nicht lesbar")
+        case "lesen", "read": what = ("Liest \(path)", "\(path) gelesen", "\(path) nicht lesbar")
+        case "suchen", "search": what = ("Sucht „\(text)“", "Nach „\(text)“ gesucht", "Suche nach „\(text)“ fehlgeschlagen")
+        case "schreiben", "write": what = ("Schreibt \(path)", "\(path) geschrieben", "\(path) nicht geschrieben")
+        case "ersetzen", "replace", "edit": what = ("Ändert \(path)", "\(path) geändert", "\(path) nicht geändert")
+        case "loeschen", "löschen", "delete": what = ("Löscht \(path)", "\(path) gelöscht", "\(path) nicht gelöscht")
+        case "aenderungen", "änderungen", "changes", "diff": what = ("Prüft die Änderungen", "Änderungen geprüft", "Änderungen nicht lesbar")
+        case "ci", "actions", "checks": what = ("Prüft GitHub Actions", "GitHub Actions geprüft", "GitHub Actions nicht lesbar")
+        case "pull_request", "pr", "pullrequest": what = ("Öffnet Pull Request", "Pull Request geöffnet", "Pull Request fehlgeschlagen")
+        default: what = ("Arbeitet im Repo", "Im Repo gearbeitet", "Im Repo fehlgeschlagen")
+        }
+        switch state {
+        case .running: return what.0
+        case .done: return what.1
+        case .failed: return what.2
+        }
+    }
+
     /// Eingabe als beschriftete Felder: "user_intent" → „User intent“, Objekte eingerückt als JSON.
     static func fields(_ json: String?) -> [(String, String)] {
         guard let json, let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return [] }
@@ -967,10 +1034,21 @@ enum ToolText {
 
     /// Bild-Adressen in einem Werkzeug-Ergebnis (Vorschaubilder, Exporte, erzeugte Bilder).
     static func imageURLs(_ result: String) -> [URL] {
-        guard result.contains("http") else { return [] }
-        let pattern = "https://[^\\s\"'<>)\\\\]+"
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
         var seen = Set<String>(), out: [URL] = []
+        // 1. Bilder, die das Werkzeug als Daten geschickt hat (im Gerät gesichert).
+        if result.contains(ToolImages.scheme), let re = try? NSRegularExpression(pattern: "mythos-bild://[A-Za-z0-9.-]+") {
+            for m in re.matches(in: result, range: NSRange(result.startIndex..., in: result)) {
+                guard let r = Range(m.range, in: result), let file = ToolImages.fileURL(String(result[r])) else { continue }
+                if seen.insert(file.absoluteString).inserted { out.append(file) }
+            }
+        }
+        // 2. Vorschaubilder in JSON-Ergebnissen (Canva: thumbnail.url, Entwürfe, Seiten) – auch ohne Dateiendung.
+        for url in jsonImageURLs(result) where out.count < 4 {
+            if seen.insert(url.absoluteString).inserted { out.append(url) }
+        }
+        guard result.contains("http"), out.count < 4 else { return out }
+        let pattern = "https://[^\\s\"'<>)\\\\]+"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return out }
         for m in re.matches(in: result, range: NSRange(result.startIndex..., in: result)) {
             guard let r = Range(m.range, in: result) else { continue }
             let s = String(result[r]).replacingOccurrences(of: "\\u0026", with: "&")
@@ -978,10 +1056,37 @@ enum ToolText {
             let path = lower.components(separatedBy: "?").first ?? lower
             let looksImage = [".png", ".jpg", ".jpeg", ".webp", ".gif"].contains { path.hasSuffix($0) }
                 || lower.contains("thumbnail") || lower.contains("/preview")
+                || result.contains("Bild: " + s)
             guard looksImage, !seen.contains(s), let url = URL(string: s) else { continue }
             seen.insert(s); out.append(url)
             if out.count == 4 { break }
         }
+        return out
+    }
+
+    /// https-Adressen unter Schlüsseln wie thumbnail, preview, image (auch verschachtelt: thumbnail.url).
+    static func jsonImageURLs(_ result: String) -> [URL] {
+        guard result.contains("http"), let start = result.firstIndex(where: { $0 == "{" || $0 == "[" }),
+              let json = try? JSONSerialization.jsonObject(with: Data(result[start...].utf8)) else { return [] }
+        var out: [URL] = []
+        func isImageKey(_ k: String) -> Bool {
+            let l = k.lowercased()
+            return l.contains("thumbnail") || l.contains("preview") || l == "image" || l.hasSuffix("image_url") || l.hasSuffix("imageurl")
+        }
+        func walk(_ v: Any, imageContext: Bool, depth: Int) {
+            guard depth < 8, out.count < 4 else { return }
+            if let d = v as? [String: Any] {
+                for (k, x) in d.sorted(by: { $0.key < $1.key }) {
+                    let ctx = imageContext || isImageKey(k)
+                    if let str = x as? String, str.hasPrefix("https://"), ctx || (imageContext && k.lowercased() == "url"),
+                       let u = URL(string: str), !out.contains(u) { out.append(u) }
+                    else { walk(x, imageContext: ctx, depth: depth + 1) }
+                }
+            } else if let a = v as? [Any] {
+                for x in a { walk(x, imageContext: imageContext, depth: depth + 1) }
+            }
+        }
+        walk(json, imageContext: false, depth: 0)
         return out
     }
 
@@ -1020,7 +1125,7 @@ enum ToolText {
 
     /// Wichtigstes Argument als kurzer Text: Suchbegriff, Adresse, Titel …
     static func detail(_ args: [String: Any]) -> String? {
-        let preferred = ["query", "q", "search", "searchTerm", "prompt", "url", "title", "name", "path", "text", "message", "id", "page_id", "libraryName", "topic", "repoName"]
+        let preferred = ["query", "q", "search", "searchTerm", "prompt", "url", "title", "name", "path", "pfad", "text", "message", "id", "page_id", "libraryName", "topic", "repoName"]
         func show(_ v: Any) -> String? {
             if let s = v as? String { let t = s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces); return t.isEmpty ? nil : t }
             if let n = v as? NSNumber { return n.stringValue }

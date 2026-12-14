@@ -271,8 +271,22 @@ final class ConnectorStore: ObservableObject {
             let result = try await rpc(hit.connector.url, "tools/call", ["name": hit.tool.name, "arguments": arguments])
             let parts = (result["content"] as? [[String: Any]]) ?? []
             var text = parts.compactMap { part -> String? in
+                // Bilder (z. B. Canva „generate-image“) im Gerät sichern und als Zeile anhängen – die App zeigt sie direkt an.
+                if (part["type"] as? String) == "image", let b64 = part["data"] as? String {
+                    return ToolImages.store(base64: b64, mime: part["mimeType"] as? String).map { "Bild: \($0)" } ?? "[Bild]"
+                }
+                if let r = part["resource"] as? [String: Any] {
+                    let mime = (r["mimeType"] as? String) ?? ""
+                    if mime.hasPrefix("image/"), let b64 = r["blob"] as? String {
+                        return ToolImages.store(base64: b64, mime: mime).map { "Bild: \($0)" } ?? "[Bild]"
+                    }
+                    if let t = r["text"] as? String { return t }
+                    if let uri = r["uri"] as? String, uri.hasPrefix("https://") { return (mime.hasPrefix("image/") ? "Bild: " : "Link: ") + uri }
+                }
                 if let t = part["text"] as? String { return t }
-                if let r = part["resource"] as? [String: Any], let t = r["text"] as? String { return t }
+                if (part["type"] as? String) == "resource_link", let uri = part["uri"] as? String, uri.hasPrefix("https://") {
+                    return ((part["mimeType"] as? String)?.hasPrefix("image/") == true ? "Bild: " : "Link: ") + uri
+                }
                 if let type = part["type"] as? String { return "[\(type)]" }
                 return nil
             }.joined(separator: "\n")
@@ -678,5 +692,34 @@ struct ConnectorLogo: View {
         .frame(width: size, height: size)
         .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).stroke(Theme.border))
+    }
+}
+
+
+/// Bilder, die ein Werkzeug als Daten schickt: im Cache-Ordner sichern, im Ergebnis als „mythos-bild://name“ vermerken.
+enum ToolImages {
+    static let scheme = "mythos-bild://"
+
+    static var folder: URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("werkzeug-bilder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func store(base64: String, mime: String?) -> String? {
+        guard let data = Data(base64Encoded: base64.filter { !$0.isWhitespace }), !data.isEmpty else { return nil }
+        let ext = (mime ?? "").contains("jpeg") || (mime ?? "").contains("jpg") ? "jpg" : (mime ?? "").contains("webp") ? "webp" : "png"
+        let name = UUID().uuidString.lowercased() + "." + ext
+        do { try data.write(to: folder.appendingPathComponent(name)) } catch { return nil }
+        return scheme + name
+    }
+
+    /// „mythos-bild://x.png“ → Datei im Cache (nil, wenn sie auf diesem Gerät nicht liegt).
+    static func fileURL(_ ref: String) -> URL? {
+        guard ref.hasPrefix(scheme) else { return nil }
+        let name = String(ref.dropFirst(scheme.count)).components(separatedBy: CharacterSet(charactersIn: "/\\ \n\"")).first ?? ""
+        guard !name.isEmpty else { return nil }
+        let url = folder.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 }

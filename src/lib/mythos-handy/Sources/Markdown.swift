@@ -18,6 +18,19 @@ enum MDBlock: Hashable {
 }
 
 enum Markdown {
+    /// Sieht der Inhalt eines Code-Blocks eher wie formatierter Text aus als wie Code?
+    static func looksLikeProse(_ lines: [String]) -> Bool {
+        var prose = 0, code = 0
+        for raw in lines {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.isEmpty { continue }
+            if l.range(of: "^#{2,6} \\S", options: .regularExpression) != nil { prose += 2 }
+            else if l.range(of: "^(\\*\\*[^*]+\\*\\*|\\*\\([^)]*\\)\\*|---+$|\\d+\\. \\p{L}|[-*] \\*\\*)", options: .regularExpression) != nil { prose += 1 }
+            if l.range(of: "[{};]\\s*$|=>|^(def|function|import|from|const|let|var|class|public|private|return|if|for|while)\\b|</?[a-zA-Z][^>]*>|^\\$ |\\(\\)", options: .regularExpression) != nil { code += 1 }
+        }
+        return prose >= 3 && code * 6 <= prose
+    }
+
     static func parse(_ text: String) -> [MDBlock] {
         var blocks: [MDBlock] = []
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
@@ -46,13 +59,22 @@ enum Markdown {
                     let lead = min(indent, l.prefix { $0 == " " || $0 == "\t" }.count)
                     code.append(String(l.dropFirst(lead))); i += 1
                 }
-                blocks.append(.code(lang, code.joined(separator: "\n")))
+                let closed = i < lines.count
+                let body = code.joined(separator: "\n")
+                // Verirrter Code-Zaun: Mythos hat normalen Text (Überschriften, Listen, fett) in einen Code-Block
+                // gerutscht. Dann als Text zeigen statt als abgeschnittener Code-Kasten.
+                let lowered = lang.lowercased()
+                if (lowered.isEmpty && looksLikeProse(code)) || (["markdown", "md"].contains(lowered) && !closed && looksLikeProse(code)) {
+                    blocks.append(contentsOf: parse(body))
+                } else {
+                    blocks.append(.code(lang, body))
+                }
                 i += 1
                 continue
             }
             if trimmed.isEmpty { flush(); i += 1; continue }
             // Bild aus dem Internet: ![Beschreibung](https://…)
-            if let m = trimmed.range(of: "^!\\[([^\\]]*)\\]\\((https://[^)\\s]+)\\)$", options: .regularExpression) {
+            if let m = trimmed.range(of: "^!\\[([^\\]]*)\\]\\(((?:https|mythos-bild)://[^)\\s]+)\\)$", options: .regularExpression) {
                 flush()
                 let t = String(trimmed[m])
                 let alt = t.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
@@ -277,7 +299,7 @@ struct CodeBlockView: View {
             .sheet(isPresented: $preview) { PreviewSheet(title: "Grafik", html: Self.svgPage(code)) }
         } else {
             codeBox
-                .sheet(isPresented: $preview) { PreviewSheet(title: "Vorschau", html: code) }
+                .fullScreenCover(isPresented: $preview) { HTMLPlayer(title: "Vorschau", html: code) }
         }
     }
 
@@ -460,9 +482,14 @@ struct FileCardView: View {
                 .accessibilityLabel("Datei sichern oder teilen")
             }
             .padding(12)
+            if canPreview && ext != "svg" && content.range(of: "</html>", options: .caseInsensitive) != nil {
+                HTMLThumbnail(html: content) { preview = true }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
             HStack(spacing: 18) {
                 if canPreview {
-                    Button { preview = true } label: { Label(ext == "svg" ? "Ansehen" : "Öffnen", systemImage: "play.fill") }
+                    Button { preview = true } label: { Label(ext == "svg" ? "Ansehen" : "Vollbild", systemImage: ext == "svg" ? "eye" : "arrow.up.left.and.arrow.down.right") }
                 }
                 if !isBase64 {
                     Button { withAnimation(.snappy) { showCode.toggle() } } label: {
@@ -481,8 +508,9 @@ struct FileCardView: View {
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
-        .sheet(isPresented: $preview) {
-            PreviewSheet(title: name, html: ext == "svg" ? CodeBlockView.svgPage(content) : content)
+        .fullScreenCover(isPresented: $preview) {
+            if ext == "svg" { PreviewSheet(title: name, html: CodeBlockView.svgPage(content)) }
+            else { HTMLPlayer(title: name, html: content) }
         }
     }
 }
@@ -512,7 +540,7 @@ struct WebImageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            AsyncImage(url: URL(string: url)) { phase in
+            AsyncImage(url: ToolImages.fileURL(url) ?? URL(string: url)) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()

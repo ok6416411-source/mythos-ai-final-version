@@ -32,6 +32,15 @@ final class ChatStore: ObservableObject {
     @Published var webSearch = false
     /// /goal: Mythos arbeitet selbstständig Schritt für Schritt, bis das Ziel erreicht ist (wie im Web).
     @Published var goal: Goal?
+    /// Code-Bereich: Dieser Chat arbeitet in einem GitHub-Repo (nil = normaler Chat).
+    @Published var repo: RepoBinding?
+    private var repoBindings: [String: RepoBinding] = {
+        guard let data = UserDefaults.standard.data(forKey: "mythos.repoBindings"),
+              let list = try? JSONDecoder().decode([String: RepoBinding].self, from: data) else { return [:] }
+        return list
+    }() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(repoBindings), forKey: "mythos.repoBindings") }
+    }
 
     struct Goal: Equatable {
         enum Status: String { case running = "läuft", done = "erreicht", stopped = "gestoppt", limit = "Limit erreicht" }
@@ -86,6 +95,7 @@ final class ChatStore: ObservableObject {
         messages = []
         suggestions = []
         goal = nil
+        repo = repoBindings[id]
         if Demo.on { messages = Demo.messages; return }
         loadingChat = true
         defer { if epoch == openEpoch { loadingChat = false } }
@@ -187,7 +197,28 @@ final class ChatStore: ObservableObject {
         suggestions = []
         webSearch = false
         goal = nil
+        repo = nil
     }
+
+    /// Neue Code-Sitzung in einem GitHub-Repo (Code-Bereich).
+    func startRepoSession(_ binding: RepoBinding) {
+        guard !busy else { return }
+        newChat()
+        repo = binding
+    }
+
+    /// Repo-Werkzeuge haben z. B. einen Arbeits-Branch angelegt: für diesen Chat merken.
+    func setRepo(_ binding: RepoBinding) {
+        repo = binding
+        if let id = currentId { repoBindings[id] = binding }
+    }
+
+    /// Chats, die in einem Repo arbeiten (für die Liste im Code-Bereich).
+    var repoSessions: [RepoSession] {
+        conversations.compactMap { c in repoBindings[c.id].map { RepoSession(conversation: c, binding: $0) } }
+    }
+
+    func isRepoSession(_ id: String) -> Bool { repoBindings[id] != nil }
 
     func delete(_ conversation: Conversation) async {
         let before = conversations
@@ -378,6 +409,7 @@ final class ChatStore: ObservableObject {
                 guard let created = try JSONDecoder().decode([Conversation].self, from: data).first else { throw APIError(message: "Chat konnte nicht angelegt werden.") }
                 convId = created.id
                 currentId = created.id
+                if let repo { repoBindings[created.id] = repo }
                 conversations.insert(created, at: 0)
             }
         } catch {
@@ -401,7 +433,8 @@ final class ChatStore: ObservableObject {
         var question = Self.content(PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
         var finalAnswer = ""
         var nudged = false
-        let rounds = 8
+        var pollWait: Double = 0
+        let rounds = repo != nil ? 30 : 10
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
             let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text)
@@ -419,7 +452,7 @@ final class ChatStore: ObservableObject {
                     : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
                 continue
             }
-            guard let call = outcome.toolCall, round < rounds - 1, connectors != nil else { break }
+            guard let call = outcome.toolCall, round < rounds - 1, connectors != nil || repo != nil else { break }
 
             let toolId = UUID().uuidString
             var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
@@ -430,7 +463,15 @@ final class ChatStore: ObservableObject {
             toolMsg.status = ToolText.phrase(call.name, state: .running)
             messages.append(toolMsg)
             Haptics.select()
-            let result = await connectors?.callTool(key: call.name, arguments: call.arguments) ?? "Fehler: keine Connectoren"
+            // Statusabfrage eines laufenden Auftrags (z. B. Canva-Job): die verlangte Wartezeit einhalten, sonst kommt nur „läuft noch“.
+            let lowerName = call.name.lowercased()
+            if pollWait > 0, lowerName.contains("job") || lowerName.contains("status") || lowerName.contains("async") {
+                update(toolId) { $0.status = "Wartet \(Int(pollWait)) s auf das Ergebnis …" }
+                try? await Task.sleep(nanoseconds: UInt64(pollWait * 1_000_000_000))
+                update(toolId) { $0.status = ToolText.phrase(call.name, state: .running) }
+            }
+            let result = await callAnyTool(call)
+            pollWait = Self.waitSeconds(in: result)
             let took = Date().timeIntervalSince(toolMsg.startedAt ?? Date())
             update(toolId) { $0.content = result; $0.streaming = false; $0.status = nil; $0.toolSeconds = took }
             if result.hasPrefix("Fehler") { Haptics.warning() } else { Haptics.select() }
@@ -442,7 +483,7 @@ final class ChatStore: ObservableObject {
             update(toolId) { $0.serverId = toolRow }
             forModel.append(["role": "user", "content": question])
             forModel.append(["role": "assistant", "content": outcome.raw])
-            question = Self.toolResult(call.name, result, limit: 8000) + "\n" + Self.toolResultNote
+            question = Self.toolResult(call.name, result, limit: call.name.hasPrefix(RepoTools.prefix) ? 20000 : 8000) + "\n" + Self.toolResultNote
         }
         await touch(convId)
 
@@ -468,6 +509,23 @@ final class ChatStore: ObservableObject {
         }.joined(separator: "; ")
     }
 
+    /// „polling_policy.wait_seconds“ aus einem Ergebnis (höchstens 20 s, nur wenn der Auftrag noch läuft).
+    static func waitSeconds(in result: String) -> Double {
+        guard let r = result.range(of: "\"wait_seconds\"\\s*:\\s*[0-9.]+", options: .regularExpression) else { return 0 }
+        let num = result[r].split(separator: ":").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return min(20, max(0, Double(num) ?? 0))
+    }
+
+    /// Werkzeug ausführen: eingebaute Repo-Werkzeuge (Code-Bereich) oder Connectoren (MCP).
+    private func callAnyTool(_ call: ToolCall) async -> String {
+        if call.name.hasPrefix(RepoTools.prefix), let repo {
+            return await RepoTools.call(call.name, arguments: call.arguments, repo: repo) { [weak self] updated in
+                self?.setRepo(updated)
+            }
+        }
+        return await connectors?.callTool(key: call.name, arguments: call.arguments) ?? "Fehler: keine Connectoren"
+    }
+
     static func toolResult(_ name: String, _ result: String, limit: Int) -> String {
         "<tool_result name=\"\(name)\">\n\(result.prefix(limit))\n</tool_result>"
     }
@@ -479,7 +537,9 @@ final class ChatStore: ObservableObject {
     bis er fertig ist – lass den Nutzer nicht warten. Bilder oder Entwürfe aus dem Ergebnis zeigst du mit ihrer echten https-Adresse \
     als Markdown-Bild ![Titel](https://…) und verlinkst die Bearbeiten-Seite. \
     Meldet das Werkzeug einen Fehler wegen fehlender oder falscher Parameter (z. B. „requires a brief“), ruf es sofort \
-    korrigiert noch einmal auf, mit allen Pflichtfeldern ausführlich ausgefüllt – erst wenn es dann wieder scheitert, sag es dem Nutzer.
+    korrigiert noch einmal auf, mit allen Pflichtfeldern ausführlich ausgefüllt – erst wenn es dann wieder scheitert, sag es dem Nutzer. \
+    Zeilen „Bild: mythos-bild://…“ sind Bilder, die der Nutzer schon direkt über deiner Antwort sieht – beschreibe sie kurz, statt sie zu verlinken. \
+    Bei Statusabfragen (Job, continuation_token) immer die NEUESTEN Werte aus dem letzten Ergebnis verwenden; die App wartet die verlangte Zeit (wait_seconds) automatisch ab.
     """
 
     private struct ToolCall { let name: String; let arguments: [String: Any] }
@@ -641,10 +701,15 @@ final class ChatStore: ObservableObject {
         let own = Instructions.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !own.isEmpty { parts.append("## Anweisungen des Nutzers\n\(own)") }
         let tools = connectors?.activeTools ?? []
-        if !tools.isEmpty {
-            let list = tools.map { t -> String in
-                "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
-            }.joined(separator: "\n")
+        var toolLines = tools.map { t -> String in
+            "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
+        }
+        if let repo {
+            parts.append(RepoTools.prompt(repo))
+            toolLines = RepoTools.toolLines + toolLines
+        }
+        if !toolLines.isEmpty {
+            let list = toolLines.joined(separator: "\n")
             parts.append("""
             ## Werkzeuge (Connectoren)
             Du kannst diese Werkzeuge selbst benutzen, wenn sie helfen. Für einen Aufruf schreibst du genau einen Block:

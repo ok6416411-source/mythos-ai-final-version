@@ -24,6 +24,7 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/spiel", args: "", icon: "gamecontroller", desc: "Party-Spiel: Imposter, Wer bin ich?, 20-€-Draft"),
         SlashCommand(cmd: "/identity", args: "<name>", icon: "person.crop.circle.badge.questionmark", desc: "Persona in diesem Chat wechseln"),
         // App
+        SlashCommand(cmd: "/code", args: "", icon: "chevron.left.forwardslash.chevron.right", desc: "Code: auf dem PC oder in einem GitHub-Repo arbeiten"),
         SlashCommand(cmd: "/koppeln", args: "[link]", icon: "desktopcomputer", desc: "Mythos Code auf dem PC koppeln und fernsteuern"),
         SlashCommand(cmd: "/sprache", args: "", icon: "waveform", desc: "Sprachmodus: sprechen und vorlesen lassen"),
         SlashCommand(cmd: "/neu", args: "", icon: "square.and.pencil", desc: "Neuen Chat beginnen"),

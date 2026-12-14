@@ -73,7 +73,7 @@ struct RootView: View {
 /// Was gerade im Vordergrund steht und ob die Seitenleiste offen ist.
 @MainActor
 final class Navigator: ObservableObject {
-    enum Screen: Equatable { case chat, remote }
+    enum Screen: Equatable { case chat, code, remote }
     enum Sheet: String, Identifiable {
         case settings, connectors, memories, instructions, search
         var id: String { rawValue }
@@ -211,6 +211,11 @@ struct MainView: View {
         case "connectors": nav.sheet = .connectors
         case "memories": nav.sheet = .memories
         case "remote": nav.screen = .remote
+        case "code": nav.screen = .code
+        case "repo":
+            await chat.open("demo-7")
+            chat.repo = RepoBinding(owner: "mythos", name: "pixel-quest", defaultBranch: "main", workBranch: "mythos/20261214-1712")
+            chat.messages = Demo.codeMessages
         case "ui":
             await chat.open("demo-5")
             chat.messages = Demo.uiMessages
@@ -239,6 +244,7 @@ struct MainView: View {
     private var screenView: some View {
         switch nav.screen {
         case .chat: ChatView()
+        case .code: CodeView()
         case .remote: RemoteView()
         }
     }
