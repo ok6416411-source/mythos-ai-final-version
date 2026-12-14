@@ -785,13 +785,7 @@ struct ToolResultView: View {
                     HStack(spacing: 8) {
                         ForEach(images, id: \.self) { url in
                             Button { Haptics.select(); bigImage = ChatAttachment(url: url.absoluteString, name: ToolText.title(message.toolName ?? "Bild").service, mime: "image/png") } label: {
-                                AsyncImage(url: url) { phase in
-                                    if let image = phase.image {
-                                        image.resizable().scaledToFill()
-                                    } else {
-                                        Rectangle().fill(Theme.surface).overlay(ProgressView())
-                                    }
-                                }
+                                LoadedImage(url: url)
                                 .frame(width: images.count == 1 ? 260 : 150, height: images.count == 1 ? 260 : 150)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
@@ -1221,5 +1215,59 @@ struct AttachmentViewer: View {
                 }
             }
         }
+    }
+}
+
+
+/// Bild aus dem Netz oder aus dem Gerät laden – mit eigenem Cache und sichtbarem Fehler statt endlosem Laden.
+struct LoadedImage: View {
+    let url: URL
+    @State private var image: UIImage?
+    @State private var failed = false
+    private static let cache = NSCache<NSURL, UIImage>()
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Theme.surface)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if failed {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo").font(.title2)
+                    Text("Vorschau nicht ladbar").font(.caption2)
+                }
+                .foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: url) { await load() }
+    }
+
+    private func load() async {
+        if let hit = Self.cache.object(forKey: url as NSURL) { image = hit; return }
+        failed = false
+        for attempt in 0..<3 {
+            do {
+                let data: Data
+                if url.isFileURL {
+                    data = try Data(contentsOf: url)
+                } else {
+                    var req = URLRequest(url: url, timeoutInterval: 25)
+                    req.setValue("MythosAI/3 (iOS)", forHTTPHeaderField: "User-Agent")
+                    let (d, response) = try await URLSession.shared.data(for: req)
+                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw URLError(.badServerResponse) }
+                    data = d
+                }
+                guard let img = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                Self.cache.setObject(img, forKey: url as NSURL)
+                image = img
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if attempt < 2 { try? await Task.sleep(nanoseconds: 800_000_000) }
+            }
+        }
+        failed = true
     }
 }
