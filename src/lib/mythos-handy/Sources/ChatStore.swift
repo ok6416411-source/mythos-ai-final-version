@@ -408,14 +408,14 @@ final class ChatStore: ObservableObject {
             guard let outcome else { break }
             finalAnswer = outcome.text
             // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
-            if outcome.toolCall == nil, outcome.text.isEmpty, !nudged, round < rounds - 1, !Task.isCancelled {
+            let brokenCall = outcome.toolCall == nil && (outcome.raw.contains("<tool_call") || outcome.raw.contains("```tool_call"))
+            if outcome.toolCall == nil, outcome.text.isEmpty || brokenCall, !nudged, round < rounds - 1, !Task.isCancelled {
                 nudged = true
                 if let i = messages.lastIndex(where: { $0.role == .assistant && $0.failed }) { messages.remove(at: i) }
-                let brokenCall = outcome.raw.contains("<tool_call") || outcome.raw.contains("```tool_call")
                 forModel.append(["role": "user", "content": question])
                 forModel.append(["role": "assistant", "content": outcome.raw.isEmpty ? "…" : outcome.raw])
                 question = brokenCall
-                    ? "Dein Werkzeug-Aufruf war kein gültiges JSON und wurde nicht ausgeführt. Schreib ihn noch einmal korrekt als <tool_call>{\"name\": \"…\", \"arguments\": {…}}</tool_call> – oder antworte direkt."
+                    ? "Dein Werkzeug-Aufruf war kein gültiges JSON und wurde nicht ausgeführt. Schreib jetzt NUR den Aufruf noch einmal korrekt als <tool_call>{\"name\": \"…\", \"arguments\": {…}}</tool_call> mit allen Pflichtfeldern – ohne deinen Text davor zu wiederholen."
                     : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
                 continue
             }
@@ -453,6 +453,21 @@ final class ChatStore: ObservableObject {
     }
 
     /// Werkzeug-Ergebnis für das Modell – klar abgegrenzt, damit es nicht als eigener Text nachgeplappert wird.
+    /// Kompakte Parameterliste aus dem JSON-Schema: Pflichtfelder mit *, Typ, kurze Beschreibung.
+    static func paramSignature(_ schema: Any?) -> String {
+        guard let obj = schema as? [String: Any], let props = obj["properties"] as? [String: Any], !props.isEmpty else { return "keine" }
+        let required = Set((obj["required"] as? [String]) ?? [])
+        let keys = props.keys.sorted { (required.contains($0) ? 0 : 1, $0) < (required.contains($1) ? 0 : 1, $1) }
+        return keys.prefix(14).map { key -> String in
+            let p = props[key] as? [String: Any] ?? [:]
+            var type = (p["type"] as? String) ?? ((p["type"] as? [String])?.first ?? "")
+            if let e = p["enum"] as? [Any], !e.isEmpty { type = e.prefix(6).map { "\($0)" }.joined(separator: "|") }
+            let desc = ((p["description"] as? String) ?? "").replacingOccurrences(of: "\n", with: " ")
+            let short = desc.count > 90 ? String(desc.prefix(90)) + "…" : desc
+            return "\(key)\(required.contains(key) ? "*" : "")\(type.isEmpty ? "" : " (\(type))")\(short.isEmpty ? "" : ": \(short)")"
+        }.joined(separator: "; ")
+    }
+
     static func toolResult(_ name: String, _ result: String, limit: Int) -> String {
         "<tool_result name=\"\(name)\">\n\(result.prefix(limit))\n</tool_result>"
     }
@@ -462,7 +477,9 @@ final class ChatStore: ObservableObject {
     kein „Ergebnis von Werkzeug“). Antworte jetzt dem Nutzer kurz mit dem Wichtigsten oder ruf das nächste Werkzeug auf. \
     Läuft ein Auftrag noch (Job-ID, Status „in progress“/„pending“), frag den Status sofort selbst mit dem passenden Werkzeug ab, \
     bis er fertig ist – lass den Nutzer nicht warten. Bilder oder Entwürfe aus dem Ergebnis zeigst du mit ihrer echten https-Adresse \
-    als Markdown-Bild ![Titel](https://…) und verlinkst die Bearbeiten-Seite.
+    als Markdown-Bild ![Titel](https://…) und verlinkst die Bearbeiten-Seite. \
+    Meldet das Werkzeug einen Fehler wegen fehlender oder falscher Parameter (z. B. „requires a brief“), ruf es sofort \
+    korrigiert noch einmal auf, mit allen Pflichtfeldern ausführlich ausgefüllt – erst wenn es dann wieder scheitert, sag es dem Nutzer.
     """
 
     private struct ToolCall { let name: String; let arguments: [String: Any] }
@@ -626,14 +643,15 @@ final class ChatStore: ObservableObject {
         let tools = connectors?.activeTools ?? []
         if !tools.isEmpty {
             let list = tools.map { t -> String in
-                let schema = t.tool.schema.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                return "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(schema.prefix(600))"
+                "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
             }.joined(separator: "\n")
             parts.append("""
             ## Werkzeuge (Connectoren)
             Du kannst diese Werkzeuge selbst benutzen, wenn sie helfen. Für einen Aufruf schreibst du genau einen Block:
             <tool_call>{"name": "werkzeug_name", "arguments": { ... }}</tool_call>
             und hörst danach sofort auf zu schreiben. Du bekommst dann das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort. Erfinde keine Ergebnisse.
+            Kündige einen Aufruf nicht nur an ("Hier ist der Befehl …") – schreib direkt den <tool_call>-Block, ohne Text davor zu wiederholen.
+            Parameter mit * sind Pflicht und müssen immer ausgefüllt sein (z. B. eine ausführliche Beschreibung als "brief"). Meldet ein Werkzeug einen Fehler wegen fehlender oder falscher Parameter, rufe es sofort korrigiert noch einmal auf, statt aufzugeben.
 
             \(list)
 
