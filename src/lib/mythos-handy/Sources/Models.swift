@@ -68,6 +68,11 @@ struct MessageRow: Decodable {
 struct ChatMessage: Identifiable, Equatable {
     enum Role: String { case user, assistant, tool }
 
+    /// Automatisch angestoßener Arbeitsschritt („Weiter: …“) – wird schlicht als Zwischenzeile gezeigt, nicht als Sprechblase.
+    var isAutoStep: Bool {
+        role == .user && (content.hasPrefix("Weiter: ") || content.hasPrefix("Weiter mit Schritt "))
+    }
+
     let id: String
     let role: Role
     var content: String

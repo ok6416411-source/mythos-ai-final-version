@@ -345,7 +345,7 @@ final class ChatStore: ObservableObject {
         let list = end.map { Array(messages[..<$0]) } ?? messages
         return list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty) }.suffix(30).map { m -> [String: Any] in
             switch m.role {
-            case .tool: return ["role": "user", "content": "Ergebnis von Werkzeug \(m.toolName ?? "?"):\n\(m.content.prefix(6000))"]
+            case .tool: return ["role": "user", "content": Self.toolResult(m.toolName ?? "?", m.content, limit: 6000)]
             case .user: return ["role": "user", "content": Self.content(m.content, m.attachments)]
             case .assistant: return ["role": "assistant", "content": m.content]
             }
@@ -395,16 +395,31 @@ final class ChatStore: ObservableObject {
             if let i = messages.lastIndex(where: { $0.role == .user }) { messages[i].serverId = saved }
         }
 
-        // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 5 Runden).
+        // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
+        //    genug für Aufträge, die erst fertig werden müssen, z. B. ein Canva-Bild).
         var forModel = history
         var question = Self.content(PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
         var finalAnswer = ""
-        for round in 0..<5 {
+        var nudged = false
+        let rounds = 8
+        for round in 0..<rounds {
             guard !Task.isCancelled else { break }
             let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text)
             guard let outcome else { break }
             finalAnswer = outcome.text
-            guard let call = outcome.toolCall, round < 4, connectors != nil else { break }
+            // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
+            if outcome.toolCall == nil, outcome.text.isEmpty, !nudged, round < rounds - 1, !Task.isCancelled {
+                nudged = true
+                if let i = messages.lastIndex(where: { $0.role == .assistant && $0.failed }) { messages.remove(at: i) }
+                let brokenCall = outcome.raw.contains("<tool_call") || outcome.raw.contains("```tool_call")
+                forModel.append(["role": "user", "content": question])
+                forModel.append(["role": "assistant", "content": outcome.raw.isEmpty ? "…" : outcome.raw])
+                question = brokenCall
+                    ? "Dein Werkzeug-Aufruf war kein gültiges JSON und wurde nicht ausgeführt. Schreib ihn noch einmal korrekt als <tool_call>{\"name\": \"…\", \"arguments\": {…}}</tool_call> – oder antworte direkt."
+                    : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
+                continue
+            }
+            guard let call = outcome.toolCall, round < rounds - 1, connectors != nil else { break }
 
             let toolId = UUID().uuidString
             var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
@@ -427,7 +442,7 @@ final class ChatStore: ObservableObject {
             update(toolId) { $0.serverId = toolRow }
             forModel.append(["role": "user", "content": question])
             forModel.append(["role": "assistant", "content": outcome.raw])
-            question = "Ergebnis von Werkzeug \(call.name):\n\(result.prefix(8000))"
+            question = Self.toolResult(call.name, result, limit: 8000) + "\n" + Self.toolResultNote
         }
         await touch(convId)
 
@@ -436,6 +451,19 @@ final class ChatStore: ObservableObject {
         if !text.hasPrefix("/") { Task { _ = try? await self.backend.call("extract-memory", ["text": text]) } }
         if !finalAnswer.isEmpty, !voice { Task { await self.loadSuggestions(text, finalAnswer) } }
     }
+
+    /// Werkzeug-Ergebnis für das Modell – klar abgegrenzt, damit es nicht als eigener Text nachgeplappert wird.
+    static func toolResult(_ name: String, _ result: String, limit: Int) -> String {
+        "<tool_result name=\"\(name)\">\n\(result.prefix(limit))\n</tool_result>"
+    }
+
+    static let toolResultNote = """
+    Das ist das Ergebnis deines Werkzeug-Aufrufs – nur für dich. Gib es NICHT wörtlich wieder (kein JSON, keine Rohdaten, \
+    kein „Ergebnis von Werkzeug“). Antworte jetzt dem Nutzer kurz mit dem Wichtigsten oder ruf das nächste Werkzeug auf. \
+    Läuft ein Auftrag noch (Job-ID, Status „in progress“/„pending“), frag den Status sofort selbst mit dem passenden Werkzeug ab, \
+    bis er fertig ist – lass den Nutzer nicht warten. Bilder oder Entwürfe aus dem Ergebnis zeigst du mit ihrer echten https-Adresse \
+    als Markdown-Bild ![Titel](https://…) und verlinkst die Bearbeiten-Seite.
+    """
 
     private struct ToolCall { let name: String; let arguments: [String: Any] }
     private struct Outcome { let text: String; let raw: String; let toolCall: ToolCall? }
@@ -670,9 +698,11 @@ final class ChatStore: ObservableObject {
             }
             if ch == "\"" { inStr = true } else if ch == "{" { depth += 1 } else if ch == "}" { depth -= 1; if depth == 0 { close = i; break } }
         }
-        guard let close else { return nil }
-        guard let obj = (try? JSONSerialization.jsonObject(with: Data(json[open...close].utf8))) as? [String: Any],
-              let name = (obj["name"] ?? obj["tool"] ?? obj["function"]) as? String else { return nil }
+        let candidate = close.map { String(json[open...$0]) } ?? String(json[open...])
+        // Kaputtes JSON (Zeilenumbrüche in Texten, abgeschnitten) mit derselben Reparatur wie die Oberflächen retten.
+        let parsed = (try? JSONSerialization.jsonObject(with: Data(candidate.utf8))) as? [String: Any]
+            ?? SmartUI.repaired(candidate).flatMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
+        guard let obj = parsed, let name = (obj["name"] ?? obj["tool"] ?? obj["function"]) as? String else { return nil }
         let rawArgs = obj["arguments"] ?? obj["parameters"] ?? obj["args"] ?? obj["input"]
         var args = (rawArgs as? [String: Any]) ?? [:]
         if args.isEmpty, let s = rawArgs as? String, let parsed = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { args = parsed }
@@ -817,6 +847,11 @@ func grafikPrompt(_ text: String) -> String? {
 func cleanAnswer(_ text: String) -> String {
     var t = text.replacingOccurrences(of: "<tool_call>[\\s\\S]*?(</tool_call>|$)", with: "", options: .regularExpression)
     t = t.replacingOccurrences(of: "```tool_call[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
+    // Nachgeplapperte Werkzeug-Ergebnisse (altes und neues Format) nicht als Antwort zeigen.
+    t = t.replacingOccurrences(of: "<tool_result[\\s\\S]*?(</tool_result>|$)", with: "", options: .regularExpression)
+    t = t.replacingOccurrences(of: "Ergebnis von Werkzeug [\\w.:-]+:\\s*(\\{[\\s\\S]*?\\}\\s*(?=\\n\\n|$)|[^\\n]*)", with: "", options: .regularExpression)
+    // Nur ein verirrter Tag („<i>“) ist keine Antwort.
+    if t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^</?[a-zA-Z][a-zA-Z0-9_-]*/?>$", options: .regularExpression) != nil { return "" }
     t = t.replacingOccurrences(of: "<think>[\\s\\S]*?(</think>|$)", with: "", options: .regularExpression)
     return t
 }

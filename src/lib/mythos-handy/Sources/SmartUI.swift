@@ -31,7 +31,8 @@ enum SmartUI {
         return text
     }()
     static let workMaxSteps = 15
-    private static let workMark = "\\[WEITER(?:\\s*[:：-]\\s*([^\\]\\n]{0,300}))?\\]"
+    // Auch ohne schließende Klammer am Ende (Antwort abgeschnitten): „[WEITER: nächster Schritt“.
+    private static let workMark = "\\[WEITER(?:\\s*[:：-]\\s*([^\\]\\n]{0,300}))?(?:\\]|(?=\\s*$))"
 
     /// „[WEITER: …]“ am Ende einer Antwort: Mythos braucht noch Schritte → nächster Schritt, sonst nil.
     static func workNext(_ text: String) -> String? {

@@ -1790,8 +1790,9 @@ body.light .msui-num{background:#fff}
 (function () {
   const W = typeof window !== "undefined" ? window : globalThis;
   if (W.MythosWork) return;
-  const MARK = /\[WEITER(?:\s*[:：-]\s*([^\]\n]{0,300}))?\]\s*$/i;
-  const MARK_ANY = /\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi;
+  // Auch ohne schließende Klammer am Ende (abgeschnitten): „[WEITER: nächster Schritt“.
+  const MARK = /\[WEITER(?:\s*[:：-]\s*([^\]\n]{0,300}))?(?:\]\s*|\s*)$/i;
+  const MARK_ANY = /\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?(?:\]|(?=[ \t]*$))[ \t]*(?=\n|$)/gi;
   const PROMPT = [
     "## Arbeitsweise",
     "- Verstehe zuerst, was der Nutzer wirklich erreichen will, und löse genau das – vollständig, nicht nur den einfachsten Teil.",

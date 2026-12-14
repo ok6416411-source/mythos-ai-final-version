@@ -400,10 +400,25 @@ struct MessageRowView: View {
 
     var body: some View {
         switch message.role {
-        case .user: userRow
+        case .user:
+            if message.isAutoStep { autoStepRow } else { userRow }
         case .tool: ToolResultView(message: message)
         case .assistant: assistantRow
         }
+    }
+
+    /// „Weiter: …“ – Mythos arbeitet selbstständig am nächsten Schritt (wie bei Claude ohne eigene Sprechblase).
+    private var autoStepRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.turn.down.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+            Text(message.content.hasPrefix("Weiter: ") ? String(message.content.dropFirst(8)) : message.content)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .accessibilityLabel("Nächster Schritt: " + message.content)
     }
 
     private var userRow: some View {
@@ -700,27 +715,53 @@ struct ToolResultView: View {
     private var state: ToolText.State { message.streaming ? .running : failed ? .failed : .done }
     private var label: String { ToolText.phrase(message.toolName ?? "Werkzeug", state: state) }
 
+    private var images: [URL] { state == .done ? ToolText.imageURLs(message.content) : [] }
+
     var body: some View {
-        Button {
-            Haptics.select()
-            details = true
-        } label: {
-            HStack(spacing: 8) {
-                if message.streaming { WorkingDots() }
-                Text(label)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .modifier(ShimmerIf(active: message.streaming))
-                if failed { Image(systemName: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Haptics.select()
+                details = true
+            } label: {
+                HStack(spacing: 8) {
+                    if message.streaming { WorkingDots() }
+                    Text(label)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .modifier(ShimmerIf(active: message.streaming))
+                    if failed { Image(systemName: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+
+            // Bilder aus dem Ergebnis (z. B. Canva-Entwurf, erzeugtes Bild) direkt zeigen – wie bei Claude.
+            if !images.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(images, id: \.self) { url in
+                            Link(destination: url) {
+                                AsyncImage(url: url) { phase in
+                                    if let image = phase.image {
+                                        image.resizable().scaledToFill()
+                                    } else {
+                                        Rectangle().fill(Theme.surface).overlay(ProgressView())
+                                    }
+                                }
+                                .frame(width: images.count == 1 ? 240 : 150, height: images.count == 1 ? 240 : 150)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                            }
+                        }
+                    }
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
         .sheet(isPresented: $details) {
             ToolDetailSheet(message: message, title: label, state: state,
                             connector: connectors.items.first { $0.prefix == ((message.toolName ?? "").components(separatedBy: "__").first ?? "") })
@@ -922,6 +963,26 @@ enum ToolText {
             let ia = order.firstIndex(of: a.key) ?? 99, ib = order.firstIndex(of: b.key) ?? 99
             return ia == ib ? a.key < b.key : ia < ib
         }.map { (label($0.key), value($0.value)) }
+    }
+
+    /// Bild-Adressen in einem Werkzeug-Ergebnis (Vorschaubilder, Exporte, erzeugte Bilder).
+    static func imageURLs(_ result: String) -> [URL] {
+        guard result.contains("http") else { return [] }
+        let pattern = "https://[^\\s\"'<>)\\\\]+"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        var seen = Set<String>(), out: [URL] = []
+        for m in re.matches(in: result, range: NSRange(result.startIndex..., in: result)) {
+            guard let r = Range(m.range, in: result) else { continue }
+            let s = String(result[r]).replacingOccurrences(of: "\\u0026", with: "&")
+            let lower = s.lowercased()
+            let path = lower.components(separatedBy: "?").first ?? lower
+            let looksImage = [".png", ".jpg", ".jpeg", ".webp", ".gif"].contains { path.hasSuffix($0) }
+                || lower.contains("thumbnail") || lower.contains("/preview")
+            guard looksImage, !seen.contains(s), let url = URL(string: s) else { continue }
+            seen.insert(s); out.append(url)
+            if out.count == 4 { break }
+        }
+        return out
     }
 
     static func isJSON(_ s: String) -> Bool {

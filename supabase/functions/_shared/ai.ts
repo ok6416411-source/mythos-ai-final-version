@@ -9,6 +9,7 @@ import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
 import { OFFLOAD_BASE, offloadBody, offloadFirst } from "./offload.ts";
+import { resilientStream } from "./failover.ts";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -270,7 +271,7 @@ export async function aiChat(
   lovableKey?: string,
 ): Promise<Response> {
   // Cloud key is read server-side only; no cache so admin changes apply immediately.
-  return offloadFirst(async () => {
+  const resp = await offloadFirst(async () => {
     if (body.modalities?.includes("image")) return null;
     const url = Deno.env.get("SUPABASE_URL"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !service) return null;
@@ -287,6 +288,9 @@ export async function aiChat(
       return response.ok && body.stream === true ? await firstContent(response, ctrl.signal) : response;
     } finally { clearTimeout(timeout); }
   }, () => existingAiChat(body, lovableKey));
+  // Fällt ein Anbieter mitten in der Antwort aus, schreibt der schnellste andere im selben Stream weiter.
+  if (body.stream !== true || !resp.ok || !resp.body) return resp;
+  return resilientStream(resp, body, (b) => existingAiChat(b, lovableKey));
 }
 
 async function existingAiChat(

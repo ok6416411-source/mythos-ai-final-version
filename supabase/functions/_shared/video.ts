@@ -4,7 +4,9 @@
 //
 // Weg 1: Google Files API mit dem Google-AI-Schlüssel (/apikeyadmin) – bis 2 GB, beliebig lang.
 // Weg 2 (ohne Google-Schlüssel): Lovable-Gateway mit dem Video als data-URL (nur kleine Videos).
+import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "./ai.ts";
+import { OFFLOAD_BASE, offloadBody } from "./offload.ts";
 
 const UPLOAD = "https://generativelanguage.googleapis.com/upload/v1beta/files";
 const API = "https://generativelanguage.googleapis.com/v1beta";
@@ -74,6 +76,28 @@ async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: str
   throw new Error("Kein Modell konnte das Video ansehen (" + last + ")");
 }
 
+/** Offload Cloud (enthält u. a. Google AI Studio) – ohne eigenen Google-Schlüssel, für kleinere Videos. */
+async function viaOffload(bytes: Uint8Array, mime: string, name: string): Promise<string | null> {
+  if (bytes.length > 15_000_000) return null;
+  const url = Deno.env.get("SUPABASE_URL"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !service) return null;
+  const { data } = await createClient(url, service).from("app_secrets").select("value").eq("name", "OFFLOAD_CLOUD_KEY").maybeSingle();
+  if (!data?.value) return null;
+  const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
+    method: "POST", signal: AbortSignal.timeout(120_000),
+    headers: { Authorization: `Bearer ${data.value}`, "Content-Type": "application/json" },
+    body: JSON.stringify(offloadBody({
+      messages: [{ role: "user", content: [{ type: "text", text: PROMPT(name) }, { type: "image_url", image_url: { url: `data:${mime};base64,${b64(bytes)}` } }] }],
+      max_tokens: 6000,
+    })),
+  });
+  if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
+  const j = await r.json().catch(() => null);
+  const text = String(j?.choices?.[0]?.message?.content || "").trim();
+  // Ein Modell ohne Video-Verständnis antwortet nur ausweichend – das zählt nicht.
+  return text.length > 200 ? text : null;
+}
+
 async function viaGateway(bytes: Uint8Array, mime: string, name: string, lovableKey: string): Promise<string> {
   if (bytes.length > 15_000_000) throw new Error("Video zu groß ohne Google-AI-Schlüssel (max. 15 MB) – Admin: /apikeyadmin AIza…");
   const r = await fetch(GATEWAY, {
@@ -85,7 +109,9 @@ async function viaGateway(bytes: Uint8Array, mime: string, name: string, lovable
       max_tokens: 6000,
     }),
   });
-  if (!r.ok) throw new Error(`KI konnte das Video nicht ansehen (${r.status})`);
+  if (!r.ok) throw new Error(r.status === 402 || r.status === 429
+    ? "das Video-Kontingent ist gerade aufgebraucht – mit einem Google-AI-Schlüssel (Admin → KI-Schlüssel) klappt es unbegrenzt"
+    : `KI konnte das Video nicht ansehen (${r.status})`);
   const j = await r.json();
   const text = String(j.choices?.[0]?.message?.content || "").trim();
   if (!text) throw new Error("Leere Video-Analyse");
@@ -113,6 +139,11 @@ export async function watchVideoBytes(bytes: Uint8Array, mime: string, name: str
   for (const k of keys) {
     try { return await viaGoogle(bytes, mime, name, k, log); } catch (e) { lastErr = e; console.warn("[video] google", e instanceof Error ? e.message : e); }
   }
+  try {
+    log("Mythos schaut das Video an …");
+    const viaCloud = await viaOffload(bytes, mime, name);
+    if (viaCloud) return viaCloud;
+  } catch (e) { console.warn("[video] offload", e instanceof Error ? e.message : e); }
   if (lovableKey) return await viaGateway(bytes, mime, name, lovableKey);
   throw lastErr instanceof Error ? lastErr : new Error("Kein KI-Zugang für Videos – Admin: /apikeyadmin AIza…");
 }

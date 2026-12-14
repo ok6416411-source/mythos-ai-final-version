@@ -20,3 +20,12 @@ describe("Arbeitsweise – selbstständig weiter nur wenn nötig", () => {
     expect(work.PROMPT).toMatch(/\[WEITER: nächster konkreter Schritt\]/);
   });
 });
+
+describe("Abgeschnittener Weiter-Marker", () => {
+  it("erkennt [WEITER ohne schließende Klammer am Ende und blendet ihn aus", () => {
+    const W = (window as any).MythosWork;
+    const text = "Schritt 1: Analyse.\n\n[WEITER: Analyse der Provider-Konfiguration und Erstellung des";
+    expect(W.next(text)).toContain("Analyse der Provider");
+    expect(W.strip(text)).not.toContain("WEITER");
+  });
+});
