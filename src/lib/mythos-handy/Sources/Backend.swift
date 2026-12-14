@@ -187,6 +187,26 @@ final class Backend: ObservableObject {
         return json
     }
 
+    /// Text als MP3 von der Mythos-Stimme (Fish Audio über die Server-Funktion „tts“).
+    func speech(text: String, voice: String, speed: Double) async throws -> Data {
+        if Demo.on { throw APIError(message: "Vorschau") }
+        var req = URLRequest(url: Config.api("/functions/v1/tts"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": text, "voice": voice, "speed": speed])
+        let (data, response) = try await Self.load(req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
+        guard (200..<300).contains(status), type.contains("audio"), data.count > 200 else {
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            throw APIError(message: (json["error"] as? String) ?? "Stimme nicht erreichbar (\(status)).", status: status)
+        }
+        return data
+    }
+
     /// Netzwerkfehler auf Deutsch.
     static func load(_ req: URLRequest) async throws -> (Data, URLResponse) {
         do { return try await URLSession.shared.data(for: req) }

@@ -227,8 +227,20 @@ enum RepoTools {
     // MARK: Einzelne Schritte
 
     private static func tree(base: String, branch: String, under: String) async throws -> String {
-        guard let obj = try await GitHub.request("\(base)/git/trees/\(GitHub.path(branch))?recursive=1") as? [String: Any],
-              let items = obj["tree"] as? [[String: Any]] else { return "Fehler: Repo-Struktur nicht lesbar." }
+        let obj: [String: Any]
+        do {
+            guard let o = try await GitHub.request("\(base)/git/trees/\(GitHub.path(branch))?recursive=1") as? [String: Any] else {
+                return try await listing(base: base, branch: branch, under: under)
+            }
+            obj = o
+        } catch let e as GitHub.Failure where e.status == 409 {
+            return "Das Repo ist noch leer (noch kein Commit). Lege mit repo__schreiben die ersten Dateien an – sie landen direkt auf dem Standard-Branch."
+        } catch let e as GitHub.Failure where e.status == 404 || e.status == 422 {
+            // Branch-Name passt nicht (z. B. gelöschter Arbeits-Branch) → Ordnerinhalt über die Contents-API.
+            if let list = try? await listing(base: base, branch: nil, under: under) { return list }
+            throw e
+        }
+        guard let items = obj["tree"] as? [[String: Any]] else { return try await listing(base: base, branch: branch, under: under) }
         let prefix = under.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         let skip = ["node_modules/", ".git/", "dist/", "build/", ".next/", "vendor/", "Pods/"]
         let lines = items.compactMap { i -> String? in
@@ -245,6 +257,20 @@ enum RepoTools {
             out += "\n… (gekürzt – gib einen Unterordner als pfad an)"
         }
         return out
+    }
+
+    /// Ersatz, wenn der rekursive Baum nicht geht: eine Ordnerebene über die Contents-API.
+    private static func listing(base: String, branch: String?, under: String) async throws -> String {
+        let dir = under.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let ref = branch.map { "?ref=" + GitHub.path($0) } ?? ""
+        guard let items = try await GitHub.request("\(base)/contents/\(GitHub.path(dir))\(ref)") as? [[String: Any]] else {
+            return "Fehler: \(dir.isEmpty ? "Das Repo" : dir) ist kein Ordner oder nicht lesbar."
+        }
+        let lines = items.compactMap { i -> String? in
+            guard let p = i["path"] as? String else { return nil }
+            return (i["type"] as? String) == "dir" ? p + "/" : p
+        }
+        return "\(dir.isEmpty ? "Hauptordner" : dir + "/") – \(lines.count) Einträge (eine Ebene; Unterordner mit pfad öffnen):\n" + lines.joined(separator: "\n")
     }
 
     static func rawFile(base: String, branch: String, path: String) async throws -> String? {
@@ -305,8 +331,14 @@ enum RepoTools {
         if repo.directPush { return (repo, repo.defaultBranch) }
         if let b = repo.workBranch { return (repo, b) }
         let base = "/repos/\(repo.owner)/\(repo.name)"
-        guard let ref = try await GitHub.request("\(base)/git/ref/heads/\(GitHub.path(repo.defaultBranch))") as? [String: Any],
-              let sha = (ref["object"] as? [String: Any])?["sha"] as? String else {
+        let refObj: Any?
+        do {
+            refObj = try await GitHub.request("\(base)/git/ref/heads/\(GitHub.path(repo.defaultBranch))")
+        } catch let e as GitHub.Failure where e.status == 409 || e.status == 404 {
+            // Leeres Repo: es gibt noch keinen Branch – der erste Commit geht direkt auf den Standard-Branch.
+            return (repo, repo.defaultBranch)
+        }
+        guard let ref = refObj as? [String: Any], let sha = (ref["object"] as? [String: Any])?["sha"] as? String else {
             throw GitHub.Failure(status: 0, message: "Standard-Branch \(repo.defaultBranch) nicht gefunden.")
         }
         let f = DateFormatter()
@@ -324,9 +356,16 @@ enum RepoTools {
         do {
             if let meta = try await GitHub.request("\(base)/contents/\(GitHub.path(path))?ref=\(GitHub.path(branch))") as? [String: Any],
                let sha = meta["sha"] as? String { body["sha"] = sha }
-        } catch let e as GitHub.Failure where e.status == 404 {}
+        } catch let e as GitHub.Failure where e.status == 404 || e.status == 409 {}
         let isNew = body["sha"] == nil
-        let res = try await GitHub.request("\(base)/contents/\(GitHub.path(path))", method: "PUT", json: body) as? [String: Any]
+        var res: [String: Any]?
+        do {
+            res = try await GitHub.request("\(base)/contents/\(GitHub.path(path))", method: "PUT", json: body) as? [String: Any]
+        } catch let e as GitHub.Failure where isNew && branch == repo.defaultBranch && [404, 409, 422].contains(e.status) {
+            // Leeres Repo: erster Commit ohne Branch-Angabe legt den Standard-Branch an.
+            body["branch"] = nil
+            res = try await GitHub.request("\(base)/contents/\(GitHub.path(path))", method: "PUT", json: body) as? [String: Any]
+        }
         let commit = (res?["commit"] as? [String: Any])
         let sha = ((commit?["sha"] as? String) ?? "").prefix(7)
         let lines = content.components(separatedBy: "\n").count

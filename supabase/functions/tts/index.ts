@@ -1,14 +1,16 @@
-// Natürliche Vorlese-Stimme über Gemini-TTS (Google AI Studio, gleicher Schlüssel wie der Chat-Fallback).
-// POST { text, voice? } -> audio/wav. Nur für angemeldete Nutzer (Supabase-Login) oder mit Mythos-API-Schlüssel
+// Natürliche Vorlese-Stimme: Fish Audio (fünf Mythos-Stimmen, Schlüssel nur im Backend) oder Gemini-TTS
+// (Google AI Studio, gleicher Schlüssel wie der Chat-Fallback). GET -> Stimmenliste.
+// POST { text, voice?, speed? } -> audio/mpeg (Fish) bzw. audio/wav (Gemini). Fällt Fish aus, spricht Gemini. Nur für angemeldete Nutzer (Supabase-Login) oder mit Mythos-API-Schlüssel
 // (Code-App, Header x-api-key). Bei Fehlern/Kontingent-Ende antwortet sie mit Status != 200; die Apps
 // fallen dann auf die beste Stimme im Gerät zurück.
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "../_shared/ai.ts";
+import { DEFAULT_VOICE as FISH_DEFAULT, FISH_MODEL, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey } from "../_shared/voices.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-api-key, apikey, x-client-info, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Expose-Headers": "x-tts-provider",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -82,16 +84,61 @@ async function gemini(text: string, voice: string, errors: string[]): Promise<Ui
   return null;
 }
 
+/** Fish Audio: liefert den MP3-Datenstrom oder null (Fehlergrund in errors). */
+async function fish(text: string, voice: string, speed: number, errors: string[]): Promise<Response | null> {
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const key = await fishKey(createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!));
+  if (!key) { errors.push("fish: kein Schlüssel"); return null; }
+  const payload = JSON.stringify({
+    text, reference_id: voice, format: "mp3", mp3_bitrate: 128, latency: "balanced", language: "de",
+    normalize: true, prosody: { speed, volume: 0, normalize_loudness: true },
+  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(FISH_TTS_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: FISH_MODEL },
+        body: payload,
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (r.ok && r.body) return r;
+      const detail = await r.text().catch(() => "");
+      errors.push(`fish: HTTP ${r.status} ${detail.slice(0, 160)}`);
+      // Nur bei „zu viele gleichzeitig“ oder Serverfehler kurz warten und erneut versuchen.
+      if (r.status !== 429 && r.status < 500) return null;
+    } catch (e) { errors.push(`fish: ${e instanceof Error ? e.message : String(e)}`); }
+    await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
+  }
+  return null;
+}
+
+// Passende Gemini-Stimme, wenn die Fish-Stimme gerade nicht geht.
+const FISH_TO_GEMINI: Record<string, string> = {
+  "90042f762dbf49baa2e7776d011eee6b": "Charon", "c5b66a80d90749fc914c714e793d1a2f": "Kore",
+  "d83fade735f4447698a08986de772c82": "Fenrir", "693f341f13af4242947e174a58b3baaa": "Aoede",
+  "88b18e0d81474a0ca08e2ea6f9df5ff4": "Leda",
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "GET") {
+    return json({ voices: Object.entries(FISH_VOICES).map(([id, v]) => ({ id, ...v })), default: FISH_DEFAULT });
+  }
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   try {
     if (!(await allowed(req))) return json({ error: "Bitte anmelden." }, 401);
     const body = await req.json().catch(() => ({}));
     const text = typeof body?.text === "string" ? body.text.trim().slice(0, 1500) : "";
     if (!text) return json({ error: "text required" }, 400);
-    const voice = VOICES.has(body?.voice) ? body.voice : "Charon";
+    const requested = typeof body?.voice === "string" ? body.voice.replace(/^fish:/, "") : "";
     const errors: string[] = [];
+    if (FISH_VOICES[requested]) {
+      const speed = Math.min(1.6, Math.max(0.7, Number(body?.speed) || 1));
+      const r = await fish(text, requested, speed, errors);
+      if (r) return new Response(r.body, { headers: { ...corsHeaders, "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "x-tts-provider": "fish" } });
+      console.warn("[tts] fish", errors.join(" | "));
+    }
+    const voice = VOICES.has(requested) ? requested : FISH_TO_GEMINI[requested] ?? "Charon";
     const audio = await gemini(text, voice, errors);
     if (audio) return new Response(audio as unknown as BodyInit, { headers: { ...corsHeaders, "Content-Type": "audio/wav", "x-tts-provider": "gemini" } });
     console.warn("[tts]", errors.join(" | "));

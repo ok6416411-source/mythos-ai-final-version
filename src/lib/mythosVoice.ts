@@ -9,7 +9,12 @@
 
 export type VoiceOption = { id: string; label: string };
 export const VOICES: VoiceOption[] = [
-  { id: "cloud:Charon", label: "Charon – männlich, natürlich (empfohlen)" },
+  { id: "cloud:90042f762dbf49baa2e7776d011eee6b", label: "Jonas – männlich, ruhig (Mythos-Stimme, empfohlen)" },
+  { id: "cloud:c5b66a80d90749fc914c714e793d1a2f", label: "Katrin – weiblich, sanft (Mythos-Stimme)" },
+  { id: "cloud:d83fade735f4447698a08986de772c82", label: "Max – männlich, tief (Mythos-Stimme)" },
+  { id: "cloud:693f341f13af4242947e174a58b3baaa", label: "Lena – weiblich, sachlich (Mythos-Stimme)" },
+  { id: "cloud:88b18e0d81474a0ca08e2ea6f9df5ff4", label: "Mia – weiblich, lebendig (Mythos-Stimme)" },
+  { id: "cloud:Charon", label: "Charon – männlich, natürlich" },
   { id: "cloud:Kore", label: "Kore – weiblich, natürlich" },
   { id: "cloud:Puck", label: "Puck – männlich, lebendig" },
   { id: "cloud:Aoede", label: "Aoede – weiblich, warm" },

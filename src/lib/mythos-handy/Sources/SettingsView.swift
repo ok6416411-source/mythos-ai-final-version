@@ -68,6 +68,11 @@ struct SettingsView: View {
                             Text(option.name + (option.pro ? " (Pro)" : "")).tag(option.id)
                         }
                     } label: { Label("Modell", systemImage: "cpu") }
+                    NavigationLink { VoiceSettingsView() } label: {
+                        LabeledContent {
+                            Text(MythosVoice.name(MythosVoice.selected))
+                        } label: { Label("Stimme", systemImage: "waveform") }
+                    }
                     NavigationLink { InstructionsView() } label: { Label("Anpassen", systemImage: "slider.horizontal.3") }
                     NavigationLink { MemoriesView() } label: { Label("Erinnerungen", systemImage: "brain.head.profile") }
                     NavigationLink { ConnectorsView() } label: {

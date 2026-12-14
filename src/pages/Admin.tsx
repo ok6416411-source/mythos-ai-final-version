@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Edit, Trash2, Users, Phone, Gift, Cloud, Gauge, BookOpen, Search, Settings2 } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Phone, Gift, Cloud, AudioLines, Gauge, BookOpen, Search, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import PhoneInbox from "@/components/PhoneInbox";
 import RewardsAdmin from "@/components/RewardsAdmin";
 import OffloadAdmin from "@/components/OffloadAdmin";
+import VoiceAdmin from "@/components/VoiceAdmin";
 import TokenLimitsAdmin, { MediaKeyAdmin } from "@/components/TokenLimitsAdmin";
 import { SERVER_KNOWLEDGE, SERVER_KNOWLEDGE_VERSION } from "../../supabase/functions/_shared/serverKnowledge.ts";
 import { CRAFT_ARTICLES, CRAFT_KNOWLEDGE_VERSION } from "../../supabase/functions/_shared/craftKnowledge.ts";
@@ -22,6 +23,7 @@ const SECTIONS: ShellSection[] = [
   { id: "nutzer", label: "Nutzer & Rollen", icon: Users, group: "Nutzer" },
   { id: "abos", label: "Abos & Boost-Codes", icon: Gift, group: "Nutzer" },
   { id: "offload", label: "Offload Cloud", icon: Cloud, group: "KI & Backend" },
+  { id: "stimme", label: "Mythos-Stimme", icon: AudioLines, group: "KI & Backend" },
   { id: "limits", label: "Limits & Medien-Keys", icon: Gauge, group: "KI & Backend" },
   { id: "wissen", label: "Wissensdatenbank", icon: BookOpen, group: "KI & Backend" },
   { id: "einstellungen", label: "Meine Einstellungen", icon: Settings2, group: "Konto", href: "/settings" },
@@ -119,6 +121,7 @@ const Admin = () => {
 
   return (
     <SettingsShell title="Admin" back={{ to: "/app", label: "Zurück zum Chat" }} sections={SECTIONS} active={section} basePath="/admin">
+          {section === "stimme" && <><SectionHeader title="Mythos-Stimme" description="Fish Audio für Vorlesen und Sprachmodus." /><VoiceAdmin /></>}
           {section === "offload" && <><SectionHeader title="Offload Cloud" description="Zentraler KI-Anbieter für alle Clients." /><OffloadAdmin /></>}
           {section === "posteingang" && <><SectionHeader title="Telefon-Posteingang" /><PhoneInbox /></>}
           {section === "wissen" && <>

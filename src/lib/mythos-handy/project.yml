@@ -17,6 +17,7 @@ targets:
         CFBundleShortVersionString: "__APP_VERSION__"
         CFBundleVersion: "1"
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Mythos AI verwendet das Mikrofon für Sprachchat und Diktat.
         NSSpeechRecognitionUsageDescription: Mythos AI wandelt deine Sprache in Text um, wenn du diktierst oder den Sprachmodus nutzt.
         NSCameraUsageDescription: Mythos AI verwendet die Kamera, wenn du ein Foto anhängen möchtest.

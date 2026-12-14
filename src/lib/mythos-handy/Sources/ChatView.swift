@@ -543,7 +543,11 @@ struct MessageRowView: View {
             } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
                 .accessibilityLabel("Kopieren")
             Button { speaker.toggle(message.content, id: message.id) } label: {
-                Image(systemName: speaker.speakingId == message.id ? "stop.circle" : "speaker.wave.2")
+                if speaker.speakingId == message.id && speaker.loading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: speaker.speakingId == message.id ? "stop.circle" : "speaker.wave.2")
+                }
             }
             .accessibilityLabel(speaker.speakingId == message.id ? "Vorlesen stoppen" : "Vorlesen")
             Button {

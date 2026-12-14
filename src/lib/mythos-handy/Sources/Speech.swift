@@ -1,6 +1,7 @@
 // Sprache: Diktat ins Eingabefeld, Antworten vorlesen und ein Sprachmodus (sprechen → Mythos antwortet laut).
 // Alles mit Apples eigenen Frameworks; die Erkennung läuft wenn möglich direkt auf dem iPhone.
 import AVFoundation
+import MediaPlayer
 import Speech
 import SwiftUI
 
@@ -18,6 +19,8 @@ final class Dictation: ObservableObject {
     private var silenceTimer: Timer?
     /// Wird aufgerufen, wenn nach dem Sprechen eine kurze Pause kommt (für den Sprachmodus).
     var onPause: ((String) -> Void)?
+    /// Sprachmodus: Audio-Sitzung offen lassen, damit Zuhören und Sprechen auch bei gesperrtem Bildschirm weiterlaufen.
+    var keepSession = false
 
     func start() async {
         guard !listening else { return }
@@ -36,7 +39,11 @@ final class Dictation: ObservableObject {
         }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
+            if keepSession {
+                try session.setCategory(.playAndRecord, mode: .default, options: Speaker.conversationOptions)
+            } else {
+                try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
+            }
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
             let request = SFSpeechAudioBufferRecognitionRequest()
@@ -101,7 +108,7 @@ final class Dictation: ObservableObject {
         task = nil
         listening = false
         level = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !keepSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 
     nonisolated static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
@@ -114,45 +121,261 @@ final class Dictation: ObservableObject {
     }
 }
 
-/// Liest Antworten vor (ohne Markdown-Zeichen und Code).
+/// Stimmen zum Vorlesen: fünf natürliche Mythos-Stimmen (Fish Audio) und die iPhone-Stimme als Ersatz.
+enum MythosVoice {
+    struct Option: Identifiable, Hashable {
+        let id: String
+        let name: String
+        let note: String
+    }
+
+    static let system = "system"
+    static let options: [Option] = [
+        Option(id: "90042f762dbf49baa2e7776d011eee6b", name: "Jonas", note: "ruhig, klar – Erzähler"),
+        Option(id: "c5b66a80d90749fc914c714e793d1a2f", name: "Katrin", note: "sanft, im Gespräch"),
+        Option(id: "d83fade735f4447698a08986de772c82", name: "Max", note: "tief, gelassen"),
+        Option(id: "693f341f13af4242947e174a58b3baaa", name: "Lena", note: "sachlich, freundlich"),
+        Option(id: "88b18e0d81474a0ca08e2ea6f9df5ff4", name: "Mia", note: "hell, lebendig"),
+        Option(id: system, name: "iPhone-Stimme", note: "ohne Internet, direkt auf dem Gerät"),
+    ]
+
+    static var selected: String {
+        get { UserDefaults.standard.string(forKey: "mythos.voice") ?? options[0].id }
+        set { UserDefaults.standard.set(newValue, forKey: "mythos.voice") }
+    }
+
+    static var speed: Double {
+        get { let v = UserDefaults.standard.double(forKey: "mythos.voiceSpeed"); return v == 0 ? 1 : v }
+        set { UserDefaults.standard.set(newValue, forKey: "mythos.voiceSpeed") }
+    }
+
+    static func name(_ id: String) -> String { options.first { $0.id == id }?.name ?? "Mythos" }
+}
+
+/// Hält die App im Hintergrund wach (Bildschirm gesperrt), solange vorgelesen oder im Sprachmodus gesprochen wird:
+/// iOS lässt Apps mit Audio-Hintergrundmodus nur laufen, während wirklich Ton läuft – hier ein stummer Ton.
 @MainActor
-final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+enum KeepAlive {
+    private static var player: AVAudioPlayer?
+
+    static func start() {
+        guard player == nil else { if player?.isPlaying == false { player?.play() }; return }
+        let p = try? AVAudioPlayer(data: silentWAV())
+        p?.numberOfLoops = -1
+        p?.volume = 0
+        p?.play()
+        player = p
+    }
+
+    static func stop() {
+        player?.stop()
+        player = nil
+    }
+
+    /// 1 s Stille als WAV (16 kHz, 16 Bit, mono).
+    private static func silentWAV() -> Data {
+        let rate: UInt32 = 16_000, samples = rate
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; d.append(Data(bytes: &x, count: 2)) }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 + samples * 2); d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(samples * 2); d.append(Data(count: Int(samples * 2)))
+        return d
+    }
+}
+
+/// Liest Antworten vor (ohne Markdown-Zeichen und Code) – mit der gewählten Mythos-Stimme, sonst der iPhone-Stimme.
+/// Läuft auch im Hintergrund und bei gesperrtem Bildschirm weiter; Steuerung auf dem Sperrbildschirm.
+@MainActor
+final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = Speaker()
     @Published private(set) var speakingId: String?
+    @Published private(set) var loading = false
+    /// Letzter Hinweis, warum die Mythos-Stimme nicht ging (z. B. kein Schlüssel) – die App nutzt dann die iPhone-Stimme.
+    @Published private(set) var notice: String?
     private let synth = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
+    private var playDone: CheckedContinuation<Void, Never>?
+    private var generation = 0
+    /// Nach „kein Schlüssel“ / „Kontingent leer“ eine Weile direkt die iPhone-Stimme nehmen statt jedes Mal zu warten.
+    private var fishPausedUntil = Date.distantPast
+    /// Sprachmodus aktiv: Audio-Sitzung bleibt für Mikrofon + Lautsprecher offen.
+    var conversation = false
     var onFinish: (() -> Void)?
 
     override init() {
         super.init()
         synth.delegate = self
+        setupRemoteCommands()
     }
 
     func toggle(_ text: String, id: String) {
         if speakingId == id { stop() } else { speak(text, id: id) }
     }
 
-    func speak(_ text: String, id: String) {
-        synth.stopSpeaking(at: .immediate)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        let utterance = AVSpeechUtterance(string: Speaker.plain(text))
-        utterance.voice = Speaker.bestVoice()
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
+    func speak(_ text: String, id: String, voice: String = MythosVoice.selected) {
+        stopPlayback()
+        generation += 1
+        let gen = generation
+        configureSession()
+        KeepAlive.start()
         speakingId = id
-        synth.speak(utterance)
+        nowPlaying(title: "Mythos liest vor", voice: voice)
+        let plain = Speaker.plain(text)
+        if voice == MythosVoice.system || Date() < fishPausedUntil {
+            speakSystem(plain)
+        } else {
+            Task { await speakFish(plain, voice: voice, gen: gen) }
+        }
     }
 
     func stop() {
-        synth.stopSpeaking(at: .immediate)
+        generation += 1
+        stopPlayback()
+        loading = false
         speakingId = nil
+        if !conversation { endSession() }
+    }
+
+    private func stopPlayback() {
+        synth.stopSpeaking(at: .immediate)
+        player?.stop()
+        player = nil
+        playDone?.resume()
+        playDone = nil
+    }
+
+    // MARK: Mythos-Stimme (Fish Audio), Stück für Stück mit Vorladen
+
+    private func speakFish(_ text: String, voice: String, gen: Int) async {
+        let parts = Speaker.chunks(text)
+        guard !parts.isEmpty else { finished(gen); return }
+        let speed = MythosVoice.speed
+        func fetch(_ i: Int) -> Task<Data?, Never> {
+            Task { try? await Backend.shared.speech(text: parts[i], voice: voice, speed: speed) }
+        }
+        loading = true
+        var next: Task<Data?, Never>? = fetch(0)
+        for i in parts.indices {
+            guard gen == generation, let current = next else { return }
+            var data = await current.value
+            if data == nil, gen == generation {
+                // Einmal erneut versuchen (z. B. kurz ausgelastet), dann auf die iPhone-Stimme wechseln.
+                do { data = try await Backend.shared.speech(text: parts[i], voice: voice, speed: speed) }
+                catch {
+                    notice = error.localizedDescription
+                    if let api = error as? APIError, [401, 502, 503].contains(api.status) {
+                        fishPausedUntil = Date().addingTimeInterval(300)
+                    }
+                }
+            }
+            guard gen == generation else { return }
+            next = i + 1 < parts.count ? fetch(i + 1) : nil
+            loading = false
+            guard let data, let p = try? AVAudioPlayer(data: data) else {
+                next?.cancel()
+                speakSystem(parts[i...].joined(separator: " "))
+                return
+            }
+            notice = nil
+            p.delegate = self
+            p.prepareToPlay()
+            player = p
+            await withCheckedContinuation { cont in
+                playDone = cont
+                if !p.play() { playDone = nil; cont.resume() }
+            }
+        }
+        finished(gen)
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.playDone?.resume()
+            self.playDone = nil
+        }
+    }
+
+    // MARK: iPhone-Stimme
+
+    private func speakSystem(_ text: String) {
+        loading = false
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Speaker.bestVoice()
+        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.04 * Float(MythosVoice.speed))
+        synth.speak(utterance)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            self.speakingId = nil
-            self.onFinish?()
+            guard !self.synth.isSpeaking else { return }
+            self.finished(self.generation)
         }
     }
+
+    private func finished(_ gen: Int) {
+        guard gen == generation, speakingId != nil else { return }
+        speakingId = nil
+        loading = false
+        if !conversation { endSession() }
+        onFinish?()
+    }
+
+    // MARK: Audio-Sitzung, Hintergrund, Sperrbildschirm
+
+    static let conversationOptions: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers]
+
+    /// Sprachmodus starten/beenden: Sitzung bleibt offen, ein stummer Ton hält die App bei gesperrtem Bildschirm wach.
+    func beginConversation() {
+        conversation = true
+        configureSession()
+        KeepAlive.start()
+    }
+
+    func endConversation() {
+        conversation = false
+        stop()
+        endSession()
+    }
+
+    private func configureSession() {
+        let session = AVAudioSession.sharedInstance()
+        if conversation {
+            try? session.setCategory(.playAndRecord, mode: .default, options: Speaker.conversationOptions)
+        } else {
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        }
+        try? session.setActive(true)
+    }
+
+    private func endSession() {
+        KeepAlive.stop()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func nowPlaying(title: String, voice: String) {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyArtist: "Mythos AI · " + MythosVoice.name(voice),
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+        ]
+    }
+
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        for command in [center.pauseCommand, center.stopCommand, center.togglePlayPauseCommand] {
+            command.isEnabled = true
+            command.addTarget { [weak self] _ in
+                Task { @MainActor in self?.stop() }
+                return .success
+            }
+        }
+        center.playCommand.isEnabled = false
+    }
+
+    // MARK: Text
 
     static func bestVoice() -> AVSpeechSynthesisVoice? {
         let german = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("de") }
@@ -163,8 +386,35 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     static func plain(_ text: String) -> String {
         var t = SmartUI.strip(text).replacingOccurrences(of: "```[\\s\\S]*?```", with: " (Code siehe Chat) ", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\[([^\\]]+)\\]\\([^)]+\\)", with: "$1", options: .regularExpression)
+        t = t.replacingOccurrences(of: "https?://\\S+", with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: "[*_#`>|]", with: "", options: .regularExpression)
-        return t
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// In Sätze zerlegen und zu Stücken bündeln: das erste kurz (schneller Start), die weiteren bis ~450 Zeichen.
+    static func chunks(_ text: String) -> [String] {
+        var sentences: [String] = []
+        text.enumerateSubstrings(in: text.startIndex..., options: [.bySentences, .localized]) { s, _, _, _ in
+            if let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { sentences.append(s) }
+        }
+        if sentences.isEmpty, !text.isEmpty { sentences = [text] }
+        var out: [String] = []
+        var current = ""
+        for s in sentences {
+            // Sehr lange Sätze hart teilen (Server nimmt höchstens 2000 Zeichen).
+            let pieces = s.count > 1500 ? stride(from: 0, to: s.count, by: 1400).map { String(s.dropFirst($0).prefix(1400)) } : [s]
+            for piece in pieces {
+                let limit = out.isEmpty ? 180 : 450
+                if !current.isEmpty, current.count + piece.count + 1 > limit {
+                    out.append(current)
+                    current = piece
+                } else {
+                    current = current.isEmpty ? piece : current + " " + piece
+                }
+            }
+        }
+        if !current.isEmpty { out.append(current) }
+        return out
     }
 }
 
@@ -225,20 +475,22 @@ struct VoiceModeView: View {
         .padding()
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
+            dictation.keepSession = true
+            speaker.beginConversation()
             dictation.onPause = { text in send(text) }
             speaker.onFinish = { listen() }
             listen()
         }
         .onDisappear {
             dictation.stop()
-            speaker.stop()
             speaker.onFinish = nil
+            speaker.endConversation()
         }
         .onChange(of: chat.busy) { _, busy in
             guard !busy, let last = chat.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
             lastAnswerId = last.id
             if last.failed || last.content.isEmpty { phase = last.content.isEmpty ? "Keine Antwort" : last.content; listen(); return }
-            phase = "Mythos spricht …"
+            phase = speaker.loading ? "Stimme lädt …" : "Mythos spricht …"
             speaker.speak(last.content, id: last.id)
         }
     }
@@ -256,7 +508,91 @@ struct VoiceModeView: View {
 
     private func close() {
         dictation.stop()
-        speaker.stop()
+        speaker.endConversation()
         dismiss()
+    }
+}
+
+/// Einstellungen → Stimme: eine der fünf Mythos-Stimmen (oder die iPhone-Stimme) wählen, Tempo, Probe hören.
+struct VoiceSettingsView: View {
+    @AppStorage("mythos.voice") private var voice = MythosVoice.options[0].id
+    @AppStorage("mythos.voiceSpeed") private var speed = 1.0
+    @ObservedObject private var speaker = Speaker.shared
+    private static let sample = "Hallo, ich bin Mythos. So klinge ich, wenn ich dir etwas vorlese oder wir miteinander reden."
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(MythosVoice.options) { option in
+                    Button {
+                        voice = option.id
+                        Haptics.tap()
+                        speaker.speak(Self.sample, id: "probe-" + option.id, voice: option.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle().fill(option.id == voice ? Theme.accent : Color.secondary.opacity(0.15))
+                                    .frame(width: 36, height: 36)
+                                if speaker.speakingId == "probe-" + option.id {
+                                    if speaker.loading {
+                                        ProgressView().controlSize(.small).tint(option.id == voice ? Theme.onAccent : .primary)
+                                    } else {
+                                        Image(systemName: "waveform").symbolEffect(.variableColor.iterative)
+                                            .foregroundStyle(option.id == voice ? Theme.onAccent : .primary)
+                                    }
+                                } else {
+                                    Image(systemName: option.id == MythosVoice.system ? "iphone" : "person.wave.2")
+                                        .foregroundStyle(option.id == voice ? Theme.onAccent : .primary)
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                Text(option.note).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if option.id == voice {
+                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("Stimme")
+            } footer: {
+                Text("Antippen wählt die Stimme und spielt eine Probe ab. Mythos nutzt sie beim Vorlesen und im Sprachmodus – auch im Hintergrund und bei gesperrtem Bildschirm.")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Tempo")
+                        Spacer()
+                        Text(String(format: "%.1f×", speed).replacingOccurrences(of: ".", with: ","))
+                            .foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Slider(value: $speed, in: 0.8...1.4, step: 0.1)
+                }
+                Button {
+                    speaker.speakingId == "probe" ? speaker.stop() : speaker.speak(Self.sample, id: "probe", voice: voice)
+                } label: {
+                    Label(speaker.speakingId == "probe" ? "Probe stoppen" : "Probe hören",
+                          systemImage: speaker.speakingId == "probe" ? "stop.fill" : "play.fill")
+                }
+            }
+
+            if let notice = speaker.notice {
+                Section {
+                    Label(notice, systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.orange)
+                } footer: {
+                    Text("Solange die Mythos-Stimme nicht erreichbar ist, liest die iPhone-Stimme vor.")
+                }
+            }
+        }
+        .navigationTitle("Stimme")
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { if speaker.speakingId?.hasPrefix("probe") == true { speaker.stop() } }
     }
 }

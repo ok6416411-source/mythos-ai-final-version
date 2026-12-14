@@ -87,3 +87,9 @@ verify_jwt = false
 
 [functions.delete-account]
 verify_jwt = false
+
+[functions.tts]
+verify_jwt = false
+
+[functions.voice-config]
+verify_jwt = false
