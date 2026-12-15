@@ -237,6 +237,8 @@ struct MarkdownView: View {
         case let .code(lang, code):
             if lang.lowercased() == SmartUI.language {
                 SmartUIBlockView(raw: code)
+            } else if lang.lowercased() == WidgetSpec.language {
+                WidgetCardView(raw: code)
             } else if lang.lowercased().hasPrefix("datei:") {
                 FileCardView(spec: String(lang.dropFirst(6)), content: code)
             } else {

@@ -848,7 +848,16 @@ export const CRAFT_CATEGORY_PREFIX = "ki-";
 export const CRAFT_KNOWLEDGE_VERSION = "KI-Wissen 2026-11-11d";
 
 type Pack = { id: string; title: string; test: RegExp; text: string };
+const SAAS_MOTION = `## SaaS-Animationen & Motion Design (Stripe/Linear/Vercel-Niveau)
+- Ergebnis ist EINE HTML-Datei mit Bühne 16:9 (1280×720), die per transform: scale auf jede Breite passt; Hintergrund mit Verlauf, Noise-Körnung (SVG-Filter) und weichem Glow.
+- Erzähle in Szenen: Claim → Problem → UI erscheint → Funktion in Aktion (animierter Mauszeiger klickt, Daten füllen sich) → Ergebnis/Kennzahlen → CTA. 10–16 s, nahtlose Schleife.
+- UI-Mockups aus echtem HTML/CSS: Fensterrahmen, Sidebar, Karten mit Glas (backdrop-filter: blur(20px)), Tabellen, Badges, Toggles, Toasts, Diagramme als SVG (Linie per stroke-dashoffset, Balken per scaleY, Zahlen zählen hoch mit requestAnimationFrame).
+- Bewegung: cubic-bezier(.2,.8,.2,1) oder Federn; Stagger 60–90 ms; Ein-/Ausblenden über opacity + translateY(12px) + blur(6px)→0; Kamera-Zoom über scale am Bühnen-Container; Lichtkante/Glanz über animierten Gradient; nur transform/opacity/filter (60 fps).
+- Timeline in JS steuern (async/await mit Web Animations API, element.animate(...).finished), Fortschrittsleiste, Pause/Weiter, Neu starten; prefers-reduced-motion beachten.
+- Keine externen Bibliotheken, Bilder oder Schriften; Icons als Inline-SVG; Texte kurz und produktspezifisch.`;
+
 const PACKS: Pack[] = [
+  { id: "saas", title: "SaaS-Animationen & Motion Design", test: /saas|landing\s?-?page[- ]?animation|hero[- ]?animation|produkt[- ]?(animation|intro|demo)|product[- ]?(animation|demo)|motion\s?design|\/animation|stripe[- ]?(style|stil)|linear[- ]?(style|stil)/i, text: SAAS_MOTION },
   { id: "game2d", title: "2D-Spiele (Jump'n'Run, Plattformer)", test: /jump.?n.?run|jump.?and.?run|platformer|plattformer|plattform-?spiel|mario|side.?scroller|2d[- ]?(spiel|game|klon|clone)|retro.?spiel|arcade|level.{0,40}gegner|gegner.{0,40}level|sonic|metroidvania/i, text: GAME2D },
   { id: "3d", title: "3D-Szenen & 3D-Objekte (Three.js)", test: /\b3d\b|3-d|three\.?js|webgl|dreidimensional|szene|raumschiff|planet|auto\b|rennwagen|sportwagen|haus\b|stadt|landschaft|welt\b|modell(?!.*minecraft)/i, text: THREE_D },
   { id: "bbmodel", title: "Blockbench-Modelle (.bbmodel)", test: /bbmodel|blockbench|block ?bench|3d[- ]?modell|modell f(ü|ue)r minecraft|hut|helm|chestplate|r(ü|ue)stung|item[- ]?modell|möbel|moebel/i, text: BBMODEL },
@@ -885,7 +894,10 @@ export const learnedRules = (o?: CraftOverrides) => pick(o, "gelernt", "");
 /** Themen-Pakete, die zur Frage passen (höchstens 3, Reihenfolge wie in PACKS). */
 export function relevantCraftKnowledge(text: string, max = 3, overrides?: CraftOverrides): string {
   const t = String(text || "").slice(-4000);
-  const hits = PACKS.filter((p) => p.test.test(t)).slice(0, max).map((p) => pick(overrides, p.id, p.text));
+  let packs = PACKS.filter((p) => p.test.test(t));
+  // Eine SaaS-Animation ist kein Minecraft-Skin, auch wenn „Animation“ im Text steht.
+  if (packs.some((p) => p.id === "saas")) packs = packs.filter((p) => p.id !== "skin");
+  const hits = packs.slice(0, max).map((p) => pick(overrides, p.id, p.text));
   // Bei jeder Coding-/Bau-Anfrage zusätzlich die allgemeinen Profi-Regeln (nicht nur bei Spielen).
   if (hits.length || wantsLongOutput(t)) hits.push(pick(overrides, "engineering", ENGINEERING));
   return hits.join("\n\n");

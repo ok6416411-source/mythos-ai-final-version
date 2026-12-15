@@ -51,7 +51,7 @@ enum SmartUI {
 
     /// mythos-ui-Blöcke entfernen (Kopieren, Vorlesen, Teilen).
     static func strip(_ text: String) -> String {
-        stripWork(text).replacingOccurrences(of: "```mythos-ui[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
+        stripWork(text).replacingOccurrences(of: "```mythos-(?:ui|widget)[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }

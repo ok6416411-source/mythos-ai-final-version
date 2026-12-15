@@ -259,7 +259,8 @@ final class ChatStore: ObservableObject {
     }
 
     /// Neue Nachricht. `voice`: kurze, vorlesbare Antwort (Sprachmodus).
-    func send(_ raw: String, attachments: [ChatAttachment] = [], voice: Bool = false) {
+    /// `display`: was im Chat steht, wenn ein Befehl aus normaler Sprache erkannt wurde (z. B. „Erstelle mir ein Widget …“).
+    func send(_ raw: String, attachments: [ChatAttachment] = [], voice: Bool = false, display: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty, !busy, let userId = backend.session?.userId else { return }
         var shown = text.isEmpty ? "Was siehst du hier?" : text
@@ -279,11 +280,12 @@ final class ChatStore: ObservableObject {
         error = nil
         suggestions = []
         let history = historyForModel()
-        messages.append(ChatMessage(role: .user, content: shown, attachments: attachments))
+        let visible = display ?? shown
+        messages.append(ChatMessage(role: .user, content: visible, attachments: attachments))
         Haptics.tap()
         let search = webSearch
         start { [weak self] in
-            await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true)
+            await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true, display: visible)
             await self?.continueGoal(userId: userId)
             await self?.continueAuto(task: shown, userId: userId)
         }
@@ -395,7 +397,7 @@ final class ChatStore: ObservableObject {
     }
 
     private func run(text: String, attachments: [ChatAttachment], history: [[String: Any]], userId: String,
-                     voice: Bool, search: Bool, saveQuestion: Bool) async {
+                     voice: Bool, search: Bool, saveQuestion: Bool, display: String? = nil) async {
         // 1. Chat anlegen (falls neu) und die Frage speichern.
         let isNew = currentId == nil
         let convId: String
@@ -404,7 +406,7 @@ final class ChatStore: ObservableObject {
                 convId = id
             } else {
                 let data = try await backend.rest("conversations", method: "POST",
-                                                  json: ["user_id": userId, "title": fallbackTitle(text), "mode": "general"],
+                                                  json: ["user_id": userId, "title": fallbackTitle(display ?? text), "mode": "general"],
                                                   prefer: "return=representation")
                 guard let created = try JSONDecoder().decode([Conversation].self, from: data).first else { throw APIError(message: "Chat konnte nicht angelegt werden.") }
                 convId = created.id
@@ -419,7 +421,7 @@ final class ChatStore: ObservableObject {
             return
         }
         if saveQuestion {
-            var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": text]
+            var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": display ?? text]
             if !attachments.isEmpty {
                 row["metadata"] = ["attachments": attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] }]
             }
@@ -430,7 +432,7 @@ final class ChatStore: ObservableObject {
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
         //    genug für Aufträge, die erst fertig werden müssen, z. B. ein Canva-Bild).
         var forModel = history
-        var question = Self.content(PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
+        var question = Self.content(WidgetSpec.prompt(for: text) ?? PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
         var finalAnswer = ""
         var nudged = false
         var pollWait: Double = 0
@@ -488,7 +490,7 @@ final class ChatStore: ObservableObject {
         await touch(convId)
 
         // 3. Danach: Titel, Erinnerungen, Vorschläge – alles leise im Hintergrund.
-        if isNew, !finalAnswer.isEmpty { Task { await self.autoTitle(convId, text, finalAnswer) } }
+        if isNew, !finalAnswer.isEmpty { Task { await self.autoTitle(convId, display ?? text, finalAnswer) } }
         if !text.hasPrefix("/") { Task { _ = try? await self.backend.call("extract-memory", ["text": text]) } }
         if !finalAnswer.isEmpty, !voice { Task { await self.loadSuggestions(text, finalAnswer) } }
     }
@@ -742,7 +744,7 @@ final class ChatStore: ObservableObject {
         parts.append(Self.filePrompt)
         if let ui = SmartUI.prompt { parts.append(ui) }
         if let work = SmartUI.workPrompt { parts.append(work) }
-        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon.")
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst eigene Home-Bildschirm-Widgets entwerfen (der Nutzer schreibt z. B. „Erstelle mir ein Widget mit …“) und SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")
         return parts.joined(separator: "\n\n")
     }
 

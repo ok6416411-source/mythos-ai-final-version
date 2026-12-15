@@ -22,7 +22,7 @@ import APP_TTS_WORKER_GZ from "./mythos-code-app/tts-worker.js.gz.b64?raw";
 import APP_STT_WORKER_GZ from "./mythos-code-app/stt-worker.js.gz.b64?raw";
 // Mythos-Handy-App: native SwiftUI-App (Chat, Wetter, PC-Fernsteuerung), direkt mit dem Backend verbunden.
 import HANDY_PROJECT_YML from "./mythos-handy/project.yml?raw";
-const HANDY_SOURCES = import.meta.glob("./mythos-handy/Sources/*.swift", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const HANDY_SOURCES = import.meta.glob("./mythos-handy/{Sources,Shared,Widget}/*.swift", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 import HANDY_LOGO_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Logo.imageset/Contents.json?raw";
 import HANDY_ASSETS_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/Contents.json?raw";
 import HANDY_APPICON_CONTENTS from "./mythos-handy/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json?raw";
@@ -265,7 +265,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "3.8.1";
+export const HANDY_VERSION = "3.9.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {
@@ -308,6 +308,11 @@ jobs:
           set -e
           mkdir -p ipa/Payload
           cp -R "build/Build/Products/Release-iphoneos/Mythos.app" ipa/Payload/
+          # Ad-hoc-Signatur mit App-Group, damit AltStore die Gruppe für App und Widget registriert.
+          APP=ipa/Payload/Mythos.app
+          test -d "$APP/PlugIns/MythosWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements MythosWidget.entitlements "$APP/PlugIns/MythosWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements Mythos.entitlements "$APP"
           cd ipa && zip -qr ../Mythos.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
@@ -326,8 +331,11 @@ export async function buildHandyZip(site: string): Promise<Blob> {
     "__SUPABASE_URL__": import.meta.env.VITE_SUPABASE_URL,
     "__SUPABASE_KEY__": import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
   };
-  const sources = root.folder("Sources")!;
-  for (const [path, text] of Object.entries(HANDY_SOURCES)) sources.file(path.split("/").pop()!, fill(text, backend));
+  // Sources = App, Shared = App + Widget, Widget = Home-Bildschirm-Widget (eigenes App-Extension-Ziel).
+  for (const [path, text] of Object.entries(HANDY_SOURCES)) {
+    const [folder, name] = path.split("/").slice(-2);
+    root.folder(folder)!.file(name, fill(text, backend));
+  }
   root.folder("Resources")!.file("smartui.js", SMART_UI);
   root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG));
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;

@@ -69,6 +69,13 @@ jobs:
           test -f output/Build/Products/Release-iphoneos/Mythos.app/smartui.js
           test -f output/Build/Products/Release-iphoneos/Mythos.app/connectors.json
           cp -R output/Build/Products/Release-iphoneos/Mythos.app ipa/Payload/
+          # Widget-Erweiterung muss drin sein; Entitlements (App-Gruppe) per Ad-hoc-Signatur in die IPA schreiben,
+          # damit AltStore/SideStore die Gruppe beim Signieren für App und Widget registrieren.
+          APP=ipa/Payload/Mythos.app
+          test -d "$APP/PlugIns/MythosWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements MythosWidget.entitlements "$APP/PlugIns/MythosWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements Mythos.entitlements "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q application-groups
           cd ipa && zip -qr ../MythosAI.ipa Payload
       - uses: actions/upload-artifact@v4
         with:

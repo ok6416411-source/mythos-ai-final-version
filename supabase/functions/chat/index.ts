@@ -1,4 +1,5 @@
 import { aiFetch } from "../_shared/ai.ts";
+import { animationPrompt, detectCommand } from "../_shared/commandIntent.ts";
 import { webSearch, readPage } from "../_shared/web.ts";
 import { resolveModelId, familyLabel, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
 import { explainErrors, generateImage, PROVIDER_LABEL } from "../_shared/image.ts";
@@ -162,11 +163,27 @@ Deno.serve(async (req) => {
     const lastUser = [...messages].reverse().find((m: any) => m.role === "user");
     const lastTextRaw = lastUser?.content;
     // content can be either a string or multimodal array (text + images). Extract text part for command parsing.
-    const lastText: string = typeof lastTextRaw === "string"
+    let lastText: string = typeof lastTextRaw === "string"
       ? lastTextRaw.trim()
       : Array.isArray(lastTextRaw)
         ? (lastTextRaw.find((p: any) => p.type === "text")?.text || "").trim()
         : "";
+    // Befehle auch ohne „/“: „Recherchiere gründlich zu …“, „Fass den Chat zusammen“, „Mach eine SaaS-Animation …“
+    if (!build && !voiceMode) {
+      const intent = detectCommand(lastText);
+      if (intent) lastText = intent;
+    }
+    // /animation <wunsch>: Auftrag für eine SaaS-Produkt-Animation (eine HTML-Datei, die im Chat abspielt).
+    const animMatch = lastText.match(/^\/(?:animation|animiere|saas)\b\s*([\s\S]*)$/i);
+    if (animMatch && lastUser) {
+      const prompt = animationPrompt(animMatch[1].trim() || "Eine eindrucksvolle Demo für ein erfundenes SaaS-Produkt deiner Wahl");
+      if (typeof lastUser.content === "string") lastUser.content = prompt;
+      else if (Array.isArray(lastUser.content)) {
+        const part = lastUser.content.find((p: any) => p?.type === "text");
+        if (part) part.text = prompt; else lastUser.content.unshift({ type: "text", text: prompt });
+      }
+      lastText = prompt;
+    }
 
     // Ganze Dateien (HTML-Seiten, Spiele, Apps) brauchen viel Platz: kleine Output-Caps schneiden sie sonst mitten im Code ab.
     if (/```|<\/?(?:html|body|div|script)\b|\b(?:html|css|javascript|typescript|react|code|programmier|webseite|website|landingpage|spiel|game|app|skript|script|funktion)\b/i.test(lastText)) {

@@ -15,6 +15,8 @@ struct SlashCommand: Identifiable, Hashable {
         // An die KI (wie auf der Website)
         SlashCommand(cmd: "/image", args: "<motiv> [hd]", icon: "photo.artframe", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
         SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
+        SlashCommand(cmd: "/widget", args: "<wunsch>", icon: "rectangle.3.group", desc: "Eigenes Widget für den Home-Bildschirm entwerfen lassen"),
+        SlashCommand(cmd: "/animation", args: "<produkt/idee>", icon: "wand.and.stars", desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat"),
         SlashCommand(cmd: "/goal", args: "<ziel>", icon: "target", desc: "Ziel setzen – Mythos arbeitet Schritt für Schritt selbstständig"),
         SlashCommand(cmd: "/research", args: "<thema>", icon: "doc.text.magnifyingglass", desc: "Gründliche Recherche mit Websuche"),
         SlashCommand(cmd: "/wetter", args: "[ort]", icon: "cloud.sun", desc: "Live-Wetter mit 7-Tage-Vorhersage"),
@@ -34,6 +36,7 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/anpassen", args: "", icon: "slider.horizontal.3", desc: "Eigene Anweisungen für Mythos"),
         SlashCommand(cmd: "/einstellungen", args: "", icon: "gearshape", desc: "Einstellungen öffnen"),
         SlashCommand(cmd: "/codeprogramm", args: "", icon: "arrow.down.circle", desc: "Mythos Code für Windows herunterladen"),
+        SlashCommand(cmd: "/widgets", args: "", icon: "square.grid.2x2", desc: "Meine Widgets ansehen und verwalten"),
         SlashCommand(cmd: "/hilfe", args: "", icon: "list.bullet", desc: "Alle Befehle anzeigen"),
     ]
 
@@ -47,7 +50,7 @@ struct SlashCommand: Identifiable, Hashable {
 
     static var helpText: String {
         "**Befehle in der App**\n\n" + all.map { "- `\($0.cmd)\($0.args.isEmpty ? "" : " " + $0.args)` – \($0.desc)" }.joined(separator: "\n")
-            + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste."
+            + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste. Du musst die Befehle aber nicht tippen: Schreib einfach normal, z. B. „Erstelle mir ein Widget mit …“, „Mach eine SaaS-Animation für meine App“, „Recherchiere gründlich zu …“ oder „Öffne die Einstellungen“ – Mythos erkennt das selbst."
     }
 }
 

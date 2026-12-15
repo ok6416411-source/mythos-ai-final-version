@@ -68,6 +68,9 @@ struct SettingsView: View {
                             Text(option.name + (option.pro ? " (Pro)" : "")).tag(option.id)
                         }
                     } label: { Label("Modell", systemImage: "cpu") }
+                    NavigationLink { WidgetsListView() } label: {
+                        Label("Meine Widgets", systemImage: "rectangle.3.group")
+                    }
                     NavigationLink { VoiceSettingsView() } label: {
                         LabeledContent {
                             Text(MythosVoice.name(MythosVoice.selected))

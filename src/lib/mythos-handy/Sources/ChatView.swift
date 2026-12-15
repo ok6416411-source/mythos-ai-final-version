@@ -234,8 +234,14 @@ struct ChatView: View {
     // MARK: Aktionen
 
     private func send(_ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.hasPrefix("/"), pending.isEmpty, runAppCommand(t) {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Befehle in normaler Sprache („Erstelle mir ein Widget mit …“, „Öffne die Einstellungen“): im Chat steht der eigene Satz.
+        var display: String?
+        if pending.isEmpty, let cmd = CommandIntent.detect(t) {
+            display = t
+            t = cmd
+        }
+        if t.hasPrefix("/"), pending.isEmpty, runAppCommand(t, display: display) {
             draft = ""
             return
         }
@@ -247,13 +253,13 @@ struct ChatView: View {
         }
         let files = pending.compactMap(\.uploaded)
         guard !chat.busy, !t.isEmpty || !files.isEmpty, pending.allSatisfy({ $0.ready || $0.failed != nil }) else { return }
-        chat.send(t, attachments: files)
+        chat.send(t, attachments: files, display: display)
         draft = ""
         withAnimation(.snappy) { pending = [] }
     }
 
     /// /-Befehle, die die App selbst erledigt. false = an die KI schicken (z. B. /grafik, /research, /goal).
-    private func runAppCommand(_ text: String) -> Bool {
+    private func runAppCommand(_ text: String, display: String? = nil) -> Bool {
         let parts = text.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         let cmd = parts.first.map { $0.lowercased() } ?? ""
         let arg = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
@@ -283,14 +289,16 @@ struct ChatView: View {
             }
         case "/codeprogramm":
             UIApplication.shared.open(Config.page("/downloads"))
+        case "/widgets":
+            nav.sheet = .widgets
         case "/hilfe", "/help", "/befehle":
             chat.localReply(SlashCommand.helpText)
         case "/quiz":
             guard !chat.busy else { return true }
-            chat.send("Mach mir ein kurzes interaktives Quiz über \(arg.isEmpty ? "ein spannendes Thema deiner Wahl" : arg).")
+            chat.send("Mach mir ein kurzes interaktives Quiz über \(arg.isEmpty ? "ein spannendes Thema deiner Wahl" : arg).", display: display)
         case "/spiel", "/game":
             guard !chat.busy else { return true }
-            chat.send("Lass uns ein Spiel spielen!")
+            chat.send("Lass uns ein Spiel spielen!", display: display)
         default:
             return false
         }

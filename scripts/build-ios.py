@@ -60,7 +60,7 @@ def assemble(destination: Path, site: str):
     if not values["__SUPABASE_URL__"].startswith("https://") or not values["__SUPABASE_KEY__"]:
         raise ValueError("Supabase URL and publishable key are missing (.env or MYTHOS_SUPABASE_URL/KEY)")
     # The native app talks to the backend directly; every Swift file may use the placeholders.
-    for path in [destination / "project.yml", *sorted((destination / "Sources").glob("*.swift"))]:
+    for path in [destination / "project.yml", *sorted(destination.glob("Sources/*.swift")), *sorted(destination.glob("Shared/*.swift")), *sorted(destination.glob("Widget/*.swift"))]:
         text = path.read_text()
         for key, value in values.items():
             text = text.replace(key, value)

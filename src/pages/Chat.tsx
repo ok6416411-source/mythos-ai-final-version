@@ -1,4 +1,5 @@
 import { Settings2, ArrowDown, Keyboard } from "lucide-react";
+import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
@@ -90,6 +91,7 @@ const SLASH_COMMANDS = [
   { cmd: "/agent",     args: "<aufgabe>",       icon: Globe,     desc: "Browser-Agent: KI surft live — du siehst jeden Klick (Pro)" },
   { cmd: "/browser",   args: "[anweisung]",     icon: Puzzle,    desc: "Deinen echten Browser steuern per Mythos-Erweiterung (Pro)" },
   { cmd: "/research",  args: "<thema>",         icon: Globe,     desc: "Deep Research mit Web-Suche" },
+  { cmd: "/animation", args: "<produkt/idee>",  icon: Film,      desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat (auch: „Mach eine Hero-Animation für …“)" },
   { cmd: "/wetter",    args: "[ort]",           icon: CloudSun,  desc: "Live-Wetter mit 7-Tage-Vorhersage (auch einfach: „Regnet es morgen in Köln?“)" },
   { cmd: "/translate", args: "<sprache> [text]",icon: Languages, desc: "Übersetzen (letzte AI-Antwort wenn ohne Text)" },
   { cmd: "/summarize", args: "",                icon: FileText,  desc: "Konversation zusammenfassen" },
@@ -563,6 +565,8 @@ const Chat = () => {
     // Auto-detect generation commands
     const lowerText = text.toLowerCase();
     // „Dreh mir einen Kurzfilm über …“ → Filmstudio
+    // Alle Befehle auch in normaler Sprache („Erstelle mir ein Pixelbild von …“, „Koppel dich mit meinem PC“ …).
+    if (!attachments.length) { const cmd = detectClientCommand(text); if (cmd) text = cmd; }
     const filmAsk = text.match(/^(?:bitte\s+)?(?:dreh|drehe|mach|mache|erstell|erstelle|produzier|produziere)\s+(?:mir\s+|uns\s+)?(?:einen|ein)\s+(?:kurzfilm|film)\s+(?:über|ueber|von|zu|mit)\s+([\s\S]+)$/i);
     if (filmAsk) text = `/film ${filmAsk[1].trim()}`;
     if (lowerText.includes("generiere mir ein video von")) {

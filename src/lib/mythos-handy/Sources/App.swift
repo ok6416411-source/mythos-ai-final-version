@@ -75,7 +75,7 @@ struct RootView: View {
 final class Navigator: ObservableObject {
     enum Screen: Equatable { case chat, code, remote }
     enum Sheet: String, Identifiable {
-        case settings, connectors, memories, instructions, search
+        case settings, connectors, memories, instructions, search, widgets
         var id: String { rawValue }
     }
 
@@ -160,6 +160,8 @@ struct MainView: View {
         .environmentObject(chat)
         .environmentObject(nav)
         .environmentObject(connectors)
+        // Antippen eines Widgets auf dem Home-Bildschirm öffnet „Meine Widgets“.
+        .onOpenURL { url in if url.scheme == "mythosai", url.host == "widgets" { nav.sheet = .widgets } }
         .sheet(item: $nav.sheet) { sheet in
             sheetView(sheet)
                 .environmentObject(chat)
@@ -219,6 +221,9 @@ struct MainView: View {
         case "ui":
             await chat.open("demo-5")
             chat.messages = Demo.uiMessages
+        case "widget":
+            await chat.open("demo-5")
+            chat.messages = Demo.widgetMessages
         case "work":
             await chat.open("demo-7")
             chat.messages = Demo.workMessages
@@ -257,6 +262,7 @@ struct MainView: View {
         case .memories: NavigationStack { MemoriesView() }
         case .instructions: NavigationStack { InstructionsView() }
         case .search: SearchChatsView()
+        case .widgets: NavigationStack { WidgetsListView() }
         }
     }
 }

@@ -39,6 +39,26 @@ enum Demo {
         ]
     }
 
+    /// Widget aus dem Chat: Vorschau mit Countdown, Fortschritt und Checkliste.
+    static var widgetMessages: [ChatMessage] {
+        [
+            ChatMessage(role: .user, content: "Erstelle mir ein Widget mit einem Countdown bis zu den Sommerferien und meinen Lernaufgaben"),
+            ChatMessage(role: .assistant, content: #"""
+            Hier ist dein Lern-Widget – tippe auf „Zum Home-Bildschirm hinzufügen“.
+
+            ```mythos-widget
+            {"name":"Sommerferien","symbol":"sun.max.fill",
+             "theme":{"background":["#0F2027","#2C5364"],"text":"#FFFFFF","accent":"#FFD166"},
+             "items":[
+              {"type":"countdown","date":"2027-07-12","label":"bis zu den Sommerferien"},
+              {"type":"progress_date","start":"2026-09-01","end":"2027-07-12","label":"Schuljahr"},
+              {"type":"checklist","items":["Mathe: Aufgaben S. 84","Englisch: Vokabeln Unit 5","Info: P1–P6 wiederholen"]}
+             ]}
+            ```
+            """#),
+        ]
+    }
+
     /// Intelligente Oberfläche: Rückfrage, Rechner mit Diagramm, Balkendiagramm.
     static var uiMessages: [ChatMessage] {
         [
