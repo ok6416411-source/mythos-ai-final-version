@@ -40,8 +40,14 @@ extension WidgetSpec {
         return """
         Format (JSON im Block):
         {"name": "kurzer Name", "symbol": "SF-Symbol-Name", "theme": {"background": ["#hex", "#hex"], "text": "#hex", "accent": "#hex"},
-         "items": [ … 1 bis 6 Elemente … ]}
+         "state": {"wasser": 0, "zuletzt": ""}, "items": [ … 1 bis 6 Elemente … ]}
+        "state" (optional) = Werte, die Knöpfe ändern. In jedem Text zeigt {name} den Wert, {name|time} eine gespeicherte Zeit als Uhrzeit, {name|ago} als „vor 2 Std.“, {name|date} als Datum.
         Elemente (type):
+        - {"type":"buttons","label":"…","buttons":[{"label":"+1","symbol":"plus","action":"add","key":"wasser","amount":1,"max":10}, …]} – bis zu 4 Knöpfe. action: add/subtract (amount, min, max), set (value), toggle, cycle (values), random (values oder min/max – Würfel, Zufallswahl), now (aktuelle Zeit speichern), reset (key oder alles). "stamp":"zuletzt" speichert bei jedem Knopf zusätzlich die Uhrzeit („Gefüttert“ zählt hoch und merkt sich wann)
+        - {"type":"tictactoe"} – Tic-Tac-Toe gegen Mythos · {"type":"timer","label":"…"} – Stoppuhr mit Start/Pause
+        - {"type":"image","url":"https://… (direkter Bild-Link, z. B. upload.wikimedia.org)","label":"…"}
+        - {"type":"chart","values":[3,5,2],"labels":["Mo","Di","Mi"],"label":"…"} – Balkendiagramm
+        - {"type":"ask","label":"Frag Mythos","prompt":"…"} – öffnet die App mit dieser Frage (mittel/groß)
         - {"type":"title","text":"…"} – Überschrift (optional, sonst name)
         - {"type":"text","text":"…","style":"headline|body|caption"}
         - {"type":"value","value":"42","label":"…","color":"#hex"} – große Zahl
@@ -55,7 +61,7 @@ extension WidgetSpec {
         - {"type":"quote","text":"…","author":"…"}
         - {"type":"rotate","items":["…", …],"every":"hour|day","label":"…"} – wechselnde Tipps/Vokabeln/Fakten (mindestens 8 Einträge)
         - {"type":"symbol","symbol":"SF-Symbol","color":"#hex"}
-        Was es NICHT gibt: andere Spiele, Texteingabe, Daten aus fremden Servern/APIs (außer Wetter). Wünscht der Nutzer so etwas,         baue die beste Annäherung mit diesen Elementen und sag in einem Satz, was anders ist.
+        Kombiniere die Elemente frei – fast jeder Wunsch lässt sich so bauen (Tracker = state + buttons + value mit {key}, Gewohnheiten = toggle/now, Entscheidungshilfe = random, Lernkarten = rotate, Spiele = game/tictactoe/random). Nicht möglich sind nur Texteingabe, Wischgesten und Live-Daten fremder Server (außer Wetter und Bildern) – dann baue die beste Annäherung und sag in einem Satz, was anders ist.
         Regeln: Inhalte konkret und fertig (keine Platzhalter), passende, gut lesbare Farben (Kontrast!), echte SF-Symbol-Namen         (z. B. "book.fill", "dumbbell.fill", "gamecontroller.fill", "pawprint.fill", "calendar", "flame.fill"). Das Wichtigste nach vorn –         klein zeigt 2–3 Elemente.
         """
     }
@@ -122,6 +128,7 @@ struct WidgetCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border))
             .task(id: spec.id) {
                 saved = SharedStore.contains(spec.id)
+                SharedStore.pending[spec.id] = spec
                 // Spiele brauchen Platz für Feld und Pfeile.
                 if spec.items.contains(where: { $0.type == "game" || $0.type == "2048" }) { size = .large }
                 if let item = spec.items.first(where: { $0.type == "weather" }) { weather = await WidgetWeather.load(for: item) }

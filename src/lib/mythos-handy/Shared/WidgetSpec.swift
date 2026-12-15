@@ -3,6 +3,7 @@
 // auf dem Home-Bildschirm dieselben Daten sieht wie die App.
 import Foundation
 import SwiftUI
+import UIKit
 
 // MARK: Datenformat
 
@@ -10,6 +11,59 @@ struct WidgetTheme: Codable, Hashable {
     var background: [String]?
     var text: String?
     var accent: String?
+}
+
+/// Ein Wert aus JSON, egal ob Text, Zahl oder Wahrheitswert – intern immer Text.
+struct WidgetScalar: Codable, Hashable {
+    var text: String
+    init(_ text: String) { self.text = text }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { text = s }
+        else if let b = try? c.decode(Bool.self) { text = b ? "true" : "false" }
+        else if let d = try? c.decode(Double.self) { text = WidgetScalar.format(d) }
+        else { text = "" }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(text)
+    }
+    static func format(_ d: Double) -> String {
+        d == d.rounded() && abs(d) < 1e12 ? String(Int(d)) : String(format: "%.2f", d).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
+    }
+}
+
+/// Knopf im Widget, der einen Zustandswert ändert (add, set, toggle, cycle, random, now, reset).
+struct WidgetButton: Codable, Hashable {
+    var label: String?
+    var symbol: String?
+    var action: String
+    var key: String?
+    var amount: Double?
+    var value: String?
+    var values: [String]?
+    var min: Double?
+    var max: Double?
+    var color: String?
+    /// Zusätzlich die aktuelle Zeit unter diesem Namen speichern („Gefüttert“ zählt hoch und merkt sich wann).
+    var stamp: String?
+
+    enum CodingKeys: String, CodingKey { case label, symbol, action, key, amount, value, values, min, max, color, stamp }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try? c.decode(String.self, forKey: .label)
+        symbol = try? c.decode(String.self, forKey: .symbol)
+        action = ((try? c.decode(String.self, forKey: .action)) ?? "add").lowercased()
+        key = try? c.decode(String.self, forKey: .key)
+        amount = (try? c.decode(Double.self, forKey: .amount)) ?? (try? c.decode(String.self, forKey: .amount)).flatMap(Double.init)
+        value = (try? c.decode(WidgetScalar.self, forKey: .value))?.text
+        values = (try? c.decode([WidgetScalar].self, forKey: .values))?.map(\.text)
+        min = try? c.decode(Double.self, forKey: .min)
+        max = try? c.decode(Double.self, forKey: .max)
+        color = try? c.decode(String.self, forKey: .color)
+        stamp = try? c.decode(String.self, forKey: .stamp)
+    }
 }
 
 struct WidgetItem: Codable, Hashable {
@@ -29,9 +83,15 @@ struct WidgetItem: Codable, Hashable {
     var symbol: String?
     var color: String?
     var every: String?
+    var buttons: [WidgetButton]?
+    var values: [Double]?
+    var labels: [String]?
+    var url: String?
+    var prompt: String?
 
     enum CodingKeys: String, CodingKey {
         case type, text, label, value, date, start, end, items, place, lat, lon, author, style, symbol, color, every
+        case buttons, values, labels, url, prompt
     }
 
     init(from decoder: Decoder) throws {
@@ -57,6 +117,12 @@ struct WidgetItem: Codable, Hashable {
         symbol = try? c.decode(String.self, forKey: .symbol)
         color = try? c.decode(String.self, forKey: .color)
         every = try? c.decode(String.self, forKey: .every)
+        buttons = try? c.decode([WidgetButton].self, forKey: .buttons)
+        values = (try? c.decode([Double].self, forKey: .values))
+            ?? (try? c.decode([String].self, forKey: .values))?.compactMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+        labels = try? c.decode([String].self, forKey: .labels)
+        url = try? c.decode(String.self, forKey: .url)
+        prompt = try? c.decode(String.self, forKey: .prompt)
     }
 }
 
@@ -67,8 +133,10 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
     var theme: WidgetTheme?
     var items: [WidgetItem]
     var created: Date?
+    /// Startwerte für Knöpfe und Platzhalter wie „{wasser}“.
+    var state: [String: WidgetScalar]?
 
-    enum CodingKeys: String, CodingKey { case id, name, symbol, theme, items, created }
+    enum CodingKeys: String, CodingKey { case id, name, symbol, theme, items, created, state }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +146,7 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
         theme = try? c.decode(WidgetTheme.self, forKey: .theme)
         items = (try? c.decode([WidgetItem].self, forKey: .items)) ?? []
         created = try? c.decode(Date.self, forKey: .created)
+        state = try? c.decode([String: WidgetScalar].self, forKey: .state)
     }
 
     /// Aus dem Block im Chat lesen; die ID ergibt sich aus dem Inhalt (dasselbe Widget wird nicht doppelt gespeichert).
@@ -107,6 +176,9 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
     }
     var needsWeather: Bool { items.contains { $0.type == "weather" } }
     var needsMinutes: Bool { items.contains { $0.type == "clock" } }
+    /// Zustand, „vor x Std“-Angaben oder Zufall: stündlich neu zeichnen.
+    var needsHourly: Bool { state != nil || items.contains { ["rotate", "tip", "vocab", "buttons"].contains($0.type) && $0.every != "day" } }
+    var imageURLs: [String] { items.filter { $0.type == "image" || $0.type == "photo" }.compactMap(\.url) }
 }
 
 extension Color {
@@ -224,6 +296,27 @@ struct Game2048: Codable, Hashable {
     var won: Bool { tiles.contains { $0 >= 2048 } }
 }
 
+enum TicTacToe {
+    static let lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
+
+    static func winner(_ b: [Character]) -> Character? {
+        for l in lines where b[l[0]] != "-" && b[l[0]] == b[l[1]] && b[l[1]] == b[l[2]] { return b[l[0]] }
+        return b.contains("-") ? nil : "="
+    }
+
+    /// Gegenzug: gewinnen, sonst blocken, sonst Mitte, Ecke, Rand.
+    static func reply(_ b: [Character]) -> Int? {
+        for mark in ["O", "X"] as [Character] {
+            for l in lines {
+                let cells = l.map { b[$0] }
+                if cells.filter({ $0 == mark }).count == 2, let free = l.first(where: { b[$0] == "-" }) { return free }
+            }
+        }
+        for i in [4, 0, 2, 6, 8, 1, 3, 5, 7] where b[i] == "-" { return i }
+        return nil
+    }
+}
+
 // MARK: Speicher (App-Gruppe)
 
 enum SharedStore {
@@ -294,10 +387,93 @@ enum SharedStore {
         if let data = try? JSONEncoder().encode(game) { defaults?.set(data, forKey: "mythos.widget.game." + id) }
     }
 
+    static func state(_ spec: WidgetSpec) -> [String: String] {
+        var result = (spec.state ?? [:]).mapValues(\.text)
+        for (k, v) in (defaults?.dictionary(forKey: "mythos.widget.state." + spec.id) as? [String: String]) ?? [:] { result[k] = v }
+        return result
+    }
+
+    private static func setState(_ id: String, _ values: [String: String]) {
+        defaults?.set(values, forKey: "mythos.widget.state." + id)
+    }
+
+    /// Knopf „btn:<element>:<knopf>“ ausführen.
+    private static func press(_ spec: WidgetSpec, item: Int, button: Int) {
+        guard spec.items.indices.contains(item), let b = spec.items[item].buttons, b.indices.contains(button) else { return }
+        let btn = b[button]
+        var st = (defaults?.dictionary(forKey: "mythos.widget.state." + spec.id) as? [String: String]) ?? [:]
+        let current = state(spec)
+        let key = btn.key ?? "wert"
+        func number(_ k: String) -> Double { Double((current[k] ?? "0").replacingOccurrences(of: ",", with: ".")) ?? 0 }
+        func clamp(_ d: Double) -> Double { Swift.min(btn.max ?? .infinity, Swift.max(btn.min ?? -.infinity, d)) }
+        switch btn.action {
+        case "add", "plus", "increment":
+            st[key] = WidgetScalar.format(clamp(number(key) + (btn.amount ?? 1)))
+        case "subtract", "minus", "decrement":
+            st[key] = WidgetScalar.format(clamp(number(key) - (btn.amount ?? 1)))
+        case "set":
+            st[key] = btn.value ?? ""
+        case "toggle":
+            st[key] = current[key] == "true" ? "false" : "true"
+        case "cycle":
+            let list = btn.values ?? []
+            guard !list.isEmpty else { return }
+            let i = list.firstIndex(of: current[key] ?? "") ?? -1
+            st[key] = list[(i + 1) % list.count]
+        case "random", "dice", "zufall":
+            if let list = btn.values, let pick = list.randomElement() { st[key] = pick }
+            else { st[key] = String(Int.random(in: Int(btn.min ?? 1)...Int(Swift.max(btn.min ?? 1, btn.max ?? 6)))) }
+        case "now", "stamp":
+            st[key] = ISO8601DateFormatter().string(from: Date())
+        case "reset":
+            if let k = btn.key { st[k] = nil } else { st = [:] }
+        default:
+            return
+        }
+        if let stamp = btn.stamp { st[stamp] = ISO8601DateFormatter().string(from: Date()) }
+        setState(spec.id, st)
+    }
+
+    static func ticTacToe(_ id: String, _ item: Int) -> String {
+        (defaults?.string(forKey: "mythos.widget.ttt.\(id).\(item)")).flatMap { $0.count == 9 ? $0 : nil } ?? "---------"
+    }
+
+    static func timer(_ id: String, _ item: Int) -> (start: Date?, total: Double) {
+        let start = (defaults?.object(forKey: "mythos.widget.timer.\(id).\(item).start") as? Double).map { Date(timeIntervalSince1970: $0) }
+        return (start, defaults?.double(forKey: "mythos.widget.timer.\(id).\(item).total") ?? 0)
+    }
+
     /// Führt eine Widget-Aktion aus (aus dem Widget per App-Intent oder in der App-Vorschau).
     static func apply(_ id: String, _ action: String) {
         let parts = action.split(separator: ":").map(String.init)
         switch parts.first {
+        case "btn":
+            guard parts.count > 2, let item = Int(parts[1]), let button = Int(parts[2]),
+                  let spec = all().first(where: { $0.id == id }) ?? pending[id] else { return }
+            press(spec, item: item, button: button)
+        case "ttt":
+            guard parts.count > 2, let item = Int(parts[1]) else { return }
+            let key = "mythos.widget.ttt.\(id).\(item)"
+            if parts[2] == "new" { defaults?.removeObject(forKey: key); return }
+            guard let cell = Int(parts[2]) else { return }
+            var board = Array(ticTacToe(id, item))
+            guard (0..<9).contains(cell), board[cell] == "-", TicTacToe.winner(board) == nil else { return }
+            board[cell] = "X"
+            if TicTacToe.winner(board) == nil, let reply = TicTacToe.reply(board) { board[reply] = "O" }
+            defaults?.set(String(board), forKey: key)
+        case "timer":
+            guard parts.count > 1, let item = Int(parts[1]) else { return }
+            let base = "mythos.widget.timer.\(id).\(item)"
+            let t = timer(id, item)
+            if parts.count > 2, parts[2] == "reset" {
+                defaults?.removeObject(forKey: base + ".start")
+                defaults?.removeObject(forKey: base + ".total")
+            } else if let start = t.start {
+                defaults?.set(t.total + Date().timeIntervalSince(start), forKey: base + ".total")
+                defaults?.removeObject(forKey: base + ".start")
+            } else {
+                defaults?.set(Date().timeIntervalSince1970, forKey: base + ".start")
+            }
         case "toggle":
             if parts.count > 1, let key = Int(parts[1]) { toggle(id, key) }
         case "count":
@@ -317,6 +493,9 @@ enum SharedStore {
             break
         }
     }
+
+    /// Widgets, die erst in der Chat-Vorschau stehen (noch nicht gespeichert) – damit ihre Knöpfe dort schon gehen.
+    static var pending: [String: WidgetSpec] = [:]
 
     static func toggle(_ id: String, _ index: Int) {
         var set = checks(id)
@@ -383,6 +562,8 @@ struct WidgetContentView<Check: View>: View {
     let size: WidgetSize
     let now: Date
     var weather: WidgetWeather?
+    /// Vom Widget vorab geladene Bilder (Widgets können selbst nichts nachladen).
+    var images: [String: Data] = [:]
     /// Knopf im Widget: dort ein App-Intent (Aktion als Text, siehe WidgetControl), in der App ein normaler Knopf.
     var control: (String, AnyView) -> Check
 
@@ -438,11 +619,11 @@ struct WidgetContentView<Check: View>: View {
         switch item.type {
         case "value", "number", "stat":
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.value ?? item.text ?? "–")
+                Text(fill(item.value ?? item.text) ?? "–")
                     .font(.system(size: size == .small ? 30 : 34, weight: .bold, design: .rounded))
                     .foregroundStyle(Color(hex: item.color) ?? spec.textColor)
                     .minimumScaleFactor(0.5).lineLimit(1)
-                if let label = item.label { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
+                if let label = fill(item.label) { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
             }
         case "countdown":
             countdown(item)
@@ -487,6 +668,18 @@ struct WidgetContentView<Check: View>: View {
             counterView(item, index: index)
         case "game", "2048":
             gameView
+        case "buttons", "actions":
+            buttonsView(item, index: index)
+        case "tictactoe", "tic-tac-toe", "ttt":
+            ticTacToeView(index: index)
+        case "timer", "stopwatch", "stoppuhr":
+            timerView(item, index: index)
+        case "image", "photo":
+            imageView(item)
+        case "chart", "bars":
+            chartView(item)
+        case "ask", "link", "frage":
+            askView(item)
         case "quote":
             VStack(alignment: .leading, spacing: 2) {
                 Text("„\(item.text ?? "")“").font(.system(size: size == .small ? 13 : 15, weight: .medium, design: .serif)).italic().lineLimit(size == .small ? 4 : 5).minimumScaleFactor(0.8)
@@ -508,11 +701,182 @@ struct WidgetContentView<Check: View>: View {
                 Text(item.text ?? "✨").font(.system(size: 30))
             }
         default:
-            Text(item.text ?? item.value ?? "")
+            Text(fill(item.text ?? item.value) ?? "")
                 .font(textFont(item.style))
                 .opacity(item.style == "caption" ? 0.75 : 1)
                 .lineLimit(size == .large ? 6 : 3)
                 .minimumScaleFactor(0.85)
+        }
+    }
+
+    /// „{wasser}“ → Zustandswert; „{zeit|time}“ → Uhrzeit, „{zeit|ago}“ → „vor 2 Std“, „{zeit|date}“ → Datum.
+    private func fill(_ s: String?) -> String? {
+        guard let s, s.contains("{"), let re = try? NSRegularExpression(pattern: #"\{([\w.\-äöüß]+)(?:\|(\w+))?\}"#) else { return s }
+        let st = SharedStore.state(spec)
+        var out = s
+        for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)).reversed() {
+            guard let whole = Range(m.range, in: out), let keyRange = Range(m.range(at: 1), in: s) else { continue }
+            let key = String(s[keyRange])
+            let mode = Range(m.range(at: 2), in: s).map { String(s[$0]) }
+            var value = st[key] ?? (mode == nil ? "0" : "")
+            if let mode, let date = ISO8601DateFormatter().date(from: value) {
+                switch mode {
+                case "time": value = date.formatted(.dateTime.hour().minute())
+                case "date": value = date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
+                default:
+                    let f = RelativeDateTimeFormatter()
+                    f.locale = Locale(identifier: "de_DE")
+                    f.unitsStyle = .short
+                    value = f.localizedString(for: date, relativeTo: now)
+                }
+            } else if mode != nil, value.isEmpty {
+                value = "noch nie"
+            }
+            out.replaceSubrange(whole, with: value)
+        }
+        return out
+    }
+
+    private func buttonsView(_ item: WidgetItem, index: Int) -> some View {
+        let list = Array((item.buttons ?? []).prefix(size == .small ? 2 : 4).enumerated())
+        return VStack(alignment: .leading, spacing: 4) {
+            if let label = fill(item.label) { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
+            HStack(spacing: 6) {
+                ForEach(list, id: \.offset) { j, b in
+                    control("btn:\(index):\(j)", AnyView(
+                        HStack(spacing: 4) {
+                            if let symbol = b.symbol { Image(systemName: symbol) }
+                            if let text = b.label, size != .small || b.symbol == nil { Text(text).lineLimit(1).minimumScaleFactor(0.7) }
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                        .padding(.horizontal, 9).padding(.vertical, 7)
+                        .frame(maxWidth: .infinity)
+                        .background(Color(hex: b.color) ?? spec.accent, in: Capsule())
+                        .foregroundStyle(.black.opacity(0.78))
+                    ))
+                }
+            }
+        }
+    }
+
+    private func ticTacToeView(index: Int) -> some View {
+        let board = Array(SharedStore.ticTacToe(spec.id, index))
+        let result = TicTacToe.winner(board)
+        let side: CGFloat = size == .small ? 34 : size == .medium ? 30 : 56
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { r in
+                    HStack(spacing: 4) {
+                        ForEach(0..<3, id: \.self) { c in
+                            let i = r * 3 + c
+                            control("ttt:\(index):\(i)", AnyView(
+                                RoundedRectangle(cornerRadius: side * 0.2, style: .continuous)
+                                    .fill(spec.textColor.opacity(0.12))
+                                    .frame(width: side, height: side)
+                                    .overlay {
+                                        if board[i] != "-" {
+                                            Image(systemName: board[i] == "X" ? "xmark" : "circle")
+                                                .font(.system(size: side * 0.5, weight: .heavy))
+                                                .foregroundStyle(board[i] == "X" ? spec.accent : spec.textColor)
+                                        }
+                                    }
+                            ))
+                        }
+                    }
+                }
+            }
+            if size != .small {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(result == "X" ? "Gewonnen! 🎉" : result == "O" ? "Verloren" : result == "=" ? "Unentschieden" : "Du bist ✕")
+                        .font(.caption.weight(.bold))
+                    control("ttt:\(index):new", AnyView(
+                        Label("Neu", systemImage: "arrow.counterclockwise").font(.caption.weight(.bold))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(spec.accent, in: Capsule()).foregroundStyle(.black.opacity(0.78))
+                    ))
+                }
+            }
+        }
+    }
+
+    private func timerView(_ item: WidgetItem, index: Int) -> some View {
+        let t = SharedStore.timer(spec.id, index)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if let start = t.start {
+                        // Läuft: iOS zählt im Widget selbst sekundengenau weiter.
+                        Text(start.addingTimeInterval(-t.total), style: .timer)
+                    } else {
+                        Text(Duration.seconds(t.total).formatted(.time(pattern: t.total >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                    }
+                }
+                .font(.system(size: size == .small ? 26 : 30, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(t.start != nil ? spec.accent : spec.textColor)
+                if let label = fill(item.label) { Text(label).font(.caption2).opacity(0.75).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            control("timer:\(index)", AnyView(roundIcon(t.start != nil ? "pause.fill" : "play.fill", side: 30)))
+            if size != .small {
+                control("timer:\(index):reset", AnyView(roundIcon("arrow.counterclockwise", side: 30)))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func imageView(_ item: WidgetItem) -> some View {
+        let height: CGFloat = size == .small ? 70 : size == .medium ? 80 : 150
+        Group {
+            if let url = item.url, let data = images[url], let img = UIImage(data: data) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else if let url = item.url.flatMap(URL.init(string:)) {
+                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { spec.textColor.opacity(0.1) }
+            } else {
+                spec.textColor.opacity(0.1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        if let label = fill(item.label) { Text(label).font(.caption).opacity(0.8).lineLimit(1) }
+    }
+
+    private func chartView(_ item: WidgetItem) -> some View {
+        let values = Array((item.values ?? []).prefix(12))
+        let top = max(values.max() ?? 1, 0.0001)
+        let height: CGFloat = size == .small ? 54 : size == .medium ? 60 : 120
+        return VStack(alignment: .leading, spacing: 4) {
+            if let label = fill(item.label) { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(Array(values.enumerated()), id: \.offset) { i, v in
+                    VStack(spacing: 2) {
+                        Capsule()
+                            .fill(i == values.count - 1 ? spec.accent : spec.accent.opacity(0.55))
+                            .frame(height: max(4, height * v / top))
+                        if let labels = item.labels, labels.indices.contains(i) {
+                            Text(labels[i]).font(.system(size: 8, weight: .semibold)).opacity(0.7).lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: height + 12, alignment: .bottom)
+        }
+    }
+
+    @ViewBuilder
+    private func askView(_ item: WidgetItem) -> some View {
+        let q = (item.prompt ?? item.text ?? "").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        if let url = URL(string: "mythosai://ask?q=" + q) {
+            Link(destination: url) {
+                Label(item.label ?? item.text ?? "Frag Mythos", systemImage: item.symbol ?? "sparkles")
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity)
+                    .background(spec.textColor.opacity(0.14), in: Capsule())
+            }
         }
     }
 

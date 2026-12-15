@@ -2,6 +2,7 @@
 // Welches Widget erscheint, wählt man über „Widget bearbeiten“; ohne Wahl das neueste.
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct MythosWidgetEntity: AppEntity {
@@ -60,6 +61,7 @@ struct MythosEntry: TimelineEntry {
     let date: Date
     let spec: WidgetSpec?
     var weather: WidgetWeather?
+    var images: [String: Data] = [:]
     var storeMissing = false
 }
 
@@ -90,19 +92,19 @@ struct MythosProvider: AppIntentTimelineProvider {
             // Uhr: ein Eintrag pro Minute für die nächste Stunde.
             let start = cal.dateInterval(of: .minute, for: now)?.start ?? now
             for m in 1...60 {
-                entries.append(MythosEntry(date: start.addingTimeInterval(Double(m) * 60), spec: spec, weather: first.weather))
+                entries.append(MythosEntry(date: start.addingTimeInterval(Double(m) * 60), spec: spec, weather: first.weather, images: first.images))
             }
             return Timeline(entries: entries, policy: .atEnd)
         }
-        if spec.items.contains(where: { ["rotate", "tip", "vocab"].contains($0.type) && $0.every != "day" }) {
+        if spec.needsHourly {
             let hour = cal.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
             for h in 0..<12 {
-                entries.append(MythosEntry(date: hour.addingTimeInterval(Double(h) * 3600), spec: spec, weather: first.weather))
+                entries.append(MythosEntry(date: hour.addingTimeInterval(Double(h) * 3600), spec: spec, weather: first.weather, images: first.images))
             }
         }
         // Countdown/Datum springen um Mitternacht, Wetter alle 30 Minuten neu.
         let next = spec.needsWeather ? min(midnight, now.addingTimeInterval(1800)) : midnight
-        entries.append(MythosEntry(date: midnight, spec: spec, weather: first.weather))
+        entries.append(MythosEntry(date: midnight, spec: spec, weather: first.weather, images: first.images))
         return Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(next))
     }
 
@@ -115,7 +117,17 @@ struct MythosProvider: AppIntentTimelineProvider {
         if fetchWeather, let item = spec.items.first(where: { $0.type == "weather" }) {
             weather = await WidgetWeather.load(for: item)
         }
-        return MythosEntry(date: date, spec: spec, weather: weather)
+        // Bilder vorab laden und verkleinern – Widgets dürfen selbst nichts nachladen und haben wenig Speicher.
+        var images: [String: Data] = [:]
+        for url in spec.imageURLs.prefix(3) {
+            guard let u = URL(string: url), let (data, _) = try? await URLSession.shared.data(from: u),
+                  let img = UIImage(data: data) else { continue }
+            let scale = min(1, 700 / max(img.size.width, img.size.height))
+            let target = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+            let small = UIGraphicsImageRenderer(size: target).image { _ in img.draw(in: CGRect(origin: .zero, size: target)) }
+            images[url] = small.jpegData(compressionQuality: 0.8)
+        }
+        return MythosEntry(date: date, spec: spec, weather: weather, images: images)
     }
 }
 
@@ -135,7 +147,7 @@ struct MythosWidgetView: View {
     var body: some View {
         Group {
             if let spec = entry.spec {
-                WidgetContentView(spec: spec, size: size, now: entry.date, weather: entry.weather) { action, label in
+                WidgetContentView(spec: spec, size: size, now: entry.date, weather: entry.weather, images: entry.images) { action, label in
                     Button(intent: WidgetActionIntent(widgetId: spec.id, action: action)) { label }
                         .buttonStyle(.plain)
                 }

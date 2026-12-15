@@ -161,7 +161,16 @@ struct MainView: View {
         .environmentObject(nav)
         .environmentObject(connectors)
         // Antippen eines Widgets auf dem Home-Bildschirm öffnet „Meine Widgets“.
-        .onOpenURL { url in if url.scheme == "mythosai", url.host == "widgets" { nav.sheet = .widgets } }
+        .onOpenURL { url in
+            guard url.scheme == "mythosai" else { return }
+            if url.host == "widgets" { nav.sheet = .widgets }
+            // „Frag Mythos“-Knopf im Widget: neuer Chat mit der Frage.
+            if url.host == "ask" {
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
+                chat.newChat()
+                if !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { chat.send(q) }
+            }
+        }
         .sheet(item: $nav.sheet) { sheet in
             sheetView(sheet)
                 .environmentObject(chat)

@@ -68,12 +68,15 @@ enum Demo {
             """#),
             ChatMessage(role: .user, content: "Und ein Widget, wie oft Caracalla heute gefüttert wurde"),
             ChatMessage(role: .assistant, content: #"""
-            Mit −/+ zählst du direkt im Widget.
+            Tippe auf „Gefüttert“ – das Widget zählt mit und merkt sich die Uhrzeit.
 
             ```mythos-widget
             {"name":"Caracalla","symbol":"pawprint.fill",
              "theme":{"background":["#2D1B10","#8A5A35"],"text":"#FFF8F0","accent":"#F4B860"},
-             "items":[{"type":"counter","value":0,"label":"Heute gefüttert"},
+             "state":{"futter":2,"zuletzt":""},
+             "items":[{"type":"value","value":"{futter}× gefüttert","label":"Zuletzt {zuletzt|ago}"},
+              {"type":"buttons","buttons":[{"label":"Gefüttert","symbol":"plus","action":"add","key":"futter","stamp":"zuletzt"},
+               {"label":"Neuer Tag","symbol":"arrow.counterclockwise","action":"reset"}]},
               {"type":"checklist","items":["Heu","Wasser","Möhren"]}]}
             ```
             """#),
