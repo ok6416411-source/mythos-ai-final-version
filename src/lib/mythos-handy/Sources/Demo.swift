@@ -56,6 +56,21 @@ enum Demo {
              ]}
             ```
             """#),
+            ChatMessage(role: .user, content: "Widget mit Wetter, Würfel, Bildschirmzeit-Diagramm und Frag Mythos"),
+            ChatMessage(role: .assistant, content: #"""
+            Hier ist dein Tages-Widget.
+
+            ```mythos-widget
+            {"name":"Fokus & Wetter","symbol":"cloud.sun.fill",
+             "theme":{"background":["#1B2430","#2C3E50"],"text":"#FFFFFF","accent":"#00D1D1"},
+             "state":{"wurf":""},
+             "items":[{"type":"weather","place":"Chemnitz"},
+              {"type":"chart","values":[3,5,2,4,6],"labels":["Mo","Di","Mi","Do","Fr"],"label":"Bildschirmzeit (Std.)"},
+              {"type":"value","value":"🎲 {wurf}","label":"Würfel"},
+              {"type":"buttons","buttons":[{"label":"Würfeln","symbol":"dice.fill","action":"random","key":"wurf","min":1,"max":6}]},
+              {"type":"ask","label":"Was soll ich heute machen?","prompt":"Was soll ich heute machen?"}]}
+            ```
+            """#),
             ChatMessage(role: .user, content: "Bau mir ein 2048-Widget, das man mit Pfeilen spielen kann"),
             ChatMessage(role: .assistant, content: #"""
             Hier ist 2048 zum Spielen direkt auf dem Home-Bildschirm.

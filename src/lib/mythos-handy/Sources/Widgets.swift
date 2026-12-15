@@ -62,7 +62,7 @@ extension WidgetSpec {
         - {"type":"rotate","items":["…", …],"every":"hour|day","label":"…"} – wechselnde Tipps/Vokabeln/Fakten (mindestens 8 Einträge)
         - {"type":"symbol","symbol":"SF-Symbol","color":"#hex"}
         Kombiniere die Elemente frei – fast jeder Wunsch lässt sich so bauen (Tracker = state + buttons + value mit {key}, Gewohnheiten = toggle/now, Entscheidungshilfe = random, Lernkarten = rotate, Spiele = game/tictactoe/random). Nicht möglich sind nur Texteingabe, Wischgesten und Live-Daten fremder Server (außer Wetter und Bildern) – dann baue die beste Annäherung und sag in einem Satz, was anders ist.
-        Regeln: Inhalte konkret und fertig (keine Platzhalter), passende, gut lesbare Farben (Kontrast!), echte SF-Symbol-Namen         (z. B. "book.fill", "dumbbell.fill", "gamecontroller.fill", "pawprint.fill", "calendar", "flame.fill"). Das Wichtigste nach vorn –         klein zeigt 2–3 Elemente.
+        Regeln: Inhalte konkret und fertig (keine Platzhalter), passende, gut lesbare Farben (Kontrast!), echte SF-Symbol-Namen         (z. B. "book.fill", "dumbbell.fill", "gamecontroller.fill", "pawprint.fill", "calendar", "flame.fill"). Das Wichtigste nach vorn –         klein zeigt nur die ersten 2 Elemente, mittel teilt in zwei Spalten (ca. 4), groß ca. 6; was nicht passt, wird weggelassen. Ein Diagramm oder Spiel lieber mit wenig anderem kombinieren.
         """
     }
 
@@ -156,12 +156,15 @@ struct WidgetPreview: View {
 
     private var dimensions: CGSize {
         switch size {
+        // Echte Home-Bildschirm-Maße (iPhone 15/16/17), damit die Vorschau genau so aufteilt wie das Widget.
         case .small: return CGSize(width: 170, height: 170)
-        // Etwas kleiner als auf dem Home-Bildschirm, damit es auch auf schmalen iPhones in die Chat-Spalte passt.
-        case .medium: return CGSize(width: 310, height: 146)
-        case .large, .rectangular: return CGSize(width: 310, height: 322)
+        case .medium: return CGSize(width: 338, height: 158)
+        case .large, .rectangular: return CGSize(width: 338, height: 354)
         }
     }
+
+    /// Mittel/groß verkleinert anzeigen, damit sie in die Chat-Spalte passen.
+    private var scale: CGFloat { size == .small ? 1 : 0.9 }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -181,6 +184,8 @@ struct WidgetPreview: View {
             .background(spec.background)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            .scaleEffect(scale)
+            .frame(width: dimensions.width * scale, height: dimensions.height * scale)
         }
     }
 }

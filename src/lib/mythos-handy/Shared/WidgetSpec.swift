@@ -569,13 +569,70 @@ struct WidgetContentView<Check: View>: View {
 
     private var checks: Set<Int> { SharedStore.checks(spec.id) }
 
-    private var limit: Int {
+    private var gap: CGFloat { size == .small ? 5 : 7 }
+
+    /// Platz unter der Kopfzeile (Widget-Innenmaße ohne Rand, etwas Reserve).
+    private var budget: CGFloat {
         switch size {
-        case .small: return 3
-        case .medium: return 4
-        case .large: return 9
-        case .rectangular: return 2
+        case .small: return 106
+        case .medium: return 96
+        case .large: return 286
+        case .rectangular: return 30
         }
+    }
+
+    /// Geschätzte Höhe eines Elements – damit nur so viel ins Widget kommt, wie hineinpasst.
+    private func estimate(_ item: WidgetItem) -> CGFloat {
+        let small = size == .small, large = size == .large
+        let rows = CGFloat(min((item.items ?? []).count, large ? 8 : 3))
+        switch item.type {
+        case "value", "number", "stat", "countdown": return item.label == nil ? 36 : 52
+        case "clock": return 42
+        case "date": return 40
+        case "progress", "progress_date": return 28
+        case "list": return max(1, rows) * 17
+        case "checklist", "todo": return max(1, rows) * 19
+        case "weather": return 40
+        case "quote": return small ? 70 : 60
+        case "rotate", "tip", "vocab": return (small ? 58 : 48) + (item.label == nil ? 0 : 14)
+        case "symbol", "icon", "emoji": return 36
+        case "counter", "zaehler", "zähler": return 40
+        case "game", "2048": return small ? 112 : large ? 210 : 96
+        case "buttons", "actions": return 30 + (item.label == nil ? 0 : 16)
+        case "tictactoe", "tic-tac-toe", "ttt": return small ? 110 : large ? 176 : 96
+        case "timer", "stopwatch", "stoppuhr": return 44
+        case "image", "photo": return imageHeight + (item.label == nil ? 0 : 16)
+        case "chart", "bars": return chartHeight + 14 + (item.label == nil ? 0 : 16)
+        case "ask", "link", "frage": return small ? 0 : 30
+        default: return (item.style == "headline" ? 22 : 18) * (large ? 2 : 1.6)
+        }
+    }
+
+    private var imageHeight: CGFloat { size == .small ? 60 : size == .medium ? 64 : 130 }
+    private var chartHeight: CGFloat { size == .small ? 34 : size == .medium ? 38 : 90 }
+
+    /// Elemente auf Spalten verteilen: mittel nutzt bei Bedarf zwei Spalten, sonst eine; was nicht passt, fällt weg.
+    private var packed: [[Int]] {
+        let indices = spec.items.indices.filter { spec.items[$0].type != "title" && !(size == .small && ["ask", "link", "frage"].contains(spec.items[$0].type)) }
+        let wide = indices.contains { ["game", "2048", "tictactoe", "tic-tac-toe", "ttt"].contains(spec.items[$0].type) }
+        let columnCount = size == .medium && !wide ? 2 : 1
+        var columns: [[Int]] = [[]]
+        var used: CGFloat = 0
+        for i in indices {
+            let fit = estimate(spec.items[i])
+            var cost = (columns[columns.count - 1].isEmpty ? 0 : gap) + fit
+            if used + cost > budget, !columns[columns.count - 1].isEmpty, columns.count < columnCount {
+                columns.append([])
+                used = 0
+                cost = fit
+            }
+            // Passt es nicht mehr, wird es weggelassen; ein einzelnes zu großes Element bekommt trotzdem seine Spalte.
+            if used + cost <= budget || columns[columns.count - 1].isEmpty {
+                columns[columns.count - 1].append(i)
+                used += cost
+            }
+        }
+        return columns.filter { !$0.isEmpty }
     }
 
     var body: some View {
@@ -588,15 +645,23 @@ struct WidgetContentView<Check: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            VStack(alignment: .leading, spacing: size == .small ? 5 : 7) {
+            let columns = packed
+            VStack(alignment: .leading, spacing: gap) {
                 header
-                ForEach(Array(spec.items.filter { $0.type != "title" }.prefix(limit).enumerated()), id: \.offset) { _, item in
-                    itemView(item, index: spec.items.firstIndex(of: item) ?? 0)
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
+                        VStack(alignment: .leading, spacing: gap) {
+                            ForEach(column, id: \.self) { i in itemView(spec.items[i], index: i) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
                 }
-                Spacer(minLength: 0)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(spec.textColor)
+            // Oben ausrichten und unten abschneiden – nie den Kopf verlieren.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
         }
     }
 
@@ -826,7 +891,7 @@ struct WidgetContentView<Check: View>: View {
 
     @ViewBuilder
     private func imageView(_ item: WidgetItem) -> some View {
-        let height: CGFloat = size == .small ? 70 : size == .medium ? 80 : 150
+        let height = imageHeight
         Group {
             if let url = item.url, let data = images[url], let img = UIImage(data: data) {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -845,13 +910,13 @@ struct WidgetContentView<Check: View>: View {
     private func chartView(_ item: WidgetItem) -> some View {
         let values = Array((item.values ?? []).prefix(12))
         let top = max(values.max() ?? 1, 0.0001)
-        let height: CGFloat = size == .small ? 54 : size == .medium ? 60 : 120
+        let height = chartHeight
         return VStack(alignment: .leading, spacing: 4) {
             if let label = fill(item.label) { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(Array(values.enumerated()), id: \.offset) { i, v in
                     VStack(spacing: 2) {
-                        Capsule()
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(i == values.count - 1 ? spec.accent : spec.accent.opacity(0.55))
                             .frame(height: max(4, height * v / top))
                         if let labels = item.labels, labels.indices.contains(i) {
