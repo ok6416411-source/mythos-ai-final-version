@@ -87,7 +87,8 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
         guard let data = text.data(using: .utf8), var spec = try? JSONDecoder().decode(WidgetSpec.self, from: data),
               !spec.items.isEmpty else { return nil }
         spec.items = Array(spec.items.prefix(12))
-        if spec.id.isEmpty { spec.id = stableId(text) }
+        // ID aus dem Namen: „Bearbeite das Widget …“ ersetzt das gespeicherte Widget, statt ein zweites anzulegen.
+        if spec.id.isEmpty { spec.id = stableId(spec.name.lowercased().trimmingCharacters(in: .whitespaces)) }
         return spec
     }
 
@@ -138,6 +139,89 @@ enum WidgetDates {
         }
         return nil
     }
+}
+
+// MARK: Bedienung im Widget (iOS 17: Knöpfe laufen als App-Intent, ohne die App zu öffnen)
+
+/// Aktion als Text, damit ein einziger App-Intent alles abdeckt: „toggle:5“, „count:3:1“, „move:left“, „new“.
+enum WidgetControl {
+    static func toggle(_ key: Int) -> String { "toggle:\(key)" }
+    static func count(_ key: Int, _ delta: Int) -> String { "count:\(key):\(delta)" }
+    static func move(_ dir: String) -> String { "move:\(dir)" }
+    static let newGame = "new"
+}
+
+/// 2048 auf 4×4 Feldern – spielbar mit den Pfeil-Knöpfen im Widget.
+struct Game2048: Codable, Hashable {
+    var tiles: [Int]
+    var score: Int
+    var best: Int
+    var over: Bool
+
+    static func fresh(best: Int = 0) -> Game2048 {
+        var g = Game2048(tiles: Array(repeating: 0, count: 16), score: 0, best: best, over: false)
+        g.spawn()
+        g.spawn()
+        return g
+    }
+
+    mutating func spawn() {
+        let empty = tiles.indices.filter { tiles[$0] == 0 }
+        guard let i = empty.randomElement() else { return }
+        tiles[i] = Int.random(in: 0..<10) == 0 ? 4 : 2
+    }
+
+    private static func cell(_ dir: String, _ line: Int, _ k: Int) -> Int {
+        switch dir {
+        case "left": return line * 4 + k
+        case "right": return line * 4 + (3 - k)
+        case "up": return k * 4 + line
+        default: return (3 - k) * 4 + line
+        }
+    }
+
+    mutating func move(_ dir: String) {
+        guard !over else { return }
+        var moved = false
+        for line in 0..<4 {
+            let idx = (0..<4).map { Self.cell(dir, line, $0) }
+            let values = idx.map { tiles[$0] }.filter { $0 != 0 }
+            var out: [Int] = []
+            var i = 0
+            while i < values.count {
+                if i + 1 < values.count, values[i] == values[i + 1] {
+                    out.append(values[i] * 2)
+                    score += values[i] * 2
+                    i += 2
+                } else {
+                    out.append(values[i])
+                    i += 1
+                }
+            }
+            while out.count < 4 { out.append(0) }
+            for (k, p) in idx.enumerated() where tiles[p] != out[k] {
+                tiles[p] = out[k]
+                moved = true
+            }
+        }
+        if moved { spawn() }
+        best = max(best, score)
+        over = !canMove
+    }
+
+    var canMove: Bool {
+        if tiles.contains(0) { return true }
+        for r in 0..<4 {
+            for c in 0..<4 {
+                let v = tiles[r * 4 + c]
+                if c < 3, tiles[r * 4 + c + 1] == v { return true }
+                if r < 3, tiles[(r + 1) * 4 + c] == v { return true }
+            }
+        }
+        return false
+    }
+
+    var won: Bool { tiles.contains { $0 >= 2048 } }
 }
 
 // MARK: Speicher (App-Gruppe)
@@ -194,6 +278,44 @@ enum SharedStore {
 
     static func checks(_ id: String) -> Set<Int> {
         Set(defaults?.array(forKey: "mythos.widget.checks." + id) as? [Int] ?? [])
+    }
+
+    static func counter(_ id: String, _ key: Int, start: Int) -> Int {
+        (defaults?.object(forKey: "mythos.widget.counter.\(id).\(key)") as? Int) ?? start
+    }
+
+    static func game(_ id: String) -> Game2048 {
+        if let data = defaults?.data(forKey: "mythos.widget.game." + id),
+           let game = try? JSONDecoder().decode(Game2048.self, from: data) { return game }
+        return .fresh()
+    }
+
+    private static func saveGame(_ id: String, _ game: Game2048) {
+        if let data = try? JSONEncoder().encode(game) { defaults?.set(data, forKey: "mythos.widget.game." + id) }
+    }
+
+    /// Führt eine Widget-Aktion aus (aus dem Widget per App-Intent oder in der App-Vorschau).
+    static func apply(_ id: String, _ action: String) {
+        let parts = action.split(separator: ":").map(String.init)
+        switch parts.first {
+        case "toggle":
+            if parts.count > 1, let key = Int(parts[1]) { toggle(id, key) }
+        case "count":
+            guard parts.count > 2, let key = Int(parts[1]), let delta = Int(parts[2]) else { return }
+            let start = all().first { $0.id == id }.flatMap { spec in
+                spec.items.indices.contains(key) ? Int(spec.items[key].value ?? "") : nil
+            } ?? 0
+            defaults?.set(counter(id, key, start: start) + delta, forKey: "mythos.widget.counter.\(id).\(key)")
+        case "move":
+            guard parts.count > 1 else { return }
+            var game = game(id)
+            game.move(parts[1])
+            saveGame(id, game)
+        case "new":
+            saveGame(id, .fresh(best: game(id).best))
+        default:
+            break
+        }
     }
 
     static func toggle(_ id: String, _ index: Int) {
@@ -261,9 +383,10 @@ struct WidgetContentView<Check: View>: View {
     let size: WidgetSize
     let now: Date
     var weather: WidgetWeather?
-    var checks: Set<Int> = []
-    /// Checklisten-Knopf: im Widget ein App-Intent (zum Abhaken), in der App-Vorschau nur das Symbol.
-    var checkButton: (Int, Bool, String) -> Check
+    /// Knopf im Widget: dort ein App-Intent (Aktion als Text, siehe WidgetControl), in der App ein normaler Knopf.
+    var control: (String, AnyView) -> Check
+
+    private var checks: Set<Int> { SharedStore.checks(spec.id) }
 
     private var limit: Int {
         switch size {
@@ -349,13 +472,21 @@ struct WidgetContentView<Check: View>: View {
                     let key = index * 100 + i
                     let done = checks.contains(key)
                     HStack(spacing: 6) {
-                        checkButton(key, done, spec.id)
+                        control(WidgetControl.toggle(key), AnyView(
+                            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(spec.accent)
+                        ))
                         Text(line).font(.caption).strikethrough(done).opacity(done ? 0.55 : 1).lineLimit(1)
                     }
                 }
             }
         case "weather":
             weatherView(item)
+        case "counter", "zaehler", "zähler":
+            counterView(item, index: index)
+        case "game", "2048":
+            gameView
         case "quote":
             VStack(alignment: .leading, spacing: 2) {
                 Text("„\(item.text ?? "")“").font(.system(size: size == .small ? 13 : 15, weight: .medium, design: .serif)).italic().lineLimit(size == .small ? 4 : 5).minimumScaleFactor(0.8)
@@ -382,6 +513,137 @@ struct WidgetContentView<Check: View>: View {
                 .opacity(item.style == "caption" ? 0.75 : 1)
                 .lineLimit(size == .large ? 6 : 3)
                 .minimumScaleFactor(0.85)
+        }
+    }
+
+    private func counterView(_ item: WidgetItem, index: Int) -> some View {
+        let value = SharedStore.counter(spec.id, index, start: Int(item.value ?? "") ?? 0)
+        return HStack(spacing: 10) {
+            control(WidgetControl.count(index, -1), AnyView(roundIcon("minus")))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(value)").font(.system(size: size == .small ? 26 : 30, weight: .bold, design: .rounded))
+                    .monospacedDigit().contentTransition(.numericText())
+                if let label = item.label { Text(label).font(.caption2).opacity(0.75).lineLimit(1) }
+            }
+            .frame(minWidth: 40)
+            control(WidgetControl.count(index, 1), AnyView(roundIcon("plus")))
+        }
+    }
+
+    private func roundIcon(_ name: String, side: CGFloat = 28) -> some View {
+        Image(systemName: name)
+            .font(.system(size: side * 0.45, weight: .bold))
+            .frame(width: side, height: side)
+            .background(spec.accent.opacity(0.9), in: Circle())
+            .foregroundStyle(.black.opacity(0.75))
+    }
+
+    private static func tileColor(_ v: Int) -> Color {
+        switch v {
+        case 0: return Color.white.opacity(0.08)
+        case 2: return Color(red: 0.93, green: 0.89, blue: 0.85)
+        case 4: return Color(red: 0.93, green: 0.88, blue: 0.78)
+        case 8: return Color(red: 0.95, green: 0.69, blue: 0.47)
+        case 16: return Color(red: 0.96, green: 0.58, blue: 0.39)
+        case 32: return Color(red: 0.96, green: 0.49, blue: 0.37)
+        case 64: return Color(red: 0.96, green: 0.37, blue: 0.23)
+        case 128, 256: return Color(red: 0.93, green: 0.81, blue: 0.45)
+        case 512, 1024: return Color(red: 0.93, green: 0.78, blue: 0.31)
+        default: return Color(red: 0.93, green: 0.76, blue: 0.18)
+        }
+    }
+
+    private func board(side: CGFloat, game: Game2048) -> some View {
+        let gap: CGFloat = side * 0.03
+        let cell = (side - gap * 5) / 4
+        return VStack(spacing: gap) {
+            ForEach(0..<4, id: \.self) { r in
+                HStack(spacing: gap) {
+                    ForEach(0..<4, id: \.self) { c in
+                        let v = game.tiles[r * 4 + c]
+                        RoundedRectangle(cornerRadius: cell * 0.14, style: .continuous)
+                            .fill(Self.tileColor(v))
+                            .frame(width: cell, height: cell)
+                            .overlay {
+                                if v > 0 {
+                                    Text("\(v)")
+                                        .font(.system(size: cell * (v >= 1000 ? 0.3 : v >= 100 ? 0.36 : 0.46), weight: .heavy, design: .rounded))
+                                        .foregroundStyle(v <= 4 ? Color(red: 0.47, green: 0.43, blue: 0.4) : .white)
+                                        .minimumScaleFactor(0.5)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .padding(gap)
+        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: side * 0.05, style: .continuous))
+        .overlay {
+            if game.over {
+                VStack(spacing: 6) {
+                    Text("Game Over").font(.system(size: side * 0.1, weight: .heavy, design: .rounded))
+                    control(WidgetControl.newGame, AnyView(
+                        Text("Neues Spiel").font(.caption.weight(.bold)).padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(spec.accent, in: Capsule()).foregroundStyle(.black.opacity(0.8))
+                    ))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: side * 0.05, style: .continuous))
+                .foregroundStyle(.white)
+            }
+        }
+    }
+
+    private func arrows(_ side: CGFloat) -> some View {
+        VStack(spacing: 4) {
+            control(WidgetControl.move("up"), AnyView(roundIcon("arrowtriangle.up.fill", side: side)))
+            HStack(spacing: 4) {
+                control(WidgetControl.move("left"), AnyView(roundIcon("arrowtriangle.left.fill", side: side)))
+                control(WidgetControl.newGame, AnyView(
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: side * 0.4, weight: .bold))
+                        .frame(width: side, height: side).opacity(0.7)
+                ))
+                control(WidgetControl.move("right"), AnyView(roundIcon("arrowtriangle.right.fill", side: side)))
+            }
+            control(WidgetControl.move("down"), AnyView(roundIcon("arrowtriangle.down.fill", side: side)))
+        }
+    }
+
+    private func scoreItem(_ title: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 9, weight: .bold)).opacity(0.6)
+            Text("\(value)").font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit()
+        }
+    }
+
+    @ViewBuilder
+    private var gameView: some View {
+        let game = SharedStore.game(spec.id)
+        switch size {
+        case .small:
+            board(side: 112, game: game)
+        case .medium:
+            HStack(alignment: .center, spacing: 10) {
+                board(side: 104, game: game)
+                VStack(alignment: .leading, spacing: 6) {
+                    scoreItem("PUNKTE", game.score)
+                    scoreItem("REKORD", game.best)
+                }
+                Spacer(minLength: 0)
+                arrows(28)
+            }
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 14) {
+                    scoreItem("PUNKTE", game.score)
+                    scoreItem("REKORD", game.best)
+                    if game.won { Text("2048! 🎉").font(.caption.weight(.bold)).foregroundStyle(spec.accent) }
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    board(side: 172, game: game)
+                    arrows(30)
+                }
+            }
         }
     }
 

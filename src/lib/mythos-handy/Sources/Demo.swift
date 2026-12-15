@@ -56,6 +56,27 @@ enum Demo {
              ]}
             ```
             """#),
+            ChatMessage(role: .user, content: "Bau mir ein 2048-Widget, das man mit Pfeilen spielen kann"),
+            ChatMessage(role: .assistant, content: #"""
+            Hier ist 2048 zum Spielen direkt auf dem Home-Bildschirm.
+
+            ```mythos-widget
+            {"name":"2048","symbol":"gamecontroller.fill",
+             "theme":{"background":["#3B2F27","#7A6352"],"text":"#FFFFFF","accent":"#EDC22E"},
+             "items":[{"type":"game"}]}
+            ```
+            """#),
+            ChatMessage(role: .user, content: "Und ein Widget, wie oft Caracalla heute gefüttert wurde"),
+            ChatMessage(role: .assistant, content: #"""
+            Mit −/+ zählst du direkt im Widget.
+
+            ```mythos-widget
+            {"name":"Caracalla","symbol":"pawprint.fill",
+             "theme":{"background":["#2D1B10","#8A5A35"],"text":"#FFF8F0","accent":"#F4B860"},
+             "items":[{"type":"counter","value":0,"label":"Heute gefüttert"},
+              {"type":"checklist","items":["Heu","Wasser","Möhren"]}]}
+            ```
+            """#),
         ]
     }
 

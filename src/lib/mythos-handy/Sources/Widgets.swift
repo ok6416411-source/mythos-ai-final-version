@@ -6,35 +6,57 @@ import WidgetKit
 extension WidgetSpec {
     static let language = "mythos-widget"
 
-    /// `/widget <wunsch>` → Auftrag an die KI (genau ein mythos-widget-Block). Sonst nil.
-    static func prompt(for text: String) -> String? {
-        guard let r = text.range(of: "^/widgets?\\b\\s*", options: [.regularExpression, .caseInsensitive]) else { return nil }
-        let wish = String(text[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Erwähnt eine Nachricht Widgets (und meint keinen Programmcode), bekommt Mythos das Widget-Format dazu.
+    /// `/widget <wunsch>` erzwingt genau ein Widget; sonst entscheidet Mythos (Frage → kurz erklären, Wunsch/Änderung → Widget).
+    static func prompt(for text: String, afterWidget: Bool = false) -> String? {
+        if let r = text.range(of: "^/widgets?\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
+            let wish = String(text[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return """
+            Entwirf ein iPhone-Widget für den Home-Bildschirm. Wunsch: \(wish.isEmpty ? "ein schönes, nützliches Widget deiner Wahl" : wish)
+
+            Antworte mit höchstens einem kurzen Satz und GENAU EINEM Codeblock ```mythos-widget (kein HTML, kein anderer Code).
+            \(guide)
+            """
+        }
+        guard text.range(of: "widget", options: .caseInsensitive) != nil || (afterWidget && text.count < 400 && !text.hasPrefix("/")),
+              !mentionsCode(text) else { return nil }
+        return """
+        \(text)
+
+        ---
+        (Hinweis der Mythos-App, nicht vom Nutzer: Mit „Widget“ ist ein echtes iPhone-Home-Bildschirm-Widget gemeint. Du baust es NUR als         Codeblock ```mythos-widget – die App zeigt daraus eine Live-Vorschau mit „Zum Home-Bildschirm hinzufügen“. Niemals HTML-Dateien,         mythos-ui oder Code für Widgets. Will der Nutzer ein Widget oder eine Änderung („bearbeite“, „mach es …“), antworte mit einem Satz und         dem KOMPLETTEN neuen Block; bei Änderungen übernimm das letzte Widget aus dem Verlauf mit gleichem "name" (dann ersetzt es das alte).         Hat er sich zwischen Ideen entschieden, baue das gewählte Widget sofort. Fragt er nur allgemein, erkläre in 2–3 Sätzen, was geht,         und schlage 3 konkrete Widgets als Auswahl vor – ohne Rückfragen zu Datenquellen oder APIs.)
+        \(guide)
+        """
+    }
+
+    private static func mentionsCode(_ text: String) -> Bool {
+        text.range(of: "flutter|react|swiftui|kotlin|jetpack|android|html|css|javascript|wordpress|elementor|tkinter|\\bqt\\b|komponente|component|\\bcode\\b|programmier",
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static var guide: String {
         let today = Date().formatted(.iso8601.year().month().day())
         let place = WeatherPrefs.place.trimmingCharacters(in: .whitespaces)
         return """
-        Entwirf ein iPhone-Widget für den Home-Bildschirm. Wunsch: \(wish.isEmpty ? "ein schönes, nützliches Widget deiner Wahl" : wish)
-
-        Antworte mit höchstens einem kurzen Satz und GENAU EINEM Codeblock ```mythos-widget mit JSON (kein anderer Code):
+        Format (JSON im Block):
         {"name": "kurzer Name", "symbol": "SF-Symbol-Name", "theme": {"background": ["#hex", "#hex"], "text": "#hex", "accent": "#hex"},
-         "items": [ … 2 bis 6 Elemente … ]}
-
+         "items": [ … 1 bis 6 Elemente … ]}
         Elemente (type):
         - {"type":"title","text":"…"} – Überschrift (optional, sonst name)
         - {"type":"text","text":"…","style":"headline|body|caption"}
         - {"type":"value","value":"42","label":"…","color":"#hex"} – große Zahl
+        - {"type":"counter","value":0,"label":"…"} – Zähler mit −/+ Knöpfen IM Widget (z. B. „Heute gefüttert“, Gläser Wasser, Liegestütze)
+        - {"type":"checklist","items":["…","…"]} – im Widget abhakbar · {"type":"list","items":["…"]}
+        - {"type":"game"} – spielbares 2048 mit Pfeil-Knöpfen (am besten als einziges Element; mittel/groß zum Spielen)
         - {"type":"countdown","date":"JJJJ-MM-TT oder JJJJ-MM-TTTHH:MM","label":"bis …"} – Tage bis zum Datum (heute ist \(today))
         - {"type":"progress","value":0.6,"label":"…"} oder {"type":"progress_date","start":"…","end":"…","label":"…"} (z. B. Jahresfortschritt)
         - {"type":"clock"} · {"type":"date"}
         - {"type":"weather","place":"\(place.isEmpty ? "Ort" : place)"} – Live-Wetter (Ort immer angeben)
-        - {"type":"list","items":["…","…"]} · {"type":"checklist","items":["…","…"]} – zum Abhaken im Widget
         - {"type":"quote","text":"…","author":"…"}
-        - {"type":"rotate","items":["…","…", …],"every":"hour|day","label":"…"} – wechselnde Tipps/Vokabeln/Fakten (mindestens 8 Einträge)
+        - {"type":"rotate","items":["…", …],"every":"hour|day","label":"…"} – wechselnde Tipps/Vokabeln/Fakten (mindestens 8 Einträge)
         - {"type":"symbol","symbol":"SF-Symbol","color":"#hex"}
-
-        Regeln: Inhalte konkret und fertig (keine Platzhalter), zum Wunsch passende, gut lesbare Farben (Kontrast!),
-        echte SF-Symbol-Namen (z. B. "book.fill", "dumbbell.fill", "graduationcap.fill", "calendar", "flame.fill").
-        Das Widget soll in klein (2–3 Elemente) gut aussehen; das Wichtigste nach vorn.
+        Was es NICHT gibt: andere Spiele, Texteingabe, Daten aus fremden Servern/APIs (außer Wetter). Wünscht der Nutzer so etwas,         baue die beste Annäherung mit diesen Elementen und sag in einem Satz, was anders ist.
+        Regeln: Inhalte konkret und fertig (keine Platzhalter), passende, gut lesbare Farben (Kontrast!), echte SF-Symbol-Namen         (z. B. "book.fill", "dumbbell.fill", "gamecontroller.fill", "pawprint.fill", "calendar", "flame.fill"). Das Wichtigste nach vorn –         klein zeigt 2–3 Elemente.
         """
     }
 
@@ -100,6 +122,8 @@ struct WidgetCardView: View {
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border))
             .task(id: spec.id) {
                 saved = SharedStore.contains(spec.id)
+                // Spiele brauchen Platz für Feld und Pfeile.
+                if spec.items.contains(where: { $0.type == "game" || $0.type == "2048" }) { size = .large }
                 if let item = spec.items.first(where: { $0.type == "weather" }) { weather = await WidgetWeather.load(for: item) }
             }
             .sheet(isPresented: $guide) { WidgetGuideSheet(name: spec.name) }
@@ -120,6 +144,8 @@ struct WidgetPreview: View {
     let spec: WidgetSpec
     let size: WidgetSize
     var weather: WidgetWeather?
+    /// Nach einer Aktion neu zeichnen (die Daten liegen im gemeinsamen Speicher).
+    @State private var tick = 0
 
     private var dimensions: CGSize {
         switch size {
@@ -132,11 +158,17 @@ struct WidgetPreview: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            WidgetContentView(spec: spec, size: size, now: context.date, weather: weather, checks: SharedStore.checks(spec.id)) { _, done, _ in
-                Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(spec.accent)
+            WidgetContentView(spec: spec, size: size, now: context.date, weather: weather) { action, label in
+                // In der App direkt bedienbar (2048, Zähler, Checkliste) – das Widget zieht nach.
+                Button {
+                    SharedStore.apply(spec.id, action)
+                    WidgetCenter.shared.reloadAllTimelines()
+                    Haptics.tap()
+                    tick += 1
+                } label: { label }
+                .buttonStyle(.plain)
             }
+            .id(tick)
             .padding(16)
             .frame(width: dimensions.width, height: dimensions.height)
             .background(spec.background)

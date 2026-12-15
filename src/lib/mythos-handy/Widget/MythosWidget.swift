@@ -36,22 +36,22 @@ struct SelectWidgetIntent: WidgetConfigurationIntent {
     init() {}
 }
 
-/// Punkt einer Checkliste direkt im Widget abhaken.
-struct ToggleCheckIntent: AppIntent {
-    static var title: LocalizedStringResource = "Punkt abhaken"
+/// Knöpfe im Widget: abhaken, zählen, 2048 spielen – ohne die App zu öffnen.
+struct WidgetActionIntent: AppIntent {
+    static var title: LocalizedStringResource = "Widget-Aktion"
     static var isDiscoverable = false
 
     @Parameter(title: "Widget") var widgetId: String
-    @Parameter(title: "Punkt") var index: Int
+    @Parameter(title: "Aktion") var action: String
 
     init() {}
-    init(widgetId: String, index: Int) {
+    init(widgetId: String, action: String) {
         self.widgetId = widgetId
-        self.index = index
+        self.action = action
     }
 
     func perform() async throws -> some IntentResult {
-        SharedStore.toggle(widgetId, index)
+        SharedStore.apply(widgetId, action)
         return .result()
     }
 }
@@ -60,7 +60,6 @@ struct MythosEntry: TimelineEntry {
     let date: Date
     let spec: WidgetSpec?
     var weather: WidgetWeather?
-    var checks: Set<Int> = []
     var storeMissing = false
 }
 
@@ -91,19 +90,19 @@ struct MythosProvider: AppIntentTimelineProvider {
             // Uhr: ein Eintrag pro Minute für die nächste Stunde.
             let start = cal.dateInterval(of: .minute, for: now)?.start ?? now
             for m in 1...60 {
-                entries.append(MythosEntry(date: start.addingTimeInterval(Double(m) * 60), spec: spec, weather: first.weather, checks: first.checks))
+                entries.append(MythosEntry(date: start.addingTimeInterval(Double(m) * 60), spec: spec, weather: first.weather))
             }
             return Timeline(entries: entries, policy: .atEnd)
         }
         if spec.items.contains(where: { ["rotate", "tip", "vocab"].contains($0.type) && $0.every != "day" }) {
             let hour = cal.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
             for h in 0..<12 {
-                entries.append(MythosEntry(date: hour.addingTimeInterval(Double(h) * 3600), spec: spec, weather: first.weather, checks: first.checks))
+                entries.append(MythosEntry(date: hour.addingTimeInterval(Double(h) * 3600), spec: spec, weather: first.weather))
             }
         }
         // Countdown/Datum springen um Mitternacht, Wetter alle 30 Minuten neu.
         let next = spec.needsWeather ? min(midnight, now.addingTimeInterval(1800)) : midnight
-        entries.append(MythosEntry(date: midnight, spec: spec, weather: first.weather, checks: first.checks))
+        entries.append(MythosEntry(date: midnight, spec: spec, weather: first.weather))
         return Timeline(entries: entries.sorted { $0.date < $1.date }, policy: .after(next))
     }
 
@@ -116,7 +115,7 @@ struct MythosProvider: AppIntentTimelineProvider {
         if fetchWeather, let item = spec.items.first(where: { $0.type == "weather" }) {
             weather = await WidgetWeather.load(for: item)
         }
-        return MythosEntry(date: date, spec: spec, weather: weather, checks: SharedStore.checks(spec.id))
+        return MythosEntry(date: date, spec: spec, weather: weather)
     }
 }
 
@@ -136,13 +135,9 @@ struct MythosWidgetView: View {
     var body: some View {
         Group {
             if let spec = entry.spec {
-                WidgetContentView(spec: spec, size: size, now: entry.date, weather: entry.weather, checks: entry.checks) { key, done, id in
-                    Button(intent: ToggleCheckIntent(widgetId: id, index: key)) {
-                        Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(spec.accent)
-                    }
-                    .buttonStyle(.plain)
+                WidgetContentView(spec: spec, size: size, now: entry.date, weather: entry.weather) { action, label in
+                    Button(intent: WidgetActionIntent(widgetId: spec.id, action: action)) { label }
+                        .buttonStyle(.plain)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {

@@ -432,7 +432,9 @@ final class ChatStore: ObservableObject {
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
         //    genug für Aufträge, die erst fertig werden müssen, z. B. ein Canva-Bild).
         var forModel = history
-        var question = Self.content(WidgetSpec.prompt(for: text) ?? PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
+        // Folgt die Nachricht auf ein Widget („mach es blau“, „füge Wetter hinzu“), bleibt Mythos beim Widget-Format.
+        let afterWidget = (history.last { ($0["role"] as? String) == "assistant" }?["content"] as? String)?.contains("```mythos-widget") ?? false
+        var question = Self.content(WidgetSpec.prompt(for: text, afterWidget: afterWidget) ?? PixelImage.prompt(for: text) ?? grafikPrompt(text) ?? (search && !text.hasPrefix("/") ? "/research " + text : text), attachments)
         var finalAnswer = ""
         var nudged = false
         var pollWait: Double = 0
@@ -744,7 +746,7 @@ final class ChatStore: ObservableObject {
         parts.append(Self.filePrompt)
         if let ui = SmartUI.prompt { parts.append(ui) }
         if let work = SmartUI.workPrompt { parts.append(work) }
-        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst eigene Home-Bildschirm-Widgets entwerfen (der Nutzer schreibt z. B. „Erstelle mir ein Widget mit …“) und SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst echte iPhone-Home-Bildschirm-Widgets entwerfen – ausschließlich als Codeblock ```mythos-widget (JSON), niemals als HTML-Datei oder mythos-ui; die App zeigt daraus eine Vorschau mit „Zum Home-Bildschirm hinzufügen“ und eine Anleitung. Widgets können Checklisten abhaken, Zähler mit −/+ haben und 2048 spielen. Außerdem baust du SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")
         return parts.joined(separator: "\n\n")
     }
 
