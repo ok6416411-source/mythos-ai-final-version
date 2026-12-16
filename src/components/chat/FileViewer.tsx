@@ -3,6 +3,7 @@ import { Check, Copy, Download, ExternalLink, X, Code2, Eye, Box } from "lucide-
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { copyText } from "@/lib/copyText";
+import { withVoiceBridge } from "@/lib/voiceBridge";
 import { extOf, fmtSize, isImageName, openBlob, saveBlob } from "@/lib/chatFiles";
 import { fmtTime } from "@/lib/videoFrames";
 
@@ -84,7 +85,7 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
             ) : e === "md" ? (
               <pre className="whitespace-pre-wrap p-5 font-sans text-sm leading-relaxed">{file.content}</pre>
             ) : (
-              <iframe title={name} srcDoc={file.content} className="h-full w-full border-0 bg-white"
+              <iframe title={name} srcDoc={withVoiceBridge(file.content)} allow="autoplay" className="h-full w-full border-0 bg-white"
                 sandbox="allow-scripts allow-downloads allow-forms allow-modals allow-popups allow-pointer-lock" />
             )
           ) : file?.base64 ? (

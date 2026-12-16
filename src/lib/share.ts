@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { withVoiceBridge } from "@/lib/voiceBridge";
 import { copyText } from "@/lib/copyText";
 
 /** Ergebnis öffentlich teilen: gibt einen Link zurück, den jeder ohne Login öffnen kann. */
@@ -13,5 +14,5 @@ export async function shareResult(o: { name: string; content: string; title?: st
 /** Vorschau-fähiger Inhalt (HTML/SVG/bbmodel) als iframe-Dokument. */
 export function previewDoc(name: string, content: string): string {
   if (/\.svg$/i.test(name) || /^\s*<svg/i.test(content)) return `<!doctype html><meta name=viewport content="width=device-width"><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#0b0d12">${content}</body>`;
-  return content;
+  return withVoiceBridge(content);
 }

@@ -148,8 +148,11 @@ struct PlayerWebView: UIViewRepresentable {
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(bridge, name: "mythosError")
+        let voice = AnimationVoice.attach(to: controller)
         config.userContentController = controller
         let view = WKWebView(frame: .zero, configuration: config)
+        voice.web = view
+        context.coordinator.voice = voice
         view.isOpaque = false
         view.backgroundColor = .black
         view.scrollView.bounces = false
@@ -169,10 +172,11 @@ struct PlayerWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "mythosError")
+        coordinator.voice?.detach(from: view.configuration.userContentController)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var reload = 0 }
+    final class Coordinator { var reload = 0; var voice: AnimationVoice? }
 }
 
 /// Steuerkreuz links, zwei Aktionstasten rechts. Gedrückt halten = Taste gedrückt halten.

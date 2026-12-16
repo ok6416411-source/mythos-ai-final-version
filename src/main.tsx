@@ -14,8 +14,11 @@ import "@fontsource/jetbrains-mono/500.css";
 import "./index.css";
 import { initPersistentSession } from "./lib/persistentSession";
 import { installNoZoom } from "./lib/noZoom";
+import { installVoiceBridge } from "./lib/voiceBridge";
 
 installNoZoom();
+// Mythos-Stimme (Fish Audio) für Animationen in Vorschau-Fenstern.
+installVoiceBridge();
 void initPersistentSession();
 
 // Das Offline-Stimmungsmodell (~65 MB + Rechen-Engine) wird NICHT mehr beim Start geladen:

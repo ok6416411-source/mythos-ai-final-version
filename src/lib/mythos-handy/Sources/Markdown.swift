@@ -366,8 +366,14 @@ struct HTMLPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .nonPersistent()
+        let controller = WKUserContentController()
+        let voice = AnimationVoice.attach(to: controller)
+        config.userContentController = controller
         let view = WKWebView(frame: .zero, configuration: config)
+        voice.web = view
+        context.coordinator.voice = voice
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.isScrollEnabled = scrolls
@@ -383,8 +389,12 @@ struct HTMLPreview: UIViewRepresentable {
         view.loadHTMLString(html, baseURL: nil)
     }
 
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.voice?.detach(from: view.configuration.userContentController)
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var last = "" }
+    final class Coordinator { var last = ""; var voice: AnimationVoice? }
 }
 
 struct PreviewSheet: View {
