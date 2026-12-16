@@ -168,7 +168,7 @@ final class ChatStore: ObservableObject {
                 if !doneHere, Date().timeIntervalSince(at) < Self.serverWindow {
                     var wait = ChatMessage(id: "pending-\(id)", role: .assistant, content: "")
                     wait.streaming = true
-                    wait.status = "Mythos schreibt die Antwort fertig …"
+                    wait.status = "Mythos arbeitet im Hintergrund weiter …"
                     wait.startedAt = at
                     messages.append(wait)
                     if watch { waitForServer(id: id, since: at) }

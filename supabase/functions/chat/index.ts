@@ -647,6 +647,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
             const msg = resp.status === 429 ? "⏳ Gerade sehr viele Anfragen – bitte gleich nochmal senden."
               : resp.status === 402 ? "⚠️ KI-Guthaben aufgebraucht und die Reserve hat nicht geantwortet."
               : "❌ Antwort fehlgeschlagen. Bitte nochmal versuchen.";
+            if (!answer.trim()) answer = msg;
             c.enqueue(sse({ choices: [{ delta: { content: msg } }] })); c.enqueue(sseDone());
           } else {
             // Antwort weiterreichen; bricht sie mitten im Code ab (Längenlimit, offener Block), nahtlos weiterschreiben lassen.
@@ -668,6 +669,8 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
           }
         } catch (e) {
           console.error("stream error:", e);
+          // Auch Fehler speichern, wenn der Nutzer weg ist – sonst wartet die App ewig auf „nichts“.
+          if (!answer.trim()) answer = "❌ Die Antwort ist unterwegs abgebrochen. Bitte nochmal senden.";
           try { c.enqueue(sse({ choices: [{ delta: { content: "\n\n❌ Verbindung zur KI unterbrochen." } }] })); c.enqueue(sseDone()); } catch { /* closed */ }
         } finally {
           open = false; clearInterval(ping);

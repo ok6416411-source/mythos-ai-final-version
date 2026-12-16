@@ -15,6 +15,9 @@ const MODELS = ["gemini-3.6-flash", "gemini-3.7-flash", "gemini-2.5-flash"];
 
 export type VideoPart = { type: "video_url"; video_url: { url: string; name?: string; mime?: string } };
 
+/** Höchstens so lange pro Video (parallel) – danach antwortet Mythos mit dem, was es schon gesehen hat. */
+const VIDEO_BUDGET_MS = 120_000;
+
 const PROMPT = (name: string) =>
   `Du bist die Augen und Ohren von Mythos AI. Schau dir das Video „${name}“ KOMPLETT und genau an – Bild für Bild, mit Ton.\n` +
   "Liefere eine sachliche, sehr genaue Analyse auf Deutsch:\n" +
@@ -31,7 +34,7 @@ function b64(buf: Uint8Array): string {
   return btoa(bin);
 }
 
-async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: string, log: (s: string) => void): Promise<string> {
+async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: string, log: (s: string) => void, fps = 5): Promise<string> {
   // 1) Hochladen (resumable, ein Stück)
   const start = await fetch(UPLOAD, {
     method: "POST",
@@ -62,7 +65,7 @@ async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: str
       method: "POST",
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ fileData: { mimeType: file.mimeType || mime, fileUri: file.uri }, videoMetadata: { fps: 5 } }, { text: PROMPT(name) }] }],
+        contents: [{ role: "user", parts: [{ fileData: { mimeType: file.mimeType || mime, fileUri: file.uri }, videoMetadata: { fps } }, { text: PROMPT(name) }] }],
         generationConfig: { maxOutputTokens: 6000, temperature: 0.2 },
       }),
     });
@@ -119,7 +122,7 @@ async function viaGateway(bytes: Uint8Array, mime: string, name: string, lovable
 }
 
 /** Video ansehen lassen → Analyse-Text. log() meldet Fortschritt an den Chat. */
-export async function watchVideo(part: VideoPart, lovableKey: string | undefined, log: (s: string) => void): Promise<string> {
+export async function watchVideo(part: VideoPart, lovableKey: string | undefined, log: (s: string) => void, fps = 5): Promise<string> {
   const { url } = part.video_url;
   const name = part.video_url.name || url.split("/").pop()?.split("?")[0] || "video";
   if (!/^https:\/\//i.test(url)) throw new Error("Video-Adresse ungültig");
@@ -128,16 +131,16 @@ export async function watchVideo(part: VideoPart, lovableKey: string | undefined
   if (!res.ok) throw new Error(`Video nicht erreichbar (${res.status})`);
   const mime = part.video_url.mime || (res.headers.get("content-type") || "video/mp4").split(";")[0];
   const bytes = new Uint8Array(await res.arrayBuffer());
-  return await watchVideoBytes(bytes, mime, name, lovableKey, log);
+  return await watchVideoBytes(bytes, mime, name, lovableKey, log, fps);
 }
 
 /** Video-Bytes direkt ansehen lassen (z. B. aus der Code-App hochgeladen). */
-export async function watchVideoBytes(bytes: Uint8Array, mime: string, name: string, lovableKey: string | undefined, log: (s: string) => void = () => {}): Promise<string> {
+export async function watchVideoBytes(bytes: Uint8Array, mime: string, name: string, lovableKey: string | undefined, log: (s: string) => void = () => {}, fps = 5): Promise<string> {
   if (bytes.length > 200_000_000) throw new Error("Video zu groß (max. 200 MB)");
   const keys = await googleKeys();
   let lastErr: unknown = null;
   for (const k of keys) {
-    try { return await viaGoogle(bytes, mime, name, k, log); } catch (e) { lastErr = e; console.warn("[video] google", e instanceof Error ? e.message : e); }
+    try { return await viaGoogle(bytes, mime, name, k, log, fps); } catch (e) { lastErr = e; console.warn("[video] google", e instanceof Error ? e.message : e); }
   }
   try {
     log("Mythos schaut das Video an …");
@@ -179,7 +182,11 @@ export async function prepareVideos(
   emit({ tool: jobs.length === 1 ? `🎬 Schaut Video an: ${jobs[0].name}` : `🎬 Schaut ${jobs.length} Videos an` });
   await Promise.all(jobs.map(async (j) => {
     try {
-      const analysis = await watchVideo(j.p, lovableKey, () => {});
+      // Zeitlimit pro Video: sonst läuft die Server-Funktion ab, bevor Mythos überhaupt antwortet.
+      const analysis = await Promise.race([
+        watchVideo(j.p, lovableKey, () => {}, jobs.length > 1 ? 2 : 5),
+        new Promise<never>((_, no) => setTimeout(() => no(new Error("das Ansehen hat zu lange gedauert (über 2 Minuten)")), VIDEO_BUDGET_MS)),
+      ]);
       // Analyse als eigenes Ereignis: im Chat aufklappbar unter „Video angesehen“.
       emit({ videoAnalysis: { name: j.name, text: analysis } });
       if (jobs.length > 1) emit({ tool: `✅ ${j.name} angesehen` });
