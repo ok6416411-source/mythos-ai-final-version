@@ -1,0 +1,83 @@
+name: Forge
+options:
+  bundleIdPrefix: com.mythoscraft
+targets:
+  Forge:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Sources, Shared, Resources]
+    dependencies:
+      - target: ForgeWidget
+    entitlements:
+      path: Forge.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.mythoscraft.forge]
+    info:
+      path: Generated-Info.plist
+      properties:
+        CFBundleDisplayName: Forge
+        CFBundleDevelopmentRegion: de
+        CFBundleLocalizations: [de]
+        CFBundleShortVersionString: "__APP_VERSION__"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIBackgroundModes: [audio]
+        NSPhotoLibraryUsageDescription: Forge speichert ausgewählte Fortschrittsfotos nur auf deinem iPhone.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true
+        UIUserInterfaceStyle: Automatic
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mythoscraft.forge
+        PRODUCT_NAME: Forge
+        MARKETING_VERSION: "__APP_VERSION__"
+        CURRENT_PROJECT_VERSION: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_LANGUAGE: de
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+  ForgeWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Widget, Shared]
+    info:
+      path: Widget-Info.plist
+      properties:
+        CFBundleDisplayName: Forge
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: "__APP_VERSION__"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: ForgeWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.mythoscraft.forge]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mythoscraft.forge.widget
+        PRODUCT_NAME: ForgeWidget
+        MARKETING_VERSION: "__APP_VERSION__"
+        CURRENT_PROJECT_VERSION: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_LANGUAGE: de
+        SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
