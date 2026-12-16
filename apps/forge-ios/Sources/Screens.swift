@@ -119,6 +119,7 @@ struct ProgressScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     projectionCard
+                    MonthlyReview(logOpen: $logOpen)
                     levelsCard
                     bodyCard
                     photosCard
@@ -283,7 +284,7 @@ struct ProgressScreen: View {
     }
 }
 
-private struct PhotoThumb: View {
+struct PhotoThumb: View {
     let photo: ProgressPhoto
     var body: some View {
         if let img = UIImage(contentsOfFile: Store.photoDir.appendingPathComponent(photo.file).path) {
@@ -294,7 +295,7 @@ private struct PhotoThumb: View {
     }
 }
 
-private struct PhotoViewer: View {
+struct PhotoViewer: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let photo: ProgressPhoto
@@ -491,6 +492,7 @@ struct ProfileView: View {
     @State private var edit = Profile()
     @State private var confirmReset = false
     @State private var shopMessage: String?
+    @AppStorage(KeepAwake.key) private var keepAwake = true
 
     var body: some View {
         NavigationStack {
@@ -532,6 +534,8 @@ struct ProfileView: View {
                     }
                     Toggle("Sprachansagen", isOn: $edit.voice)
                     Toggle("Vibration", isOn: $edit.haptics)
+                    Toggle("Bildschirm bleibt an", isOn: $keepAwake)
+                        .onChange(of: keepAwake) { _, _ in KeepAwake.apply() }
                 }
 
                 Section("Erinnerung") {

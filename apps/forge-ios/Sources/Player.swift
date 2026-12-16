@@ -73,7 +73,7 @@ struct PlayerView: View {
             }
         }
         .onAppear(perform: setup)
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Speaker.shared.stop() }
+        .onDisappear { KeepAwake.apply(); Speaker.shared.stop() }
         .onReceive(ticker) { _ in tick() }
         .confirmationDialog("Lektion abbrechen?", isPresented: $confirmQuit, titleVisibility: .visible) {
             Button("Abbrechen", role: .destructive) { Speaker.shared.stop(); dismiss() }
@@ -87,7 +87,7 @@ struct PlayerView: View {
 
     private func setup() {
         guard steps.isEmpty else { return }
-        UIApplication.shared.isIdleTimerDisabled = true
+        KeepAwake.apply(training: true)
         Speaker.shared.enabled = store.s.profile.voice
         Haptics.enabled = store.s.profile.haptics
         var list: [PlayStep] = []

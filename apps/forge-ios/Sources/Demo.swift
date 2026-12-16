@@ -67,6 +67,8 @@ enum Demo {
         s.bestStreak = 9
         s.totalReps = 860
         s.levelUps = 1
+        s.levelLog = [LevelEvent(date: cal.date(byAdding: .day, value: -3, to: now) ?? now, pillar: "push", level: 3,
+                                 name: Catalog.ladder(.push, equipment: s.profile.equipment)[min(3, Catalog.ladder(.push, equipment: s.profile.equipment).count - 1)].name)]
         s.testsPassed = 1
         let weights = [84.0, 83.4, 83.1, 82.5]
         for (i, w) in weights.enumerated() {

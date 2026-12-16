@@ -127,3 +127,12 @@ struct FatProgress: View {
         .animation(.spring(response: 0.5, dampingFraction: 0.8), value: value)
     }
 }
+
+/// Bildschirm bleibt an, solange Forge offen ist (abschaltbar im Profil). Im Training immer.
+enum KeepAwake {
+    static let key = "forge.keepAwake"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    @MainActor static func apply(training: Bool = false) {
+        UIApplication.shared.isIdleTimerDisabled = training || enabled
+    }
+}

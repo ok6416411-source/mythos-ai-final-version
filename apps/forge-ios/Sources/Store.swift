@@ -30,6 +30,53 @@ struct AppState: Codable {
     var totalReps = 0
     var levelUps = 0
     var testsPassed = 0
+    var levelLog: [LevelEvent] = []
+}
+
+/// Ein Stufenaufstieg – für den Monatsrückblick.
+struct LevelEvent: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var pillar: String
+    var level: Int
+    var name: String
+}
+
+/// Tolerantes Laden: Neue Felder in späteren Versionen dürfen fehlen, ohne dass der Fortschritt verloren geht.
+extension AppState {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback
+        }
+        onboarded = v(.onboarded, onboarded)
+        profile = v(.profile, profile)
+        test = v(.test, test)
+        levels = v(.levels, levels)
+        levelSince = v(.levelSince, levelSince)
+        factor = v(.factor, factor)
+        completed = v(.completed, completed)
+        xp = v(.xp, xp)
+        sparks = v(.sparks, sparks)
+        freezes = v(.freezes, freezes)
+        activeDays = v(.activeDays, activeDays)
+        frozenDays = v(.frozenDays, frozenDays)
+        lastStreakCheck = v(.lastStreakCheck, lastStreakCheck)
+        bestStreak = v(.bestStreak, bestStreak)
+        sessions = v(.sessions, sessions)
+        body = v(.body, body)
+        photos = v(.photos, photos)
+        records = v(.records, records)
+        habits = v(.habits, habits)
+        water = v(.water, water)
+        questsClaimed = v(.questsClaimed, questsClaimed)
+        achievements = v(.achievements, achievements)
+        totalReps = v(.totalReps, totalReps)
+        levelUps = v(.levelUps, levelUps)
+        testsPassed = v(.testsPassed, testsPassed)
+        levelLog = v(.levelLog, levelLog)
+    }
 }
 
 struct Quest: Identifiable {
@@ -244,6 +291,7 @@ final class Store {
                     s.levels[p.rawValue] = level(p) + 1
                     s.levelSince[p.rawValue] = .now
                     s.levelUps += 1
+                    s.levelLog.append(LevelEvent(date: .now, pillar: p.rawValue, level: level(p) + 1, name: currentExercise(p).name))
                     levelUps.append((p, currentExercise(p).name))
                 }
             }
@@ -472,6 +520,18 @@ enum Reminders {
                     body: "Noch keine Lektion heute. Das 3-Minuten-Mini rettet sie.")
             }
         }
+        scheduleMonthly()
+    }
+
+    /// Am 1. jedes Monats: Rückblick ansehen und Monatscheck machen.
+    static func scheduleMonthly() {
+        let content = UNMutableNotificationContent()
+        content.title = "Dein Monatsrückblick ist da 📈"
+        content.body = "Schau, was du letzten Monat geschafft hast – und mach deinen Monatscheck: wiegen, Taille messen, Foto."
+        content.sound = .default
+        var at = DateComponents(); at.day = 1; at.hour = 18; at.minute = 0
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "monthly", content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: true)))
     }
 
     private static func add(_ center: UNUserNotificationCenter, id: String, at: DateComponents, title: String, body: String) {

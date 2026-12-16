@@ -10,9 +10,11 @@ struct ForgeApp: App {
             RootView()
                 .environment(store)
                 .tint(Theme.ember)
+                .onAppear { KeepAwake.apply() }
                 .onChange(of: phase) { _, now in
                     if now == .active {
                         store.checkStreak()
+                        KeepAwake.apply()
                         Haptics.enabled = store.s.profile.haptics
                     }
                 }
