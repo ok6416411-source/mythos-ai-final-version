@@ -1,0 +1,105 @@
+# Codemagic: unsignierte iPhone-IPAs (Installation über AltStore), schneller als die GitHub-Warteschlange.
+# Einrichten: codemagic.io → mit GitHub anmelden → Repo hinzufügen → Workflow wählen → „Start new build“.
+# Push-Builds laufen nur, wenn sich die jeweilige App geändert hat (spart Freiminuten).
+
+workflows:
+  forge-ios:
+    name: Forge iPhone (IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: neu
+        - pattern: 'claude/*'
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'apps/forge-ios/**'
+    scripts:
+      - name: Quellen vorbereiten
+        script: |
+          set -euo pipefail
+          mkdir -p build && cp -R apps/forge-ios build/forge
+          V=$(tr -d ' \n' < apps/forge-ios/VERSION)
+          grep -rl "__APP_VERSION__" build/forge | xargs sed -i '' "s/__APP_VERSION__/$V/g"
+          echo "VERSION=$V" >> "$CM_ENV"
+      - name: XcodeGen
+        script: command -v xcodegen || brew install xcodegen
+      - name: Kompilieren
+        working_directory: build/forge
+        script: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project Forge.xcodeproj -scheme Forge -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+      - name: IPA packen
+        working_directory: build/forge
+        script: |
+          set -euo pipefail
+          APP=output/Build/Products/Release-iphoneos/Forge.app
+          test -d "$APP/PlugIns/ForgeWidget.appex"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          A=ipa/Payload/Forge.app
+          codesign --force --sign - --timestamp=none --entitlements ForgeWidget.entitlements "$A/PlugIns/ForgeWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements Forge.entitlements "$A"
+          cd ipa && zip -qr "../Forge-$VERSION.ipa" Payload
+    artifacts:
+      - build/forge/Forge-*.ipa
+      - build/forge/build.log
+
+  mythos-ios:
+    name: Mythos AI iPhone (IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: neu
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'src/lib/mythos-handy/**'
+          - 'src/lib/mythosCli.ts'
+          - 'src/lib/mythos-code-shared/smartui.js'
+    scripts:
+      - name: App vorbereiten
+        script: |
+          set -euo pipefail
+          python3 -m venv .venv && . .venv/bin/activate
+          pip install -q 'Pillow==11.3.0'
+          python scripts/build-ios.py build/ios --site "https://mythos-ai-final-versionolololo.lovable.app"
+      - name: XcodeGen
+        script: command -v xcodegen || brew install xcodegen
+      - name: Kompilieren
+        working_directory: build/ios
+        script: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project MythosHandy.xcodeproj -scheme MythosHandy -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+      - name: IPA packen
+        working_directory: build/ios
+        script: |
+          set -euo pipefail
+          APP=output/Build/Products/Release-iphoneos/Mythos.app
+          test -d "$APP/PlugIns/MythosWidget.appex"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          A=ipa/Payload/Mythos.app
+          codesign --force --sign - --timestamp=none --entitlements MythosWidget.entitlements "$A/PlugIns/MythosWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements Mythos.entitlements "$A"
+          cd ipa && zip -qr ../MythosAI.ipa Payload
+    artifacts:
+      - build/ios/MythosAI.ipa
