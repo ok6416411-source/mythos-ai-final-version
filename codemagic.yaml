@@ -50,7 +50,10 @@ workflows:
           codesign --force --sign - --timestamp=none --entitlements ForgeWidget.entitlements "$A/PlugIns/ForgeWidget.appex"
           codesign --force --sign - --timestamp=none --entitlements Forge.entitlements "$A"
           cd ipa && zip -qr "../Forge-$VERSION.ipa" Payload
+          # Zusätzlich als ZIP: Auf dem iPhone lädt Safari das als Datei, statt die App installieren zu wollen.
+          cd .. && mkdir -p dl && cp "Forge-$VERSION.ipa" dl/ && (cd dl && zip -q "../Forge-$VERSION-ipa.zip" "Forge-$VERSION.ipa")
     artifacts:
+      - build/forge/Forge-*-ipa.zip
       - build/forge/Forge-*.ipa
       - build/forge/build.log
 
@@ -101,5 +104,7 @@ workflows:
           codesign --force --sign - --timestamp=none --entitlements MythosWidget.entitlements "$A/PlugIns/MythosWidget.appex"
           codesign --force --sign - --timestamp=none --entitlements Mythos.entitlements "$A"
           cd ipa && zip -qr ../MythosAI.ipa Payload
+          cd .. && zip -q MythosAI-ipa.zip MythosAI.ipa
     artifacts:
+      - build/ios/MythosAI-ipa.zip
       - build/ios/MythosAI.ipa
