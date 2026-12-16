@@ -1,0 +1,53 @@
+# Video-Export für Mythos: rendert eine HTML-Animation als MP4 (mit Mythos-Stimme).
+# Wird von der Funktion render-video gestartet (workflow_dispatch) – nicht von Hand.
+name: Mythos Video rendern
+run-name: Video ${{ inputs.job }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Auftrags-ID
+        required: true
+      secret:
+        description: Geheimnis des Auftrags
+        required: true
+      api:
+        description: Adresse der Funktion render-video
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-video-${{ inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Geheimnis verbergen
+        env:
+          JOB_SECRET: ${{ inputs.secret }}
+        run: echo "::add-mask::$JOB_SECRET"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/render-video.mjs
+            src/lib/mythos-code-shared/videorender.js
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ffmpeg und Schriften installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji fonts-noto-core > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: Rendern
+        env:
+          MYTHOS_JOB: ${{ inputs.job }}
+          MYTHOS_SECRET: ${{ inputs.secret }}
+          MYTHOS_API: ${{ inputs.api }}
+        run: node scripts/render-video.mjs

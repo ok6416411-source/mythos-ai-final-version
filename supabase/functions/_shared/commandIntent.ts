@@ -49,6 +49,11 @@ export function detectCommand(text: string): string | null {
 export function isAnimationRequest(text: string): boolean {
   const t = String(text || "");
   if (/\b(skin|bbmodel|blockbench|lauf-?animation|winken)\b/i.test(t)) return false;
+  // „Mach mir ein Video über …“ → Animation, die als MP4 (mit Mythos-Stimme) gespeichert werden kann.
+  // Nicht bei Fragen zu vorhandenen Videos (YouTube, Anhang, Zusammenfassen, Schneiden).
+  if (/\b(erstell|mach|generier|produzier|render|bau|dreh)\w*\s+(?:mir\s+|uns\s+)?(?:bitte\s+)?(?:ein(?:en)?\s+)?(?:\w+\s+){0,2}(video|clip|reel|tiktok|short|erklärvideo|intro|outro)s?\b/i.test(t)
+    && !/\b(youtube|youtu\.be|analysier|zusammenfass|fass\w*\s+zusammen|transkri|schneid|untertitel|dieses\s+video|das\s+video|im\s+video|vom\s+video|aus\s+dem\s+video|thumbnail|skript\s+für|premiere|capcut|davinci|after\s+effects|imovie|final\s+cut|obs)\b/i.test(t)
+    && !/^\s*(wie|wo|womit|welche[rs]?|how)\b/i.test(t)) return true;
   return /\b(saas|landing\s?-?page|hero|produkt|product|startup|dashboard|app|web-?app|website|webseite|ui|ux|feature|onboarding|pricing|launch|promo|marketing|logo|marken|brand)[- ]?(animation|intro|teaser|showcase|demo-?video|motion|reveal|video|clip|spot)\b/i.test(t)
     || /\b(animation|motion\s?design|animiert\w*\s+(?:intro|demo|showcase|video|teaser|werbung|clip))\b[\s\S]{0,40}\b(saas|landing\s?-?page|startup|dashboard|produkt|product|app|website|webseite|tool|plattform|platform|marke|firma|kanal)\b/i.test(t)
     || /\b(stripe|linear|vercel|framer|apple)[- ]?(style|stil|artig\w*|mäßig\w*|like)\b[\s\S]{0,40}\banimation/i.test(t)
@@ -76,6 +81,7 @@ Pflicht:
 - Bewegung: cubic-bezier(.2,.8,.2,1) oder Federn, Stagger 60–90 ms, nur transform/opacity/filter (60 fps), Kamera-Push (scale 1→1.04) pro Szene, feines Film-Korn (SVG-Noise).
 - Ton (optional, erst nach Tipp auf „▶ Mit Ton“): Sprecher IMMER über die Mythos-Stimme (Fish Audio), die die App/Website als window.mythosVoice bereitstellt – NICHT speechSynthesis direkt. Ablauf: const L=[…alle Sprechzeilen…]; beim Klick: if(window.mythosVoice) await mythosVoice.prepare(L); dann pro Szene: await (window.mythosVoice? mythosVoice.speak(L[i]) : sprichMitGeraet(L[i])) – die Timeline wartet, bis der Satz zu Ende ist (speak gibt ein Promise zurück, fällt selbst auf die Gerätestimme zurück). Nur wenn window.mythosVoice fehlt: speechSynthesis als Ersatz. Dazu kurze WebAudio-Effekte (Whoosh beim Schnitt, Pop bei Schlagwörtern). Ohne Ton läuft alles stumm im festen Takt. Nie behaupten, die Stimme sei eine Gerätestimme.
 - Steuerung: Timeline in JS (async/await mit element.animate(...).finished), dezente Fortschrittsleiste, Pause/Weiter, Neu starten; prefers-reduced-motion respektieren.
+- Als echtes Video (MP4): Ganz oben im Skript window.MYTHOS_VIDEO = { seconds: <Länge EINES Durchlaufs inkl. Sprecher>, format: "${vertical ? "9:16" : "16:9"}" } setzen. Ist window.MYTHOS_RENDER true (die Animation wird gerade als MP4 aufgenommen), sofort MIT Ton starten (nicht auf den Klick warten), nur EINEN Durchlauf spielen, danach window.MYTHOS_VIDEO_DONE = true setzen und Fortschrittsleiste/Steuerknöpfe/„▶ Mit Ton“ ausblenden. Mythos speichert die Animation dann als MP4 in 1080p mit Mythos-Stimme: Website = Klappen-Symbol „Als Video (MP4)“ in der Vorschau, iPhone-App = Film-Symbol im Player, Mythos Code = Werkzeug video. Erwähne das im Schluss-Satz. Sag nie, dass du keine Videos erstellen kannst.
 - Texte kurz, frech und konkret zum Produkt (Deutsch, außer der Nutzer schreibt anders). Erfinde Produktname/Maskottchen, wenn keins genannt ist. Keine fremden Marken oder Logos nachbauen.
 - Vollständig und lauffähig, ohne Platzhalter oder „…“. Vor dem Codeblock höchstens ein Satz, danach ein Satz, wie man Texte/Farben anpasst.`;
 }

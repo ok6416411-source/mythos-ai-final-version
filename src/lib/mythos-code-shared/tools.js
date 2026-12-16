@@ -4,6 +4,8 @@
 
 // @@TOOL_PARSE@@
 
+// @@VIDEO_RENDER@@
+
 const TOOL_PROMPT = [
   "Werkzeuge – antworte pro Schritt mit GENAU EINEM Block:",
   '<tool>{"name":"run","cmd":"..."}</tool>  Shell-Befehl ausführen und warten, bis er ENDET (Ausgabe läuft live mit). Nicht für Server!',
@@ -12,6 +14,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"stop","id":"p1"}</tool>  Hintergrundprozess beenden ("all" = alle)',
   '<tool>{"name":"serve","path":"."}</tool>  Eingebauter Webserver für statische Seiten (Ordner mit index.html, z. B. "." oder "dist"). Liefert die Adresse. Kein npx/http-server/Express nötig.',
   '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht Screenshots. url darf auch ein Pfad sein ("index.html"). Bei Spielen spielt check automatisch: Start-Knopf klicken, Tasten/Maus, Screenshots IM Spiel – ein schwarzes/leeres Spielbild ist ein Fehler. Eigener Ablauf mit "steps": [{"click":"Spielen"},{"wait":1500},{"key":["w:1500","space"]},{"mouse":[300,0]},{"click":[640,400]},{"shot":"Nach dem Schießen"},{"eval":"window.game && game.enemies.length"}] – so prüfst du Menüs, Level, Gegner, Treffer, Game Over.',
+  '<tool>{"name":"video","path":"animation.html","out":"animation.mp4","format":"16:9"}</tool>  HTML-Animation als ECHTES MP4-Video rendern (1080p, 30 fps, H.264) – mit der Mythos-Stimme (Fish Audio) für jeden Satz, den die Animation über window.mythosVoice.speak spricht. format: "16:9" (Standard), "9:16" (TikTok/Reels/Shorts) oder "1:1". Länge: window.MYTHOS_VIDEO = { seconds: 20 } in der Seite setzen (sonst 20 s, verlängert sich, bis der letzte Satz gesprochen ist); window.MYTHOS_VIDEO_DONE = true beendet früher. Im Video läuft die Animation automatisch los (window.MYTHOS_RENDER ist dann true – keinen Klick-Start abwarten). So machst du Videos: erst die Animation als HTML schreiben, mit check ansehen, dann video. Sag nie, dass du keine Videos erstellen kannst.',
   '<tool>{"name":"verify","path":"MeinProjekt"}</tool>  Projekt automatisch prüfen (path = Projektordner, wenn der Arbeitsordner größer ist, z. B. C:\\ oder der Benutzer-Ordner): installiert fehlende Pakete, führt Typecheck, Lint, Build und Tests aus (was es im Projekt gibt) und meldet ✓/✗ je Prüfung mit Fehlerausgabe.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
@@ -1096,7 +1099,7 @@ async function verifyProject(root, opts) {
 }
 
 // ---------- Werkzeuge start/logs/stop/serve/verify/check (gemeinsamer Teil) ----------
-const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check"];
+const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check", "video"];
 const isDevTool = (t) => DEV_TOOLS.includes(t.name);
 /** Ziel für check: Adresse, Datei/Ordner (→ eingebauter Webserver) oder zuletzt gestarteter Server. */
 async function checkTarget(t, root) {
@@ -1134,6 +1137,7 @@ async function devTool(t, root, opts) {
     if (t.name === "logs") return { result: bgLogs(t.id) };
     if (t.name === "stop") return { result: bgStop(t.id) };
     if (t.name === "serve") return await serveDir(root, t.path);
+    if (t.name === "video") return await videoTool(t, root, opts);
     if (t.name === "verify") {
       // Nur das Projekt prüfen – nie die ganze Festplatte (Arbeitsordner kann z. B. C:\ sein).
       let dir = root;
@@ -1424,4 +1428,78 @@ function renderVerdict(r) {
     if (!play) lines.push("ℹ Der Screenshot zeigt den Stand NACH dem Tastatur-Test.");
   }
   return { lines, fail };
+}
+
+// ---------- Video-Werkzeug: HTML-Animation → MP4 (Chrome/Edge per DevTools-Protokoll, ffmpeg wird bei Bedarf geladen) ----------
+/** Leere Seite in Chrome/Edge (unsichtbar) öffnen und fn({ cdp, onEvent }) damit ausführen. null = kein Browser gefunden. */
+async function chromePage(size, fn) {
+  if (typeof WebSocket !== "function" || typeof fetch !== "function") return null;
+  const bin = findChrome();
+  if (!bin) return null;
+  const dir = path.join(process.env.TEMP || process.env.TMPDIR || "/tmp", "mythos-video-cdp-" + process.pid + "-" + Date.now());
+  fs.mkdirSync(dir, { recursive: true });
+  const args = ["--headless=new", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--user-data-dir=" + dir, "--remote-debugging-port=0",
+    "--window-size=" + size.width + "," + size.height, "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required", "about:blank"];
+  if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.push("--no-sandbox");
+  const proc = spawn(bin, args, { windowsHide: true, stdio: "ignore" });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let ws = null;
+  try {
+    let port = 0;
+    for (let i = 0; i < 200 && !port; i++) { await wait(100); try { port = Number(fs.readFileSync(path.join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]) || 0; } catch { /* noch nicht da */ } }
+    if (!port) throw new Error("Browser startet nicht");
+    const page = (await (await fetch("http://127.0.0.1:" + port + "/json/list")).json()).find((t) => t.type === "page");
+    if (!page) throw new Error("Keine Browser-Seite");
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("DevTools-Verbindung fehlgeschlagen")); });
+    let seq = 0; const pending = new Map(); const listeners = [];
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(typeof ev.data === "string" ? ev.data : String(ev.data)); } catch { return; }
+      if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); if (m.error) p.no(new Error(m.error.message)); else p.ok(m.result); return; }
+      if (m.method) listeners.forEach((f) => { try { f(m.method, m.params); } catch { /* egal */ } });
+    };
+    const cdp = (method, params) => new Promise((ok, no) => {
+      const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params: params || {} }));
+      setTimeout(() => { if (pending.delete(id)) no(new Error("Zeitüberschreitung: " + method)); }, 60000);
+    });
+    return await fn({ cdp, onEvent: (f) => listeners.push(f), browser: path.basename(bin) });
+  } finally {
+    try { if (ws) ws.close(); } catch { /* egal */ }
+    killProc(proc);
+    setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* egal */ } }, 1500);
+  }
+}
+/** opts: { tts(text) → Buffer|null, cacheDir, onChunk, page?(size, fn) – eigener Browser der App, falls kein Chrome/Edge da ist }. */
+async function videoTool(t, root, opts) {
+  const rel = String(t.path || t.file || "").trim();
+  if (!rel) return { result: 'FEHLER: "path" fehlt – Pfad der HTML-Animation, z. B. "animation.html".' };
+  if (!insideRoot(root, rel)) return { result: "FEHLER: path liegt außerhalb des Arbeitsordners." };
+  const file = path.resolve(root, rel);
+  const html = readText(file);
+  if (html == null) return { result: "FEHLER: Datei nicht gefunden: " + rel };
+  const outRel = String(t.out || rel.replace(/\.[^.\\/]+$/, "") + ".mp4");
+  if (!insideRoot(root, outRel)) return { result: "FEHLER: out liegt außerhalb des Arbeitsordners." };
+  const out = path.resolve(root, outRel.endsWith(".mp4") ? outRel : outRel + ".mp4");
+  const say = (s) => { if (opts.onChunk) opts.onChunk(s + "\n"); };
+  const size = videoFormatOf(html, t.format);
+  const work = path.join(process.env.TEMP || process.env.TMPDIR || "/tmp", "mythos-video-" + Date.now());
+  try {
+    const ffmpeg = await ensureFfmpeg(opts.cacheDir || path.join(work, "ffmpeg"), say);
+    const run = ({ cdp, onEvent }) => renderVideo({
+      cdp, onEvent, url: encodeURI("file://" + (file.startsWith("/") ? "" : "/") + file.replace(/\\/g, "/")).replace(/[?#]/g, encodeURIComponent),
+      tts: opts.tts || (async () => null), ffmpeg, dir: work, out, width: size.width, height: size.height, fps: Number(t.fps) || 30,
+      seconds: Number(t.seconds) || 0, maxSeconds: 180, log: say,
+    });
+    let r = await chromePage(size, run);
+    if (!r && opts.page) r = await opts.page(size, run);
+    if (!r) return { result: "FEHLER: Kein Browser zum Rendern gefunden (Chrome, Edge oder Chromium installieren)." };
+    const notes = [];
+    if (r.voiceFailed && !r.spoken) notes.push("⚠ Die Mythos-Stimme war nicht erreichbar – das Video ist ohne Sprecher (bei angemeldetem Mythos Code und hinterlegtem Fish-Audio-Schlüssel klappt es).");
+    else if (r.voiceFailed) notes.push("⚠ " + r.voiceFailed + " Satz/Sätze konnten nicht vertont werden.");
+    return { result: "✓ Video gespeichert: " + path.relative(root, out) + " – " + r.seconds.toFixed(1) + " s, " + r.width + "×" + r.height + ", 30 fps, H.264" + (r.spoken ? ", " + r.spoken + " gesprochene Sätze (Mythos-Stimme)" : ", ohne Sprecher") + (notes.length ? "\n" + notes.join("\n") : ""), file: out };
+  } catch (e) {
+    return { result: "FEHLER beim Rendern: " + (e && e.message || e) };
+  } finally {
+    setTimeout(() => { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* egal */ } }, 2000);
+  }
 }

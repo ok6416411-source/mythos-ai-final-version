@@ -365,9 +365,30 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
   return { ...r, hooks: pre.concat(post) };
 });
 
+// ---------- Video-Werkzeug: Mythos-Stimme über das Konto, Ersatz-Browser = eigenes unsichtbares Fenster ----------
+async function appTts(text) {
+  if (!connAcct) return null;
+  try {
+    const r = await fetch(connAcct.fn + "/tts", { method: "POST", headers: { "content-type": "application/json", "x-api-key": connAcct.key }, body: JSON.stringify({ text, voice: "90042f762dbf49baa2e7776d011eee6b" }), signal: AbortSignal.timeout(60000) });
+    return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+  } catch { return null; }
+}
+async function electronPage(size, fn) {
+  const win = new BrowserWindow({ show: false, width: 1280, height: 800, paintWhenInitiallyHidden: true, webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true, contextIsolation: true } });
+  try {
+    const wc = win.webContents;
+    wc.setFrameRate(60);
+    await win.loadURL("about:blank");
+    wc.debugger.attach("1.3");
+    const listeners = [];
+    wc.debugger.on("message", (_e, method, params) => listeners.forEach((f) => { try { f(method, params); } catch { /* egal */ } }));
+    return await fn({ cdp: (m, p) => wc.debugger.sendCommand(m, p || {}), onEvent: (f) => listeners.push(f), browser: "Mythos Code" });
+  } finally { try { win.destroy(); } catch { /* egal */ } }
+}
+
 // ---------- start/logs/stop/serve/verify/check – check rendert die Seite zusätzlich in einem unsichtbaren Fenster ----------
 async function appDevTool(t, root, runId) {
-  const r = await devTool(t, root, { onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p) });
+  const r = await devTool(t, root, { onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p), tts: appTts, cacheDir: path.join(app.getPath("userData"), "ffmpeg"), page: electronPage });
   if (t.name === "verify") children.delete(runId);
   if (t.name === "check" && wantsRender(r)) {
     const rv = await renderCheck(r.url, { keys: t.keys, steps: t.steps }).catch((e) => { logError(e); return null; });

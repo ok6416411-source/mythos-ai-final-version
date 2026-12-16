@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, ExternalLink, X, Code2, Eye, Box } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, X, Code2, Eye, Box, Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { copyText } from "@/lib/copyText";
 import { withVoiceBridge } from "@/lib/voiceBridge";
+import { exportVideo } from "@/lib/videoExport";
 import { extOf, fmtSize, isImageName, openBlob, saveBlob } from "@/lib/chatFiles";
 import { fmtTime } from "@/lib/videoFrames";
 
@@ -58,6 +59,9 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
             <button type="button" onClick={copy} title="Kopieren" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
               {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
             </button>
+          )}
+          {file && !file.base64 && !file.url && /^html?$/.test(e) && (
+            <button type="button" onClick={() => void exportVideo(file.content, name.replace(/\.[^.]+$/, ""))} title="Als Video (MP4, 1080p, mit Stimme)" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Clapperboard className="h-4 w-4" /></button>
           )}
           {file?.blob && /^(html?|pdf|svg)$/.test(e) && (
             <button type="button" onClick={() => openBlob(file.blob!)} title="In neuem Tab öffnen" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="h-4 w-4" /></button>

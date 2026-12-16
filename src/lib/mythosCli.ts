@@ -5,6 +5,7 @@ import SHARED_TOOLS_RAW from "./mythos-code-shared/tools.js?raw";
 import TOOL_PARSE from "./mythos-code-shared/toolparse.js?raw";
 import SMART_UI from "./mythos-code-shared/smartui.js?raw";
 import FX_ENGINE from "./mythos-code-shared/fxengine.js?raw";
+import VIDEO_RENDER from "./mythos-code-shared/videorender.js?raw";
 import { MODEL_FAMILIES, EFFORTS } from "../../supabase/functions/_shared/modelCatalog";
 import { CONNECTOR_CATALOG } from "./connectorCatalog";
 import { BRAND_FILES, BRAND_LOGOS } from "./connectorLogos";
@@ -40,7 +41,7 @@ const fill = (src: string, vars: Record<string, string> = {}) =>
   Object.entries(vars).reduce((out, [k, v]) => out.split(k).join(v.replace(/\r\n/g, "\n")), src.replace(/\r\n/g, "\n"));
 
 // Werkzeug-Parser steckt in tools.js (CLI, App-Hauptprozess) und wird zusätzlich in renderer.js eingefügt.
-const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson() });
+const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": VIDEO_RENDER, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson() });
 
 export const CLI_PKG = "mythos-code";
 export const CLI_VERSION = "1.15.0"; // in GitHub Actions automatisch 1.15.<Build-Nummer>
@@ -265,7 +266,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "3.9.4";
+export const HANDY_VERSION = "3.9.5";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {

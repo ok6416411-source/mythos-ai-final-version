@@ -569,6 +569,7 @@ function toolLabel(t) {
   if (t.name === "mcp") return "🔌 " + t.server + " / " + t.tool;
   if (t.name === "todo") return "📋 Aufgabenliste";
   if (t.name === "cloud") return "☁ Mythos Cloud verbinden: " + (t.app || "App");
+  if (t.name === "video") return "🎬 rendert Video: " + (t.path || "") + " → MP4";
   return "⚙ " + t.name + " " + (t.path || "");
 }
 const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name);

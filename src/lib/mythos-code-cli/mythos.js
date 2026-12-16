@@ -382,11 +382,20 @@ function runLive(cmd) {
   });
 }
 
+// Mythos-Stimme (Fish Audio) für das Video-Werkzeug: Satz → MP3, null wenn nicht angemeldet/erreichbar.
+async function cliTts(text) {
+  if (!cfg.key) return null;
+  try {
+    const r = await fetch(API.replace(/\/v1-messages.*$/, "") + "/tts", { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key }, body: JSON.stringify({ text, voice: "90042f762dbf49baa2e7776d011eee6b" }), signal: AbortSignal.timeout(60000) });
+    return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+  } catch { return null; }
+}
+
 // start/logs/stop/serve/verify/check – check zusätzlich mit echtem Browser (Chrome/Edge headless), falls installiert.
 async function cliDevTool(t) {
   stopTick();
-  const live = t.name === "start" || t.name === "verify" ? (s) => process.stdout.write(C.d + s + C.x) : null;
-  const r = await devTool(t, ROOT, { onChunk: live, track: (p) => { child = p; } });
+  const live = t.name === "start" || t.name === "verify" || t.name === "video" ? (s) => process.stdout.write(C.d + s + C.x) : null;
+  const r = await devTool(t, ROOT, { onChunk: live, track: (p) => { child = p; }, tts: cliTts, cacheDir: path.join(os.homedir(), ".mythos", "ffmpeg") });
   child = null;
   let text = r.result, image = null, images = null;
   if (t.name === "check" && wantsRender(r)) {
@@ -441,6 +450,7 @@ async function runTool(t) {
     : t.name === "websearch" ? "websearch " + t.query
     : t.name === "fetch" ? "fetch " + t.url
     : t.name === "cloud" ? "cloud verbinden: " + (t.app || "App")
+    : t.name === "video" ? "video " + (t.path || "") + " → MP4"
     : t.name + " " + (t.path || "");
   say(C.y + "⚙  " + label + C.x);
   // Sicherheitsnetz: gefährliche Befehle fragen immer nach (auch mit --yes) und werden bei /goal blockiert.

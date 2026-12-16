@@ -44,6 +44,7 @@ struct HTMLPlayer: View {
     @StateObject private var bridge = WebBridge()
     @State private var showPad: Bool
     @State private var reload = 0
+    @StateObject private var video = VideoExport()
 
     init(title: String, html: String) {
         self.title = title
@@ -84,6 +85,12 @@ struct HTMLPlayer: View {
                 .padding(.top, 64)
             }
         }
+        .overlay(alignment: .bottom) {
+            VideoExportBadge(export: video)
+                .padding(.horizontal, 14)
+                .padding(.bottom, showPad ? 190 : 24)
+        }
+        .sheet(item: $video.file) { ShareSheet(items: [$0.url]).presentationDetents([.medium, .large]) }
         .animation(.snappy, value: showPad)
         .statusBarHidden(showPad)
         .environment(\.colorScheme, .dark)
@@ -97,6 +104,9 @@ struct HTMLPlayer: View {
             GlassIconButton(systemImage: "arrow.clockwise", size: 40, label: "Neu starten") {
                 bridge.error = nil
                 reload += 1
+            }
+            GlassIconButton(systemImage: video.busy ? "film.fill" : "film", size: 40, label: "Als Video (MP4)") {
+                video.start(html: html, title: title.replacingOccurrences(of: ".html", with: ""))
             }
             GlassIconButton(systemImage: showPad ? "gamecontroller.fill" : "gamecontroller", size: 40, label: "Steuerung") {
                 Haptics.select()

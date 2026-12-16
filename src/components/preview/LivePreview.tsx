@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from "react";
-import { ExternalLink, RotateCw, Share2, X, Code2, Eye, Check } from "lucide-react";
+import { ExternalLink, RotateCw, Share2, X, Code2, Eye, Check, Clapperboard } from "lucide-react";
 import { toast } from "sonner";
 import type { PreviewItem } from "@/lib/livePreview";
 import { previewDoc, shareResult } from "@/lib/share";
 import { openInMythosBrowser } from "@/components/EmbeddedBrowser";
+import { canExportVideo, exportVideo } from "@/lib/videoExport";
 
 const BBModelViewer = lazy(() => import("@/components/preview/BBModelViewer"));
 
@@ -41,6 +42,9 @@ export default function LivePreview({ item, prompt, onClose }: { item: PreviewIt
         <Btn title={code ? "Vorschau" : "Code"} onClick={() => setCode(!code)}>{code ? <Eye className="h-4 w-4" /> : <Code2 className="h-4 w-4" />}</Btn>
         <Btn title="Neu laden" onClick={() => setNonce(nonce + 1)}><RotateCw className="h-4 w-4" /></Btn>
         <Btn title="Groß öffnen" onClick={openTab}><ExternalLink className="h-4 w-4" /></Btn>
+        {item.kind !== "bbmodel" && canExportVideo(item.name, item.content) && (
+          <Btn title="Als Video (MP4, 1080p, mit Stimme)" onClick={() => void exportVideo(item.content, item.name.replace(/\.[^.]+$/, ""))}><Clapperboard className="h-4 w-4" /></Btn>
+        )}
         <button type="button" disabled={sharing} onClick={() => share(false)} title="Link zum Teilen kopieren"
           className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90 disabled:opacity-50">
           {shared ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />} Teilen
