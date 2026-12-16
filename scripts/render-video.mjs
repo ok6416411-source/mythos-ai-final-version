@@ -14,7 +14,13 @@ const { renderVideo, videoFormatOf } = new Function("fs", "path", "spawn", "proc
 const arg = (name) => { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : undefined; };
 const flag = (name) => process.argv.includes("--" + name);
 const job = process.env.MYTHOS_JOB, secret = process.env.MYTHOS_SECRET, api = process.env.MYTHOS_API;
-const remote = !!(job && secret && api);
+const selftest = api === "selftest";
+const remote = !!(job && secret && api) && !selftest;
+// Selbsttest auf GitHub (api = "selftest"): Beispiel-Animation rendern, ohne Server.
+const SAMPLE = `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#07070c;color:#fff;font-family:system-ui;overflow:hidden}
+h1{position:absolute;inset:0;display:grid;place-items:center;margin:0;font-size:12vw;font-weight:900;text-shadow:0 0 40px #8b5cf6;animation:pop .6s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:none;opacity:1}}</style></head><body><h1 id=t>MYTHOS 🎬</h1>
+<script>window.MYTHOS_VIDEO={seconds:4};const w=["MYTHOS 🎬","VIDEO.","FERTIG."];let i=0;setInterval(()=>{const h=document.getElementById("t");h.textContent=w[++i%3];h.style.animation="none";h.offsetWidth;h.style.animation=""},1300)</script></body></html>`;
 const q = (op) => `${api}?op=${op}&id=${encodeURIComponent(job)}&secret=${encodeURIComponent(secret)}`;
 const post = (op, body) => fetch(q(op), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
 
@@ -32,6 +38,8 @@ async function main() {
     if (!r.ok) throw new Error("Auftrag nicht gefunden (HTTP " + r.status + ")");
     const j = await r.json();
     html = j.html; format = j.format; upload = j.upload_url; seconds = j.seconds; apikey = j.apikey;
+  } else if (selftest) {
+    html = SAMPLE; out = path.join(process.cwd(), "selbsttest.mp4");
   } else {
     html = fs.readFileSync(arg("html"), "utf8"); format = arg("format");
   }

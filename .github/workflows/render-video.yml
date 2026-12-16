@@ -51,3 +51,9 @@ jobs:
           MYTHOS_SECRET: ${{ inputs.secret }}
           MYTHOS_API: ${{ inputs.api }}
         run: node scripts/render-video.mjs
+      - name: Selbsttest-Video aufheben
+        if: inputs.api == 'selftest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: selbsttest-video
+          path: selbsttest.mp4
