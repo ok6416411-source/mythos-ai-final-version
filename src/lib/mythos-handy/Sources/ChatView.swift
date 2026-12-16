@@ -470,12 +470,28 @@ struct MessageRowView: View {
     private var userRow: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if !message.attachments.isEmpty {
-                HStack(spacing: 6) {
-                    Spacer(minLength: 40)
-                    // Ein einzelnes Bild groß wie bei Claude, mehrere als Reihe.
-                    let single = message.attachments.count == 1 && message.attachments[0].isImage
-                    ForEach(message.attachments) { a in
-                        AttachmentThumb(attachment: a, size: single ? 200 : 92).onTapGesture { viewer = a }
+                // Ein einzelnes Bild groß wie bei Claude; mehrere als Reihe, die bei vielen seitlich scrollt
+                // statt aus dem Bildschirm zu ragen.
+                let single = message.attachments.count == 1 && message.attachments[0].isImage
+                let size: CGFloat = single ? 200 : (message.attachments.count > 3 ? 76 : 92)
+                if message.attachments.count > 3 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(message.attachments) { a in
+                                AttachmentThumb(attachment: a, size: size).onTapGesture { viewer = a }
+                            }
+                        }
+                        .padding(.leading, 40)
+                    }
+                    .defaultScrollAnchor(.trailing)
+                    .scrollClipDisabled()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 40)
+                        ForEach(message.attachments) { a in
+                            AttachmentThumb(attachment: a, size: size).onTapGesture { viewer = a }
+                        }
                     }
                 }
             }
@@ -483,6 +499,7 @@ struct MessageRowView: View {
                 HStack {
                     Spacer(minLength: 48)
                     Text(message.content)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
@@ -490,6 +507,7 @@ struct MessageRowView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .contextMenu {
             Button { UIPasteboard.general.string = SmartUI.strip(message.content) } label: { Label("Kopieren", systemImage: "doc.on.doc") }
         }
@@ -638,20 +656,17 @@ struct ThinkingPanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel(thinking ? (message.status ?? "Denkt nach") : summary)
 
-            if (thinking || open), !message.steps.isEmpty {
+            if (thinking || open), !visibleSteps.isEmpty {
                 VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(message.steps.enumerated()), id: \.offset) { k, step in
-                        let current = thinking && k == message.steps.count - 1
+                    ForEach(Array(visibleSteps.enumerated()), id: \.offset) { _, step in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Group {
-                                if current { ProgressView().controlSize(.mini) }
-                                else { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent.opacity(0.8)) }
-                            }
-                            .font(.caption)
-                            .frame(width: 14)
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.accent.opacity(0.8))
+                                .font(.caption)
+                                .frame(width: 14)
                             Text(step)
                                 .font(.footnote)
-                                .foregroundStyle(current ? .primary : .secondary)
+                                .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -665,6 +680,14 @@ struct ThinkingPanel: View {
             }
         }
         .onChange(of: thinking) { _, now in if !now { withAnimation(.snappy) { open = false } } }
+    }
+
+    /// Während Mythos arbeitet, steht der aktuelle Schritt schon oben in der Kopfzeile –
+    /// darunter nur die erledigten, damit nichts doppelt dasteht.
+    private var visibleSteps: [String] {
+        guard thinking, let last = message.steps.last else { return message.steps }
+        let status = (message.status ?? "").trimmingCharacters(in: .whitespaces)
+        return status.isEmpty || last == status || status.hasPrefix(String(last.prefix(12))) ? Array(message.steps.dropLast()) : message.steps
     }
 
     private var summary: String {

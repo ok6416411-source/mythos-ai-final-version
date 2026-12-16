@@ -23,7 +23,9 @@ let modelOptions: [ModelOption] = [
 final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var messages: [ChatMessage] = []
-    @Published var currentId: String?
+    @Published var currentId: String? {
+        didSet { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) }
+    }
     @Published var loadingList = false
     @Published var loadingChat = false
     @Published var busy = false
@@ -84,6 +86,39 @@ final class ChatStore: ObservableObject {
         } catch {
             if conversations.isEmpty { self.error = error.localizedDescription }
         }
+    }
+
+    // MARK: Zurückkommen in die App
+    private static let lastChatKey = "mythos.lastChat", lastActiveKey = "mythos.lastActive"
+    /// So lange bleibt man beim Wiederöffnen im letzten Chat (wie bei Claude/ChatGPT); danach startet ein neuer.
+    static let resumeWindow: TimeInterval = 45 * 60
+
+    /// Beim Verlassen der App merken, wann zuletzt aktiv.
+    func rememberActive() {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastActiveKey)
+    }
+
+    private var awayTooLong: Bool {
+        let t = UserDefaults.standard.double(forKey: Self.lastActiveKey)
+        return t > 0 && Date().timeIntervalSince1970 - t > Self.resumeWindow
+    }
+
+    /// Kaltstart: den letzten Chat wieder öffnen, wenn er weniger als 45 Minuten her ist.
+    func restoreLastChat() async {
+        guard !Demo.on, currentId == nil, messages.isEmpty, !awayTooLong,
+              let id = UserDefaults.standard.string(forKey: Self.lastChatKey), !id.isEmpty else { return }
+        // Nur wenn es den Chat noch gibt (gelöscht auf einem anderen Gerät).
+        if !conversations.isEmpty, !conversations.contains(where: { $0.id == id }) { return }
+        await open(id)
+    }
+
+    /// Warmstart (App lag im Hintergrund): nach über 45 Minuten neuer Chat, sonst im Chat bleiben.
+    /// Gibt true zurück, wenn im aktuellen Chat geblieben wird.
+    func resumeAfterBackground() -> Bool {
+        defer { rememberActive() }
+        guard awayTooLong, !busy, currentId != nil else { return true }
+        newChat()
+        return false
     }
 
     func open(_ id: String) async {

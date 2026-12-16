@@ -193,6 +193,8 @@ struct MainView: View {
         .task {
             chat.connectors = connectors
             await chat.loadConversations()
+            await chat.restoreLastChat()
+            chat.rememberActive()
             await connectors.load()
             if Demo.on { await showDemo() }
         }
@@ -200,12 +202,14 @@ struct MainView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 remote.resume()
+                let stay = chat.resumeAfterBackground()
                 Task {
-                    await chat.refreshCurrent()
+                    if stay { await chat.refreshCurrent() }
                     await chat.loadConversations()
                     await connectors.load()
                 }
             } else if phase == .background {
+                chat.rememberActive()
                 remote.pause()
             }
         }

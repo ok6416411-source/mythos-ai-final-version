@@ -48,7 +48,7 @@ async function viaGoogle(bytes: Uint8Array, mime: string, name: string, key: str
   let file = (await up.json()).file as { name: string; uri: string; state: string; mimeType?: string };
   // 2) Warten, bis Google das Video verarbeitet hat
   log("Video wird von der KI eingelesen …");
-  for (let i = 0; i < 60 && file.state === "PROCESSING"; i++) {
+  for (let i = 0; i < 45 && file.state === "PROCESSING"; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     const r = await fetch(`${API}/${file.name}`, { headers: { "x-goog-api-key": key } });
     if (r.ok) file = await r.json();
@@ -155,6 +155,7 @@ export async function prepareVideos(
   emit: (ev: Record<string, unknown>) => void,
 ): Promise<void> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const jobs: { parts: Record<string, unknown>[]; i: number; p: VideoPart; name: string }[] = [];
   for (const m of messages) {
     if (!Array.isArray(m.content)) continue;
     const parts = m.content as Record<string, unknown>[];
@@ -163,17 +164,30 @@ export async function prepareVideos(
       if (p?.type !== "video_url") continue;
       const name = p.video_url?.name || "Video";
       if (m !== lastUser) { parts[i] = { type: "text", text: `[Video „${name}“ wurde früher im Chat angesehen]` }; continue; }
-      emit({ tool: `🎬 Schaue Video an: ${name}` });
-      try {
-        const analysis = await watchVideo(p, lovableKey, () => {});
-        // Analyse als eigenes Ereignis: im Chat aufklappbar unter „Video angesehen“.
-        emit({ videoAnalysis: { name, text: analysis } });
-        parts[i] = { type: "text", text: `\n## Video „${name}“ – du hast es dir gerade selbst komplett angesehen (Bild und Ton). Deine Beobachtungen:\n${analysis}\n\nBeziehe dich in deiner Antwort darauf wie jemand, der das Video gesehen hat (mit Zeitstempeln). Sag nicht, dass du Videos nicht ansehen kannst.` };
-      } catch (e) {
-        const why = e instanceof Error ? e.message : String(e);
-        emit({ tool: `⚠ Video konnte nicht angesehen werden: ${why}` });
-        parts[i] = { type: "text", text: `\n[Video „${name}“ konnte gerade nicht angesehen werden: ${why}. Sag das dem User kurz und ehrlich.]` };
-      }
+      jobs.push({ parts, i, p, name });
     }
   }
+  if (!jobs.length) return;
+  // Mehrere Videos gleichzeitig ansehen statt nacheinander (4 Videos dauerten sonst minutenlang).
+  // Gleiche Namen (video.mp4 ×4) werden durchnummeriert, damit die Schritte unterscheidbar sind.
+  const seen = new Map<string, number>();
+  for (const j of jobs) {
+    const n = (seen.get(j.name) || 0) + 1;
+    seen.set(j.name, n);
+    if (n > 1 || jobs.filter((x) => x.name === j.name).length > 1) j.name = `${j.name} (${n})`;
+  }
+  emit({ tool: jobs.length === 1 ? `🎬 Schaut Video an: ${jobs[0].name}` : `🎬 Schaut ${jobs.length} Videos an` });
+  await Promise.all(jobs.map(async (j) => {
+    try {
+      const analysis = await watchVideo(j.p, lovableKey, () => {});
+      // Analyse als eigenes Ereignis: im Chat aufklappbar unter „Video angesehen“.
+      emit({ videoAnalysis: { name: j.name, text: analysis } });
+      if (jobs.length > 1) emit({ tool: `✅ ${j.name} angesehen` });
+      j.parts[j.i] = { type: "text", text: `\n## Video „${j.name}“ – du hast es dir gerade selbst komplett angesehen (Bild und Ton). Deine Beobachtungen:\n${analysis}\n\nBeziehe dich in deiner Antwort darauf wie jemand, der das Video gesehen hat (mit Zeitstempeln). Sag nicht, dass du Videos nicht ansehen kannst.` };
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      emit({ tool: `⚠ ${j.name} konnte nicht angesehen werden: ${why}` });
+      j.parts[j.i] = { type: "text", text: `\n[Video „${j.name}“ konnte gerade nicht angesehen werden: ${why}. Sag das dem User kurz und ehrlich.]` };
+    }
+  }));
 }
