@@ -45,7 +45,8 @@ extension WidgetSpec {
         Elemente (type):
         - {"type":"buttons","label":"…","buttons":[{"label":"+1","symbol":"plus","action":"add","key":"wasser","amount":1,"max":10}, …]} – bis zu 4 Knöpfe. action: add/subtract (amount, min, max), set (value), toggle, cycle (values), random (values oder min/max – Würfel, Zufallswahl), now (aktuelle Zeit speichern), reset (key oder alles). "stamp":"zuletzt" speichert bei jedem Knopf zusätzlich die Uhrzeit („Gefüttert“ zählt hoch und merkt sich wann)
         - {"type":"tictactoe"} – Tic-Tac-Toe gegen Mythos · {"type":"timer","label":"…"} – Stoppuhr mit Start/Pause
-        - {"type":"image","url":"https://… (direkter Bild-Link, z. B. upload.wikimedia.org)","label":"…"}
+        - {"type":"image","url":"https://… (direkter Bild-Link, z. B. upload.wikimedia.org)","label":"…"} – oder Galerie {"type":"image","items":["https://…","https://…"],"every":"hour|day|minute"}
+        Variablen überall: {key} geht auch in Bild-Links, SF-Symbolen und Farben. Beispiel Stimmungs-Widget: "state":{"stimmung":"😀","bild":"https://…/sonne.jpg"}, Knopf {"action":"cycle","key":"bild","values":["https://…/a.jpg","https://…/b.jpg"],"key2":"name","values2":["Sonne","Wolke"]} (key2/values2 wechselt einen zweiten Wert mit) und {"type":"image","url":"{bild}","label":"{name}"}; Symbol {"type":"symbol","symbol":"{icon}"} mit cycle über ["sun.max.fill","cloud.fill"]. Nur echte, direkt ladbare Bild-Links (Wikimedia upload.wikimedia.org/…/330px-… klappt zuverlässig), keine erfundenen URLs.
         - {"type":"chart","values":[3,5,2],"labels":["Mo","Di","Mi"],"label":"…"} – Balkendiagramm
         - {"type":"ask","label":"Frag Mythos","prompt":"…"} – öffnet die App mit dieser Frage (mittel/groß)
         - {"type":"title","text":"…"} – Überschrift (optional, sonst name)

@@ -47,8 +47,11 @@ struct WidgetButton: Codable, Hashable {
     var color: String?
     /// Zusätzlich die aktuelle Zeit unter diesem Namen speichern („Gefüttert“ zählt hoch und merkt sich wann).
     var stamp: String?
+    /// Bei cycle/random gleichzeitig einen zweiten Wert mitwechseln (z. B. Bild + Name): key2 bekommt values2 an gleicher Stelle.
+    var key2: String?
+    var values2: [String]?
 
-    enum CodingKeys: String, CodingKey { case label, symbol, action, key, amount, value, values, min, max, color, stamp }
+    enum CodingKeys: String, CodingKey { case label, symbol, action, key, amount, value, values, min, max, color, stamp, key2, values2 }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -63,6 +66,8 @@ struct WidgetButton: Codable, Hashable {
         max = try? c.decode(Double.self, forKey: .max)
         color = try? c.decode(String.self, forKey: .color)
         stamp = try? c.decode(String.self, forKey: .stamp)
+        key2 = try? c.decode(String.self, forKey: .key2)
+        values2 = (try? c.decode([WidgetScalar].self, forKey: .values2))?.map(\.text)
     }
 }
 
@@ -92,6 +97,14 @@ struct WidgetItem: Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case type, text, label, value, date, start, end, items, place, lat, lon, author, style, symbol, color, every
         case buttons, values, labels, url, prompt
+    }
+
+    /// Bild-Element zum Anzeigen eines wechselnden Bild-Links.
+    static func image(_ url: String, label: String?) -> WidgetItem {
+        var item = try! JSONDecoder().decode(WidgetItem.self, from: Data(#"{"type":"image"}"#.utf8))
+        item.url = url
+        item.label = label
+        return item
     }
 
     init(from decoder: Decoder) throws {
@@ -178,7 +191,57 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
     var needsMinutes: Bool { items.contains { $0.type == "clock" } }
     /// Zustand, „vor x Std“-Angaben oder Zufall: stündlich neu zeichnen.
     var needsHourly: Bool { state != nil || items.contains { ["rotate", "tip", "vocab", "buttons"].contains($0.type) && $0.every != "day" } }
-    var imageURLs: [String] { items.filter { $0.type == "image" || $0.type == "photo" }.compactMap(\.url) }
+    /// Alle Bild-Links, die gerade oder nach einem Knopfdruck gezeigt werden können (zum Vorladen im Widget).
+    func imageURLs(now: Date) -> [String] {
+        var urls: [String] = []
+        func add(_ s: String?) {
+            guard let s = fill(s, now: now)?.trimmingCharacters(in: .whitespaces), s.hasPrefix("http"), !urls.contains(s) else { return }
+            urls.append(s)
+        }
+        for item in items {
+            add(item.url)
+            if let list = item.items, let current = WidgetSpec.rotating(list, item.every, now: now) { add(current) }
+            for b in item.buttons ?? [] { add(b.value); b.values?.forEach { add($0) } }
+        }
+        state?.values.forEach { add($0.text) }
+        return Array(urls.prefix(8))
+    }
+
+    /// Wechselnder Eintrag einer Liste (stündlich, täglich oder minütlich).
+    static func rotating(_ list: [String], _ every: String?, now: Date) -> String? {
+        guard !list.isEmpty else { return nil }
+        let step = every == "day" ? 86_400.0 : every == "minute" ? 60.0 : 3_600.0
+        return list[Int(now.timeIntervalSince1970 / step) % list.count]
+    }
+
+    /// „{wasser}“ → Zustandswert; „{zeit|time}“ → Uhrzeit, „{zeit|ago}“ → „vor 2 Std.“, „{zeit|date}“ → Datum.
+    /// Geht überall: Texte, Bild-Links („https://…/{stimmung}.png“), SF-Symbole („{icon}“), Farben.
+    func fill(_ s: String?, now: Date) -> String? {
+        guard let s, s.contains("{"), let re = try? NSRegularExpression(pattern: #"\{([\w.\-äöüß]+)(?:\|(\w+))?\}"#) else { return s }
+        let st = SharedStore.state(self)
+        var out = s
+        for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)).reversed() {
+            guard let whole = Range(m.range, in: out), let keyRange = Range(m.range(at: 1), in: s) else { continue }
+            let key = String(s[keyRange])
+            let mode = Range(m.range(at: 2), in: s).map { String(s[$0]) }
+            var value = st[key] ?? (mode == nil ? "0" : "")
+            if let mode, let date = ISO8601DateFormatter().date(from: value) {
+                switch mode {
+                case "time": value = date.formatted(.dateTime.hour().minute())
+                case "date": value = date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
+                default:
+                    let f = RelativeDateTimeFormatter()
+                    f.locale = Locale(identifier: "de_DE")
+                    f.unitsStyle = .short
+                    value = f.localizedString(for: date, relativeTo: now)
+                }
+            } else if mode != nil, value.isEmpty {
+                value = "noch nie"
+            }
+            out.replaceSubrange(whole, with: value)
+        }
+        return out
+    }
 }
 
 extension Color {
@@ -418,11 +481,17 @@ enum SharedStore {
         case "cycle":
             let list = btn.values ?? []
             guard !list.isEmpty else { return }
-            let i = list.firstIndex(of: current[key] ?? "") ?? -1
-            st[key] = list[(i + 1) % list.count]
+            let i = ((list.firstIndex(of: current[key] ?? "") ?? -1) + 1) % list.count
+            st[key] = list[i]
+            if let k2 = btn.key2, let v2 = btn.values2, v2.indices.contains(i) { st[k2] = v2[i] }
         case "random", "dice", "zufall":
-            if let list = btn.values, let pick = list.randomElement() { st[key] = pick }
-            else { st[key] = String(Int.random(in: Int(btn.min ?? 1)...Int(Swift.max(btn.min ?? 1, btn.max ?? 6)))) }
+            if let list = btn.values, !list.isEmpty {
+                let i = Int.random(in: 0..<list.count)
+                st[key] = list[i]
+                if let k2 = btn.key2, let v2 = btn.values2, v2.indices.contains(i) { st[k2] = v2[i] }
+            } else {
+                st[key] = String(Int.random(in: Int(btn.min ?? 1)...Int(Swift.max(btn.min ?? 1, btn.max ?? 6))))
+            }
         case "now", "stamp":
             st[key] = ISO8601DateFormatter().string(from: Date())
         case "reset":
@@ -665,11 +734,11 @@ struct WidgetContentView<Check: View>: View {
         }
     }
 
-    private var title: String { spec.items.first { $0.type == "title" }?.text ?? spec.name }
+    private var title: String { fill(spec.items.first { $0.type == "title" }?.text) ?? spec.name }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: spec.symbol ?? "sparkles")
+            Image(systemName: fill(spec.symbol) ?? "sparkles")
                 .font(.system(size: size == .small ? 13 : 14, weight: .semibold))
                 .foregroundStyle(spec.accent)
             Text(title)
@@ -751,20 +820,23 @@ struct WidgetContentView<Check: View>: View {
                 if let author = item.author { Text("– " + author).font(.caption2).opacity(0.7) }
             }
         case "rotate", "tip", "vocab":
-            let list = item.items ?? []
-            if !list.isEmpty {
-                let step = item.every == "day" ? 86_400.0 : item.every == "minute" ? 60.0 : 3_600.0
-                Text(list[Int(now.timeIntervalSince1970 / step) % list.count])
-                    .font(.system(size: size == .small ? 14 : 16, weight: .semibold, design: .rounded))
-                    .lineLimit(size == .small ? 4 : 5).minimumScaleFactor(0.7)
-                if let label = item.label { Text(label).font(.caption2).opacity(0.7) }
+            if let current = WidgetSpec.rotating(item.items ?? [], item.every, now: now) {
+                if current.hasPrefix("http") {
+                    imageView(WidgetItem.image(current, label: item.label))
+                } else {
+                    Text(fill(current) ?? current)
+                        .font(.system(size: size == .small ? 14 : 16, weight: .semibold, design: .rounded))
+                        .lineLimit(size == .small ? 4 : 5).minimumScaleFactor(0.7)
+                    if let label = fill(item.label) { Text(label).font(.caption2).opacity(0.7) }
+                }
             }
         case "symbol", "icon", "emoji":
-            if let s = item.symbol {
-                Image(systemName: s).font(.system(size: 30, weight: .semibold)).foregroundStyle(Color(hex: item.color) ?? spec.accent)
+            if let s = fill(item.symbol) {
+                Image(systemName: s).font(.system(size: 30, weight: .semibold)).foregroundStyle(Color(hex: fill(item.color)) ?? spec.accent)
             } else {
-                Text(item.text ?? "✨").font(.system(size: 30))
+                Text(fill(item.text) ?? "✨").font(.system(size: 30))
             }
+            if let label = fill(item.label) { Text(label).font(.caption).opacity(0.75).lineLimit(1) }
         default:
             Text(fill(item.text ?? item.value) ?? "")
                 .font(textFont(item.style))
@@ -774,33 +846,7 @@ struct WidgetContentView<Check: View>: View {
         }
     }
 
-    /// „{wasser}“ → Zustandswert; „{zeit|time}“ → Uhrzeit, „{zeit|ago}“ → „vor 2 Std“, „{zeit|date}“ → Datum.
-    private func fill(_ s: String?) -> String? {
-        guard let s, s.contains("{"), let re = try? NSRegularExpression(pattern: #"\{([\w.\-äöüß]+)(?:\|(\w+))?\}"#) else { return s }
-        let st = SharedStore.state(spec)
-        var out = s
-        for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)).reversed() {
-            guard let whole = Range(m.range, in: out), let keyRange = Range(m.range(at: 1), in: s) else { continue }
-            let key = String(s[keyRange])
-            let mode = Range(m.range(at: 2), in: s).map { String(s[$0]) }
-            var value = st[key] ?? (mode == nil ? "0" : "")
-            if let mode, let date = ISO8601DateFormatter().date(from: value) {
-                switch mode {
-                case "time": value = date.formatted(.dateTime.hour().minute())
-                case "date": value = date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "de_DE")))
-                default:
-                    let f = RelativeDateTimeFormatter()
-                    f.locale = Locale(identifier: "de_DE")
-                    f.unitsStyle = .short
-                    value = f.localizedString(for: date, relativeTo: now)
-                }
-            } else if mode != nil, value.isEmpty {
-                value = "noch nie"
-            }
-            out.replaceSubrange(whole, with: value)
-        }
-        return out
-    }
+    private func fill(_ s: String?) -> String? { spec.fill(s, now: now) }
 
     private func buttonsView(_ item: WidgetItem, index: Int) -> some View {
         let list = Array((item.buttons ?? []).prefix(size == .small ? 2 : 4).enumerated())
@@ -892,10 +938,11 @@ struct WidgetContentView<Check: View>: View {
     @ViewBuilder
     private func imageView(_ item: WidgetItem) -> some View {
         let height = imageHeight
+        let link = item.items.flatMap { WidgetSpec.rotating($0, item.every, now: now) } ?? fill(item.url)
         Group {
-            if let url = item.url, let data = images[url], let img = UIImage(data: data) {
+            if let link, let data = images[link], let img = UIImage(data: data) {
                 Image(uiImage: img).resizable().scaledToFill()
-            } else if let url = item.url.flatMap(URL.init(string:)) {
+            } else if let url = link.flatMap(URL.init(string:)) {
                 AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { spec.textColor.opacity(0.1) }
             } else {
                 spec.textColor.opacity(0.1)

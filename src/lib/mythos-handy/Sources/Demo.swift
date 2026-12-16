@@ -71,6 +71,21 @@ enum Demo {
               {"type":"ask","label":"Was soll ich heute machen?","prompt":"Was soll ich heute machen?"}]}
             ```
             """#),
+            ChatMessage(role: .user, content: "Widget mit Tierbildern, die ich durchschalten kann"),
+            ChatMessage(role: .assistant, content: #"""
+            Tippe auf „Nächstes Tier“ – Bild und Name wechseln.
+
+            ```mythos-widget
+            {"name":"Tier des Tages","symbol":"pawprint.fill",
+             "theme":{"background":["#16222A","#3A6073"],"text":"#FFFFFF","accent":"#F7C873"},
+             "state":{"tier":"Pferd","bild":"https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Nokota_Horses_cropped.jpg/330px-Nokota_Horses_cropped.jpg"},
+             "items":[{"type":"image","url":"{bild}","label":"{tier}"},
+              {"type":"buttons","buttons":[{"label":"Nächstes Tier","symbol":"arrow.right","action":"cycle","key":"bild",
+                "values":["https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Nokota_Horses_cropped.jpg/330px-Nokota_Horses_cropped.jpg",
+                          "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Cat03.jpg/330px-Cat03.jpg"],
+                "key2":"tier","values2":["Pferd","Katze"]}]}]}
+            ```
+            """#),
             ChatMessage(role: .user, content: "Bau mir ein 2048-Widget, das man mit Pfeilen spielen kann"),
             ChatMessage(role: .assistant, content: #"""
             Hier ist 2048 zum Spielen direkt auf dem Home-Bildschirm.

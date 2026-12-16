@@ -45,28 +45,37 @@ export function detectCommand(text: string): string | null {
   return null;
 }
 
-/** „SaaS-Animation“, „Hero-Animation für meine Landingpage“, „animiertes Produkt-Intro für meine App“ … */
+/** „SaaS-Animation“, „Hero-Animation für meine Landingpage“, „Werbevideo für meine App“, „Animation wie auf TikTok“ … */
 export function isAnimationRequest(text: string): boolean {
   const t = String(text || "");
-  if (/\b(minecraft|skin|bbmodel|blockbench|lauf-?animation|winken)\b/i.test(t)) return false;
-  return /\b(saas|landing\s?-?page|hero|produkt|product|startup|dashboard|app|web-?app|website|webseite|ui|ux|feature|onboarding|pricing|launch|promo|marketing)[- ]?(animation|intro|teaser|showcase|demo-?video|motion)\b/i.test(t)
-    || /\b(animation|motion\s?design|animiert\w*\s+(?:intro|demo|showcase|video|teaser))\b[\s\S]{0,40}\b(saas|landing\s?-?page|startup|dashboard|produkt|product|app|website|webseite|tool|plattform|platform)\b/i.test(t)
-    || /\b(stripe|linear|vercel|framer|apple)[- ]?(style|stil|artig\w*|mäßig\w*|like)\b[\s\S]{0,40}\banimation/i.test(t);
+  if (/\b(skin|bbmodel|blockbench|lauf-?animation|winken)\b/i.test(t)) return false;
+  return /\b(saas|landing\s?-?page|hero|produkt|product|startup|dashboard|app|web-?app|website|webseite|ui|ux|feature|onboarding|pricing|launch|promo|marketing|logo|marken|brand)[- ]?(animation|intro|teaser|showcase|demo-?video|motion|reveal|video|clip|spot)\b/i.test(t)
+    || /\b(animation|motion\s?design|animiert\w*\s+(?:intro|demo|showcase|video|teaser|werbung|clip))\b[\s\S]{0,40}\b(saas|landing\s?-?page|startup|dashboard|produkt|product|app|website|webseite|tool|plattform|platform|marke|firma|kanal)\b/i.test(t)
+    || /\b(stripe|linear|vercel|framer|apple)[- ]?(style|stil|artig\w*|mäßig\w*|like)\b[\s\S]{0,40}\banimation/i.test(t)
+    || /\b(werbe-?(?:video|clip|spot|animation)|promo-?(?:video|clip)|erklär-?(?:video|animation)|kinetic[- ]?typo\w*|text-?animation|motion[- ]?(?:video|graphic\w*)|tiktok-?(?:animation|video|style|stil)|reel-?animation)\b/i.test(t)
+    || /\banimation\w*\b[\s\S]{0,30}\b(wie\s+(?:auf|bei|in)\s+(?:tiktok|instagram|reels?|youtube)|im\s+(?:tiktok|reel)-?(?:stil|style))\b/i.test(t);
 }
 
-/** Auftrag für eine SaaS-Animation (eine selbstständige HTML-Datei, die im Chat direkt abspielt). */
+/** Auftrag für eine Animation (eine selbstständige HTML-Datei, die im Chat direkt abspielt). */
 export function animationPrompt(request: string): string {
-  return `Erstelle eine hochwertige SaaS-Produkt-Animation als EINE vollständige HTML-Datei (\`\`\`html … \`\`\`), die im Chat direkt abspielt.
+  const vertical = /tiktok|reel|story|stories|shorts|hochkant|hochformat|9\s*:\s*16|vertikal/i.test(request);
+  const stage = vertical ? "9:16 (720×1280, Hochformat für TikTok/Reels)" : "16:9 (1280×720)";
+  return `Erstelle eine hochwertige Animation als EINE vollständige HTML-Datei (\`\`\`html … \`\`\`), die im Chat direkt abspielt.
 
 Wunsch des Nutzers: ${request}
 
+Wähle den passenden Stil (oder mische beide):
+A) Werbespot / Kinetic Typography (wie moderne TikTok-Produktvideos): jede Szene eine eigene Farbwelt (tiefer Hintergrund mit großem, weichem Radial-Glow in Violett, Blau, Rot …), RIESIGE fette Wörter mit Leuchten (mehrere text-shadow-Ebenen), die mit Wucht erscheinen (scale 1.4→1 + blur 12px→0 + leichter Shake), Untertitel Wort für Wort (jedes Wort blendet nacheinander von 30 % auf 100 % Deckkraft auf, wie gesprochen), kleine UI-Fragmente als Requisiten (Sprach-Eingabeleiste mit Mikrofon und tippendem Text, Toggle-Schalter, Chat-Bubble, Glühbirne mit Licht, Audio-Wellen), ein Maskottchen aus CSS (z. B. Bildschirm-Gesicht mit Augen, die blinzeln, schauen und lächeln), harte Schnitte zwischen den Szenen, am Ende Logo-Reveal mit Glow und Badge (z. B. „Beta offen“ mit grünem Punkt).
+B) Produkt-Demo (Stripe/Linear/Vercel): echtes App-UI aus HTML/CSS (Fenster, Sidebar, Karten, Tabellen, SVG-Diagramm, das sich zeichnet, hochzählende Zahlen, Toasts, animierter Mauszeiger mit Klick-Welle).
+
 Pflicht:
-- Bühne 16:9 (1280×720), skaliert sich per CSS (aspect-ratio, transform: scale) auf jede Breite, auch Handy hochkant. Dunkles Hintergrund-Thema mit feinem Verlauf und weichem Glow, außer der Nutzer will hell.
-- Nur HTML/CSS/Vanilla-JS, keine externen Dateien, Bibliotheken oder Bilder. Schriften: system-ui / -apple-system / Inter-Fallback. Icons als Inline-SVG.
-- Eine echte Geschichte in 4–6 Szenen (insgesamt 10–16 s, danach nahtlos in Schleife): z. B. Logo/Claim → Problem → Produkt-UI erscheint → Kernfunktion in Aktion → Ergebnis/Kennzahlen → Call-to-Action.
-- Produkt-UI als echte Mockups aus HTML/CSS: App-Fenster mit Fensterpunkten, Sidebar, Karten, Tabellen, Diagramm (SVG-Linie, die sich per stroke-dashoffset zeichnet), Zahlen, die hochzählen, Toggles, Toast-Benachrichtigungen, ein animierter Mauszeiger, der klickt (mit Klick-Welle).
-- Bewegung wie Stripe/Linear/Vercel: weiche Easing-Kurven (cubic-bezier(.2,.8,.2,1)), gestaffeltes Einblenden (stagger 60–90 ms), leichte Tiefe (translateZ/scale 0.96→1, blur 8px→0), Parallax, Glas-Karten (backdrop-filter), Lichtkanten, keine ruckeligen linearen Bewegungen. Nur transform/opacity/filter animieren (60 fps).
-- Steuerung: Ablauf mit einer Timeline in JS (requestAnimationFrame oder Web Animations API mit Promises); unten dezente Fortschrittsleiste, Knöpfe „Pause/Weiter“ und „Neu starten“. prefers-reduced-motion respektieren (dann ruhige Überblendungen).
-- Texte kurz, konkret und zum Produkt passend (Deutsch, außer der Nutzer schreibt anders). Erfinde einen passenden Produktnamen, wenn keiner genannt ist.
-- Vollständig und lauffähig liefern, ohne Platzhalter oder „…“. Vor dem Codeblock höchstens ein kurzer Satz, danach ein Satz, wie man Farben/Texte anpasst.`;
+- Bühne ${stage}, skaliert per CSS (aspect-ratio + transform: scale) auf jede Breite, auch Handy. Schwarz/dunkel mit Farb-Glow, außer der Nutzer will hell.
+- Nur HTML/CSS/Vanilla-JS, keine externen Dateien, Bibliotheken oder Bilder; Schriften: system-ui/-apple-system, sehr fett (800–900) für Schlagwörter; Icons als Inline-SVG.
+- Eine echte Geschichte in 6–10 Szenen (15–25 s): Hook (Frage/Problem) → Pointe in großen Wörtern → Produkt/Maskottchen löst es → 1–2 Funktionen → Logo + Call-to-Action. Danach nahtlos in Schleife.
+- Timing wie gesprochen: pro Szene 1,5–3 s, Schlagwörter 0,6–1 s halten, Untertitel synchron zum Sprachrhythmus (ca. 3 Wörter/s).
+- Bewegung: cubic-bezier(.2,.8,.2,1) oder Federn, Stagger 60–90 ms, nur transform/opacity/filter (60 fps), Kamera-Push (scale 1→1.04) pro Szene, feines Film-Korn (SVG-Noise).
+- Ton (optional, erst nach Tipp auf „▶ Mit Ton“): Sprecher per speechSynthesis (Deutsch, Satz pro Szene, Timeline wartet auf „end“), dazu kurze WebAudio-Effekte (Whoosh beim Schnitt, Pop bei Schlagwörtern). Ohne Ton läuft alles stumm im festen Takt.
+- Steuerung: Timeline in JS (async/await mit element.animate(...).finished), dezente Fortschrittsleiste, Pause/Weiter, Neu starten; prefers-reduced-motion respektieren.
+- Texte kurz, frech und konkret zum Produkt (Deutsch, außer der Nutzer schreibt anders). Erfinde Produktname/Maskottchen, wenn keins genannt ist. Keine fremden Marken oder Logos nachbauen.
+- Vollständig und lauffähig, ohne Platzhalter oder „…“. Vor dem Codeblock höchstens ein Satz, danach ein Satz, wie man Texte/Farben anpasst.`;
 }

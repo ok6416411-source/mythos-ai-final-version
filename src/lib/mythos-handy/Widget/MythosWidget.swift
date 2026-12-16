@@ -119,10 +119,10 @@ struct MythosProvider: AppIntentTimelineProvider {
         }
         // Bilder vorab laden und verkleinern – Widgets dürfen selbst nichts nachladen und haben wenig Speicher.
         var images: [String: Data] = [:]
-        for url in spec.imageURLs.prefix(3) {
+        for url in spec.imageURLs(now: date) {
             guard let u = URL(string: url), let (data, _) = try? await URLSession.shared.data(from: u),
                   let img = UIImage(data: data) else { continue }
-            let scale = min(1, 700 / max(img.size.width, img.size.height))
+            let scale = min(1, 500 / max(img.size.width, img.size.height))
             let target = CGSize(width: img.size.width * scale, height: img.size.height * scale)
             let small = UIGraphicsImageRenderer(size: target).image { _ in img.draw(in: CGRect(origin: .zero, size: target)) }
             images[url] = small.jpegData(compressionQuality: 0.8)
