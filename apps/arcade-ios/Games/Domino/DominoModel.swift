@@ -1,6 +1,7 @@
-import SpriteKit
+import SceneKit
 import UIKit
 import Observation
+import simd
 
 // MARK: - Steine & Skins
 
@@ -15,12 +16,13 @@ enum DominoKind: String, CaseIterable, Codable, Identifiable {
         case .rocket: return "Rakete"
         }
     }
-    var emoji: String {
+    /// SF-Symbol für Auswahl und Shop.
+    var symbol: String {
         switch self {
-        case .normal: return "🁢"
-        case .giant: return "🗿"
-        case .bomb: return "💣"
-        case .rocket: return "🚀"
+        case .normal: return "square.split.1x2.fill"
+        case .giant: return "rectangle.portrait.fill"
+        case .bomb: return "burst.fill"
+        case .rocket: return "flame.fill"
         }
     }
     var info: String {
@@ -31,19 +33,27 @@ enum DominoKind: String, CaseIterable, Codable, Identifiable {
         case .rocket: return "Zündet beim Kippen und fliegt los."
         }
     }
-    var size: CGSize {
+    /// Breite, Höhe, Dicke in Metern.
+    var dims: SIMD3<Float> {
         switch self {
-        case .normal: return CGSize(width: 12, height: 48)
-        case .giant: return CGSize(width: 22, height: 92)
-        case .bomb: return CGSize(width: 15, height: 50)
-        case .rocket: return CGSize(width: 15, height: 52)
+        case .normal: return SIMD3(0.52, 1.0, 0.17)
+        case .giant: return SIMD3(0.95, 1.9, 0.32)
+        case .bomb: return SIMD3(0.56, 1.05, 0.24)
+        case .rocket: return SIMD3(0.5, 1.1, 0.24)
         }
     }
-    var spacing: CGFloat {
+    var spacing: Float {
         switch self {
-        case .normal: return 20
-        case .giant: return 38
-        case .bomb, .rocket: return 22
+        case .normal: return 0.52
+        case .giant: return 0.98
+        case .bomb, .rocket: return 0.56
+        }
+    }
+    var mass: CGFloat {
+        switch self {
+        case .normal: return 1
+        case .giant: return 5
+        case .bomb, .rocket: return 1.3
         }
     }
     /// Wie viele Steine aus dem Vorrat ein Stück kostet.
@@ -104,175 +114,259 @@ enum DominoSkin: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-extension Tex {
-    static func domino(_ kind: DominoKind, color: UIColor, key: String) -> SKTexture {
-        let k = "d-\(kind.rawValue)-\(key)"
-        if let t = cache[k] { return t }
-        let size = kind.size
-        let scale: CGFloat = 3
-        let w = size.width * scale, h = size.height * scale
+/// Domino-Gesicht (Punkte + Trennstrich), einmal pro Farbe gezeichnet.
+enum DominoFace {
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(_ base: UIColor, key: String, pipsSeed: Int) -> UIImage {
+        let k = "\(key)-\(pipsSeed % 7)"
+        if let i = cache[k] { return i }
+        let w: CGFloat = 104, h: CGFloat = 200
         let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { ctx in
             let c = ctx.cgContext
-            let rect = CGRect(x: 2, y: 2, width: w - 4, height: h - 4)
-            let fill: UIColor
-            switch kind {
-            case .bomb: fill = UIColor(red: 0.22, green: 0.18, blue: 0.24, alpha: 1)
-            case .rocket: fill = UIColor(red: 0.93, green: 0.95, blue: 1.0, alpha: 1)
-            default: fill = color
-            }
-            let path = UIBezierPath(roundedRect: rect, cornerRadius: w * 0.22)
-            fill.setFill(); path.fill()
-            UIColor(white: 0.08, alpha: 0.9).setStroke()
-            path.lineWidth = 4; path.stroke()
-            c.setFillColor(UIColor(white: 1, alpha: 0.35).cgColor)
-            c.fill(CGRect(x: 7, y: 7, width: w * 0.2, height: h - 14))
-            switch kind {
-            case .bomb, .rocket:
-                let e = kind == .bomb ? "💣" : "🚀"
-                let s = NSAttributedString(string: e, attributes: [.font: UIFont.systemFont(ofSize: w * 0.78)])
-                let b = s.size()
-                s.draw(at: CGPoint(x: (w - b.width) / 2, y: h * 0.5 - b.height / 2))
-            default:
-                c.setFillColor(UIColor(white: 0.08, alpha: 0.85).cgColor)
-                c.fill(CGRect(x: 6, y: h / 2 - 2, width: w - 12, height: 4))
-                let r = w * 0.16
-                for cy in [h * 0.25, h * 0.75] {
-                    c.fillEllipse(in: CGRect(x: w / 2 - r, y: cy - r, width: r * 2, height: r * 2))
+            base.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            let ink = base.brightness < 0.45 ? UIColor(white: 1, alpha: 0.9) : UIColor(red: 0.12, green: 0.1, blue: 0.2, alpha: 0.85)
+            c.setFillColor(ink.cgColor)
+            c.fill(CGRect(x: 14, y: h / 2 - 3, width: w - 28, height: 6))
+            let r: CGFloat = 9
+            for half in 0..<2 {
+                let pips = (pipsSeed * (half + 3) + half) % 6 + 1
+                let cy = half == 0 ? h * 0.25 : h * 0.75
+                let spots: [CGPoint]
+                switch pips {
+                case 1: spots = [CGPoint(x: w / 2, y: cy)]
+                case 2: spots = [CGPoint(x: w * 0.3, y: cy - 22), CGPoint(x: w * 0.7, y: cy + 22)]
+                case 3: spots = [CGPoint(x: w * 0.28, y: cy - 24), CGPoint(x: w / 2, y: cy), CGPoint(x: w * 0.72, y: cy + 24)]
+                case 4: spots = [CGPoint(x: w * 0.3, y: cy - 22), CGPoint(x: w * 0.7, y: cy - 22), CGPoint(x: w * 0.3, y: cy + 22), CGPoint(x: w * 0.7, y: cy + 22)]
+                case 5: spots = [CGPoint(x: w * 0.28, y: cy - 24), CGPoint(x: w * 0.72, y: cy - 24), CGPoint(x: w / 2, y: cy), CGPoint(x: w * 0.28, y: cy + 24), CGPoint(x: w * 0.72, y: cy + 24)]
+                default: spots = [CGPoint(x: w * 0.3, y: cy - 26), CGPoint(x: w * 0.7, y: cy - 26), CGPoint(x: w * 0.3, y: cy), CGPoint(x: w * 0.7, y: cy), CGPoint(x: w * 0.3, y: cy + 26), CGPoint(x: w * 0.7, y: cy + 26)]
                 }
+                for p in spots { c.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)) }
             }
         }
-        let t = SKTexture(image: img)
-        cache[k] = t
-        return t
+        cache[k] = img
+        return img
+    }
+}
+
+extension UIColor {
+    var brightness: CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b
     }
 }
 
 // MARK: - Welten
 
+typealias PropMaker = (inout SeededRNG) -> SCNNode
+
 struct DominoWorld {
     let name: String
+    let symbol: String
     let skyTop: UIColor
     let skyBottom: UIColor
     let ground: UIColor
-    let groundEdge: UIColor
-    let items: [String]
-    let gravity: CGFloat
+    let side: UIColor
+    let base: UIColor
+    let accent: UIColor
+    let gravity: Float
+    let props: [PropMaker]
+    let decor: [PropMaker]
+
+    static func pick(_ colors: [UIColor], _ rng: inout SeededRNG) -> UIColor {
+        colors[Int(rng.next() % UInt64(colors.count))]
+    }
 
     static let all: [DominoWorld] = [
-        DominoWorld(name: "Stadt", skyTop: UIColor(red: 0.35, green: 0.62, blue: 1.0, alpha: 1), skyBottom: UIColor(red: 0.75, green: 0.90, blue: 1.0, alpha: 1),
-                    ground: UIColor(red: 0.35, green: 0.36, blue: 0.42, alpha: 1), groundEdge: UIColor(red: 0.2, green: 0.2, blue: 0.25, alpha: 1),
-                    items: ["🏠", "🏢", "🚗", "🚕", "🚌", "🧍", "🌳", "🏪", "🛵"], gravity: -9.8),
-        DominoWorld(name: "Bauernhof", skyTop: UIColor(red: 1.0, green: 0.75, blue: 0.45, alpha: 1), skyBottom: UIColor(red: 1.0, green: 0.92, blue: 0.70, alpha: 1),
-                    ground: UIColor(red: 0.42, green: 0.70, blue: 0.30, alpha: 1), groundEdge: UIColor(red: 0.30, green: 0.50, blue: 0.20, alpha: 1),
-                    items: ["🐄", "🐖", "🐑", "🚜", "🐔", "🏡", "🌻", "🐴"], gravity: -9.8),
-        DominoWorld(name: "Wüste", skyTop: UIColor(red: 1.0, green: 0.55, blue: 0.30, alpha: 1), skyBottom: UIColor(red: 1.0, green: 0.85, blue: 0.55, alpha: 1),
-                    ground: UIColor(red: 0.92, green: 0.72, blue: 0.40, alpha: 1), groundEdge: UIColor(red: 0.75, green: 0.52, blue: 0.25, alpha: 1),
-                    items: ["🌵", "🐫", "🦂", "⛺", "🚙", "🏺", "🦎"], gravity: -9.8),
-        DominoWorld(name: "Mond", skyTop: UIColor(red: 0.04, green: 0.03, blue: 0.15, alpha: 1), skyBottom: UIColor(red: 0.18, green: 0.12, blue: 0.40, alpha: 1),
-                    ground: UIColor(red: 0.62, green: 0.62, blue: 0.70, alpha: 1), groundEdge: UIColor(red: 0.40, green: 0.40, blue: 0.48, alpha: 1),
-                    items: ["🛸", "👽", "🚀", "🛰️", "🤖", "👾"], gravity: -4.5),
-        DominoWorld(name: "Dino-Zeit", skyTop: UIColor(red: 0.95, green: 0.45, blue: 0.30, alpha: 1), skyBottom: UIColor(red: 1.0, green: 0.78, blue: 0.50, alpha: 1),
-                    ground: UIColor(red: 0.45, green: 0.32, blue: 0.22, alpha: 1), groundEdge: UIColor(red: 0.30, green: 0.20, blue: 0.12, alpha: 1),
-                    items: ["🦖", "🦕", "🌴", "🥚", "🦴", "🐊"], gravity: -9.8),
-        DominoWorld(name: "Süßigkeiten", skyTop: UIColor(red: 1.0, green: 0.60, blue: 0.85, alpha: 1), skyBottom: UIColor(red: 1.0, green: 0.88, blue: 0.95, alpha: 1),
-                    ground: UIColor(red: 0.55, green: 0.35, blue: 0.25, alpha: 1), groundEdge: UIColor(red: 0.95, green: 0.95, blue: 1.0, alpha: 1),
-                    items: ["🍭", "🧁", "🍩", "🍬", "🎂", "🍫", "🍦"], gravity: -9.8),
-        DominoWorld(name: "Weltall", skyTop: UIColor(red: 0.0, green: 0.0, blue: 0.05, alpha: 1), skyBottom: UIColor(red: 0.10, green: 0.02, blue: 0.25, alpha: 1),
-                    ground: UIColor(red: 0.30, green: 0.18, blue: 0.55, alpha: 1), groundEdge: UIColor(red: 0.85, green: 0.45, blue: 1.0, alpha: 1),
-                    items: ["🪐", "☄️", "🌍", "🛸", "👨‍🚀", "🌟"], gravity: -3.0),
+        DominoWorld(name: "Stadt", symbol: "building.2.fill",
+                    skyTop: Toy.rgb(0.42, 0.68, 1.0), skyBottom: Toy.rgb(0.86, 0.94, 1.0),
+                    ground: Toy.rgb(0.72, 0.74, 0.8), side: Toy.rgb(0.52, 0.55, 0.66), base: Toy.rgb(0.55, 0.78, 0.45),
+                    accent: Toy.rgb(1.0, 0.82, 0.3), gravity: -9.8,
+                    props: [
+                        { r in Props.house(pick([Toy.rgb(1, 0.85, 0.7), Toy.rgb(0.75, 0.88, 1), Toy.rgb(1, 0.75, 0.75)], &r), pick([Toy.rgb(0.9, 0.35, 0.3), Toy.rgb(0.35, 0.45, 0.75)], &r)) },
+                        { r in Props.car(pick([Toy.rgb(1, 0.35, 0.35), Toy.rgb(0.3, 0.6, 1), Toy.rgb(1, 0.8, 0.2), Toy.rgb(0.4, 0.85, 0.5)], &r)) },
+                        { r in Props.bus(pick([Toy.rgb(1, 0.75, 0.2), Toy.rgb(0.95, 0.35, 0.35)], &r)) },
+                        { r in Props.person(pick([Toy.rgb(0.35, 0.55, 1), Toy.rgb(1, 0.45, 0.55), Toy.rgb(0.4, 0.8, 0.5)], &r)) },
+                        { _ in Props.tree() },
+                    ],
+                    decor: [
+                        { r in Props.tower(CGFloat(2 + Int(r.next() % 4)), pick([Toy.rgb(0.95, 0.9, 0.85), Toy.rgb(0.8, 0.86, 0.95), Toy.rgb(1, 0.82, 0.75)], &r)) },
+                        { _ in Props.tree() },
+                    ]),
+        DominoWorld(name: "Bauernhof", symbol: "leaf.fill",
+                    skyTop: Toy.rgb(1.0, 0.72, 0.5), skyBottom: Toy.rgb(1.0, 0.93, 0.78),
+                    ground: Toy.rgb(0.55, 0.82, 0.42), side: Toy.rgb(0.62, 0.43, 0.3), base: Toy.rgb(0.45, 0.72, 0.35),
+                    accent: Toy.rgb(0.95, 0.35, 0.3), gravity: -9.8,
+                    props: [
+                        { _ in Props.cow() }, { _ in Props.sheep() }, { _ in Props.hay() }, { _ in Props.tractor() }, { _ in Props.barn() },
+                    ],
+                    decor: [{ _ in Props.pine() }, { _ in Props.tree(Toy.rgb(0.5, 0.82, 0.35)) }, { _ in Props.hay() }]),
+        DominoWorld(name: "Wüste", symbol: "sun.max.fill",
+                    skyTop: Toy.rgb(1.0, 0.6, 0.38), skyBottom: Toy.rgb(1.0, 0.88, 0.62),
+                    ground: Toy.rgb(0.98, 0.84, 0.58), side: Toy.rgb(0.88, 0.62, 0.38), base: Toy.rgb(0.95, 0.76, 0.5),
+                    accent: Toy.rgb(0.35, 0.72, 0.45), gravity: -9.8,
+                    props: [
+                        { _ in Props.cactus() }, { _ in Props.rock(Toy.rgb(0.85, 0.55, 0.4)) },
+                        { r in Props.tent(pick([Toy.rgb(1, 0.45, 0.35), Toy.rgb(0.4, 0.6, 1)], &r)) },
+                        { r in Props.car(pick([Toy.rgb(0.95, 0.95, 0.9), Toy.rgb(0.4, 0.7, 0.9)], &r)) },
+                    ],
+                    decor: [{ _ in Props.cactus() }, { _ in Props.rock(Toy.rgb(0.9, 0.6, 0.42), size: 0.9) }]),
+        DominoWorld(name: "Mond", symbol: "moon.stars.fill",
+                    skyTop: Toy.rgb(0.06, 0.05, 0.2), skyBottom: Toy.rgb(0.3, 0.2, 0.55),
+                    ground: Toy.rgb(0.8, 0.8, 0.88), side: Toy.rgb(0.52, 0.52, 0.64), base: Toy.rgb(0.6, 0.6, 0.72),
+                    accent: Toy.rgb(0.4, 1.0, 0.75), gravity: -5.5,
+                    props: [
+                        { _ in Props.ufo() }, { _ in Props.astronaut() }, { _ in Props.satellite() }, { _ in Props.robot() },
+                        { _ in Props.rocket() },
+                    ],
+                    decor: [{ _ in Props.crystal(Toy.rgb(0.5, 0.9, 1)) }, { _ in Props.rock(Toy.rgb(0.7, 0.7, 0.8), size: 0.8) }]),
+        DominoWorld(name: "Dino-Zeit", symbol: "tortoise.fill",
+                    skyTop: Toy.rgb(1.0, 0.55, 0.4), skyBottom: Toy.rgb(1.0, 0.85, 0.6),
+                    ground: Toy.rgb(0.6, 0.8, 0.42), side: Toy.rgb(0.55, 0.38, 0.26), base: Toy.rgb(0.45, 0.65, 0.35),
+                    accent: Toy.rgb(1.0, 0.6, 0.2), gravity: -9.8,
+                    props: [{ _ in Props.dino() }, { _ in Props.egg() }, { _ in Props.palm() }, { _ in Props.rock(Toy.rgb(0.6, 0.5, 0.45)) }],
+                    decor: [{ _ in Props.palm() }, { _ in Props.rock(Toy.rgb(0.55, 0.45, 0.4), size: 1.0) }]),
+        DominoWorld(name: "Süßigkeiten", symbol: "birthday.cake.fill",
+                    skyTop: Toy.rgb(1.0, 0.62, 0.85), skyBottom: Toy.rgb(1.0, 0.9, 0.96),
+                    ground: Toy.rgb(1.0, 0.8, 0.88), side: Toy.rgb(0.55, 0.33, 0.24), base: Toy.rgb(0.75, 0.9, 1.0),
+                    accent: Toy.rgb(0.45, 0.85, 1.0), gravity: -9.8,
+                    props: [
+                        { r in Props.lollipop(pick([Toy.rgb(1, 0.4, 0.6), Toy.rgb(0.5, 0.8, 1), Toy.rgb(1, 0.85, 0.3)], &r)) },
+                        { r in Props.cupcake(pick([Toy.rgb(1, 0.75, 0.85), Toy.rgb(0.8, 0.95, 0.85), Toy.rgb(0.85, 0.8, 1)], &r)) },
+                        { r in Props.donut(pick([Toy.rgb(1, 0.55, 0.75), Toy.rgb(0.55, 0.35, 0.25)], &r)) },
+                        { r in Props.crate(pick([Toy.rgb(1, 0.6, 0.75), Toy.rgb(0.6, 0.85, 1)], &r)) },
+                    ],
+                    decor: [{ r in Props.lollipop(pick([Toy.rgb(1, 0.4, 0.6), Toy.rgb(0.6, 0.9, 0.5)], &r)) }, { r in Props.cupcake(pick([Toy.rgb(1, 0.8, 0.9)], &r)) }]),
+        DominoWorld(name: "Weltall", symbol: "sparkles",
+                    skyTop: Toy.rgb(0.02, 0.02, 0.1), skyBottom: Toy.rgb(0.22, 0.08, 0.42),
+                    ground: Toy.rgb(0.6, 0.45, 0.95), side: Toy.rgb(0.32, 0.2, 0.58), base: Toy.rgb(0.2, 0.12, 0.38),
+                    accent: Toy.rgb(1.0, 0.55, 0.9), gravity: -4.5,
+                    props: [
+                        { r in Props.planet(pick([Toy.rgb(1, 0.6, 0.35), Toy.rgb(0.45, 0.75, 1), Toy.rgb(0.7, 1, 0.6)], &r)) },
+                        { _ in Props.ufo() }, { r in Props.crystal(pick([Toy.rgb(1, 0.5, 0.9), Toy.rgb(0.5, 0.95, 1)], &r)) },
+                        { _ in Props.satellite() }, { _ in Props.robot() },
+                    ],
+                    decor: [{ r in Props.crystal(pick([Toy.rgb(1, 0.5, 0.9), Toy.rgb(0.5, 0.95, 1)], &r)) }, { _ in Props.planet(Toy.rgb(1, 0.75, 0.4)) }]),
     ]
 }
 
-// MARK: - Level
+// MARK: - Level (läuft in -z-Richtung, Breite x ∈ -5 … 5)
 
-struct DominoItem {
-    var emoji: String
-    var x: CGFloat
-    var baseY: CGFloat
-    var size: CGFloat
+struct DominoPlatform {
+    var z0: Float   // vorne (näher an der Kamera)
+    var z1: Float   // hinten
+    var y: Float
+}
+
+struct DominoWall {
+    var x0: Float
+    var x1: Float
+    var z: Float
+    var y: Float
+    var h: Float
+}
+
+enum DominoTargetKind { case prop(Int), crate, crown }
+
+struct DominoTarget {
+    var kind: DominoTargetKind
+    var x: Float
+    var z: Float
+    var y: Float
+    var scale: Float
+    var yaw: Float
     var value: Int
-    var gold = false
+    var seed: UInt64
 }
 
 struct DominoLevel {
+    static let halfWidth: Float = 5
+
     let number: Int
     let world: DominoWorld
-    let width: CGFloat
-    let ground: [CGPoint]
-    let walls: [CGRect]
-    let items: [DominoItem]
+    let platforms: [DominoPlatform]
+    let walls: [DominoWall]
+    let targets: [DominoTarget]
     let budget: Int
-    let maxHeight: CGFloat
+    let length: Float
+
+    var baseY: Float { (platforms.map(\.y).min() ?? 0) - 1.6 }
+    var endZ: Float { platforms.last?.z1 ?? -40 }
+
+    func groundY(_ x: Float, _ z: Float) -> Float? {
+        guard abs(x) <= Self.halfWidth - 0.25 else { return nil }
+        for p in platforms where z <= p.z0 && z >= p.z1 { return p.y }
+        return nil
+    }
 
     /// Endlos: jedes Level wird aus seiner Nummer erzeugt, gleiche Nummer = gleiche Welt.
     static func make(_ n: Int) -> DominoLevel {
-        var rng = SeededRNG(seed: UInt64(max(1, n)) &* 7919 &+ 17)
-        let world = DominoWorld.all[((max(1, n) - 1) / 4) % DominoWorld.all.count]
-        let width = min(2800, 1000 + CGFloat(n) * 55)
-        var pts: [CGPoint] = [CGPoint(x: -400, y: 0), CGPoint(x: 280, y: 0)]
-        var flats: [(x0: CGFloat, x1: CGFloat, y: CGFloat)] = []
-        var walls: [CGRect] = []
-        var x: CGFloat = 280, y: CGFloat = 0, top: CGFloat = 0
-        let steps: [CGFloat] = n < 3 ? [0] : n < 6 ? [0, 0, 40, -40] : [0, 40, -40, 70, -70, 110]
-        while x < width {
-            let len = CGFloat(Int.random(in: 240...420, using: &rng))
-            var dy = steps.randomElement(using: &rng) ?? 0
-            if y + dy > 220 || y + dy < -140 { dy = -dy }
-            if dy != 0 { y += dy; pts.append(CGPoint(x: x, y: y)) }
-            let x1 = min(x + len, width + 200)
-            pts.append(CGPoint(x: x1, y: y))
-            flats.append((x + 30, x1 - 30, y))
-            top = max(top, y)
-            x = x1
+        let n = max(1, n)
+        var rng = SeededRNG(seed: UInt64(n) &* 7919 &+ 17)
+        let world = DominoWorld.all[((n - 1) / 4) % DominoWorld.all.count]
+        let length = min(150, 34 + Float(n) * 3)
+        var plats = [DominoPlatform(z0: 7, z1: -7, y: 0)]
+        var z: Float = -7, y: Float = 0
+        let ups: [Float] = n < 3 ? [0] : n < 6 ? [0, 0, 0.35, -0.5] : [0, 0.35, -0.5, -0.9, 0.35, -0.5]
+        while z > -length {
+            let len = Float(8 + Int(rng.next() % 6))
+            var dy = ups[Int(rng.next() % UInt64(ups.count))]
+            if y + dy > 1.6 || y + dy < -2.4 { dy = -dy }
+            y += dy
+            let z1 = max(z - len, -length - 8)
+            plats.append(DominoPlatform(z0: z, z1: z1, y: y))
+            z = z1
         }
-        pts.append(CGPoint(x: width + 400, y: y))
 
-        var items: [DominoItem] = []
-        let emojis = world.items
-        for (i, f) in flats.enumerated() {
-            var cx = f.x0 + 20
-            // Ab Level 6 manchmal eine Mauer, über die man drüber bauen muss
-            if n >= 6, i > 0, Int.random(in: 0..<4, using: &rng) == 0, f.x1 - f.x0 > 220 {
-                let h = CGFloat(Int.random(in: 70...130, using: &rng))
-                let wx = f.x0 + (f.x1 - f.x0) * 0.35
-                walls.append(CGRect(x: wx, y: f.y, width: 34, height: h))
-                top = max(top, f.y + h)
-                cx = wx + 70
+        var targets: [DominoTarget] = []
+        var walls: [DominoWall] = []
+        func rand(_ lo: Float, _ hi: Float) -> Float { lo + (hi - lo) * Float(rng.next() % 10_000) / 10_000 }
+
+        for (i, p) in plats.enumerated() where i > 0 {
+            var cz = p.z0 - 2
+            // Ab Level 6 manchmal eine Mauer quer über die Bahn – mit Lücke auf einer Seite
+            if n >= 6, rng.next() % 3 == 0, p.z0 - p.z1 > 9 {
+                let gapLeft = rng.next() % 2 == 0
+                let wz = p.z0 - 3
+                walls.append(DominoWall(x0: gapLeft ? -1.6 : -5, x1: gapLeft ? 5 : 1.6, z: wz, y: p.y, h: 1.1))
+                cz = wz - 2.2
             }
-            let clusters = f.x1 - f.x0 > 320 ? 3 : 2
+            let clusters = p.z0 - p.z1 > 11 ? 3 : 2
             for _ in 0..<clusters {
-                guard cx < f.x1 - 40 else { break }
-                cx += CGFloat(Int.random(in: 40...110, using: &rng))
-                guard cx < f.x1 - 30 else { break }
-                let e = emojis.randomElement(using: &rng) ?? "📦"
-                switch Int.random(in: 0..<10, using: &rng) {
-                case 0...4: // einzelnes, großes Ziel
-                    let s = CGFloat(Int.random(in: 50...78, using: &rng))
-                    items.append(DominoItem(emoji: e, x: cx, baseY: f.y, size: s, value: Int(s / 3)))
-                    cx += s
-                case 5...7: // Turm
-                    let s = CGFloat(Int.random(in: 38...48, using: &rng))
-                    let count = Int.random(in: 2...(n > 8 ? 5 : 3), using: &rng)
-                    for k in 0..<count {
-                        items.append(DominoItem(emoji: e, x: cx, baseY: f.y + CGFloat(k) * s * 0.92, size: s, value: 12))
+                guard cz > p.z1 + 1.5 else { break }
+                let x = rand(-3.4, 3.4)
+                switch rng.next() % 10 {
+                case 0...4: // ein großes Ziel
+                    let k = Int(rng.next() % UInt64(world.props.count))
+                    let sc = rand(1.15, 1.6)
+                    targets.append(DominoTarget(kind: .prop(k), x: x, z: cz, y: p.y, scale: sc, yaw: rand(-0.6, 0.6), value: Int(sc * 14), seed: rng.next()))
+                case 5...7: // Kistenpyramide
+                    let rows = n > 8 ? 3 : 2
+                    for row in 0..<rows {
+                        for k in 0..<(rows - row) {
+                            let off = (Float(k) - Float(rows - row - 1) / 2) * 0.74
+                            targets.append(DominoTarget(kind: .crate, x: x + off, z: cz, y: p.y + Float(row) * 0.71,
+                                                        scale: 1, yaw: 0, value: 6, seed: rng.next()))
+                        }
                     }
-                    top = max(top, f.y + CGFloat(count) * s)
-                    cx += s
-                default: // Reihe
-                    let s: CGFloat = 40
-                    for k in 0..<3 {
-                        items.append(DominoItem(emoji: e, x: cx + CGFloat(k) * 34, baseY: f.y, size: s, value: 8))
+                default: // Reihe aus kleinen Figuren
+                    let k = Int(rng.next() % UInt64(world.props.count))
+                    for j in 0..<3 {
+                        targets.append(DominoTarget(kind: .prop(k), x: max(-4, min(4, x + Float(j - 1) * 1.1)), z: cz - Float(j) * 0.4, y: p.y,
+                                                    scale: 0.85, yaw: rand(-0.4, 0.4), value: 8, seed: rng.next()))
                     }
-                    cx += 110
                 }
+                cz -= rand(3.2, 4.6)
             }
         }
         // Krone ganz hinten: 100 Bonuspunkte
-        if let last = flats.last {
-            items.append(DominoItem(emoji: "👑", x: (last.x0 + last.x1) / 2, baseY: last.y, size: 44, value: 100, gold: true))
+        if let last = plats.last {
+            targets.append(DominoTarget(kind: .crown, x: 0, z: (last.z0 + last.z1) / 2, y: last.y, scale: 1.3, yaw: 0, value: 100, seed: 1))
         }
-        let budget = Int(width / 20 * 0.78) + 8
-        return DominoLevel(number: n, world: world, width: width, ground: pts, walls: walls, items: items, budget: budget, maxHeight: top + 160)
+        let budget = Int(length / 0.52 * 0.95) + 12
+        return DominoLevel(number: n, world: world, platforms: plats, walls: walls, targets: targets, budget: budget, length: length)
     }
 }
 

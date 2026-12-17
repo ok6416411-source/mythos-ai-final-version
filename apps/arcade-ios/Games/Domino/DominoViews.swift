@@ -1,5 +1,5 @@
 import SwiftUI
-import SpriteKit
+import SceneKit
 
 /// Einstieg in Domino-Gott. Bringt seinen eigenen Spielstand mit – kann später ohne Launcher als eigene App laufen.
 struct DominoRoot: View {
@@ -10,42 +10,50 @@ struct DominoRoot: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.98, green: 0.45, blue: 0.35), Color(red: 0.45, green: 0.20, blue: 0.75)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 14) {
+            LinearGradient(colors: [Color(red: 0.45, green: 0.72, blue: 1.0), Color(red: 0.98, green: 0.80, blue: 0.85)],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    ToyPreview(make: DominoPreview.scene)
+                        .frame(height: 300)
+                        .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
                     HStack {
-                        if let onExit {
-                            Button(action: onExit) { Image(systemName: "chevron.left").font(.title3.weight(.heavy)) }
-                                .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
-                        }
+                        if let onExit { RoundIconButton(symbol: "chevron.left", action: onExit) }
                         Spacer()
+                        RoundIconButton(symbol: "bag.fill") { shop = true }
                     }
-                    Text("DOMINO-GOTT").font(.system(size: 40, weight: .black, design: .rounded)).foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.3), radius: 0, x: 0, y: 4)
-                    Text("Zeichne die Kette. Ein Schubs. Chaos.").font(.headline).foregroundStyle(.white.opacity(0.85))
-                    HStack(spacing: 10) {
-                        chip("🪙", Num.short(Double(store.s.coins)))
-                        chip("⭐️", "\(store.totalStars)")
-                        chip("💥", Num.short(Double(store.s.toppledTotal)))
-                    }
-                    Spacer()
-                    HStack(spacing: 12) {
-                        Button { playing = store.s.level } label: {
-                            Label("Level \(store.s.level) spielen", systemImage: "play.fill").padding(.horizontal, 8)
-                        }
-                        .buttonStyle(ArcadeButtonStyle())
-                        Button { shop = true } label: { Label("Shop", systemImage: "cart.fill") }
-                            .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
-                    }
+                    .padding(.horizontal, 18).padding(.top, 8)
                 }
-                .frame(maxWidth: 360, alignment: .leading)
+                VStack(spacing: 6) {
+                    Text("DOMINO-GOTT").font(.system(size: 40, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: Color(red: 0.25, green: 0.2, blue: 0.55).opacity(0.5), radius: 0, x: 0, y: 4)
+                    Text("Zeichne die Kette. Ein Schubs. Chaos.").font(.headline).foregroundStyle(.white.opacity(0.9))
+                    HStack(spacing: 8) {
+                        StatPill(coin: true, text: Num.short(Double(store.s.coins)))
+                        StatPill(symbol: "star.fill", text: "\(store.totalStars)", tint: .arcadeGold)
+                        StatPill(symbol: "square.split.1x2.fill", text: Num.short(Double(store.s.toppledTotal)))
+                    }
+                    .padding(.top, 6)
+                }
+                .offset(y: -30)
 
                 levelGrid
+                    .padding(.horizontal, 18)
+
+                Button { playing = store.s.level } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.fill")
+                        Text("Level \(store.s.level)")
+                    }
+                    .font(.system(size: 22, weight: .black, design: .rounded))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ArcadeButtonStyle())
+                .padding(.horizontal, 24).padding(.vertical, 12)
             }
-            .padding(24)
         }
-        .fullScreenCover(item: Binding(get: { playing.map { LevelID(n: $0) } }, set: { playing = $0?.n })) { id in
+        .fullScreenCover(item: Binding(get: { playing.map { DominoLevelID(n: $0) } }, set: { playing = $0?.n })) { id in
             DominoPlayView(store: store, levelNumber: id.n) { playing = nil }
         }
         .sheet(isPresented: $shop) { DominoShop(store: store) }
@@ -54,41 +62,100 @@ struct DominoRoot: View {
     private var levelGrid: some View {
         let maxLevel = store.s.level
         return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-                    ForEach(1...max(1, maxLevel + 2), id: \.self) { n in
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(1...max(1, maxLevel + 3), id: \.self) { n in
                         let open = n <= maxLevel
+                        let world = DominoWorld.all[((n - 1) / 4) % DominoWorld.all.count]
                         Button { if open { playing = n } } label: {
-                            VStack(spacing: 2) {
-                                Text(open ? "\(n)" : "🔒").font(.system(.title3, design: .rounded).weight(.heavy))
-                                Text(String(repeating: "★", count: store.stars(n)) + String(repeating: "☆", count: 3 - store.stars(n)))
-                                    .font(.caption2).foregroundStyle(Color.arcadeGold)
+                            VStack(spacing: 4) {
+                                if open {
+                                    Text("\(n)").font(.system(.title2, design: .rounded).weight(.black))
+                                    StarRow(count: store.stars(n))
+                                } else {
+                                    Image(systemName: "lock.fill").font(.title3.weight(.bold)).opacity(0.7)
+                                }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 58)
-                            .background(.white.opacity(open ? 0.22 : 0.08), in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(n == maxLevel ? Color.arcadeGold : .clear, lineWidth: 3))
+                            .frame(maxWidth: .infinity, minHeight: 70)
+                            .background(alignment: .topTrailing) {
+                                Image(systemName: world.symbol).font(.system(size: 12, weight: .bold)).opacity(0.45).padding(7)
+                            }
+                            .background(.white.opacity(open ? 0.32 : 0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(n == maxLevel ? Color.white : .clear, lineWidth: 3))
                             .foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
                         .id(n)
                     }
                 }
-                .padding(4)
+                .padding(.vertical, 4)
             }
             .onAppear { proxy.scrollTo(maxLevel, anchor: .center) }
         }
     }
-
-    private func chip(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 4) { Text(icon); Text(text).monospacedDigit() }
-            .font(.headline.weight(.heavy))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.black.opacity(0.25), in: Capsule())
-    }
 }
 
-private struct LevelID: Identifiable { let n: Int; var id: Int { n } }
+private struct DominoLevelID: Identifiable { let n: Int; var id: Int { n } }
+
+// MARK: - Menü-Bühne
+
+enum DominoPreview {
+    static func scene() -> SCNScene {
+        let s = Toy.previewScene(skyTop: Toy.rgb(0.45, 0.72, 1.0), skyBottom: Toy.rgb(0.85, 0.92, 1.0),
+                                 distance: 8.5, height: 4.6, target: SIMD3(0, 0.5, 0), orbit: 50)
+        let ground = Toy.cyl(4.6, 0.5, Toy.rgb(0.6, 0.85, 0.45), segments: 48)
+        ground.simdPosition = SIMD3(0, -0.25, 0)
+        s.rootNode.addChildNode(ground)
+        let rim = Toy.cyl(4.75, 0.4, Toy.rgb(0.62, 0.45, 0.32), segments: 48)
+        rim.simdPosition = SIMD3(0, -0.45, 0)
+        s.rootNode.addChildNode(rim)
+        let skin = DominoSkin.rainbow
+        let count = 16
+        let cycle = 4.2
+        for i in 0..<count {
+            let a = -2.4 + Float(i) / Float(count - 1) * 3.6
+            let holder = SCNNode()
+            holder.simdPosition = SIMD3(cos(a) * 2.8, 0, sin(a) * 2.8)
+            holder.simdEulerAngles = SIMD3(0, -a, 0)
+            let c = skin.color(i)
+            let box = SCNBox(width: 0.5, height: 1, length: 0.16, chamferRadius: 0.04)
+            let face = Toy.mat(.white, rough: 0.4)
+            face.diffuse.contents = DominoFace.image(c, key: skin.key(i), pipsSeed: i)
+            let side = Toy.mat(c.darker(0.08), rough: 0.45)
+            box.materials = [face, side, face, side, side, side]
+            let d = SCNNode(geometry: box)
+            d.pivot = SCNMatrix4MakeTranslation(0, -0.5, 0)
+            holder.addChildNode(d)
+            s.rootNode.addChildNode(holder)
+            let fall = SCNAction.rotateBy(x: 1.25, y: 0, z: 0, duration: 0.22)
+            fall.timingMode = .easeIn
+            let back = SCNAction.rotateBy(x: -1.25, y: 0, z: 0, duration: 0.35)
+            back.timingMode = .easeInEaseOut
+            let start = Double(i) * 0.12
+            d.runAction(.repeatForever(.sequence([
+                .wait(duration: 0.6 + start), fall, .wait(duration: cycle - start - 0.22 - 0.35 - 0.6), back,
+            ])))
+        }
+        let house = Props.house(Toy.rgb(1, 0.85, 0.7), Toy.rgb(0.9, 0.35, 0.3))
+        house.simdPosition = SIMD3(cos(1.6) * 2.4, 0, sin(1.6) * 2.4)
+        s.rootNode.addChildNode(house)
+        let tree = Props.tree()
+        tree.simdPosition = SIMD3(-1.2, 0, -1.6)
+        s.rootNode.addChildNode(tree)
+        let car = Props.car(Toy.rgb(1, 0.4, 0.4))
+        car.simdPosition = SIMD3(0.6, 0, 0.2)
+        car.simdEulerAngles = SIMD3(0, 0.8, 0)
+        s.rootNode.addChildNode(car)
+        let crown = Props.crown()
+        crown.simdPosition = SIMD3(0, 2.6, 0)
+        crown.runAction(.repeatForever(.group([
+            .rotateBy(x: 0, y: .pi * 2, z: 0, duration: 4),
+            .sequence([.moveBy(x: 0, y: 0.25, z: 0, duration: 1), .moveBy(x: 0, y: -0.25, z: 0, duration: 1)]),
+        ])))
+        s.rootNode.addChildNode(crown)
+        return s
+    }
+}
 
 // MARK: - Spielbildschirm
 
@@ -98,24 +165,25 @@ struct DominoPlayView: View {
     var onClose: () -> Void
 
     @State private var game = DominoGame()
-    @State private var scene: DominoScene?
-    @State private var sceneID = UUID()
+    @State private var arena: DominoArena?
+    @State private var arenaID = UUID()
 
     var body: some View {
         ZStack {
-            if let scene {
-                SpriteView(scene: scene, preferredFramesPerSecond: 120, options: [.ignoresSiblingOrder])
-                    .id(sceneID)
+            Color.black.ignoresSafeArea()
+            if let arena {
+                SceneHost(controller: arena)
+                    .id(arenaID)
                     .ignoresSafeArea()
             }
             hud
             if let r = game.result, game.phase == .done { resultCard(r) }
         }
         .statusBarHidden()
-        .onAppear { load(levelNumber) }
+        .onAppear { if arena == nil { load(levelNumber) } }
         .onChange(of: game.flash) { _, v in
             guard v != nil else { return }
-            Task { try? await Task.sleep(for: .seconds(1.2)); game.flash = nil }
+            Task { try? await Task.sleep(for: .seconds(1.3)); game.flash = nil }
         }
     }
 
@@ -124,34 +192,36 @@ struct DominoPlayView: View {
         let g = DominoGame()
         if let first = store.ownedKinds.first { g.kind = first }
         game = g
-        let sc = DominoScene(level: DominoLevel.make(n), game: g, skin: store.skin)
-        sc.onFinish = { r in store.record(r) }
-        scene = sc
-        sceneID = UUID()
+        let a = DominoArena(level: DominoLevel.make(n), game: g, skin: store.skin)
+        a.onFinish = { r in store.record(r) }
+        arena = a
+        arenaID = UUID()
     }
+
+    private var world: DominoWorld { DominoWorld.all[((max(1, levelNumber) - 1) / 4) % DominoWorld.all.count] }
 
     // MARK: Anzeige
 
     private var hud: some View {
-        VStack {
+        VStack(spacing: 10) {
             HStack(alignment: .top) {
-                Button(action: onClose) { Image(systemName: "xmark").font(.headline.weight(.heavy)) }
-                    .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
+                RoundIconButton(symbol: "xmark", action: onClose)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Level \(levelNumber)").font(.system(.headline, design: .rounded).weight(.heavy))
-                    Text(DominoWorld.all[((max(1, levelNumber) - 1) / 4) % DominoWorld.all.count].name).font(.caption.weight(.bold)).opacity(0.8)
+                    Text("Level \(levelNumber)").font(.system(.title3, design: .rounded).weight(.black))
+                    Label(world.name, systemImage: world.symbol).font(.caption.weight(.bold)).opacity(0.85)
                 }
                 .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.4), radius: 2)
+                .shadow(color: .black.opacity(0.35), radius: 3)
+                .padding(.leading, 4)
                 Spacer()
                 if game.phase == .build {
-                    pill("🁢 \(game.left)", highlight: game.left < 5)
+                    stonePill
                 } else {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(game.score)").font(.system(size: 34, weight: .black, design: .rounded)).monospacedDigit()
+                        Text("\(game.score)").font(.system(size: 40, weight: .black, design: .rounded)).monospacedDigit()
                             .contentTransition(.numericText())
                             .animation(.snappy, value: game.score)
-                        Text("💥 \(game.toppled)/\(game.total)").font(.subheadline.weight(.heavy))
+                        Label("\(game.toppled)/\(game.total)", systemImage: "target").font(.subheadline.weight(.heavy))
                         if game.combo > 1 {
                             Text("COMBO ×\(game.combo)").font(.system(.headline, design: .rounded).weight(.black))
                                 .foregroundStyle(Color.arcadeGold)
@@ -160,113 +230,149 @@ struct DominoPlayView: View {
                         }
                     }
                     .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .shadow(color: .black.opacity(0.45), radius: 3)
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 12)
+            .padding(.horizontal, 18).padding(.top, 8)
 
             if let hint = game.hint {
                 Text(hint).font(.subheadline.weight(.bold)).multilineTextAlignment(.center)
-                    .padding(12).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-                    .foregroundStyle(.white).padding(.top, 6)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 24)
+                    .transition(.opacity)
             }
             Spacer()
             if let f = game.flash {
-                Text(f).font(.system(size: 34, weight: .black, design: .rounded)).foregroundStyle(Color.arcadeGold)
-                    .shadow(color: .black.opacity(0.6), radius: 0, x: 0, y: 3)
+                Text(f).font(.system(size: 36, weight: .black, design: .rounded)).foregroundStyle(Color.arcadeGold)
+                    .shadow(color: .black.opacity(0.5), radius: 0, x: 0, y: 3)
                     .transition(.scale.combined(with: .opacity))
             }
             Spacer()
 
             if game.phase == .build {
-                HStack(spacing: 10) {
+                buildBar
+            } else if game.phase == .running {
+                HStack {
+                    Spacer()
+                    Button { arena?.finishNow() } label: { Label("Fertig", systemImage: "flag.checkered") }
+                        .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
+                }
+                .padding(.horizontal, 20).padding(.bottom, 14)
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: game.flash)
+        .animation(.easeInOut(duration: 0.25), value: game.hint)
+    }
+
+    private var stonePill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "square.split.1x2.fill")
+            Text("\(game.left)").monospacedDigit().contentTransition(.numericText())
+        }
+        .font(.system(.title3, design: .rounded).weight(.black))
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .background(game.left < 6 ? Color.arcadePink : Color.black.opacity(0.35), in: Capsule())
+        .foregroundStyle(.white)
+        .animation(.snappy, value: game.left)
+    }
+
+    private var buildBar: some View {
+        VStack(spacing: 10) {
+            if store.ownedKinds.count > 1 {
+                HStack(spacing: 8) {
                     ForEach(store.ownedKinds) { k in
-                        Button { game.kind = k } label: {
-                            VStack(spacing: 0) {
-                                Text(k.emoji).font(.title3)
-                                Text("\(k.title) · \(k.cost)").font(.caption2.weight(.heavy))
+                        Button { game.kind = k; Haptic.place() } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: k.symbol).font(.system(size: 18, weight: .bold))
+                                Text(k.title).font(.caption2.weight(.heavy))
+                                Text("\(k.cost)×").font(.system(size: 9, weight: .heavy)).opacity(0.6)
                             }
-                            .frame(width: 74, height: 48)
-                            .background(game.kind == k ? Color.arcadeGold : .white.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
+                            .frame(maxWidth: .infinity, minHeight: 62)
+                            .background(game.kind == k ? Color.arcadeGold : Color.white.opacity(0.85),
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .foregroundStyle(.black)
                         }
                         .buttonStyle(.plain)
                     }
-                    Spacer()
-                    Button { scene?.undo() } label: { Image(systemName: "arrow.uturn.backward").font(.headline.weight(.heavy)) }
-                        .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
-                    Button { scene?.clearAll() } label: { Image(systemName: "trash").font(.headline.weight(.heavy)) }
-                        .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.9)))
-                    Button { scene?.start() } label: { Text("LOS!").font(.system(size: 24, weight: .black, design: .rounded)).padding(.horizontal, 14) }
-                        .buttonStyle(ArcadeButtonStyle(color: game.placed > 0 ? .arcadeGold : .gray))
-                        .disabled(game.placed == 0)
                 }
-                .padding(.horizontal, 20).padding(.bottom, 14)
-            } else if game.phase == .running {
-                HStack {
-                    Spacer()
-                    Button("Fertig") { scene?.finishNow() }.buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.85)))
+            }
+            HStack(spacing: 10) {
+                RoundIconButton(symbol: "arrow.uturn.backward") { arena?.undo() }
+                RoundIconButton(symbol: "trash") { arena?.clearAll() }
+                Button { arena?.start() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "hand.point.up.left.fill")
+                        Text("LOS!")
+                    }
+                    .font(.system(size: 24, weight: .black, design: .rounded))
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 20).padding(.bottom, 14)
+                .buttonStyle(ArcadeButtonStyle(color: game.placed > 0 ? .arcadeGold : .gray))
+                .disabled(game.placed == 0)
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: game.flash)
-    }
-
-    private func pill(_ text: String, highlight: Bool) -> some View {
-        Text(text).font(.system(.title3, design: .rounded).weight(.heavy)).monospacedDigit()
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(highlight ? Color.arcadePink : .black.opacity(0.45), in: Capsule())
-            .foregroundStyle(.white)
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
     private func resultCard(_ r: DominoResult) -> some View {
         ZStack {
-            Color.black.opacity(0.5).ignoresSafeArea()
-            VStack(spacing: 12) {
+            Color.black.opacity(0.45).ignoresSafeArea()
+            VStack(spacing: 14) {
                 HStack(spacing: 8) {
                     ForEach(0..<3, id: \.self) { i in
-                        Image(systemName: i < r.stars ? "star.fill" : "star")
-                            .font(.system(size: i == 1 ? 50 : 40, weight: .black))
-                            .foregroundStyle(i < r.stars ? Color.arcadeGold : .white.opacity(0.4))
-                            .offset(y: i == 1 ? -8 : 0)
+                        Image(systemName: "star.fill")
+                            .font(.system(size: i == 1 ? 54 : 42, weight: .black))
+                            .foregroundStyle(i < r.stars ? Color.arcadeGold : Color.black.opacity(0.15))
+                            .shadow(color: i < r.stars ? .orange.opacity(0.5) : .clear, radius: 8)
+                            .offset(y: i == 1 ? -10 : 0)
                     }
                 }
                 Text(r.stars == 3 ? "TOTALES CHAOS!" : r.stars == 2 ? "Stark!" : r.stars == 1 ? "Geschafft!" : "Fast!")
                     .font(.system(size: 30, weight: .black, design: .rounded))
-                HStack(spacing: 18) {
-                    stat("Punkte", "\(r.score)")
-                    stat("Umgehauen", "\(r.percent) %")
-                    stat("Münzen", "+\(r.coins) 🪙")
+                HStack(spacing: 0) {
+                    stat("Punkte", Text("\(r.score)"))
+                    stat("Umgehauen", Text("\(r.percent) %"))
+                    stat("Münzen", Text("+\(r.coins)"), coin: true)
                 }
-                HStack(spacing: 12) {
-                    Button { load(levelNumber) } label: { Label("Nochmal", systemImage: "arrow.counterclockwise") }
-                        .buttonStyle(ArcadeButtonStyle(color: .white))
+                HStack(spacing: 10) {
+                    Button { load(levelNumber) } label: { Image(systemName: "arrow.counterclockwise").frame(width: 30) }
+                        .buttonStyle(ArcadeButtonStyle(color: Color(white: 0.92)))
                     if r.stars > 0 {
-                        Button { load(levelNumber + 1) } label: { Label("Weiter", systemImage: "arrow.right") }
-                            .buttonStyle(ArcadeButtonStyle())
+                        Button { load(levelNumber + 1) } label: {
+                            Label("Weiter", systemImage: "arrow.right").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(ArcadeButtonStyle())
                     }
-                    Button { onClose() } label: { Image(systemName: "house.fill") }
-                        .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.8)))
+                    Button { onClose() } label: { Image(systemName: "house.fill").frame(width: 30) }
+                        .buttonStyle(ArcadeButtonStyle(color: Color(white: 0.92)))
                 }
                 if r.stars == 0 {
-                    Text("Ab 35 % umgehauen geht's weiter. Tipp: Bau über Mauern drüber oder nimm Spezialsteine.")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)
+                    Text("Ab 35 % umgehauen geht's weiter. Tipp: Führ die Kette um Mauern herum oder nimm Spezialsteine.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
-            .foregroundStyle(.white)
-            .padding(26)
-            .background(Color.arcadeCard, in: RoundedRectangle(cornerRadius: 28))
-            .padding(30)
+            .foregroundStyle(Color(red: 0.15, green: 0.12, blue: 0.3))
+            .padding(24)
+            .background(.white, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+            .shadow(color: .black.opacity(0.25), radius: 30, y: 10)
+            .padding(24)
             .transition(.scale.combined(with: .opacity))
         }
     }
 
-    private func stat(_ t: String, _ v: String) -> some View {
-        VStack(spacing: 2) {
-            Text(v).font(.system(.title2, design: .rounded).weight(.heavy)).monospacedDigit()
-            Text(t).font(.caption.weight(.bold)).opacity(0.7)
+    private func stat(_ t: String, _ v: Text, coin: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 5) {
+                v.font(.system(.title2, design: .rounded).weight(.black)).monospacedDigit()
+                if coin { CoinIcon(size: 20) }
+            }
+            Text(t).font(.caption.weight(.bold)).opacity(0.6)
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -280,51 +386,62 @@ struct DominoShop: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Spezialsteine").font(.title2.weight(.heavy))
+                    HStack(spacing: 8) {
+                        CoinIcon(size: 26)
+                        Text(Num.short(Double(store.s.coins))).font(.system(.title, design: .rounded).weight(.black)).monospacedDigit()
+                    }
+                    Text("Spezialsteine").font(.title3.weight(.heavy))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(DominoKind.allCases) { k in
-                            card(emoji: k.emoji, title: k.title, info: k.info + " Kostet \(k.cost) Steine.",
-                                 owned: store.owns(k), selected: false, price: k.price) { store.buy(k) }
+                            card(symbol: k.symbol, title: k.title, info: k.info + " Kostet \(k.cost) Steine.",
+                                 owned: store.owns(k), selected: false, price: k.price, tint: .arcadeGold) { store.buy(k) }
                         }
                     }
-                    Text("Aussehen").font(.title2.weight(.heavy))
+                    Text("Aussehen").font(.title3.weight(.heavy))
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(DominoSkin.allCases) { k in
-                            card(emoji: "🁢", title: k.title, info: nil, owned: store.owns(k), selected: store.s.skin == k.rawValue,
-                                 price: k.price, tint: Color(uiColor: k.color(3))) { store.choose(k) }
+                            card(symbol: "square.split.1x2.fill", title: k.title, info: nil, owned: store.owns(k),
+                                 selected: store.s.skin == k.rawValue, price: k.price, tint: Color(uiColor: k.color(3))) { store.choose(k) }
                         }
                     }
                 }
                 .padding(20)
             }
             .background(Color.arcadeBg)
-            .navigationTitle("Shop · 🪙 \(Num.short(Double(store.s.coins)))")
+            .navigationTitle("Shop")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
     }
 
-    private func card(emoji: String, title: String, info: String?, owned: Bool, selected: Bool, price: Int,
-                      tint: Color = .white, action: @escaping () -> Bool) -> some View {
+    private func card(symbol: String, title: String, info: String?, owned: Bool, selected: Bool, price: Int,
+                      tint: Color, action: @escaping () -> Bool) -> some View {
         Button {
             if action() { Haptic.success() } else { Haptic.fail() }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(emoji).font(.largeTitle).foregroundStyle(tint)
+                    Image(systemName: symbol).font(.system(size: 28, weight: .bold)).foregroundStyle(tint)
+                        .shadow(color: tint.opacity(0.5), radius: 6)
                     Spacer()
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.arcadeGold) }
                 }
                 Text(title).font(.headline.weight(.heavy))
                 if let info { Text(info).font(.caption).foregroundStyle(.secondary) }
-                Text(owned ? (selected ? "Ausgewählt" : "Gekauft") : "🪙 \(price)")
-                    .font(.subheadline.weight(.heavy))
-                    .foregroundStyle(owned ? Color.green : (store.s.coins >= price ? Color.arcadeGold : .secondary))
+                HStack(spacing: 4) {
+                    if owned {
+                        Text(selected ? "Ausgewählt" : "Gekauft").foregroundStyle(.green)
+                    } else {
+                        CoinIcon(size: 16)
+                        Text("\(price)").foregroundStyle(store.s.coins >= price ? Color.arcadeGold : .secondary)
+                    }
+                }
+                .font(.subheadline.weight(.heavy))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(Color.arcadeCard, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(selected ? Color.arcadeGold : .clear, lineWidth: 2))
+            .background(Color.arcadeCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(selected ? Color.arcadeGold : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
     }

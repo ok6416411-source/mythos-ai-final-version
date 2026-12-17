@@ -5,45 +5,60 @@ import Observation
 
 struct StationKind {
     let name: String
-    let emoji: String
+    let symbol: String
     let product: String
     let cycle: Double      // Sekunden pro Durchlauf
     let perLevel: Double   // Menge pro Durchlauf je Stufe
     let baseCost: Double
 
     static let all: [StationKind] = [
-        StationKind(name: "Erzmine", emoji: "⛏️", product: "Erz", cycle: 2.0, perLevel: 1, baseCost: 5),
-        StationKind(name: "Schmelze", emoji: "🔥", product: "Stahl", cycle: 2.5, perLevel: 1.5, baseCost: 20),
-        StationKind(name: "Werkstatt", emoji: "⚙️", product: "Bauteile", cycle: 2.5, perLevel: 2, baseCost: 80),
-        StationKind(name: "Montagehalle", emoji: "🏗️", product: "Raketen", cycle: 3.0, perLevel: 3, baseCost: 320),
-        StationKind(name: "Startrampe", emoji: "🚀", product: "Starts", cycle: 4.0, perLevel: 6, baseCost: 1280),
+        StationKind(name: "Erzmine", symbol: "hammer.fill", product: "Erz", cycle: 2.0, perLevel: 1, baseCost: 5),
+        StationKind(name: "Schmelze", symbol: "flame.fill", product: "Stahl", cycle: 2.5, perLevel: 1.5, baseCost: 20),
+        StationKind(name: "Werkstatt", symbol: "gearshape.2.fill", product: "Bauteile", cycle: 2.5, perLevel: 2, baseCost: 80),
+        StationKind(name: "Montagehalle", symbol: "wrench.and.screwdriver.fill", product: "Raketen", cycle: 3.0, perLevel: 3, baseCost: 320),
+        StationKind(name: "Startrampe", symbol: "airplane.departure", product: "Starts", cycle: 4.0, perLevel: 6, baseCost: 1280),
     ]
 }
 
 struct Planet {
     let name: String
-    let emoji: String
+    let color: (Double, Double, Double)
+    let ring: Bool
     let mult: Double
     let cost: Double
     let sky: (Double, Double, Double)
 
     private static let base: [Planet] = [
-        Planet(name: "Mond", emoji: "🌕", mult: 1, cost: 0, sky: (0.10, 0.12, 0.30)),
-        Planet(name: "Mars", emoji: "🔴", mult: 5, cost: 500, sky: (0.35, 0.10, 0.12)),
-        Planet(name: "Jupiter", emoji: "🟠", mult: 25, cost: 10_000, sky: (0.30, 0.18, 0.08)),
-        Planet(name: "Saturn", emoji: "🪐", mult: 120, cost: 250_000, sky: (0.25, 0.20, 0.10)),
-        Planet(name: "Neptun", emoji: "🔵", mult: 600, cost: 6e6, sky: (0.05, 0.12, 0.35)),
-        Planet(name: "Proxima b", emoji: "🌎", mult: 3_000, cost: 1.5e8, sky: (0.05, 0.22, 0.20)),
-        Planet(name: "Andromeda", emoji: "🌌", mult: 15_000, cost: 4e9, sky: (0.20, 0.05, 0.30)),
+        Planet(name: "Mond", color: (0.85, 0.85, 0.9), ring: false, mult: 1, cost: 0, sky: (0.10, 0.12, 0.30)),
+        Planet(name: "Mars", color: (0.95, 0.45, 0.3), ring: false, mult: 5, cost: 500, sky: (0.35, 0.10, 0.12)),
+        Planet(name: "Jupiter", color: (0.95, 0.7, 0.45), ring: false, mult: 25, cost: 10_000, sky: (0.30, 0.18, 0.08)),
+        Planet(name: "Saturn", color: (0.98, 0.85, 0.55), ring: true, mult: 120, cost: 250_000, sky: (0.25, 0.20, 0.10)),
+        Planet(name: "Neptun", color: (0.35, 0.55, 1.0), ring: false, mult: 600, cost: 6e6, sky: (0.05, 0.12, 0.35)),
+        Planet(name: "Proxima b", color: (0.35, 0.85, 0.6), ring: false, mult: 3_000, cost: 1.5e8, sky: (0.05, 0.22, 0.20)),
+        Planet(name: "Andromeda", color: (0.85, 0.45, 1.0), ring: true, mult: 15_000, cost: 4e9, sky: (0.20, 0.05, 0.30)),
     ]
+
+    private static func hsv(_ h: Double) -> (Double, Double, Double) {
+        let i = Int(h * 6) % 6, f = h * 6 - Double(Int(h * 6)), v = 1.0, s = 0.55
+        let p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s)
+        switch i {
+        case 0: return (v, t, p)
+        case 1: return (q, v, p)
+        case 2: return (p, v, t)
+        case 3: return (p, q, v)
+        case 4: return (t, p, v)
+        default: return (v, p, q)
+        }
+    }
 
     /// Endlos: Nach Andromeda geht es in immer fernere Sektoren.
     static func at(_ i: Int) -> Planet {
         if i < base.count { return base[i] }
         let k = Double(i - base.count + 1)
         let last = base[base.count - 1]
-        let icons = ["✨", "🌠", "☄️", "💫", "🌟", "🛸"]
-        return Planet(name: "Sektor \(i - base.count + 1)", emoji: icons[(i - base.count) % icons.count],
+        let hue = Double((i * 37) % 100) / 100
+        let c = Self.hsv(hue)
+        return Planet(name: "Sektor \(i - base.count + 1)", color: c, ring: i % 2 == 0,
                       mult: last.mult * pow(5, k), cost: last.cost * pow(25, k), sky: (0.08 + 0.03 * Double(i % 4), 0.04, 0.22))
     }
 }
@@ -188,7 +203,7 @@ final class TycoonGame {
         let before = speedMult(i)
         s.money -= c
         s.levels[i] += n
-        if speedMult(i) > before { toast = "\(StationKind.all[i].emoji) Meilenstein! \(StationKind.all[i].name) ist doppelt so schnell" }
+        if speedMult(i) > before { toast = "Meilenstein! \(StationKind.all[i].name) ist doppelt so schnell" }
         Haptic.place()
         save()
     }
@@ -205,7 +220,7 @@ final class TycoonGame {
         s.money -= p.cost
         s.unlocked += 1
         s.planet = s.unlocked
-        toast = "\(p.emoji) \(p.name) freigeschaltet – Raketen bringen jetzt ×\(Num.short(p.mult))!"
+        toast = "\(p.name) freigeschaltet – Raketen bringen jetzt ×\(Num.short(p.mult))!"
         Haptic.success()
         save()
     }
@@ -219,7 +234,7 @@ final class TycoonGame {
         guard boostReady else { return }
         s.boostUntil = Date().addingTimeInterval(180)
         s.boostReady = Date().addingTimeInterval(600)
-        toast = "⚡️ 3 Minuten doppeltes Geld!"
+        toast = "3 Minuten doppeltes Geld!"
         Haptic.success()
         save()
     }
@@ -235,7 +250,7 @@ final class TycoonGame {
         s.dust = dust
         s.launches = launches
         progress = [0, 0, 0, 0, 0]
-        toast = "🌌 Neue Galaxie! +\(gain) Sternenstaub = +\(gain * 10) % auf alles"
+        toast = "Neue Galaxie! +\(gain) Sternenstaub = +\(gain * 10) % auf alles"
         Haptic.success()
         save()
     }
@@ -243,7 +258,7 @@ final class TycoonGame {
     func catchMeteor() {
         guard let m = meteor else { return }
         earn(m.reward)
-        toast = "☄️ Meteor gefangen: +\(Num.short(m.reward))"
+        toast = "Meteor gefangen: +\(Num.short(m.reward))"
         meteor = nil
         Haptic.success()
     }

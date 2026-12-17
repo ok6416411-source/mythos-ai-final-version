@@ -1,4 +1,4 @@
-import SpriteKit
+import Foundation
 import Observation
 
 // MARK: - Level
@@ -166,7 +166,12 @@ final class LoopGame {
     var duration: Double = 10
     var message: String?
     var result: LoopResult?
+    /// Kurzer Bildschirm-Blitz: Zurückspulen (cyan) oder erwischt (rot).
+    var flash: LoopFlash?
+    var flashID = 0
 }
+
+enum LoopFlash { case rewind, caught }
 
 // MARK: - Spielstand
 

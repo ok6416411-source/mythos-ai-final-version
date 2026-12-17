@@ -19,8 +19,7 @@ targets:
           UIColorName: LaunchBackground
         CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationLandscapeRight
-          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationPortrait
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UIUserInterfaceStyle: Dark

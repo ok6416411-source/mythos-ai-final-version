@@ -1,4 +1,5 @@
 import SwiftUI
+import SceneKit
 
 @main
 struct ArcadeApp: App {
@@ -21,26 +22,29 @@ struct LauncherView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.07, green: 0.05, blue: 0.18), Color(red: 0.18, green: 0.08, blue: 0.30)],
+            LinearGradient(colors: [Color(red: 0.10, green: 0.08, blue: 0.24), Color(red: 0.22, green: 0.12, blue: 0.38)],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            VStack(spacing: 16) {
-                HStack {
-                    Text("CHAOS ARCADE").font(.system(size: 34, weight: .black, design: .rounded))
-                        .foregroundStyle(LinearGradient(colors: [.arcadeGold, .arcadePink], startPoint: .leading, endPoint: .trailing))
-                    Spacer()
-                    Button { settings = true } label: { Image(systemName: "gearshape.fill").font(.title3) }
-                        .buttonStyle(ArcadeButtonStyle(color: .white.opacity(0.15), foreground: .white))
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("CHAOS ARCADE").font(.system(size: 32, weight: .black, design: .rounded))
+                                .foregroundStyle(LinearGradient(colors: [.arcadeGold, .arcadePink], startPoint: .leading, endPoint: .trailing))
+                            Text("Drei Spiele. Kein Ende.").font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                        }
+                        Spacer()
+                        RoundIconButton(symbol: "gearshape.fill") { settings = true }
+                    }
+                    .padding(.horizontal, 4)
+                    card(.domino, title: "Domino-Gott", line: "Zeichne die Kette. Ein Schubs. Chaos.", symbol: "square.split.1x2.fill",
+                         colors: [Color(red: 0.45, green: 0.72, blue: 1.0), Color(red: 0.98, green: 0.62, blue: 0.70)], scene: DominoPreview.scene, delay: 0)
+                    card(.loop, title: "Zeitschleife", line: "Dein vergangenes Ich hilft dir beim Coup.", symbol: "clock.arrow.circlepath",
+                         colors: [Color(red: 0.36, green: 0.30, blue: 0.80), Color(red: 0.55, green: 0.80, blue: 1.0)], scene: LoopPreview.scene, delay: 0.08)
+                    card(.tycoon, title: "Orbit Inc.", line: "Bau einen Raketen-Konzern bis ans Ende des Alls.", symbol: "globe.europe.africa.fill",
+                         colors: [Color(red: 0.20, green: 0.14, blue: 0.45), Color(red: 0.98, green: 0.58, blue: 0.45)], scene: TycoonPreview.scene, delay: 0.16)
                 }
-                HStack(spacing: 16) {
-                    card(.domino, title: "Domino-Gott", line: "Zeichne die Kette. Ein Schubs. Chaos.", emoji: "🁢💥",
-                         colors: [Color(red: 1.0, green: 0.45, blue: 0.35), Color(red: 0.50, green: 0.20, blue: 0.80)], delay: 0)
-                    card(.loop, title: "Zeitschleife", line: "Dein vergangenes Ich hilft dir beim Coup.", emoji: "⏪💎",
-                         colors: [Color(red: 0.05, green: 0.55, blue: 0.75), Color(red: 0.08, green: 0.10, blue: 0.35)], delay: 0.08)
-                    card(.tycoon, title: "Orbit Inc.", line: "Bau einen Raketen-Konzern bis ans Ende des Alls.", emoji: "🚀🪐",
-                         colors: [Color(red: 0.95, green: 0.70, blue: 0.20), Color(red: 0.80, green: 0.25, blue: 0.30)], delay: 0.16)
-                }
+                .padding(18)
             }
-            .padding(24)
         }
         .onAppear { appear = true }
         .fullScreenCover(item: $open) { g in
@@ -53,28 +57,39 @@ struct LauncherView: View {
         .sheet(isPresented: $settings) { SettingsSheet() }
     }
 
-    private func card(_ id: GameID, title: String, line: String, emoji: String, colors: [Color], delay: Double) -> some View {
+    private func card(_ id: GameID, title: String, line: String, symbol: String, colors: [Color],
+                      scene: @escaping () -> SCNScene, delay: Double) -> some View {
         Button { open = id } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(emoji).font(.system(size: 54))
-                Spacer()
-                Text(title).font(.system(size: 26, weight: .black, design: .rounded))
-                Text(line).font(.subheadline.weight(.semibold)).opacity(0.85).fixedSize(horizontal: false, vertical: true)
-                HStack {
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+                ToyPreview(make: scene)
+                    .frame(height: 200)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom)
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(title, systemImage: symbol).font(.system(size: 26, weight: .black, design: .rounded))
+                        Text(line).font(.subheadline.weight(.semibold)).opacity(0.9).fixedSize(horizontal: false, vertical: true)
+                    }
                     Spacer()
-                    Image(systemName: "play.circle.fill").font(.system(size: 36))
+                    Image(systemName: "play.fill").font(.system(size: 20, weight: .black))
+                        .foregroundStyle(.black)
+                        .frame(width: 52, height: 52)
+                        .background(Color.arcadeGold, in: Circle())
+                        .shadow(color: .black.opacity(0.3), radius: 0, x: 0, y: 3)
                 }
+                .foregroundStyle(.white)
+                .padding(18)
             }
-            .foregroundStyle(.white)
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .shadow(color: colors[0].opacity(0.45), radius: 16, y: 8)
+            .frame(height: 280)
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.15), lineWidth: 1))
+            .shadow(color: colors[0].opacity(0.35), radius: 18, y: 10)
         }
         .buttonStyle(CardPress())
-        .scaleEffect(appear ? 1 : 0.85)
+        .scaleEffect(appear ? 1 : 0.9)
         .opacity(appear ? 1 : 0)
-        .animation(.spring(response: 0.5, dampingFraction: 0.7).delay(delay), value: appear)
+        .animation(.spring(response: 0.5, dampingFraction: 0.75).delay(delay), value: appear)
     }
 }
 

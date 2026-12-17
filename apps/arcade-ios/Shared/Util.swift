@@ -1,4 +1,3 @@
-import SpriteKit
 import SwiftUI
 import UIKit
 import AVFoundation
@@ -13,50 +12,6 @@ struct SeededRNG: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
-    }
-}
-
-/// Texturen werden einmal gezeichnet und wiederverwendet.
-enum Tex {
-    static var cache: [String: SKTexture] = [:]
-
-    static func emoji(_ e: String, size: CGFloat) -> SKTexture {
-        let px = (size * 2).rounded()
-        let key = "e-\(e)-\(px)"
-        if let t = cache[key] { return t }
-        let img = UIGraphicsImageRenderer(size: CGSize(width: px, height: px)).image { _ in
-            let s = NSAttributedString(string: e, attributes: [.font: UIFont.systemFont(ofSize: px * 0.84)])
-            let b = s.size()
-            s.draw(at: CGPoint(x: (px - b.width) / 2, y: (px - b.height) / 2))
-        }
-        let t = SKTexture(image: img)
-        cache[key] = t
-        return t
-    }
-
-    static var dot: SKTexture {
-        if let t = cache["dot"] { return t }
-        let img = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
-            UIColor.white.setFill()
-            ctx.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 32, height: 32))
-        }
-        let t = SKTexture(image: img)
-        cache["dot"] = t
-        return t
-    }
-
-    static func gradient(top: UIColor, bottom: UIColor) -> SKTexture {
-        let k = "g-\(top.description)-\(bottom.description)"
-        if let t = cache[k] { return t }
-        let img = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 256)).image { ctx in
-            let cs = CGColorSpaceCreateDeviceRGB()
-            if let g = CGGradient(colorsSpace: cs, colors: [top.cgColor, bottom.cgColor] as CFArray, locations: [0, 1]) {
-                ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: 256), options: [])
-            }
-        }
-        let t = SKTexture(image: img)
-        cache[k] = t
-        return t
     }
 }
 
@@ -93,25 +48,40 @@ enum Haptic {
     static func fail() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.error) } }
 }
 
-/// Selbst erzeugte Soundeffekte (Resources/Sounds), gedrosselt pro Sound.
+/// Selbst erzeugte Soundeffekte (Resources/Sounds), gedrosselt pro Sound, mit kleinem Spieler-Pool.
 enum Sound {
     static var enabled = GameSettings.sound
     private static var last: [String: TimeInterval] = [:]
-    private static var actions: [String: SKAction] = [:]
+    private static var pool: [String: [AVAudioPlayer]] = [:]
 
     static func setup() {
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
+        for n in ["click", "boom", "pop", "whoosh", "win", "place"] { _ = player(n) }
     }
 
-    static func play(_ name: String, on node: SKNode, gap: TimeInterval = 0.04) {
+    private static func player(_ name: String) -> AVAudioPlayer? {
+        var list = pool[name] ?? []
+        if let free = list.first(where: { !$0.isPlaying }) { return free }
+        guard list.count < 6, let url = Bundle.main.url(forResource: name, withExtension: "wav"),
+              let p = try? AVAudioPlayer(contentsOf: url) else { return list.first }
+        p.prepareToPlay()
+        list.append(p)
+        pool[name] = list
+        return p
+    }
+
+    static func play(_ name: String, gap: TimeInterval = 0.04, volume: Float = 1, pitch: Float = 1) {
         guard enabled else { return }
         let now = CACurrentMediaTime()
         if let l = last[name], now - l < gap { return }
         last[name] = now
-        let a = actions[name] ?? SKAction.playSoundFileNamed("\(name).wav", waitForCompletion: false)
-        actions[name] = a
-        node.run(a)
+        guard let p = player(name) else { return }
+        p.volume = volume
+        p.enableRate = pitch != 1
+        p.rate = pitch
+        p.currentTime = 0
+        p.play()
     }
 }
 
@@ -157,24 +127,67 @@ enum Num {
     }
 }
 
-/// Partikel-Explosion ohne Asset-Datei.
-func burstEmitter(color: UIColor, count: Int, speed: CGFloat = 220, scale: CGFloat = 0.22) -> SKEmitterNode {
-    let e = SKEmitterNode()
-    e.particleTexture = Tex.dot
-    e.particleBirthRate = 5000
-    e.numParticlesToEmit = count
-    e.particleLifetime = 0.7
-    e.particleLifetimeRange = 0.4
-    e.particleSpeed = speed
-    e.particleSpeedRange = speed * 0.6
-    e.emissionAngleRange = .pi * 2
-    e.particleScale = scale
-    e.particleScaleRange = scale * 0.6
-    e.particleScaleSpeed = -scale * 1.1
-    e.particleAlphaSpeed = -1.2
-    e.particleColor = color
-    e.particleColorBlendFactor = 1
-    e.yAcceleration = -320
-    e.run(.sequence([.wait(forDuration: 1.6), .removeFromParent()]))
-    return e
+
+/// Goldmünze als Symbol – statt Emoji.
+struct CoinIcon: View {
+    var size: CGFloat = 18
+    var body: some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.88, blue: 0.35), Color(red: 0.95, green: 0.62, blue: 0.1)],
+                                         startPoint: .top, endPoint: .bottom))
+            Circle().stroke(Color(red: 0.8, green: 0.45, blue: 0.05), lineWidth: size * 0.09).padding(size * 0.16)
+            Image(systemName: "star.fill").font(.system(size: size * 0.38, weight: .black)).foregroundStyle(Color(red: 0.85, green: 0.5, blue: 0.05))
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .black.opacity(0.25), radius: 0, x: 0, y: size * 0.06)
+    }
+}
+
+/// Runde Info-Pille mit SF-Symbol oder Münze.
+struct StatPill: View {
+    var symbol: String?
+    var coin = false
+    var text: String
+    var tint: Color = .white
+    var body: some View {
+        HStack(spacing: 6) {
+            if coin { CoinIcon(size: 18) }
+            if let symbol { Image(systemName: symbol).font(.system(size: 14, weight: .heavy)).foregroundStyle(tint) }
+            Text(text).font(.system(.subheadline, design: .rounded).weight(.heavy)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(.black.opacity(0.28), in: Capsule())
+    }
+}
+
+/// Runder Glas-Knopf mit SF-Symbol.
+struct RoundIconButton: View {
+    let symbol: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .heavy))
+                .frame(width: 44, height: 44)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.25), lineWidth: 1))
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Sterne-Reihe für Level-Karten.
+struct StarRow: View {
+    let count: Int
+    var size: CGFloat = 10
+    var tint: Color = .arcadeGold
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<3, id: \.self) { i in
+                Image(systemName: "star.fill").font(.system(size: size, weight: .black))
+                    .foregroundStyle(i < count ? tint : .white.opacity(0.22))
+            }
+        }
+    }
 }
