@@ -57,6 +57,57 @@ workflows:
       - build/forge/Forge-*.ipa
       - build/forge/build.log
 
+  arcade-ios:
+    name: Chaos Arcade iPhone (IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: neu
+        - pattern: 'claude/*'
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'apps/arcade-ios/**'
+    scripts:
+      - name: Quellen vorbereiten
+        script: |
+          set -euo pipefail
+          mkdir -p build && cp -R apps/arcade-ios build/arcade
+          V=$(tr -d ' \n' < apps/arcade-ios/VERSION)
+          grep -rl "__APP_VERSION__" build/arcade | xargs sed -i '' "s/__APP_VERSION__/$V/g"
+          echo "VERSION=$V" >> "$CM_ENV"
+      - name: XcodeGen
+        script: command -v xcodegen || brew install xcodegen
+      - name: Kompilieren
+        working_directory: build/arcade
+        script: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project Arcade.xcodeproj -scheme Arcade -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+      - name: IPA packen
+        working_directory: build/arcade
+        script: |
+          set -euo pipefail
+          APP=output/Build/Products/Release-iphoneos/Arcade.app
+          test -f "$APP/click.wav"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          codesign --force --sign - --timestamp=none ipa/Payload/Arcade.app
+          cd ipa && zip -qr "../ChaosArcade-$VERSION.ipa" Payload
+          cd .. && mkdir -p dl && cp "ChaosArcade-$VERSION.ipa" dl/ && (cd dl && zip -q "../ChaosArcade-$VERSION-ipa.zip" "ChaosArcade-$VERSION.ipa")
+    artifacts:
+      - build/arcade/ChaosArcade-*-ipa.zip
+      - build/arcade/ChaosArcade-*.ipa
+      - build/arcade/build.log
+
   mythos-ios:
     name: Mythos AI iPhone (IPA)
     instance_type: mac_mini_m2
