@@ -120,6 +120,8 @@ struct ProgressScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     projectionCard
                     MonthlyReview(logOpen: $logOpen)
+                    BasicsCard()
+                    BalanceCard()
                     levelsCard
                     bodyCard
                     photosCard
@@ -402,15 +404,22 @@ struct NutritionView: View {
                         HStack {
                             Text("Gewohnheiten").font(.title3.weight(.heavy))
                             Spacer()
-                            Text("\(done.count)/\(Habit.allCases.count)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                            Text("\(done.count)/\(Habit.list(for: p).count)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
                         }
-                        ForEach(Habit.allCases) { h in
+                        Text("Training ist nur ein Teil – Schlaf, Essen, Bewegung und Haltung machen den Rest.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        ForEach(Habit.list(for: p)) { h in
                             let on = done.contains(h)
                             Button { store.toggle(h); Haptics.select() } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: h.icon).foregroundStyle(h.color).frame(width: 28)
-                                    Text(h == .protein && !p.isMinor ? "\(n.protein) g Eiweiß erreicht" : h.title)
-                                        .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(h == .protein && !p.isMinor ? "\(n.protein) g Eiweiß erreicht" : h.title)
+                                            .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                        if let hint = h.hint, !on {
+                                            Text(hint).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                        }
+                                    }
                                     Spacer()
                                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
                                         .foregroundStyle(on ? Theme.good : Color.secondary.opacity(0.5))
@@ -493,6 +502,7 @@ struct ProfileView: View {
     @State private var confirmReset = false
     @State private var shopMessage: String?
     @AppStorage(KeepAwake.key) private var keepAwake = true
+    @State private var reassessOpen = false
 
     var body: some View {
         NavigationStack {
@@ -523,6 +533,17 @@ struct ProfileView: View {
                     if let shopMessage { Text(shopMessage).font(.footnote).foregroundStyle(.secondary) }
                 }
 
+                Section {
+                    Button {
+                        reassessOpen = true
+                    } label: {
+                        Label("Neu einstufen – was kannst du jetzt?", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.headline)
+                    }
+                } footer: {
+                    Text("Neue Ausrüstung, mehr Klimmzüge, Wand-Test wiederholen: Ich passe deinen Plan an. Alle 4 Wochen frage ich automatisch.")
+                }
+
                 Section("Training") {
                     Stepper("Tage pro Woche: \(edit.daysPerWeek)", value: $edit.daysPerWeek, in: 2...6)
                     Picker("Minuten pro Lektion", selection: $edit.minutes) {
@@ -532,7 +553,8 @@ struct ProfileView: View {
                         Toggle(e.title, isOn: Binding(get: { edit.equipment.contains(e) },
                                                       set: { if $0 { edit.equipment.insert(e) } else { edit.equipment.remove(e) } }))
                     }
-                    Toggle("Sprachansagen", isOn: $edit.voice)
+                    Toggle("Haltungsübungen (Hohlkreuz)", isOn: $edit.posture)
+                    Toggle("Coach-Stimme", isOn: $edit.voice)
                     Toggle("Vibration", isOn: $edit.haptics)
                     Toggle("Bildschirm bleibt an", isOn: $keepAwake)
                         .onChange(of: keepAwake) { _, _ in KeepAwake.apply() }
@@ -573,11 +595,76 @@ struct ProfileView: View {
             }
             .navigationTitle("Profil")
             .onAppear { edit = store.s.profile }
+            .fullScreenCover(isPresented: $reassessOpen, onDismiss: { edit = store.s.profile }) {
+                OnboardingView(reassess: true).environment(store)
+            }
             .confirmationDialog("Wirklich alles löschen?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Alles löschen", role: .destructive) { store.reset() }
             } message: {
                 Text("Streak, Fortschritt, Fotos und Plan werden gelöscht.")
             }
         }
+    }
+}
+
+// MARK: - Basis-5 & Balance
+
+/// Die 5 Calisthenics-Grundlagen: 20 Liegestütze, 10 Klimmzüge, 15 Dips, 10 s Planche Lean, Frog Stand.
+struct BasicsCard: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let list = store.basics
+        let done = list.filter(\.done).count
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Basis-5").font(.title3.weight(.heavy))
+                Spacer()
+                Text("\(done)/5").font(.subheadline.weight(.heavy)).foregroundStyle(done == 5 ? Theme.good : Theme.ember)
+            }
+            Text(done == 5 ? "Alle Grundlagen sitzen – jetzt kommen Front Lever, Handstand & Co.!"
+                 : "Schaff alle fünf – dann bist du bereit für die großen Skills.")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(list) { b in
+                HStack(spacing: 10) {
+                    Image(systemName: b.done ? "checkmark.seal.fill" : "seal").foregroundStyle(b.done ? Theme.good : .secondary)
+                    Text(b.title).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("\(min(b.best, b.target))/\(b.target) \(b.unit)").font(.caption.weight(.heavy)).monospacedDigit().foregroundStyle(.secondary)
+                }
+                FatProgress(value: Double(min(b.best, b.target)) / Double(b.target), color: b.done ? Theme.good : Theme.ember, height: 8)
+            }
+        }
+        .card()
+    }
+}
+
+/// Zeigt, ob alle Körperbereiche genug bekommen – nur Arme reicht nicht.
+struct BalanceCard: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let sets = store.areaSets
+        let weak = store.weakArea
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ganzkörper-Balance").font(.title3.weight(.heavy))
+            Text("Sätze pro Woche (letzte 14 Tage). Ein starker Körper braucht alles – nicht nur Arme.")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(Area.allCases) { a in
+                let v = sets[a] ?? 0
+                HStack(spacing: 10) {
+                    Image(systemName: a.icon).frame(width: 22).foregroundStyle(a == weak ? Theme.bad : Theme.ember)
+                    Text(a.title).font(.caption.weight(.semibold)).frame(width: 150, alignment: .leading)
+                    FatProgress(value: min(1, v / Double(a.weeklyTarget)), color: a == weak ? Theme.bad : Theme.good, height: 8)
+                    Text(String(format: "%.0f", v)).font(.caption.weight(.heavy)).monospacedDigit().frame(width: 26, alignment: .trailing)
+                }
+            }
+            if let weak {
+                Label("\(weak.title) kommt gerade zu kurz – ich baue in deine nächsten Lektionen einen Ausgleichs-Satz ein.", systemImage: "scalemass.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.bad)
+            } else {
+                Text("Nach ein paar Lektionen siehst du hier, wo du noch nachlegen solltest.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .card()
     }
 }

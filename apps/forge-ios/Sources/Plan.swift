@@ -30,7 +30,7 @@ enum Plan {
 
     /// Lektionen einer Woche, passend zur Anzahl Trainingstage.
     static func weekKinds(days: Int, unit: Int) -> [NodeKind] {
-        let skill = unit >= 6
+        let skill = unit >= 2
         switch days {
         case ...2: return [.pushCore, unit % 2 == 0 ? .legsPower : .pullCore]
         case 3: return [.pushCore, .legsPower, .pullCore]
@@ -41,10 +41,12 @@ enum Plan {
     }
 
     /// Welche Säulen in der Prüfung am Ende der Einheit getestet werden.
+    /// Ziehen wird jede Woche geprüft (wer will, schafft so die Klimmzüge viel schneller).
     static func testPillars(unit: Int, profile: Profile) -> [Pillar] {
-        let rotation: [[Pillar]] = [[.push, .core], [.legs, .pull], [.core, .push], [.pull, .legs]]
+        let rotation: [[Pillar]] = [[.push, .core], [.legs, .push], [.core, .legs], [.push, .core]]
         var p = rotation[unit % rotation.count]
-        if unit >= 6, unit % 3 == 2 { p.append(.skill) }
+        p.insert(.pull, at: 0)
+        if unit >= 2, unit % 2 == 1 { p.append(.skill) }
         return p
     }
 
@@ -55,110 +57,179 @@ enum Plan {
         var levels: [Pillar: Int]
         var weeksAtLevel: [Pillar: Int]
         var factor: Double
+        /// Heutige Tagesform (Schlaf, Muskelkater, Energie).
+        var today: Double = 1
+        /// Bereich, der zuletzt zu kurz kam – bekommt einen Ausgleichs-Satz.
+        var weakArea: Area? = nil
     }
 
     static func workout(for node: PathNode, _ c: Context) -> Workout {
         let deload = node.unit % 4 == 3
-        let volume = (deload ? 0.65 : 1.0) * c.factor
-        let sets = c.profile.minutes >= 20 ? 3 : (c.profile.minutes >= 15 ? 3 : 2)
-        let rest = c.profile.minutes >= 20 ? 60 : 45
+        let volume = (deload ? 0.7 : 1.0) * c.factor * c.today
+        let eq = c.profile.equipment
+        let long = c.profile.minutes >= 20
+        let sets = c.profile.minutes >= 30 ? 5 : (long ? 4 : 3)
+        let rest = long ? 75 : 60
+        let armsFocus = c.profile.focus.contains(.arms)
+        let postureFocus = c.profile.posture || c.profile.focus.contains(.posture)
         var blocks: [(Stage, Block)] = []
 
+        func lvl(_ p: Pillar) -> Int { c.levels[p] ?? 0 }
         func ex(_ p: Pillar, offset: Int = 0) -> Exercise {
-            let ladder = Catalog.ladder(p, equipment: c.profile.equipment)
-            let lvl = min(ladder.count - 1, max(0, (c.levels[p] ?? 0) + offset))
-            return ladder[lvl]
+            let ladder = Catalog.ladder(p, equipment: eq)
+            return ladder[min(ladder.count - 1, max(0, lvl(p) + offset))]
         }
+        func has(_ id: String) -> Bool { Equipment.has(Catalog.exercise(id).needs, in: eq) }
         func amount(_ e: Exercise, _ p: Pillar?, extra: Double = 1) -> Int {
             let weeks = Double(p.flatMap { c.weeksAtLevel[$0] } ?? 0)
-            let progress = min(1.5, 1 + 0.06 * weeks)
-            let focusBoost = p.map { pillar in c.profile.focus.contains { $0.pillar == pillar } ? 1.1 : 1.0 } ?? 1
+            // Jede Woche auf derselben Stufe: +10 % – bis zur nächsten Prüfung.
+            let progress = min(1.7, 1 + 0.1 * weeks)
+            let focusBoost = p.map { pillar in c.profile.focus.contains { $0.pillar == pillar } ? 1.15 : 1.0 } ?? 1
             let raw = Double(e.base) * progress * volume * extra * focusBoost
             return e.measure == .seconds ? max(10, Int((raw / 5).rounded()) * 5) : max(3, Int(raw.rounded()))
         }
-        func add(_ stage: Stage, _ e: Exercise, sets s: Int, rest r: Int, pillar: Pillar?, extra: Double = 1) {
-            blocks.append((stage, Block(exerciseId: e.id, sets: s, amount: amount(e, pillar, extra: extra), rest: r)))
+        func add(_ stage: Stage, _ e: Exercise, sets s: Int, rest r: Int, pillar: Pillar?, extra: Double = 1, circuit: Bool = false) {
+            var b = Block(exerciseId: e.id, sets: s, amount: amount(e, pillar, extra: extra), rest: r)
+            b.circuit = circuit
+            blocks.append((stage, b))
         }
-        func warmup() {
-            add(.warmup, Catalog.exercise("jumping_jack"), sets: 1, rest: 10, pillar: nil, extra: 1 / max(0.6, volume))
-            add(.warmup, Catalog.exercise("arm_circles"), sets: 1, rest: 10, pillar: nil, extra: 1 / max(0.6, volume))
-            add(.warmup, Catalog.exercise("slow_squat"), sets: 1, rest: 10, pillar: nil, extra: 1 / max(0.6, volume))
+        func fixed(_ stage: Stage, _ id: String, sets s: Int, amount n: Int, rest r: Int, circuit: Bool = false) {
+            var b = Block(exerciseId: id, sets: s, amount: max(1, Int((Double(n) * max(0.75, volume)).rounded())), rest: r)
+            b.circuit = circuit
+            blocks.append((stage, b))
+        }
+        let calm = 1 / max(0.6, volume)
+        func warmup(hands: Bool = false) {
+            add(.warmup, eq.contains(.rope) ? Catalog.exercise("jump_rope") : Catalog.exercise("jumping_jack"), sets: 1, rest: 10, pillar: nil, extra: calm)
+            add(.warmup, Catalog.exercise("arm_circles"), sets: 1, rest: 10, pillar: nil, extra: calm)
+            if hands { add(.warmup, Catalog.exercise("wrist_prep"), sets: 1, rest: 10, pillar: nil, extra: calm) }
+            else { add(.warmup, Catalog.exercise("slow_squat"), sets: 1, rest: 10, pillar: nil, extra: calm) }
         }
         func cooldown(_ ids: [String]) {
-            for id in ids { add(.cooldown, Catalog.exercise(id), sets: 1, rest: 5, pillar: nil, extra: 1 / max(0.6, volume)) }
+            var list = ids
+            // Hohlkreuz / „Bauch nach außen“: Hüftbeuger dehnen + Glute Bridge gehören in jede Lektion.
+            if postureFocus { list = ["hip_flexor", "glute_bridge_hold"] + list.filter { $0 != "hip_flexor" }.prefix(1) }
+            for id in list { add(.cooldown, Catalog.exercise(id), sets: 1, rest: 5, pillar: nil, extra: calm) }
         }
-        let long = c.profile.minutes >= 20
+        /// Arm-Zubehör: Bizeps/Trizeps/Unterarme – je nach Ausrüstung.
+        func biceps() -> Exercise {
+            if c.profile.hasBar { return Catalog.exercise(lvl(.pull) >= 5 ? "chin_hold" : "bar_curl") }
+            return Catalog.exercise("towel_curl")
+        }
+        func triceps() -> Exercise {
+            if eq.contains(.dips) { return Catalog.exercise(lvl(.push) >= 4 ? "bar_dip" : "neg_dip") }
+            return Catalog.exercise(lvl(.push) >= 3 ? "diamond_pushup" : "tri_ext")
+        }
+        func gripWork() {
+            if eq.contains(.grip) {
+                add(.finisher, Catalog.exercise("grip_squeeze"), sets: 2, rest: 20, pillar: nil)
+                add(.finisher, Catalog.exercise("finger_ext"), sets: 1, rest: 10, pillar: nil)
+            } else if c.profile.hasBar {
+                add(.finisher, Catalog.exercise("dead_hang"), sets: 2, rest: 30, pillar: nil, extra: 1.2)
+            } else {
+                add(.finisher, Catalog.exercise("fist_hold"), sets: 2, rest: 30, pillar: nil)
+            }
+        }
+        /// Ausgleich: ein Satz für den Bereich, der zuletzt zu kurz kam.
+        func balance() {
+            guard let area = c.weakArea else { return }
+            let id: String
+            switch area {
+            case .chest: id = ex(.push, offset: -1).id
+            case .back: id = c.profile.hasBar ? "aus_row" : "superman"
+            case .arms: id = biceps().id
+            case .forearms: id = eq.contains(.grip) ? "grip_hold" : (c.profile.hasBar ? "dead_hang" : "fist_hold")
+            case .shoulders: id = "pike_hold"
+            case .core: id = ex(.core, offset: -1).id
+            case .legs: id = "glute_bridge"
+            case .mobility: id = "hip_flexor"
+            }
+            guard !blocks.contains(where: { $0.1.exerciseId == id }) else { return }
+            add(.finisher, Catalog.exercise(id), sets: 2, rest: 30, pillar: nil)
+        }
 
         switch node.kind {
         case .pushCore:
-            warmup()
+            warmup(hands: lvl(.push) >= 3)
             add(.main, ex(.push), sets: sets, rest: rest, pillar: .push)
-            if c.profile.equipment.contains(.dips), (c.levels[.push] ?? 0) >= 3 {
-                add(.main, Catalog.exercise("bar_dip"), sets: sets, rest: rest, pillar: .push)
-            } else {
-                add(.main, (c.levels[.push] ?? 0) >= 2 ? Catalog.exercise("chair_dip") : ex(.push, offset: -1), sets: sets, rest: rest, pillar: .push)
-            }
+            add(.main, triceps(), sets: sets, rest: rest, pillar: .push, extra: armsFocus ? 1.15 : 1)
+            if lvl(.push) >= 3 { add(.main, ex(.skill), sets: 3, rest: rest, pillar: .skill) }
             add(.main, ex(.core), sets: sets, rest: 40, pillar: .core)
-            if long { add(.main, ex(.core, offset: -1), sets: 2, rest: 30, pillar: .core, extra: 1.2) }
-            add(.finisher, Catalog.exercise("mountain_climber"), sets: 1, rest: 0, pillar: nil)
+            if long { add(.main, ex(.push, offset: -2), sets: 2, rest: 45, pillar: .push, extra: 1.3) }
+            // Bei nur 2 Tagen pro Woche: Beine nie weglassen.
+            if c.profile.daysPerWeek <= 2 { add(.main, ex(.legs), sets: 3, rest: 45, pillar: .legs) }
+            fixed(.finisher, "mc_reps", sets: 1, amount: 40, rest: 0)
+            balance()
             cooldown(["stretch_chest", "cobra"])
         case .legsPower:
             warmup()
             add(.main, ex(.legs), sets: sets, rest: rest, pillar: .legs)
-            add(.main, ex(.legs, offset: -1), sets: sets, rest: rest, pillar: .legs, extra: 1.2)
-            add(.main, plyo(level: c.levels[.legs] ?? 0), sets: sets, rest: rest + 15, pillar: nil)
-            if long { add(.main, Catalog.exercise("calf_raise"), sets: 2, rest: 30, pillar: nil) }
-            add(.finisher, Catalog.exercise((c.levels[.legs] ?? 0) >= 2 ? "sprint_place" : "high_knees"), sets: 3, rest: 30, pillar: nil)
+            add(.main, ex(.legs, offset: -1), sets: sets, rest: rest, pillar: .legs, extra: 1.25)
+            add(.main, plyo(level: lvl(.legs)), sets: sets, rest: rest + 15, pillar: nil)
+            add(.main, Catalog.exercise("calf_raise"), sets: long ? 3 : 2, rest: 30, pillar: nil, extra: 1.2)
+            add(.finisher, Catalog.exercise(eq.contains(.rope) ? "jump_rope" : (lvl(.legs) >= 2 ? "sprint_place" : "high_knees")), sets: 3, rest: 30, pillar: nil)
+            if c.profile.hasBar { add(.finisher, Catalog.exercise(lvl(.core) >= 4 ? "hang_leg" : "hang_knee"), sets: 2, rest: 40, pillar: nil) }
+            balance()
             cooldown(["hip_flexor", "stretch_hams"])
         case .pullCore:
             warmup()
-            add(.main, ex(.pull), sets: sets, rest: rest, pillar: .pull)
-            add(.main, ex(.pull, offset: -1), sets: sets, rest: rest, pillar: .pull, extra: 1.15)
-            add(.main, ex(.core, offset: 1), sets: sets, rest: 40, pillar: .core, extra: 0.8)
-            if long { add(.main, Catalog.exercise("glute_bridge"), sets: 2, rest: 30, pillar: nil) }
-            add(.finisher, Catalog.exercise("crunch"), sets: 2, rest: 20, pillar: nil)
+            // Klimmzug-Tag: Hauptübung, eine Stufe darunter für Volumen, dann Arme und Griff.
+            add(.main, ex(.pull), sets: sets + (armsFocus ? 1 : 0), rest: rest + 15, pillar: .pull)
+            add(.main, ex(.pull, offset: -1), sets: sets, rest: rest, pillar: .pull, extra: 1.2)
+            if c.profile.hasBar, lvl(.pull) >= 3 { add(.main, Catalog.exercise("aus_row"), sets: 3, rest: 45, pillar: nil, extra: 1.2) }
+            add(.main, biceps(), sets: armsFocus ? 4 : 3, rest: 45, pillar: nil)
+            add(.main, c.profile.hasBar ? Catalog.exercise(lvl(.core) >= 4 ? "hang_leg" : "hang_knee") : ex(.core, offset: 1),
+                sets: 3, rest: 40, pillar: .core, extra: 0.9)
+            gripWork()
+            balance()
             cooldown(["child_pose", "stretch_chest"])
         case .burn:
             warmup()
-            // Zirkel: wenig Pause, viel Bewegung – verbrennt am meisten.
-            let circuit = [Catalog.exercise("burpee"), ex(.legs, offset: -1), ex(.push, offset: -1),
-                           Catalog.exercise("mountain_climber"), Catalog.exercise("high_knees")]
-            let rounds = long ? 4 : 3
-            for e in circuit { add(.main, e, sets: rounds, rest: 20, pillar: nil) }
-            add(.finisher, ex(.core), sets: 1, rest: 0, pillar: .core)
+            // „Ohne Pause“-Zirkel: 3 Runden am Stück – 10 Liegestütze, 15 Crunches, 40 Bergsteiger, 20 Kniebeugen, 30 s Plank.
+            let pushId = lvl(.push) >= 3 ? "pushup" : ex(.push).id
+            let rounds = c.profile.minutes >= 30 ? 5 : (long ? 4 : 3)
+            fixed(.main, pushId, sets: rounds, amount: 10, rest: 0, circuit: true)
+            fixed(.main, "crunch", sets: rounds, amount: 15, rest: 0, circuit: true)
+            fixed(.main, "mc_reps", sets: rounds, amount: 40, rest: 0, circuit: true)
+            fixed(.main, lvl(.legs) >= 2 ? "squat_jump" : "squat", sets: rounds, amount: lvl(.legs) >= 2 ? 12 : 20, rest: 0, circuit: true)
+            fixed(.main, "plank", sets: rounds, amount: 30, rest: 60, circuit: true)
+            balance()
             cooldown(["child_pose", "stretch_hams"])
         case .skillCore:
-            warmup()
+            warmup(hands: true)
             add(.main, ex(.skill), sets: sets, rest: rest + 15, pillar: .skill)
+            add(.main, ex(.skill, offset: -1), sets: 2, rest: rest, pillar: .skill, extra: 1.2)
             add(.main, ex(.core), sets: sets, rest: 40, pillar: .core)
             add(.main, ex(.push, offset: -1), sets: 2, rest: rest, pillar: .push)
             add(.finisher, Catalog.exercise("hollow_rock"), sets: 2, rest: 30, pillar: nil)
+            balance()
             cooldown(["cobra", "child_pose"])
         case .test:
             warmup()
             for p in testPillars(unit: node.unit, profile: c.profile) {
-                let ladder = Catalog.ladder(p, equipment: c.profile.equipment)
-                let lvl = min(ladder.count - 1, (c.levels[p] ?? 0))
-                let e = ladder[lvl]
+                let ladder = Catalog.ladder(p, equipment: eq)
+                let e = ladder[min(ladder.count - 1, lvl(p))]
                 var b = Block(exerciseId: e.id, sets: 1, amount: e.testTarget, rest: 90)
                 b.isTest = true; b.target = e.testTarget
                 blocks.append((.main, b))
             }
             cooldown(["child_pose"])
-        case .mini:
-            for id in ["stretch_chest", "hip_flexor", "stretch_hams", "child_pose"] {
-                add(.cooldown, Catalog.exercise(id), sets: 1, rest: 5, pillar: nil)
+        case .mini, .posture:
+            // Ruhetag: Haltungsroutine gegen Hohlkreuz (Glute Bridge, Hüftbeuger, Beinheben, Knie zur Brust).
+            for id in ["glute_bridge_hold", "hip_flexor", "leg_raise", "knee_chest"] {
+                add(.cooldown, Catalog.exercise(id), sets: 1, rest: 5, pillar: nil, extra: id == "leg_raise" ? 1 : calm)
             }
+            if c.profile.hasBar { add(.cooldown, Catalog.exercise("dead_hang"), sets: 1, rest: 5, pillar: nil) }
         }
 
         let title: String
         switch node.kind {
         case .test: title = "Prüfung · Einheit \(node.unit + 1)"
-        case .mini: title = "Ruhetag-Mini"
+        case .mini: title = postureFocus ? "Haltung & Bauch flach" : "Ruhetag-Mini"
         default: title = node.kind.title
         }
         let sub = node.kind == .test ? "Schaffst du das Ziel, steigst du eine Stufe auf"
-            : (deload ? "Leichtere Woche" : "Einheit \(node.unit + 1) · Lektion \(node.index + 1)")
+            : (deload ? "Leichtere Woche – Muskeln wachsen in der Pause" : "Einheit \(node.unit + 1) · Lektion \(node.index + 1)")
         return Workout(id: node.id, title: title, subtitle: sub, kind: node.kind, blocks: blocks.map { (stage: $0.0, block: $0.1) })
     }
 
@@ -172,43 +243,70 @@ enum Plan {
     // MARK: Einstufung
 
     static func levels(from t: LevelTest, equipment: Set<Equipment>) -> [Pillar: Int] {
-        let push: Int
+        func index(_ p: Pillar, _ id: String) -> Int {
+            let ladder = Catalog.ladder(p, equipment: equipment)
+            return ladder.firstIndex { $0.id == id } ?? 0
+        }
+        let sk = t.skills
+        // Drücken
+        var pushId: String
         switch t.pushups {
-        case 0: push = 0
-        case 1...4: push = 1
-        case 5...9: push = 2
-        case 10...19: push = 3
-        case 20...29: push = 4
-        default: push = 5
+        case 0: pushId = "wall_pushup"
+        case 1...4: pushId = "incline_pushup"
+        case 5...9: pushId = "knee_pushup"
+        case 10...19: pushId = "pushup"
+        case 20...29: pushId = "diamond_pushup"
+        case 30...39: pushId = "decline_pushup"
+        default: pushId = "archer_pushup"
         }
-        let core: Int
+        if sk.contains("pushups20"), t.pushups < 20 { pushId = "diamond_pushup" }
+        if sk.contains("planche_lean"), index(.push, pushId) < index(.push, "decline_pushup") { pushId = "decline_pushup" }
+        // Körperspannung
+        var coreId: String
         switch t.plankSeconds {
-        case ..<20: core = 0
-        case 20..<45: core = 1
-        case 45..<75: core = 2
-        case 75..<120: core = 4
-        default: core = 5
+        case ..<20: coreId = "knee_plank"
+        case 20..<45: coreId = "plank"
+        case 45..<75: coreId = "side_plank"
+        case 75..<120: coreId = "hollow_tuck"
+        default: coreId = "hollow"
         }
-        let legs: Int
+        if sk.contains("hang_leg"), equipment.contains(where: { $0 == .bar || $0 == .wallBars }) { coreId = "hang_leg" }
+        if sk.contains("lsit") { coreId = index(.core, coreId) < index(.core, "tuck_lsit") ? "tuck_lsit" : coreId }
+        // Beine
+        var legId: String
         switch t.squats60 {
-        case ..<20: legs = 0
-        case 20..<35: legs = 1
-        case 35..<50: legs = 2
-        default: legs = 3
+        case ..<20: legId = "chair_squat"
+        case 20..<35: legId = "squat"
+        case 35..<50: legId = "lunge"
+        default: legId = "bulgarian"
         }
-        let pull: Int
-        if equipment.contains(.bar) {
-            switch t.pullups {
-            case 0: pull = 1
-            case 1...2: pull = 3
-            case 3...5: pull = 4
-            case 6...9: pull = 5
-            default: pull = 6
+        if sk.contains("pistol") { legId = "shrimp" }
+        // Ziehen
+        var pullId: String
+        if Equipment.has(.bar, in: equipment) {
+            var n = t.pullups
+            if sk.contains("pullups10") { n = max(n, 10) } else if sk.contains("pullups5") { n = max(n, 5) } else if sk.contains("pullup1") { n = max(n, 1) }
+            switch n {
+            case 0: pullId = t.hangSeconds >= 30 ? "aus_row" : (t.hangSeconds >= 15 ? "scap_pull" : "dead_hang")
+            case 1...2: pullId = "neg_pullup"
+            case 3...4: pullId = "chinup"
+            case 5...7: pullId = "pullup"
+            case 8...11: pullId = "pullup_volume"
+            case 12...14: pullId = "pullup_wide"
+            default: pullId = "lsit_pullup"
             }
+            // Mit 0 Klimmzügen, aber gutem Hängen und Band: Band-Klimmzüge statt Negativen später.
         } else {
-            pull = push >= 3 ? 2 : (push >= 1 ? 1 : 0)
+            pullId = t.pushups >= 10 ? "table_row" : (t.pushups >= 1 ? "table_row_bent" : "superman")
         }
-        return [.push: push, .core: core, .legs: legs, .pull: pull, .skill: push >= 4 ? 1 : 0]
+        // Skills
+        var skillId = t.pushups >= 15 ? "planche_lean" : "pike_hold"
+        if sk.contains("planche_lean") { skillId = "frog_stand" }
+        if sk.contains("frog_stand") { skillId = "elbow_lever_lean" }
+        if sk.contains("elbow_lever") { skillId = "pike_pushup" }
+        if sk.contains("handstand_wall") { skillId = "hs_shoulder_tap" }
+        return [.push: index(.push, pushId), .core: index(.core, coreId), .legs: index(.legs, legId),
+                .pull: index(.pull, pullId), .skill: index(.skill, skillId)]
     }
 
     // MARK: Prognose & Ernährung

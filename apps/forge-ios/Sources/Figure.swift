@@ -8,6 +8,7 @@ enum Motion: String, Hashable {
     case squat, lunge, jumpingJack, highKnees, jump, burpee, bridge, calf
     case pike, handstand, benchDip, dip
     case armCircle, stretch, forwardFold, childPose, cobra
+    case elbowLever, frogStand, planche, hangKnee, grip, kneeChest
 }
 
 /// Haltung in einem 100×100-Feld (Seitenansicht, Blick nach rechts, Boden bei y = 90).
@@ -50,7 +51,7 @@ extension Motion {
     var prop: Prop {
         switch self {
         case .wallPush, .handstand: return .wall
-        case .hang, .pullup: return .bar(y: 10)
+        case .hang, .pullup, .hangKnee: return .bar(y: 10)
         case .row: return .bar(y: 44)
         case .inclinePush, .benchDip: return .box(x: 64, w: 26, h: 26)
         case .declinePush: return .box(x: 0, w: 22, h: 22)
@@ -62,7 +63,8 @@ extension Motion {
     /// Statische Halteübungen atmen nur leicht statt sich zu bewegen.
     var isHold: Bool {
         switch self {
-        case .plank, .sidePlank, .hollow, .lsit, .pike, .handstand, .hang, .stretch, .forwardFold, .childPose, .cobra, .superman: return true
+        case .plank, .sidePlank, .hollow, .lsit, .pike, .handstand, .hang, .stretch, .forwardFold, .childPose, .cobra, .superman,
+             .frogStand, .kneeChest: return true
         default: return false
         }
     }
@@ -249,6 +251,39 @@ extension Motion {
             let a = Pose(head: P(82, 56), neck: P(76, 64), hip: P(46, 86), elbow: P(74, 78), hand: P(76, 89),
                          knee: P(28, 88), foot: P(10, 88))
             return (a, a.shifted(dy: -0.8))
+        case .elbowLever:
+            // Ellbogen in den Bauch, langsam nach vorn kippen, bis die Füße abheben.
+            let lean = Pose(head: P(76, 66), neck: P(68, 70), hip: P(46, 76), elbow: P(58, 76), hand: P(62, 89),
+                            knee: P(30, 82), foot: P(14, 88))
+            let lever = Pose(head: P(84, 72), neck: P(75, 74), hip: P(52, 76), elbow: P(60, 77), hand: P(62, 89),
+                             knee: P(34, 75), foot: P(16, 74))
+            return (lean, lever)
+        case .frogStand:
+            let a = Pose(head: P(76, 78), neck: P(68, 72), hip: P(44, 58), elbow: P(60, 76), hand: P(62, 89),
+                         knee: P(60, 70), foot: P(44, 74))
+            return (a, a.shifted(dy: -1.2))
+        case .planche:
+            let back = Pose(head: P(84, 52), neck: P(76, 57), hip: P(48, 69), elbow: P(70, 74), hand: P(70, 89),
+                            knee: P(31, 80), foot: P(13, 88))
+            let lean = Pose(head: P(94, 50), neck: P(85, 55), hip: P(55, 66), elbow: P(72, 74), hand: P(70, 89),
+                            knee: P(37, 78), foot: P(19, 88))
+            return (back, lean)
+        case .hangKnee:
+            let low = Pose(head: P(50, 28), neck: P(50, 36), hip: P(50, 62), elbow: P(44, 22), hand: P(42, 10),
+                           knee: P(51, 76), foot: P(51, 90), elbow2: P(56, 22), hand2: P(58, 10))
+            let high = Pose(head: P(50, 28), neck: P(50, 36), hip: P(48, 60), elbow: P(44, 22), hand: P(42, 10),
+                            knee: P(64, 52), foot: P(60, 68), elbow2: P(56, 22), hand2: P(58, 10))
+            return (low, high)
+        case .grip:
+            let open = Pose(head: P(50, 14), neck: P(50, 26), hip: P(50, 54), elbow: P(56, 42), hand: P(68, 40),
+                            knee: P(51, 72), foot: P(51, 90), knee2: P(49, 72), foot2: P(48, 90))
+            var closed = open
+            closed.hand1 = P(66, 37); closed.hand2 = P(66, 37); closed.elbow1 = P(55, 43); closed.elbow2 = P(55, 43)
+            return (open, closed)
+        case .kneeChest:
+            let a = Pose(head: P(86, 84), neck: P(77, 86), hip: P(52, 88), elbow: P(64, 74), hand: P(58, 66),
+                         knee: P(56, 62), foot: P(40, 70))
+            return (a, a.shifted(dy: -0.6))
         }
     }
 
@@ -284,28 +319,50 @@ struct ExerciseFigure: View {
                 let ox = (size.width - 100 * s) / 2, oy = (size.height - 100 * s) / 2
                 func p(_ q: CGPoint) -> CGPoint { CGPoint(x: ox + q.x * s, y: oy + q.y * s) }
 
-                // Boden
-                var floor = Path()
-                floor.move(to: p(P(4, 91))); floor.addLine(to: p(P(96, 91)))
-                gc.stroke(floor, with: .color(.secondary.opacity(0.35)), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
+                // Matte + weicher Schatten unter dem Körper
+                let mat = CGRect(origin: p(P(6, 89.5)), size: CGSize(width: 88 * s, height: 3.2 * s))
+                gc.fill(Path(roundedRect: mat, cornerRadius: 1.6 * s), with: .color(color.opacity(0.16)))
+                let lowY = max(pose.foot1.y, pose.foot2.y, pose.hand1.y, pose.hip.y)
+                let near = CGFloat(max(0.25, min(1, 1 - (90 - lowY) / 60)))
+                let cx = (pose.hip.x + pose.neck.x) / 2
+                let shadow = CGRect(x: p(P(cx, 90)).x - 26 * s * near, y: p(P(cx, 90)).y - 2.2 * s, width: 52 * s * near, height: 4.4 * s)
+                gc.fill(Path(ellipseIn: shadow), with: .color(.black.opacity(0.12 * Double(near))))
                 drawProp(gc, p: p, s: s)
 
-                let limb = StrokeStyle(lineWidth: 5.2 * s, lineCap: .round, lineJoin: .round)
-                func line(_ pts: [CGPoint], _ c: Color) {
+                func line(_ pts: [CGPoint], _ c: Color, _ w: CGFloat) {
                     var path = Path()
                     path.move(to: p(pts[0]))
-                    for q in pts.dropFirst() { path.addLine(to: p(q)) }
-                    gc.stroke(path, with: .color(c), style: limb)
+                    if pts.count == 3 {
+                        // weich gerundete Gelenke
+                        path.addQuadCurve(to: p(pts[2]), control: p(CGPoint(x: pts[1].x * 2 - (pts[0].x + pts[2].x) / 2,
+                                                                          y: pts[1].y * 2 - (pts[0].y + pts[2].y) / 2)))
+                    } else {
+                        for q in pts.dropFirst() { path.addLine(to: p(q)) }
+                    }
+                    gc.stroke(path, with: .color(c), style: StrokeStyle(lineWidth: w * s, lineCap: .round, lineJoin: .round))
                 }
-                let back = color.opacity(0.45)
-                // hintere Gliedmaßen zuerst
-                line([pose.neck, pose.elbow2, pose.hand2], back)
-                line([pose.hip, pose.knee2, pose.foot2], back)
-                line([pose.hip, pose.neck], color)
-                line([pose.hip, pose.knee1, pose.foot1], color)
-                line([pose.neck, pose.elbow1, pose.hand1], color)
-                let r = 6.5 * s
-                gc.fill(Path(ellipseIn: CGRect(x: p(pose.head).x - r, y: p(pose.head).y - r, width: 2 * r, height: 2 * r)), with: .color(color))
+                func limbs(_ q: Pose, _ c: Color, _ back: Color) {
+                    line([q.neck, q.elbow2, q.hand2], back, 5.4)
+                    line([q.hip, q.knee2, q.foot2], back, 6.2)
+                    line([q.hip, q.neck], c, 9.5)
+                    line([q.hip, q.knee1, q.foot1], c, 6.4)
+                    line([q.neck, q.elbow1, q.hand1], c, 5.6)
+                    let r = 7 * s
+                    let h = p(q.head)
+                    gc.fill(Path(ellipseIn: CGRect(x: h.x - r, y: h.y - r, width: 2 * r, height: 2 * r)), with: .color(c))
+                }
+                // Bewegungsspur: leicht versetzter Schatten der Bewegung
+                if animate && !motion.isHold {
+                    let trail = CGFloat(max(0, min(1, Double(eased) - 0.18 * sin(2 * .pi * t0 / period))))
+                    limbs(Pose.mix(a, b, trail), color.opacity(0.10), color.opacity(0.06))
+                }
+                limbs(pose, color, color.opacity(0.45))
+                // Glanzpunkt + Auge
+                let h = p(pose.head)
+                gc.fill(Path(ellipseIn: CGRect(x: h.x - 3.4 * s, y: h.y - 4.6 * s, width: 3 * s, height: 2.2 * s)), with: .color(.white.opacity(0.35)))
+                let facing: CGFloat = pose.head.x >= pose.neck.x ? 1 : -1
+                gc.fill(Path(ellipseIn: CGRect(x: h.x + facing * 2.6 * s - 1.1 * s, y: h.y - 1.6 * s, width: 2.2 * s, height: 2.2 * s)),
+                        with: .color(.white.opacity(0.9)))
             }
         }
         .accessibilityHidden(true)

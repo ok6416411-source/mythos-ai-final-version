@@ -3,23 +3,41 @@ import SwiftUI
 /// Einrichten in kleinen Schritten: Daten, Ziel, Ausrüstung, Einstufungstest, Erinnerung, Prognose.
 struct OnboardingView: View {
     @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    /// true: Neu einstufen (Ausrüstung, Haltung, Können) – ohne Name, Körperdaten usw.
+    var reassess = false
     @State private var step = Demo.onboardingStep
     @State private var p = Demo.on ? Demo.state().profile : Profile()
     @State private var t = LevelTest()
     @State private var forward = true
+    @State private var loaded = false
+    @State private var result: [(Pillar, String)]?
 
     private enum Step: Int, CaseIterable {
-        case welcome, name, basics, body, fat, gear, schedule, focus, testIntro, pushups, plank, squats, pullups, reminder, summary
+        case welcome, reassessIntro, name, basics, body, fat, gear, posture, schedule, focus, skills, testIntro,
+             pushups, plank, squats, hang, pullups, dips, reminder, summary, reassessDone
     }
 
     private var steps: [Step] {
-        Step.allCases.filter { $0 != .pullups || p.equipment.contains(.bar) }
+        let bar = Equipment.has(.bar, in: p.equipment)
+        let all = Step.allCases.filter { st in
+            switch st {
+            case .hang: return bar && t.pullups == 0 && !t.skills.contains("pullup1")
+            case .pullups: return bar
+            case .dips: return p.equipment.contains(.dips)
+            default: return true
+            }
+        }
+        if reassess {
+            return all.filter { [.reassessIntro, .gear, .posture, .skills, .pushups, .plank, .squats, .hang, .pullups, .dips, .reassessDone].contains($0) }
+        }
+        return all.filter { $0 != .reassessIntro && $0 != .reassessDone }
     }
     private var current: Step { steps[min(step, steps.count - 1)] }
 
     var body: some View {
         VStack(spacing: 0) {
-            if current != .welcome {
+            if current != .welcome && current != .reassessIntro {
                 HStack(spacing: 14) {
                     Button { go(-1) } label: {
                         Image(systemName: "chevron.left").font(.title3.weight(.bold)).foregroundStyle(.secondary)
@@ -41,11 +59,19 @@ struct OnboardingView: View {
                 .padding(.horizontal, 20).padding(.bottom, 12)
         }
         .background(Theme.background)
+        .onAppear {
+            guard reassess, !loaded else { return }
+            loaded = true
+            p = store.s.profile
+            t = store.s.test
+        }
     }
 
     private var buttonTitle: String {
         switch current {
         case .welcome: return "Los geht's"
+        case .reassessIntro: return "Los geht's"
+        case .reassessDone: return result == nil ? "Plan anpassen" : "Weiter trainieren"
         case .testIntro: return "Test starten"
         case .summary: return "Mein Plan starten"
         default: return "Weiter"
@@ -67,6 +93,16 @@ struct OnboardingView: View {
     }
 
     private func next() {
+        if current == .reassessDone {
+            if result == nil {
+                Haptics.success()
+                withAnimation(.snappy) { result = store.reassess(profile: p, test: t) }
+                Speaker.shared.say("Plan angepasst! Jetzt geht's richtig los.", ["plan_neu"])
+            } else {
+                dismiss()
+            }
+            return
+        }
         if current == .summary {
             Haptics.success()
             store.finishOnboarding(profile: p, test: t)
@@ -124,17 +160,56 @@ struct OnboardingView: View {
             Question(title: "Wie viel Körperfett schätzt du?", subtitle: "Ehrlich schätzen reicht – wir passen später an.") {
                 FatPicker(value: $p.bodyFat, sex: p.sex)
             }
+        case .reassessIntro:
+            VStack(spacing: 20) {
+                Spacer()
+                Mascot(mood: .proud, size: 150)
+                Text("Kurzer Check-up!").font(.largeTitle.weight(.heavy))
+                Text("Du bist stärker geworden – lass uns schauen, was du jetzt kannst. Hast du neue Ausrüstung? Schaffst du schon mehr?\n\nDanach passe ich deinen Plan an, damit er dich wieder richtig fordert.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal, 28)
+                Button("Später") { store.snoozeReassess(); dismiss() }
+                    .font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                Spacer()
+            }
         case .gear:
-            Question(title: "Was hast du zu Hause?", subtitle: "Ohne alles geht auch – dann trainierst du Rücken mit Tisch-Rudern und Bodenübungen.") {
+            Question(title: "Was hast du zu Hause?", subtitle: "Ohne alles geht auch – dann trainierst du Rücken mit Tisch-Rudern und Bodenübungen. Eine Sprossenwand zählt wie eine Klimmzugstange.") {
                 VStack(spacing: 12) {
                     ForEach(Equipment.allCases) { e in
-                        ToggleCard(title: e.title, icon: e.icon, on: p.equipment.contains(e)) {
+                        ToggleCard(title: e.title, icon: e.icon, on: p.equipment.contains(e), detail: e.detail) {
                             if p.equipment.contains(e) { p.equipment.remove(e) } else { p.equipment.insert(e) }
                         }
                     }
                     ToggleCard(title: "Nichts davon", icon: "figure.stand", on: p.equipment.isEmpty) { p.equipment = [] }
                 }
             }
+        case .posture:
+            Question(title: "Mach kurz den Wand-Test!", subtitle: "Stell dich gerade mit Fersen, Po und Schultern an eine Wand. Passt mehr als eine flache Hand zwischen unteren Rücken und Wand – oder kippt dein Bauch nach vorn?") {
+                VStack(spacing: 14) {
+                    ExerciseFigure(motion: .stretch, color: NodeKind.posture.color).frame(height: 130)
+                    ToggleCard(title: "Ja – Hohlkreuz, der Bauch wirkt größer", icon: "exclamationmark.circle.fill", on: p.posture,
+                               detail: "Oft ist der Bauch gar nicht so groß – das Becken kippt nur nach vorn. Ich baue Haltungsübungen ein.") { p.posture = true }
+                    ToggleCard(title: "Nein – passt nur die Hand rein", icon: "checkmark.circle.fill", on: !p.posture) { p.posture = false }
+                }
+            }
+        case .skills:
+            Question(title: "Was kannst du schon?", subtitle: "Alles antippen, was du sauber schaffst – dann startest du nicht zu leicht.") {
+                VStack(spacing: 10) {
+                    ForEach(Skill.available(p.equipment)) { sk in
+                        ToggleCard(title: sk.title, icon: sk.icon, on: t.skills.contains(sk.id), detail: sk.detail) {
+                            if t.skills.contains(sk.id) { t.skills.remove(sk.id) } else { t.skills.insert(sk.id) }
+                        }
+                    }
+                    ToggleCard(title: "Noch nichts davon", icon: "sparkles", on: t.skills.isEmpty) { t.skills = [] }
+                }
+            }
+        case .hang:
+            TestStep(title: "An der Stange hängen", detail: "Einfach hängen, Arme gestreckt, Schultern aktiv. Wie lange hältst du durch?",
+                     motion: .hang, value: $t.hangSeconds, range: 0...180, unit: "s", timer: true)
+        case .dips:
+            TestStep(title: "Dips", detail: "So viele saubere Dips wie möglich – bis 90° runter.",
+                     motion: .dip, value: $t.dips, range: 0...60, unit: "Wdh.")
+        case .reassessDone:
+            ReassessDone(p: p, t: t, result: result)
         case .schedule:
             Question(title: "Wie oft und wie lange?", subtitle: "Lieber regelmäßig kurz als selten lang.") {
                 VStack(alignment: .leading, spacing: 18) {
@@ -183,7 +258,7 @@ struct OnboardingView: View {
             TestStep(title: "Kniebeugen in 60 s", detail: "So viele tiefe Kniebeugen wie in einer Minute möglich.",
                      motion: .squat, value: $t.squats60, range: 0...90, unit: "Wdh.", countdown: 60)
         case .pullups:
-            TestStep(title: "Klimmzüge", detail: "Kinn über die Stange, ganz runter. 0 ist völlig okay.",
+            TestStep(title: "Klimmzüge", detail: "Kinn über die Stange, ganz runter, ohne Schwung. 0 ist völlig okay – dann bauen wir ihn zusammen auf.",
                      motion: .pullup, value: $t.pullups, range: 0...30, unit: "Wdh.")
         case .reminder:
             Question(title: "Wann soll ich dich erinnern?", subtitle: "Feste Zeit = feste Gewohnheit.") {
@@ -261,12 +336,16 @@ struct ToggleCard: View {
     let title: String
     let icon: String
     let on: Bool
+    var detail: String? = nil
     let action: () -> Void
     var body: some View {
         Button { Haptics.select(); withAnimation(.snappy) { action() } } label: {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.title2).frame(width: 34).foregroundStyle(on ? Theme.ember : .secondary)
-                Text(title).font(.headline).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                }
                 Spacer()
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Theme.ember : Color.secondary.opacity(0.5))
             }
@@ -465,5 +544,50 @@ private struct SummaryStep: View {
             Text(value).font(.headline.weight(.heavy))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Ergebnis des Neu-Einstufens.
+private struct ReassessDone: View {
+    let p: Profile
+    let t: LevelTest
+    let result: [(Pillar, String)]?
+
+    var body: some View {
+        let lv = Plan.levels(from: t, equipment: p.equipment)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    Mascot(mood: .cheer, size: 70)
+                    SpeechBubble(text: result == nil ? "So sieht dein neuer Plan aus:" : "Plan angepasst – auf geht's!")
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Pillar.allCases) { pillar in
+                        let ladder = Catalog.ladder(pillar, equipment: p.equipment)
+                        let e = ladder[min(ladder.count - 1, lv[pillar] ?? 0)]
+                        HStack {
+                            Image(systemName: pillar.icon).foregroundStyle(pillar.color).frame(width: 28)
+                            Text(pillar.title).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(e.name).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        }
+                    }
+                }
+                .card()
+                if p.posture {
+                    Label("Haltungsübungen gegen Hohlkreuz sind jetzt in jeder Lektion – das macht den Bauch sichtbar flacher.", systemImage: "figure.stand")
+                        .font(.subheadline).card()
+                }
+                if Equipment.has(.bar, in: p.equipment) {
+                    Label("Klimmzüge werden jede Woche geprüft – und die Klimmzug-Snacks über den Tag bringen dich schneller zu 10.", systemImage: "figure.climbing")
+                        .font(.subheadline).card()
+                }
+                if p.equipment.contains(.grip) {
+                    Label("Unterarmtrainer ist an Zugtagen dabei – Griffkraft ist der heimliche Klimmzug-Booster.", systemImage: "hand.raised.fingers.spread.fill")
+                        .font(.subheadline).card()
+                }
+            }
+            .padding(20)
+        }
     }
 }

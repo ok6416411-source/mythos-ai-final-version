@@ -10,18 +10,30 @@ final class Speaker {
     private let synth = AVSpeechSynthesizer()
     var enabled = true
 
-    func say(_ text: String) {
+    /// Spricht den Satz – mit der eingebauten Fish-Audio-Coach-Stimme, wenn alle Schnipsel da sind.
+    func say(_ text: String, _ keys: [String]? = nil) {
         guard enabled else { return }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         synth.stopSpeaking(at: .immediate)
+        if let keys, VoicePack.shared.play(keys) { return }
+        VoicePack.shared.stop()
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "de-DE")
         u.rate = 0.52
         synth.speak(u)
     }
 
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    /// Zufälliger Motivationsspruch aus einem Pool.
+    @discardableResult
+    func hype(_ pool: String, _ list: [String], then text: String = "", _ keys: [String] = []) -> String {
+        let i = Int.random(in: 0..<max(1, list.count))
+        let line = list.isEmpty ? "" : list[i]
+        say([line, text].filter { !$0.isEmpty }.joined(separator: " "), ["\(pool)_\(i + 1)"] + keys)
+        return line
+    }
+
+    func stop() { synth.stopSpeaking(at: .immediate); VoicePack.shared.stop() }
 }
 
 private struct PlayStep: Identifiable {
@@ -58,6 +70,10 @@ struct PlayerView: View {
     @State private var reward: Reward?
     @State private var lastSpoken = -1
     @State private var extraRest = 0
+    @State private var hyped = false
+    @State private var saidHalf = false
+    @State private var coachLine = ""
+    @State private var repPop = 0
 
     private enum Phase { case playing, feedback, reward }
     private let ticker = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
@@ -91,12 +107,32 @@ struct PlayerView: View {
         Speaker.shared.enabled = store.s.profile.voice
         Haptics.enabled = store.s.profile.haptics
         var list: [PlayStep] = []
-        for (i, item) in workout.blocks.enumerated() {
+        let blocks = workout.blocks
+        var i = 0
+        while i < blocks.count {
+            if blocks[i].block.circuit {
+                // Zirkel: Runde für Runde durch alle Übungen, ohne Pause dazwischen.
+                var j = i
+                while j < blocks.count, blocks[j].block.circuit { j += 1 }
+                let group = Array(blocks[i..<j])
+                let rounds = group.map(\.block.sets).max() ?? 1
+                for round in 1...max(1, rounds) {
+                    for (k, item) in group.enumerated() where round <= item.block.sets {
+                        list.append(PlayStep(kind: .work, stage: item.stage, block: item.block, set: round))
+                        let end = j == blocks.count && round == rounds && k == group.count - 1
+                        if !end, item.block.rest > 0 { list.append(PlayStep(kind: .rest, stage: item.stage, block: item.block, set: round)) }
+                    }
+                }
+                i = j
+                continue
+            }
+            let item = blocks[i]
             for set in 1...max(1, item.block.sets) {
                 list.append(PlayStep(kind: .work, stage: item.stage, block: item.block, set: set))
-                let last = i == workout.blocks.count - 1 && set == item.block.sets
+                let last = i == blocks.count - 1 && set == item.block.sets
                 if !last, item.block.rest > 0 { list.append(PlayStep(kind: .rest, stage: item.stage, block: item.block, set: set)) }
             }
+            i += 1
         }
         steps = list
         began = .now
@@ -111,22 +147,40 @@ struct PlayerView: View {
         extraRest = 0
         lastSpoken = -1
         pausedAt = nil
+        hyped = false
         guard let s = step else { return }
         if s.kind == .rest {
             startedAt = .now
-            let next = steps.indices.contains(i + 1) ? steps[i + 1].exercise.name : nil
-            Speaker.shared.say(next.map { "Pause. Als Nächstes: \($0)." } ?? "Pause.")
+            let nextEx = steps.indices.contains(i + 1) ? steps[i + 1].exercise : nil
+            let tipIndex = Int.random(in: 0..<Hype.rest.count)
+            let tip = s.block.rest >= 30 ? Hype.rest[tipIndex] : ""
+            coachLine = tip
+            var keys = ["pause"]
+            if !tip.isEmpty { keys.append("rest_\(tipIndex + 1)") }
+            if let nextEx { keys += ["next", "ex_" + nextEx.id] }
+            Speaker.shared.say((["Pause.", tip] + (nextEx.map { ["Als Nächstes: \($0.name)."] } ?? [])).filter { !$0.isEmpty }.joined(separator: " "), keys)
         } else {
             let e = s.exercise
+            let workCount = steps.filter { $0.kind == .work }.count
+            let workIndex = steps[...i].filter { $0.kind == .work }.count
+            var prefixText = "", prefixKeys: [String] = []
+            func prefix(_ pool: String, _ list: [String]) {
+                let k = Int.random(in: 0..<list.count)
+                prefixText = list[k]; prefixKeys = ["\(pool)_\(k + 1)"]
+            }
+            if workIndex == 1 { prefix("start", Hype.start) }
+            else if !saidHalf, workIndex * 2 >= workCount, s.stage == .main { saidHalf = true; prefix("half", Hype.half) }
+            else if s.stage == .main, s.set == s.block.sets, s.block.sets > 1,
+                    !steps[(i + 1)...].contains(where: { $0.kind == .work && $0.stage == .main }) { prefix("last", Hype.last) }
+            coachLine = prefixText
             if s.block.isTest {
-                Speaker.shared.say("Prüfung: \(e.name). Ziel: \(e.amountText(s.block.target)). Gib alles!")
+                Speaker.shared.say("\(prefixText) Prüfung: \(e.name). Ziel: \(e.amountText(s.block.target)). Gib alles!",
+                                   prefixKeys + ["test", "ex_" + e.id, "ziel"] + VoicePack.amount(e, s.block.target) + ["gib_alles"])
                 startedAt = e.measure == .seconds ? nil : .now
-            } else if e.measure == .seconds {
-                startedAt = nil // Start per Knopf mit 3-2-1
-                Speaker.shared.say("\(e.name). \(e.amountText(s.block.amount)).")
             } else {
-                startedAt = .now
-                Speaker.shared.say("\(e.name). \(e.amountText(s.block.amount)).")
+                startedAt = e.measure == .seconds ? nil : .now // Halteübungen starten per Knopf mit 3-2-1
+                Speaker.shared.say("\(prefixText) \(e.name). \(e.amountText(s.block.amount)).",
+                                   prefixKeys + ["ex_" + e.id] + VoicePack.amount(e, s.block.amount))
             }
         }
     }
@@ -145,12 +199,20 @@ struct PlayerView: View {
         guard phase == .playing, let s = step, pausedAt == nil else { return }
         if countIn > 0 { return }
         let timed = s.kind == .rest || s.exercise.measure == .seconds
+        // Mitten in der Übung anfeuern – nicht bei jeder, damit es frisch bleibt.
+        if s.kind == .work, !hyped, startedAt != nil, !s.block.isTest {
+            let mid = timed ? (s.seconds >= 20 && remaining() == s.seconds / 2) : elapsed() > 9
+            if mid {
+                hyped = true
+                if Bool.random() || timed { coachLine = Speaker.shared.hype("work", Hype.work) }
+            }
+        }
         guard timed, startedAt != nil else { return }
         let left = remaining()
         if left <= 3, left > 0, left != lastSpoken {
             lastSpoken = left
             Haptics.select()
-            if s.kind == .rest || left <= 3 { Speaker.shared.say("\(left)") }
+            Speaker.shared.say("\(left)", ["n\(left)"])
         }
         if left == 0 {
             if s.kind == .work {
@@ -165,18 +227,18 @@ struct PlayerView: View {
     private func startTimed() {
         countIn = 3
         Haptics.thud()
-        Speaker.shared.say("3")
+        Speaker.shared.say("3", ["n3"])
         Task { @MainActor in
             for n in [2, 1] {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 countIn = n
-                Speaker.shared.say("\(n)")
+                Speaker.shared.say("\(n)", ["n\(n)"])
                 Haptics.select()
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             countIn = 0
             startedAt = .now
-            Speaker.shared.say("Los!")
+            Speaker.shared.say("Los!", ["los"])
             Haptics.thud()
         }
     }
@@ -200,7 +262,8 @@ struct PlayerView: View {
         results[s.block.id.uuidString] = resultValue
         if s.exercise.measure == .reps { totalReps += resultValue }
         askResult = false
-        if resultValue >= s.block.target { Haptics.success(); Speaker.shared.say("Bestanden!") } else { Haptics.warning() }
+        if resultValue >= s.block.target { Haptics.success(); Speaker.shared.say("Bestanden!", ["bestanden"]) }
+        else { Haptics.warning(); Speaker.shared.say("Knapp! Nächste Woche packst du das.", ["knapp"]) }
         advance()
     }
 
@@ -208,7 +271,7 @@ struct PlayerView: View {
         if index + 1 < steps.count {
             withAnimation(.snappy) { enter(index + 1) }
         } else {
-            Speaker.shared.say("Geschafft! Stark gemacht.")
+            Speaker.shared.hype("done", Hype.done)
             if workout.kind == .test || workout.kind == .mini { finish(rating: 0) }
             else { withAnimation(.snappy) { phase = .feedback } }
         }
@@ -254,7 +317,11 @@ struct PlayerView: View {
                 Text(s.block.isTest ? "PRÜFUNG" : s.stage.title.uppercased())
                     .font(.caption.weight(.heavy)).foregroundStyle(workout.kind.color)
                 Spacer()
-                if s.block.sets > 1 { Text("Satz \(s.set)/\(s.block.sets)").font(.caption.weight(.heavy)).foregroundStyle(.secondary) }
+                if s.block.circuit {
+                    Text("Runde \(s.set)/\(s.block.sets) · ohne Pause").font(.caption.weight(.heavy)).foregroundStyle(Theme.ember)
+                } else if s.block.sets > 1 {
+                    Text("Satz \(s.set)/\(s.block.sets)").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 20).padding(.top, 12)
 
@@ -271,6 +338,7 @@ struct PlayerView: View {
                 }
 
             Text(e.name).font(.title.weight(.heavy)).multilineTextAlignment(.center).padding(.horizontal, 20)
+            if !coachLine.isEmpty { CoachBubble(text: coachLine).padding(.horizontal, 20) }
 
             if s.block.isTest {
                 Text("So viele wie möglich · Ziel \(e.amountText(s.block.target))")
@@ -287,12 +355,27 @@ struct PlayerView: View {
             } else {
                 Button {
                     tapped += 1
+                    repPop += 1
                     Haptics.tap()
+                    if !s.block.isTest, tapped == s.block.amount {
+                        Haptics.success()
+                        coachLine = "Ziel geschafft! Schaffst du noch eine?"
+                        Speaker.shared.say(coachLine, ["noch_eine"])
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Text(tapped > 0 ? "\(tapped)" : (s.block.isTest ? "?" : "\(s.block.amount)"))
                             .font(.system(size: 64, weight: .black, design: .rounded)).monospacedDigit()
                             .contentTransition(.numericText())
+                            .foregroundStyle(tapped >= s.block.amount && !s.block.isTest ? Theme.good : .primary)
+                            .keyframeAnimator(initialValue: 1.0, trigger: repPop) { v, scale in
+                                v.scaleEffect(scale)
+                            } keyframes: { _ in
+                                KeyframeTrack {
+                                    SpringKeyframe(1.22, duration: 0.1)
+                                    SpringKeyframe(1.0, duration: 0.3, spring: .bouncy)
+                                }
+                            }
                         Text(tapped > 0 ? "gezählt" : (e.perSide ? "Wdh. je Seite · tippen zum Zählen" : "Wdh. · tippen zum Zählen"))
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
@@ -344,6 +427,7 @@ struct PlayerView: View {
         return VStack(spacing: 22) {
             Spacer()
             Text("Pause").font(.largeTitle.weight(.heavy))
+            if !coachLine.isEmpty { CoachBubble(text: coachLine).padding(.horizontal, 20) }
             TimelineView(.periodic(from: .now, by: 0.2)) { ctx in
                 let total = max(1, s.seconds + extraRest)
                 let left = remaining(ctx.date)
@@ -481,14 +565,19 @@ struct RewardView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     Mascot(mood: .cheer, size: 150).padding(.top, 30)
-                    Text(reward.testResults.isEmpty ? "Lektion geschafft!" : "Prüfung abgeschlossen!")
+                        .scaleEffect(appear ? 1 : 0.4).rotationEffect(.degrees(appear ? 0 : -20))
+                    Text(reward.levelUps.isEmpty ? (reward.testResults.isEmpty ? "Lektion geschafft!" : "Prüfung abgeschlossen!") : "LEVEL UP!")
                         .font(.largeTitle.weight(.heavy)).multilineTextAlignment(.center)
+                        .foregroundStyle(reward.levelUps.isEmpty ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.gold.gradient))
+                    Text(Self.praise(reward)).font(.headline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).padding(.horizontal, 30)
                     HStack(spacing: 12) {
                         RewardTile(title: "XP", value: "+\(shownXP)", icon: "star.fill", color: Theme.gold)
                         RewardTile(title: "Streak", value: "\(reward.streak)", icon: "flame.fill", color: Theme.ember)
                         RewardTile(title: "Funken", value: "+\(reward.sparks)", icon: "bolt.fill", color: Theme.ice)
                     }
                     .padding(.horizontal, 20)
+                    .scaleEffect(appear ? 1 : 0.7).opacity(appear ? 1 : 0)
                     if reward.streakGrew {
                         Label(reward.streak == 1 ? "Deine Streak hat begonnen!" : "\(reward.streak) Tage am Stück – weiter so!", systemImage: "flame.fill")
                             .font(.headline).foregroundStyle(Theme.ember)
@@ -544,12 +633,32 @@ struct RewardView: View {
         }
         .onAppear {
             Haptics.success()
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.55).delay(0.1)) { appear = true }
+            if !reward.levelUps.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                    Speaker.shared.say("Neue Stufe freigeschaltet! Du wirst richtig stark.", ["levelup"])
+                }
+            }
             let steps = 20
             for i in 1...steps {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04 * Double(i)) {
                     shownXP = reward.xp * i / steps
                 }
             }
+        }
+    }
+}
+
+extension RewardView {
+    /// Ein persönlicher Satz, der zeigt, was die Lektion gebracht hat.
+    static func praise(_ r: Reward) -> String {
+        if let l = r.levelUps.first { return "Du hast \(l.0.title) gemeistert – ab jetzt: \(l.1). Das ist echter Fortschritt!" }
+        if r.testResults.contains(where: { $0.3 }) { return "Prüfung bestanden. Dein Körper kann jetzt mehr als letzte Woche." }
+        switch r.streak {
+        case 1: return "Der erste Tag ist der schwerste – und den hast du geschafft."
+        case 2...6: return "\(r.streak) Tage am Stück. Genau so entstehen Gewohnheiten."
+        case 7...29: return "\(r.streak) Tage Streak – du bist schon weiter als die meisten, die anfangen."
+        default: return "\(r.streak) Tage! Du bist ein Vorbild. Der Sommer gehört dir."
         }
     }
 }
@@ -573,5 +682,25 @@ private struct RewardTile: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(Theme.card))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(color, lineWidth: 2))
+    }
+}
+
+/// Funke feuert an: kleiner Fuchs mit Sprechblase.
+struct CoachBubble: View {
+    let text: String
+    @State private var shown = false
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Mascot(mood: .cheer, size: 40)
+            Text(text)
+                .font(.subheadline.weight(.bold))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.ember.opacity(0.14)))
+            Spacer(minLength: 0)
+        }
+        .scaleEffect(shown ? 1 : 0.85, anchor: .bottomLeading)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { shown = true } }
+        .id(text)
     }
 }

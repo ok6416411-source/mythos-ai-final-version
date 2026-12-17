@@ -5,6 +5,7 @@ struct PathView: View {
     @Environment(Store.self) private var store
     @State private var selected: PathNode?
     @State private var playing: Workout?
+    @State private var reassessOpen = false
 
     var body: some View {
         NavigationStack {
@@ -12,6 +13,7 @@ struct PathView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         todayCard
+                        CheckInCard()
                         ForEach(store.units) { unit in
                             UnitSection(unit: unit, selected: $selected)
                                 .id(unit.id)
@@ -41,6 +43,14 @@ struct PathView: View {
         .fullScreenCover(item: $playing) { w in
             PlayerView(workout: w)
         }
+        .fullScreenCover(isPresented: $reassessOpen) {
+            OnboardingView(reassess: true).environment(store)
+        }
+        .task {
+            // Nach einem Update mit neuen Fragen oder alle 4 Wochen: neu einstufen.
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            if store.needsReassess, !Demo.on { reassessOpen = true }
+        }
     }
 
     /// Heute-Karte: nächste Lektion, Wochenziel, Mini-Retter.
@@ -50,7 +60,7 @@ struct PathView: View {
                 Mascot(mood: store.activeToday ? .proud : .happy, size: 64)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(greeting).font(.title3.weight(.heavy))
-                    Text(store.activeToday ? "Heute erledigt – stark! 🔥" : "Bereit für deine Lektion?")
+                    Text(store.activeToday ? "Heute erledigt – stark! 🔥" : Motivation.today(streak: store.streak))
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -266,4 +276,75 @@ struct LessonSheet: View {
 
 extension Stage {
     static let allStages: [Stage] = [.warmup, .main, .finisher, .cooldown]
+}
+
+/// Tagessprüche – jeden Tag ein anderer.
+enum Motivation {
+    static let lines = [
+        "Disziplin schlägt Motivation. Fang einfach an.",
+        "In 4 Wochen spürst du es, in 8 siehst du es, in 12 sehen es alle.",
+        "Du musst nicht perfekt sein – nur dranbleiben.",
+        "Der Sommerkörper wird im Winter gebaut.",
+        "Jede Lektion ist eine Stimme für die Person, die du sein willst.",
+        "Heute 15 Minuten. Morgen stolz.",
+        "Stark sein ist ein Skill – und Skills lernt man.",
+        "Klein anfangen ist besser als nie anfangen.",
+        "Niemand bereut ein Training. Ehrlich.",
+        "Der härteste Teil ist der erste Liegestütz. Danach läuft's.",
+    ]
+    static func today(streak: Int) -> String {
+        if streak >= 3 { return "\(streak) Tage Streak – lass sie heute nicht abreißen!" }
+        let day = Int(Date.now.timeIntervalSince1970 / 86400)
+        return lines[day % lines.count]
+    }
+}
+
+/// Kurzer Tages-Check: Schlaf, Muskelkater, Energie – passt die heutige Lektion an.
+struct CheckInCard: View {
+    @Environment(Store.self) private var store
+    @State private var draft = CheckIn()
+    @State private var editing = false
+
+    var body: some View {
+        if let c = store.checkInToday, !editing {
+            HStack(spacing: 12) {
+                Image(systemName: c.factor < 0.95 ? "bed.double.fill" : (c.factor > 1.02 ? "bolt.fill" : "checkmark.circle.fill"))
+                    .font(.title2).foregroundStyle(c.factor < 0.95 ? Theme.ice : Theme.good)
+                Text(c.advice).font(.subheadline)
+                Spacer(minLength: 0)
+                Button { draft = c; editing = true } label: { Image(systemName: "pencil.circle.fill").font(.title2) }
+                    .tint(.secondary)
+            }
+            .card()
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Wie geht's dir heute?").font(.headline)
+                row("Schlaf", ["Schlecht", "Okay", "Gut"], $draft.sleep)
+                row("Muskelkater", ["Keiner", "Etwas", "Stark"], $draft.sore)
+                row("Energie", ["Platt", "Normal", "Voll da"], $draft.energy)
+                Button("Lektion anpassen") {
+                    store.setCheckIn(draft)
+                    editing = false
+                    Haptics.success()
+                }
+                .buttonStyle(ChunkyButtonStyle(color: Theme.ice, height: 46))
+            }
+            .card()
+        }
+    }
+
+    private func row(_ title: String, _ options: [String], _ value: Binding<Int>) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.caption.weight(.bold)).foregroundStyle(.secondary).frame(width: 86, alignment: .leading)
+            ForEach(options.indices, id: \.self) { i in
+                Button { value.wrappedValue = i; Haptics.select() } label: {
+                    Text(options[i]).font(.caption.weight(.heavy))
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .foregroundStyle(value.wrappedValue == i ? .white : .primary)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(value.wrappedValue == i ? Theme.ice : Theme.background))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
 }

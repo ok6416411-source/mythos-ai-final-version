@@ -40,24 +40,34 @@ enum Catalog {
                  cues: ["Explosiv hoch", "3 Sekunden ablassen", "Oben 1 Sekunde halten"]),
     ]
 
-    // MARK: Ziehen (mit Stange)
+    // MARK: Ziehen (mit Stange oder Sprossenwand)
+    // Weg zum Klimmzug: Hängen → Schulterblätter → Australische → Negative → (Band) → Klimmzug → Volumen.
     static let pullBar: [Exercise] = [
-        Exercise("dead_hang", "Hängen an der Stange", .pull, .seconds, base: 20, motion: .hang, needs: .bar, test: 45,
-                 cues: ["Schulterbreit greifen", "Schultern aktiv nach unten ziehen", "Ruhig atmen"]),
-        Exercise("scap_pull", "Schulterblatt-Klimmzüge", .pull, base: 8, motion: .hang, needs: .bar, test: 12,
-                 cues: ["Arme bleiben gestreckt", "Nur die Schulterblätter nach unten ziehen", "Kurz halten"]),
-        Exercise("aus_row", "Australische Klimmzüge", .pull, base: 8, motion: .row, needs: .bar, test: 14,
-                 cues: ["Stange tief, Körper schräg darunter", "Brust zur Stange", "Körper bleibt gerade"]),
-        Exercise("neg_pullup", "Negative Klimmzüge", .pull, base: 4, motion: .pullup, needs: .bar, test: 8,
-                 cues: ["Mit Sprung nach oben", "5 Sekunden langsam ablassen", "Erst unten wieder hochspringen"]),
-        Exercise("chinup", "Chin-ups (Untergriff)", .pull, base: 3, motion: .pullup, needs: .bar, test: 6,
-                 cues: ["Handflächen zu dir", "Kinn über die Stange", "Ganz ablassen"]),
-        Exercise("pullup", "Klimmzüge", .pull, base: 4, motion: .pullup, needs: .bar, test: 8,
-                 cues: ["Obergriff, schulterbreit", "Ellbogen nach unten ziehen", "Kein Schwung"]),
-        Exercise("pullup_wide", "Breite Klimmzüge", .pull, base: 5, motion: .pullup, needs: .bar, test: 10,
+        Exercise("dead_hang", "Hängen an der Stange", .pull, .seconds, base: 25, motion: .hang, needs: .bar, test: 40,
+                 areas: [.forearms, .back, .shoulders],
+                 cues: ["Schulterbreit greifen, Daumen um die Stange", "Schultern aktiv runter – nicht in die Ohren hängen", "Griffkraft ist die Basis für jeden Klimmzug"]),
+        Exercise("scap_pull", "Schulterblatt-Klimmzüge", .pull, base: 10, motion: .hang, needs: .bar, test: 15,
+                 cues: ["Arme bleiben gestreckt", "Nur die Schulterblätter nach unten ziehen – Brust leicht raus", "Oben 1 Sekunde halten"]),
+        Exercise("aus_row", "Australische Klimmzüge", .pull, base: 10, motion: .row, needs: .bar, test: 15,
+                 cues: ["Stange auf Hüfthöhe, Körper schräg darunter", "Brust zur Stange, Ellbogen eng", "Körper bleibt ein Brett"]),
+        Exercise("neg_pullup", "Negative Klimmzüge (5 s runter)", .pull, base: 5, motion: .pullup, needs: .bar, test: 6,
+                 cues: ["Hochspringen oder vom Stuhl hochsteigen", "5 Sekunden ganz langsam ablassen", "Nur runter zählt – das baut den Klimmzug am schnellsten"]),
+        Exercise("band_pullup", "Klimmzüge mit Band", .pull, base: 6, motion: .pullup, needs: .band, test: 10,
+                 cues: ["Band über die Stange, Fuß oder Knie hinein", "Kinn über die Stange", "Langsam ablassen"]),
+        Exercise("chinup", "Chin-ups (Untergriff)", .pull, base: 4, motion: .pullup, needs: .bar, test: 6,
+                 areas: [.back, .arms, .forearms],
+                 cues: ["Handflächen zu dir – der Bizeps hilft mit", "Kinn über die Stange", "Ganz ablassen, kein Schwung"]),
+        Exercise("pullup", "Klimmzüge", .pull, base: 5, motion: .pullup, needs: .bar, test: 8,
+                 cues: ["Obergriff, schulterbreit", "Ellbogen in die Hosentaschen ziehen", "Kein Schwung, ganz runter"]),
+        Exercise("pullup_volume", "Klimmzug-Leiter", .pull, base: 7, motion: .pullup, needs: .bar, test: 10,
+                 cues: ["Saubere Sätze, 1–2 Wiederholungen vor dem Versagen aufhören", "Ziel: 10 am Stück", "Oben Brust raus, unten ganz strecken"]),
+        Exercise("pullup_wide", "Breite Klimmzüge", .pull, base: 6, motion: .pullup, needs: .bar, test: 12,
                  cues: ["Weiter als schulterbreit", "Brust zur Stange", "Für den V-Rücken"]),
-        Exercise("lsit_pullup", "L-Sit-Klimmzüge", .pull, base: 4, motion: .pullup, needs: .bar, test: 8,
+        Exercise("lsit_pullup", "L-Sit-Klimmzüge", .pull, base: 5, motion: .pullup, needs: .bar, test: 10,
+                 areas: [.back, .arms, .core],
                  cues: ["Beine waagerecht halten", "Volle Spannung im Bauch", "Sauber hoch und runter"]),
+        Exercise("archer_pullup", "Archer-Klimmzüge", .pull, base: 3, perSide: true, motion: .pullup, needs: .bar, test: 6,
+                 cues: ["Sehr breit greifen", "Zu einer Hand ziehen, anderer Arm gestreckt", "Der Weg zum einarmigen Klimmzug"]),
     ]
 
     // MARK: Körperspannung
@@ -80,6 +90,12 @@ enum Catalog {
                  cues: ["Aus dem Hollow Hold", "Wie eine Banane schaukeln", "Form nicht verlieren"]),
         Exercise("tuck_lsit", "Tuck-L-Sit", .core, .seconds, base: 10, motion: .lsit, test: 20,
                  cues: ["Hände auf Boden oder zwei Stühle", "Po und Füße heben, Knie zur Brust", "Schultern runter"]),
+        Exercise("hang_knee", "Hängendes Knieheben", .core, base: 10, motion: .hangKnee, needs: .bar, test: 15,
+                 areas: [.core, .forearms],
+                 cues: ["An Stange oder Sprossenwand hängen", "Knie zur Brust, Becken einrollen", "Nicht schaukeln"]),
+        Exercise("hang_leg", "Hängendes Beinheben", .core, base: 8, motion: .hangKnee, needs: .bar, test: 12,
+                 areas: [.core, .forearms],
+                 cues: ["Beine gestreckt bis waagerecht", "Langsam ablassen", "Sixpack-Königsklasse"]),
         Exercise("dragon_neg", "Dragon-Flag-Negative", .core, base: 3, motion: .dragonFlag, test: 6,
                  cues: ["Auf Bank oder Boden, hinter dem Kopf festhalten", "Körper gestreckt langsam ablassen", "Die Königsübung für die Körperspannung"]),
     ]
@@ -122,6 +138,18 @@ enum Catalog {
     static let skill: [Exercise] = [
         Exercise("pike_hold", "Pike-Stütz", .skill, .seconds, base: 20, motion: .pike, test: 40,
                  cues: ["Hände und Füße am Boden, Po hoch", "Gewicht auf die Hände", "Kopf zwischen den Armen"]),
+        Exercise("planche_lean", "Planche Lean", .skill, .seconds, base: 10, motion: .planche, test: 20,
+                 areas: [.shoulders, .chest, .core],
+                 cues: ["Liegestütz-Position, Finger leicht nach außen", "Schultern weit vor die Hände schieben", "Becken einrollen, Arme durchgestreckt"]),
+        Exercise("frog_stand", "Frog Stand", .skill, .seconds, base: 8, motion: .frogStand, test: 20,
+                 areas: [.shoulders, .forearms, .core],
+                 cues: ["Hände schulterbreit, Finger gespreizt in den Boden krallen", "Knie auf die Ellbogen legen", "Langsam nach vorn kippen, bis die Füße abheben"]),
+        Exercise("elbow_lever_lean", "Elbow-Lever-Vorstufe", .skill, .seconds, base: 10, motion: .elbowLever, test: 20,
+                 areas: [.core, .arms, .forearms],
+                 cues: ["Schritt 1 – Fundament: Finger nach hinten, wie ein Adler in den Boden krallen", "Schritt 2 – Ellbogen unter die Rippen in den Bauch", "Nach vorn lehnen, Füße bleiben noch am Boden"]),
+        Exercise("elbow_lever", "Elbow Lever", .skill, .seconds, base: 3, motion: .elbowLever, test: 10,
+                 areas: [.core, .arms, .forearms],
+                 cues: ["Fundament: Finger nach hinten in den Boden krallen", "Ellbogen tief in den Bauch unter die Rippen", "Schritt 3 – Abheben: ganz langsam kippen wie eine Waage. 3 s, jeden Tag +1"]),
         Exercise("pike_pushup", "Pike-Liegestütze", .skill, base: 6, motion: .pike, test: 12,
                  cues: ["Aus dem Pike-Stütz", "Kopf vor die Hände senken", "Für starke Schultern"]),
         Exercise("wall_walk", "Wand-Hochlaufen", .skill, base: 3, motion: .handstand, test: 5,
@@ -132,14 +160,65 @@ enum Catalog {
                  cues: ["An der Wand", "Gewicht verlagern", "Kurz eine Schulter antippen"]),
     ]
 
+    // MARK: Arme, Unterarme & Griff
+    static let arms: [Exercise] = [
+        Exercise("chin_hold", "Klimmzug oben halten", .pull, .seconds, base: 10, motion: .hang, needs: .bar,
+                 areas: [.arms, .back, .forearms],
+                 cues: ["Mit Sprung nach oben, Kinn über die Stange", "So lange halten wie möglich", "Bizeps brennt – genau richtig"]),
+        Exercise("bar_curl", "Bizeps-Curls an der tiefen Stange", .pull, base: 10, motion: .row, needs: .bar,
+                 areas: [.arms, .forearms],
+                 cues: ["Untergriff, Körper schräg wie beim Australischen", "Nur die Arme beugen, Ellbogen bleiben vorn", "Stirn zur Stange ziehen"]),
+        Exercise("towel_curl", "Handtuch-Curl (isometrisch)", .pull, .seconds, base: 20, motion: .stretch,
+                 areas: [.arms, .forearms],
+                 cues: ["Auf ein Handtuch stellen, Enden greifen", "Mit voller Kraft nach oben ziehen", "Ellbogen 90°, Bizeps anspannen"]),
+        Exercise("tri_ext", "Trizeps-Strecker an der Tischkante", .push, base: 10, motion: .inclinePush,
+                 areas: [.arms, .shoulders],
+                 cues: ["Hände an eine stabile Kante, Körper schräg", "Nur die Ellbogen beugen – Stirn zu den Händen", "Mit dem Trizeps zurückdrücken"]),
+        Exercise("neg_dip", "Negative Dips (4 s runter)", .push, base: 6, motion: .dip, needs: .dips,
+                 areas: [.arms, .chest, .shoulders],
+                 cues: ["Oben stützen, Schultern weg von den Ohren", "4 Sekunden ablassen", "Unten absteigen, oben neu starten"]),
+        Exercise("grip_squeeze", "Unterarmtrainer drücken", .pull, base: 20, perSide: true, motion: .grip, needs: .grip,
+                 areas: [.forearms],
+                 cues: ["Ganz zusammendrücken", "Langsam öffnen", "Daumen arbeitet mit"]),
+        Exercise("grip_hold", "Unterarmtrainer halten", .pull, .seconds, base: 15, perSide: true, motion: .grip, needs: .grip,
+                 areas: [.forearms],
+                 cues: ["Zusammendrücken und halten", "Nicht nachlassen", "Am Ende kurz ausschütteln"]),
+        Exercise("finger_ext", "Finger öffnen gegen Gummiband", .pull, base: 20, motion: .grip,
+                 areas: [.forearms],
+                 cues: ["Haushaltsgummi um die Fingerspitzen", "Finger weit spreizen", "Ausgleich zu allem Greifen – schützt die Ellbogen"]),
+        Exercise("fist_hold", "Fingerspitzen-Plank", .core, .seconds, base: 15, motion: .planche,
+                 areas: [.forearms, .core],
+                 cues: ["Hoher Stütz auf den Fingerspitzen", "Finger gespreizt, Handflächen hoch", "Bei Schmerz zurück auf die Handflächen"]),
+        Exercise("wrist_prep", "Handgelenke vorbereiten", .push, .seconds, base: 40, motion: .planche,
+                 areas: [.forearms, .mobility],
+                 cues: ["Vierfüßler, Finger nach hinten drehen", "Sanft vor und zurück schaukeln", "Fundament für Elbow Lever und Handstand"]),
+    ]
+
+    // MARK: Haltung & flacher Bauch (Hohlkreuz ausgleichen)
+    static let posture: [Exercise] = [
+        Exercise("glute_bridge_hold", "Glute Bridge halten", .legs, .seconds, base: 30, motion: .bridge,
+                 areas: [.legs, .mobility],
+                 cues: ["Rückenlage, Füße aufgestellt", "Hüfte hoch, Po fest anspannen", "Rippen runter – kein Hohlkreuz"]),
+        Exercise("knee_chest", "Knie zur Brust halten", .core, .seconds, base: 30, motion: .kneeChest,
+                 areas: [.mobility, .core],
+                 cues: ["Rückenlage, beide Knie zur Brust ziehen", "Unteren Rücken in den Boden drücken", "Ruhig atmen"]),
+        Exercise("posterior_tilt", "Becken kippen an der Wand", .core, base: 12, motion: .stretch,
+                 areas: [.mobility, .core],
+                 cues: ["Gerade an eine Wand stellen", "Unteren Rücken flach an die Wand drücken – Bauch einziehen", "Po anspannen, 2 s halten"]),
+    ]
+
     // MARK: Extras
     static let extras: [Exercise] = [
-        Exercise("chair_dip", "Stuhl-Dips", .push, base: 10, motion: .benchDip,
+        Exercise("chair_dip", "Stuhl-Dips", .push, base: 12, motion: .benchDip, areas: [.arms, .chest],
                  cues: ["Hände hinter dir auf einen stabilen Stuhl", "Ellbogen nach hinten", "Bis 90° beugen"]),
-        Exercise("bar_dip", "Dips", .push, base: 6, motion: .dip, needs: .dips,
+        Exercise("bar_dip", "Dips", .push, base: 8, motion: .dip, needs: .dips, test: 15, areas: [.chest, .arms, .shoulders],
                  cues: ["Schultern weg von den Ohren", "Leicht nach vorn lehnen", "Bis 90° runter"]),
         Exercise("mountain_climber", "Bergsteiger", .core, .seconds, base: 25, motion: .mountain,
                  cues: ["Hohe Stütz-Position", "Knie abwechselnd zur Brust", "Hüfte tief halten"]),
+        Exercise("mc_reps", "Bergsteiger", .core, base: 40, motion: .mountain,
+                 cues: ["Hohe Stütz-Position", "Knie abwechselnd zur Brust – jedes Knie zählt", "Tempo hoch, Hüfte tief"]),
+        Exercise("jump_rope", "Seilspringen", .legs, .seconds, base: 45, motion: .jumpingJack, needs: .rope,
+                 cues: ["Leicht auf den Fußballen", "Handgelenke drehen, nicht die Arme", "Locker und schnell"]),
         Exercise("burpee", "Burpees", .legs, base: 8, motion: .burpee,
                  cues: ["Hände runter, Füße zurück", "Optional Liegestütz", "Hochspringen und klatschen"]),
         Exercise("glute_bridge", "Glute Bridge", .legs, base: 15, motion: .bridge,
@@ -159,13 +238,13 @@ enum Catalog {
                  cues: ["Beine gestreckt", "Mit geradem Rücken nach vorn", "Nicht wippen"]),
         Exercise("child_pose", "Kindhaltung", .core, .seconds, base: 40, motion: .childPose,
                  cues: ["Po auf die Fersen", "Arme weit nach vorn", "Rücken entspannen"]),
-        Exercise("hip_flexor", "Hüftbeuger dehnen", .legs, .seconds, base: 30, perSide: true, motion: .lunge,
-                 cues: ["Tiefer Ausfallschritt", "Hinteres Knie am Boden", "Hüfte nach vorn schieben"]),
+        Exercise("hip_flexor", "Hüftbeuger dehnen", .legs, .seconds, base: 30, perSide: true, motion: .lunge, areas: [.mobility],
+                 cues: ["Tiefer Ausfallschritt, hinteres Knie am Boden", "Po anspannen, Hüfte nach vorn schieben", "20–30 Sekunden halten – öffnet das Hohlkreuz"]),
         Exercise("cobra", "Kobra", .core, .seconds, base: 30, motion: .cobra,
                  cues: ["Bauchlage, Hände unter den Schultern", "Oberkörper sanft heben", "Bauch dehnen"]),
     ]
 
-    static let all: [Exercise] = push + pullFloor + pullBar + core + legs + plyo + skill + extras
+    static let all: [Exercise] = push + pullFloor + pullBar + core + legs + plyo + skill + arms + posture + extras
     private static let byId: [String: Exercise] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
     static func exercise(_ id: String) -> Exercise {
@@ -174,12 +253,14 @@ enum Catalog {
 
     /// Progressionsleiter einer Säule für die vorhandene Ausrüstung.
     static func ladder(_ pillar: Pillar, equipment: Set<Equipment>) -> [Exercise] {
+        let list: [Exercise]
         switch pillar {
-        case .push: return push
-        case .pull: return equipment.contains(.bar) ? pullBar : pullFloor
-        case .core: return core
-        case .legs: return legs
-        case .skill: return skill
+        case .push: list = push
+        case .pull: list = Equipment.has(.bar, in: equipment) ? pullBar : pullFloor
+        case .core: list = core
+        case .legs: list = legs
+        case .skill: list = skill
         }
+        return list.filter { Equipment.has($0.needs, in: equipment) }
     }
 }

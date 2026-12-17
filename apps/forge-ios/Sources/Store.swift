@@ -31,6 +31,10 @@ struct AppState: Codable {
     var levelUps = 0
     var testsPassed = 0
     var levelLog: [LevelEvent] = []
+    /// Version der Einstufungsfragen – ist sie älter als `Store.questionsVersion`, wird neu gefragt.
+    var questionsVersion = 0
+    var lastReassess: Date? = nil
+    var checkins: [String: CheckIn] = [:]
 }
 
 /// Ein Stufenaufstieg – für den Monatsrückblick.
@@ -76,6 +80,9 @@ extension AppState {
         levelUps = v(.levelUps, levelUps)
         testsPassed = v(.testsPassed, testsPassed)
         levelLog = v(.levelLog, levelLog)
+        questionsVersion = v(.questionsVersion, questionsVersion)
+        lastReassess = v(.lastReassess, lastReassess)
+        checkins = v(.checkins, checkins)
     }
 }
 
@@ -115,6 +122,8 @@ final class Store {
     var s: AppState
     @ObservationIgnored private let defaults = UserDefaults(suiteName: WidgetSnapshot.group) ?? .standard
     private static let key = "forge.state.v1"
+    /// 2 = Sprossenwand, Unterarmtrainer, Haltungs-Test, Skills, Dips.
+    static let questionsVersion = 2
 
     init(demo: Bool = false) {
         if demo {
@@ -157,9 +166,100 @@ final class Store {
         s.levels = Dictionary(uniqueKeysWithValues: lv.map { ($0.key.rawValue, $0.value) })
         s.levelSince = Dictionary(uniqueKeysWithValues: Pillar.allCases.map { ($0.rawValue, Date.now) })
         s.body.append(BodyLog(date: .now, weight: profile.weightKg, waist: nil))
+        s.questionsVersion = Self.questionsVersion
+        s.lastReassess = .now
         s.onboarded = true
         save()
         Reminders.schedule(profile: profile, activeToday: false)
+    }
+
+    /// Neu einstufen: Ausrüstung, Haltung und Können neu abfragen. Bereits erreichte Stufen gehen nicht verloren,
+    /// außer die Ausrüstung hat sich geändert (dann gilt die neue Leiter).
+    @discardableResult
+    func reassess(profile: Profile, test: LevelTest) -> [(Pillar, String)] {
+        let gearChanged = profile.equipment != s.profile.equipment || s.questionsVersion < Self.questionsVersion
+        var p = s.profile
+        p.equipment = profile.equipment
+        p.posture = profile.posture
+        p.focus = profile.focus.isEmpty ? p.focus : profile.focus
+        s.profile = p
+        s.test = test
+        let fresh = Plan.levels(from: test, equipment: p.equipment)
+        var ups: [(Pillar, String)] = []
+        for pillar in Pillar.allCases {
+            let old = level(pillar)
+            let new = gearChanged ? (fresh[pillar] ?? 0) : max(old, fresh[pillar] ?? 0)
+            let ladder = Catalog.ladder(pillar, equipment: p.equipment)
+            let clamped = min(ladder.count - 1, max(0, new))
+            if clamped != old || gearChanged {
+                s.levels[pillar.rawValue] = clamped
+                s.levelSince[pillar.rawValue] = .now
+                if clamped > old, !gearChanged {
+                    s.levelLog.append(LevelEvent(date: .now, pillar: pillar.rawValue, level: clamped, name: ladder[clamped].name))
+                    s.levelUps += 1
+                }
+                ups.append((pillar, ladder[clamped].name))
+            }
+        }
+        s.questionsVersion = Self.questionsVersion
+        s.lastReassess = .now
+        checkAchievements()
+        save()
+        Reminders.schedule(profile: s.profile, activeToday: activeToday)
+        return ups
+    }
+
+    /// Alle 4 Wochen (oder nach einem Update mit neuen Fragen) wird neu gefragt.
+    var needsReassess: Bool {
+        guard s.onboarded else { return false }
+        if s.questionsVersion < Self.questionsVersion { return true }
+        let last = s.lastReassess ?? s.profile.startDate
+        return Date.now.timeIntervalSince(last) > 28 * 86400
+    }
+
+    func snoozeReassess() {
+        s.lastReassess = Calendar.current.date(byAdding: .day, value: -21, to: .now)
+        if s.questionsVersion < Self.questionsVersion { s.questionsVersion = Self.questionsVersion }
+        save()
+    }
+
+    // MARK: Tagesform
+
+    var checkInToday: CheckIn? { s.checkins[today] }
+
+    func setCheckIn(_ c: CheckIn) {
+        s.checkins[today] = c
+        // Alte Einträge nach 60 Tagen aufräumen.
+        if s.checkins.count > 70 {
+            let cutoff = Self.day(Calendar.current.date(byAdding: .day, value: -60, to: .now) ?? .now)
+            s.checkins = s.checkins.filter { $0.key >= cutoff }
+        }
+        save()
+    }
+
+    // MARK: Balance
+
+    /// Sätze pro Körperbereich in den letzten 14 Tagen (auf eine Woche gerechnet).
+    var areaSets: [Area: Double] {
+        let since = Calendar.current.date(byAdding: .day, value: -14, to: .now) ?? .now
+        var out: [Area: Double] = [:]
+        for log in s.sessions where log.date >= since {
+            for (key, sets) in log.sets ?? [:] {
+                if key.hasPrefix("cool:") { out[.mobility, default: 0] += Double(sets); continue }
+                let e = Catalog.exercise(key)
+                for (i, a) in e.areas.enumerated() { out[a, default: 0] += Double(sets) * (i == 0 ? 1 : 0.5) }
+            }
+        }
+        for a in Area.allCases { out[a] = (out[a] ?? 0) / 2 }
+        return out
+    }
+
+    /// Bereich, der gemessen am Wochenziel am meisten fehlt (erst ab ein paar Lektionen aussagekräftig).
+    var weakArea: Area? {
+        let recent = s.sessions.filter { $0.sets != nil && $0.date > Date.now.addingTimeInterval(-14 * 86400) }
+        guard recent.count >= 3 else { return nil }
+        let sets = areaSets
+        return Area.allCases.min { (sets[$0] ?? 0) / Double($0.weeklyTarget) < (sets[$1] ?? 0) / Double($1.weeklyTarget) }
     }
 
     func updateProfile(_ p: Profile) {
@@ -205,7 +305,8 @@ final class Store {
     func isDone(_ n: PathNode) -> Bool { s.completed[n.id] != nil }
 
     func workout(_ n: PathNode) -> Workout {
-        Plan.workout(for: n, Plan.Context(profile: s.profile, levels: levels, weeksAtLevel: weeksAtLevel, factor: s.factor))
+        Plan.workout(for: n, Plan.Context(profile: s.profile, levels: levels, weeksAtLevel: weeksAtLevel, factor: s.factor,
+                                          today: checkInToday?.factor ?? 1, weakArea: weakArea))
     }
 
     var nextWorkout: Workout? { nextNode.map(workout) }
@@ -317,7 +418,11 @@ final class Store {
         if w.id != Plan.miniNode.id { s.completed[w.id] = s.completed[w.id] ?? .now }
         s.totalReps += reps
         s.activeDays.insert(today)
-        s.sessions.append(SessionLog(date: .now, nodeId: w.id, title: w.title, xp: xp, reps: reps, seconds: seconds, rating: rating))
+        var setMap: [String: Int] = [:]
+        for (stage, b) in w.blocks where stage != .warmup {
+            setMap[stage == .cooldown ? "cool:\(b.exerciseId)" : b.exerciseId, default: 0] += b.sets
+        }
+        s.sessions.append(SessionLog(date: .now, nodeId: w.id, title: w.title, xp: xp, reps: reps, seconds: seconds, rating: rating, sets: setMap))
 
         let newStreak = streak
         s.bestStreak = max(s.bestStreak, newStreak)
@@ -455,7 +560,39 @@ final class Store {
         Achievement(id: "pushup", title: "Echter Liegestütz", detail: "Liegestütz-Stufe erreicht", icon: "figure.strengthtraining.functional"),
         Achievement(id: "pullup", title: "Über der Stange", detail: "Klimmzug-Stufe erreicht", icon: "figure.climbing"),
         Achievement(id: "hollow", title: "Bauch aus Stahl", detail: "Hollow-Hold-Stufe erreicht", icon: "square.grid.2x2.fill"),
+        Achievement(id: "pullup10", title: "Zweistellig", detail: "10 Klimmzüge am Stück", icon: "10.square.fill"),
+        Achievement(id: "basics5", title: "Calisthenics-Basis", detail: "Alle 5 Basis-Ziele geschafft", icon: "star.circle.fill"),
     ]
+
+    // MARK: Basis-5 (die Grundlagen, bevor es an die großen Skills geht)
+
+    struct Basic: Identifiable {
+        let id: String
+        let title: String
+        let target: Int
+        let unit: String
+        let best: Int
+        var done: Bool { best >= target }
+    }
+
+    var basics: [Basic] {
+        func best(_ ids: [String]) -> Int { ids.map { s.records[$0]?.best ?? 0 }.max() ?? 0 }
+        let sk = s.test.skills
+        var pull = max(best(["pullup", "pullup_volume", "pullup_wide"]), s.test.pullups)
+        if sk.contains("pullups10") { pull = max(pull, 10) }
+        var dips = max(best(["bar_dip"]), s.test.dips)
+        if sk.contains("dips15") { dips = max(dips, 15) }
+        let push = max(best(["pushup", "wide_pushup"]), s.test.pushups)
+        let lean = sk.contains("planche_lean") ? 10 : best(["planche_lean"])
+        let frog = sk.contains("frog_stand") ? 10 : best(["frog_stand"])
+        return [
+            Basic(id: "push", title: "Liegestütze", target: 20, unit: "Wdh.", best: push),
+            Basic(id: "pull", title: "Klimmzüge", target: 10, unit: "Wdh.", best: pull),
+            Basic(id: "dips", title: "Dips", target: 15, unit: "Wdh.", best: dips),
+            Basic(id: "lean", title: "Planche Lean", target: 10, unit: "s", best: lean),
+            Basic(id: "frog", title: "Frog Stand", target: 10, unit: "s", best: frog),
+        ]
+    }
 
     private func checkAchievements() {
         func unlock(_ id: String, _ cond: Bool) { if cond, s.achievements[id] == nil { s.achievements[id] = .now } }
@@ -470,11 +607,15 @@ final class Store {
         unlock("levelup", s.levelUps >= 1)
         unlock("test", s.testsPassed >= 1)
         unlock("reps1000", s.totalReps >= 1000)
-        unlock("habits", habitsCountToday >= Habit.allCases.count)
+        unlock("habits", habitsCountToday >= Habit.list(for: s.profile).count)
         unlock("weigh", s.body.count >= 2)
         unlock("photo", !s.photos.isEmpty)
         unlock("pushup", level(.push) >= 3)
-        unlock("pullup", s.profile.equipment.contains(.bar) && level(.pull) >= 5)
+        let pullLadder = Catalog.ladder(.pull, equipment: s.profile.equipment)
+        let pullupIndex = pullLadder.firstIndex { $0.id == "pullup" } ?? Int.max
+        unlock("pullup", level(.pull) >= pullupIndex || (s.records["pullup"]?.best ?? 0) >= 1)
+        unlock("pullup10", (s.records["pullup"]?.best ?? 0) >= 10 || (s.records["pullup_volume"]?.best ?? 0) >= 10 || s.test.skills.contains("pullups10"))
+        unlock("basics5", basics.allSatisfy(\.done))
         unlock("hollow", level(.core) >= 6)
     }
 
