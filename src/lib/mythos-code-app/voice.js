@@ -243,7 +243,32 @@
     sttClient = p;
     return p;
   }
-  async function transcribe(pcm) {
+  // Server-Erkennung (Funktion „stt“): sofort bereit, kein Download. Whisper lokal nur als Ersatz.
+  let server = null, serverDownUntil = 0;
+  function setServer(fnBase, key) { server = fnBase && key ? { fn: fnBase, key } : null; }
+  function wavBase64(pcm) {
+    const out = new Uint8Array(44 + pcm.length * 2), v = new DataView(out.buffer);
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
+    str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, "data"); v.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) { const x = Math.max(-1, Math.min(1, pcm[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+    let bin = ""; for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  async function serverText(pcm) {
+    if (!server || Date.now() < serverDownUntil) return null;
+    try {
+      const r = await fetch(server.fn + "/stt", { method: "POST", headers: { "content-type": "application/json", "x-api-key": server.key }, body: JSON.stringify({ audio: wavBase64(pcm), lang: "de" }), signal: AbortSignal.timeout(20000) });
+      if (r.ok) { const j = await r.json(); if (typeof j.text === "string") return j.text.trim(); }
+    } catch (e) { /* Ersatz unten */ }
+    serverDownUntil = Date.now() + 60000;
+    return null;
+  }
+  /** localOnly: Weckwort „Hey Mythos“ bleibt auf dem PC (es wird nicht ständig Ton an den Server geschickt). */
+  async function transcribe(pcm, localOnly) {
+    const fast = localOnly ? null : await serverText(pcm);
+    if (fast != null) return fast;
     const c = await loadStt();
     const m = await c.request({ type: "transcribe", audio: pcm, language: "german" }, [pcm.buffer]);
     return (m.text || "").trim();
@@ -327,7 +352,7 @@
         if (!active) break;
         if (!pcm || pcm.length < 16000 * 0.35) continue; // zu kurz für „Hey Mythos“
         let text = "";
-        try { text = await api.transcribe(pcm); } catch (e) { continue; }
+        try { text = await api.transcribe(pcm, true); } catch (e) { continue; }
         if (!active) break;
         const rest = matchWake(text);
         if (rest != null) { active = false; opts.onWake(rest.replace(/^[,.!?]\s*/, "")); }
@@ -397,7 +422,7 @@
   }
 
   const api = window.MythosVoice = {
-    VOICES, cloud, speaker: new Speaker(), loadStt, transcribe, record, createOrb, cleanForSpeech, wakeListener, matchWake, grabFrame,
+    VOICES, cloud, speaker: new Speaker(), loadStt, setServer, transcribe, record, createOrb, cleanForSpeech, wakeListener, matchWake, grabFrame,
     onTtsState: (f) => { ttsSubs.add(f); f(ttsState); }, onSttState: (f) => { sttSubs.add(f); f(sttState); },
   };
 })();

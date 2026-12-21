@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, ExternalLink, X, Code2, Eye, Box, Clapperboard } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Download, ExternalLink, X, Code2, Eye, Box, Clapperboard, Globe, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { copyText } from "@/lib/copyText";
 import { withVoiceBridge } from "@/lib/voiceBridge";
+import { useAppBridge, withAppRuntime } from "@/lib/appRuntime";
+import { supabase } from "@/integrations/supabase/client";
 import { exportVideo } from "@/lib/videoExport";
 import { extOf, fmtSize, isImageName, openBlob, saveBlob } from "@/lib/chatFiles";
 import { fmtTime } from "@/lib/videoFrames";
@@ -23,9 +25,43 @@ const previewable = (name: string) => /^(html?|svg|md|png|jpe?g|gif|webp|ico|bbm
 export default function FileViewer({ file, onClose }: { file: ViewFile | null; onClose: () => void }) {
   const [tab, setTab] = useState<"preview" | "code">("preview");
   const [copied, setCopied] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState<string | null>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const name = file?.name ?? "";
   const e = extOf(name);
   const canPreview = !!file && !file.url && previewable(name);
+  const isHtml = !!file && !file.base64 && !file.url && /^html?$/.test(e);
+  // Vorschau: localStorage + mythosDB funktionieren (Daten bleiben auf diesem Gerät, je Datei).
+  useAppBridge(frameRef, { localKey: isHtml ? name : null });
+  useEffect(() => { setPublished(null); }, [file]);
+
+  /** Wirklich veröffentlichen: eigene Adresse /build/<name>, mit gemeinsamem Speicher für alle Besucher. */
+  const publish = async () => {
+    if (!file || publishing) return;
+    setPublishing(true);
+    const title = (file.content.match(/<title>([^<]{1,80})<\/title>/i)?.[1] || name.replace(/\.[^.]+$/, "")).trim();
+    const base = name.split("/").pop()!.replace(/\.[^.]+$/, "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32).padEnd(3, "0") || "app";
+    let lastErr = "";
+    for (const slug of [base, `${base}-${Math.random().toString(36).slice(2, 6)}`]) {
+      const { data, error } = await supabase.functions.invoke("labs", { body: { kind: "app_publish", slug, title, html: file.content } });
+      if (data?.ok) {
+        const url = `${window.location.origin}/build/${data.slug}`;
+        setPublished(url);
+        void copyText(url);
+        toast.success("Veröffentlicht – Link kopiert", { description: url });
+        setPublishing(false);
+        return;
+      }
+      let msg = data?.error as string | undefined;
+      const ctx = (error as { context?: Response } | null)?.context;
+      if (!msg && ctx && typeof ctx.json === "function") msg = (await ctx.json().catch(() => null))?.error;
+      lastErr = msg || "Veröffentlichen hat nicht geklappt.";
+      if (!/vergeben|gehört|exist/i.test(lastErr)) break;
+    }
+    toast.error(lastErr);
+    setPublishing(false);
+  };
   useEffect(() => { setTab(canPreview ? "preview" : "code"); setCopied(false); }, [file, canPreview]);
   const imgUrl = useMemo(() => (file?.blob && isImageName(name) ? URL.createObjectURL(file.blob) : null), [file, name]);
   useEffect(() => () => { if (imgUrl) URL.revokeObjectURL(imgUrl); }, [imgUrl]);
@@ -60,6 +96,13 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
               {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
             </button>
           )}
+          {isHtml && (published ? (
+            <a href={published} target="_blank" rel="noopener noreferrer" title={published} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-emerald-600 hover:bg-muted"><Globe className="h-3.5 w-3.5" /> Live</a>
+          ) : (
+            <button type="button" onClick={() => void publish()} disabled={publishing} title="Veröffentlichen: eigene Adresse, Daten für alle Besucher gespeichert" className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-60">
+              {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />} Veröffentlichen
+            </button>
+          ))}
           {file && !file.base64 && !file.url && /^html?$/.test(e) && (
             <button type="button" onClick={() => void exportVideo(file.content, name.replace(/\.[^.]+$/, ""))} title="Als Video (MP4, 1080p, mit Stimme)" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Clapperboard className="h-4 w-4" /></button>
           )}
@@ -89,7 +132,7 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
             ) : e === "md" ? (
               <pre className="whitespace-pre-wrap p-5 font-sans text-sm leading-relaxed">{file.content}</pre>
             ) : (
-              <iframe title={name} srcDoc={withVoiceBridge(file.content)} allow="autoplay" className="h-full w-full border-0 bg-white"
+              <iframe ref={frameRef} title={name} srcDoc={withAppRuntime(withVoiceBridge(file.content))} allow="autoplay" className="h-full w-full border-0 bg-white"
                 sandbox="allow-scripts allow-downloads allow-forms allow-modals allow-popups allow-pointer-lock" />
             )
           ) : file?.base64 ? (

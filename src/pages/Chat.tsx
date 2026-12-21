@@ -135,9 +135,13 @@ const SIDEBAR_KEY = "mythos.sidebar.collapsed";
 export function needsAgent(text: string): boolean {
   const t = text.toLowerCase();
   if (t.length < 12) return false;
+  // Bauen/Umbauen von Code, Apps und Seiten: direkt und gestreamt im Chat, ohne Planungsschritte und Helfer –
+  // außer es wird ausdrücklich recherchiert.
+  const research = /recherchier|im internet|im web|quellen|news|was kostet/.test(t);
+  if (!research && /\b(bau|baue|code|coden|umcoden|umbauen|programmier|html|css|javascript|python|skript|script|app|website|webseite|seite|spiel|game|fix|fixe|reparier|fehler|bug|ändere|änder|mach (es|das|die|den))\w*/.test(t)) return false;
   return /recherchier|such(e)? (im|nach)|im internet|im web|quellen|aktuell|neueste|news|heute|preis(e)? |vergleich|unterschied zwischen|was kostet|wer ist (der|die) (aktuelle|neue)/.test(t)
     || /\b([2-9]|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)\s+(verschiedene\s+)?(modelle|hüte|dateien|seiten|webseiten|plugins|skins|ideen|varianten|versionen|items|texturen|level|bilder|logos|songs|rezepte)\b/.test(t)
-    || /\bjeweils\b|\bfür jede[nrs]?\b|\bfür alle\b/.test(t);
+    || /\bjeweils\b|\bfür jede[nrs]?\b/.test(t);
 }
 
 /** Echte Fehlermeldung einer Edge Function (statt „Edge Function returned a non-2xx status code“). */

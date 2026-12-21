@@ -2492,7 +2492,7 @@ function voiceStart(firstText) {
   if (vm.on) return;
   wakeOff();
   vm.on = true; document.body.classList.add("voice-on"); $("voicebar").style.display = "flex";
-  V.speaker.setVoice(cfg.voice || V.VOICES[0].id); V.speaker.prepare(); V.loadStt();
+  V.speaker.setVoice(cfg.voice || V.VOICES[0].id); V.speaker.prepare(); V.setServer(CFG.fn, cfg.key); if (!cfg.key) V.loadStt();
   if (!vm.orbStop) vm.orbStop = V.createOrb($("vorb"), () => ({ status: vm.phase, level: voiceLevel() }));
   // „Hey Mythos, mach …“ – der Rest des Satzes ist schon die erste Aufgabe.
   if (firstText && firstText.length > 2) voiceHandleText(firstText); else voiceListen();

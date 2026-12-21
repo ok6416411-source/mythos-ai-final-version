@@ -116,6 +116,31 @@ Deno.serve(async (req) => {
       if (!item) return json({ error: "Dieser Link existiert nicht (mehr)." }, 404);
       return json({ item });
     }
+    // Gemeinsame Daten veröffentlichter Apps (mythosDB): alle Besucher sehen dieselben Einträge.
+    // Öffentlich lesbar und beschreibbar, aber klein gehalten: 300 Schlüssel, je 64 KB, gesamt 2 MB.
+    if (kind === "app_data_get" || kind === "app_data_set") {
+      const slug = cleanSlug(body.slug);
+      if (slugProblem(slug) || !(await get<AppEntry>(appPath(slug)))) return json({ error: "Diese App gibt es nicht." }, 404);
+      const path = `app-data/${slug}.json`;
+      const data = (await get<{ v: Record<string, { value: unknown; at: number }>; rev: number }>(path)) || { v: {}, rev: 0 };
+      if (kind === "app_data_get") {
+        const since = Number(body.since || 0);
+        if (since && since >= data.rev) return json({ rev: data.rev, unchanged: true });
+        return json({ rev: data.rev, data: Object.fromEntries(Object.entries(data.v).map(([k, e]) => [k, e.value])) });
+      }
+      const key = String(body.key ?? "").slice(0, 120);
+      if (!key) return json({ error: "Schlüssel fehlt" }, 400);
+      if (body.value === null || body.value === undefined) delete data.v[key];
+      else {
+        if (JSON.stringify(body.value).length > 64_000) return json({ error: "Wert zu groß (max. 64 KB)" }, 413);
+        if (!(key in data.v) && Object.keys(data.v).length >= 300) return json({ error: "Zu viele Einträge (max. 300)" }, 413);
+        data.v[key] = { value: body.value, at: Date.now() };
+      }
+      data.rev = (data.rev || 0) + 1;
+      if (JSON.stringify(data).length > 2_000_000) return json({ error: "Speicher der App ist voll (2 MB)" }, 413);
+      await put(path, data);
+      return json({ ok: true, rev: data.rev });
+    }
     // Öffentlich: veröffentlichte App ansehen (ohne Login).
     if (kind === "app_get") {
       const slug = cleanSlug(body.slug);

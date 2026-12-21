@@ -296,6 +296,7 @@ body.light .msui-num{background:#fff}
 
   // ---------- Bilder: URL, sonst Wikipedia / Wikimedia Commons nach Stichwort ----------
   const imgCache = new Map();
+  const SENSITIVE = /(nagel|nägel|zehe|fuß|füße|fuss|haut|ausschlag|pilz|warze|wunde|verletz|krank|symptom|infektion|entzünd|eiter|geschwür|tumor|krebs|blut|ekzem|akne|pickel|leiche|tot|nackt|nude|toenail|nail fungus|rash|wound|disease|injur|corpse|naked|genital|penis|vagina|anus|kot|stuhl|erbroch|parasit|wurm|läuse)/i;
   async function json(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
   async function findImage(q, exactOnly) {
     for (const lang of ["de", "en"]) {
@@ -305,12 +306,23 @@ body.light .msui-num{background:#fff}
         if (src && !/\.svg/i.test(src)) return src;
       } catch (e) { /* weiter */ }
     }
-    if (exactOnly) return null;
+    // Medizin/Körper: Freie Bildersuche liefert dort oft eklige oder falsche Fotos – lieber kein Bild.
+    if (exactOnly || SENSITIVE.test(q)) return null;
     try {
-      const j = await json("https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch=" +
-        encodeURIComponent(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url&iiurlwidth=480");
+      const j = await json("https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=10&gsrsearch=" +
+        encodeURIComponent(q + " filetype:bitmap") + "&prop=imageinfo&iiprop=url|size&iiurlwidth=480");
+      const words = q.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 2);
       const pages = Object.values((j.query && j.query.pages) || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
-      for (const p of pages) { const ii = p.imageinfo && p.imageinfo[0]; if (ii && (ii.thumburl || ii.url)) return ii.thumburl || ii.url; }
+      for (const p of pages) {
+        const ii = p.imageinfo && p.imageinfo[0];
+        if (!ii || !(ii.thumburl || ii.url) || (ii.width || 999) < 300) continue;
+        // Nur Dateien, deren Name zum Stichwort passt (sonst zeigt Commons beliebige Treffer).
+        const title = String(p.title || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+        const hits = words.filter((w) => title.includes(w)).length;
+        if (words.length && hits < Math.min(2, words.length)) continue;
+        if (SENSITIVE.test(title)) continue;
+        return ii.thumburl || ii.url;
+      }
     } catch (e) { /* nichts gefunden */ }
     return null;
   }
@@ -1664,7 +1676,8 @@ body.light .msui-num{background:#fff}
     "ECHTE FOTOS: Du kannst wie ChatGPT echte Bilder aus dem Internet zeigen (Wikipedia/Wikimedia, automatisch per Stichwort). " +
     "Nutze das von selbst, wenn ein Bild hilft: Personen, Sportler, Promis, Orte, Städte, Gebäude, Tiere, Pflanzen, Autos, Produkte, Kunstwerke, Gerichte, " +
     "„Wie sieht … aus?“, „Zeig mir …“. Einzelnes Motiv → image, mehrere → gallery, Vergleich/Steckbrief → cards/compare mit image je Eintrag. " +
-    "Gib als Stichwort den exakten Wikipedia-Artikelnamen (z. B. \"Kylian Mbappé\", \"Martin Ødegaard\", \"Neuschwanstein\"). Sag nie, dass du keine Bilder zeigen kannst.\n" +
+    "Gib als Stichwort den exakten Wikipedia-Artikelnamen (z. B. \"Kylian Mbappé\", \"Martin Ødegaard\", \"Neuschwanstein\"). Sag nie, dass du keine Bilder zeigen kannst. " +
+    "KEINE Fotos bei Krankheiten, Symptomen, Verletzungen, Haut/Nägeln/Körperteilen oder Ekligem – erkläre dort mit Text, Liste oder einem schlichten Schaubild. Nur Bilder, die wirklich genau das Gefragte zeigen.\n" +
     "- prompt: {\"type\":\"prompt\",\"title\":\"…\",\"text\":\"Prompt zum Kopieren/Ausprobieren\"}\n" +
     "- draft (20-€-Draft, Bietspiel gegen dich): Will jemand das „20-€-Spiel“/„20-Dollar-Draft“ spielen, schlage ZUERST 3 Themen vor: {\"type\":\"draft\",\"themes\":[{\"title\":\"Fußball-Startelf\",\"emoji\":\"⚽\",\"text\":\"kurz\"},{…},{…}]} (der Nutzer kann auch eigenes Thema eingeben). " +
     "Kommt „Starte das 20-€-Draft mit dem Thema „X““, antworte mit EINEM Satz und dem Spiel: {\"type\":\"draft\",\"theme\":\"X\",\"emoji\":\"🍔\",\"budget\":20,\"slots\":5,\"deck\":[{\"name\":\"Wagyu-Patty\",\"emoji\":\"🥩\",\"value\":9,\"note\":\"kurzer Witz/Fakt\"}, …]} " +

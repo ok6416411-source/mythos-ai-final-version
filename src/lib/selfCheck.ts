@@ -5,6 +5,7 @@
 import { splitFiles } from "@/lib/chatFileParts";
 import { finishBBModel } from "@/lib/bbmodel";
 import { extOf } from "@/lib/chatFiles";
+import { withAppRuntime } from "@/lib/appRuntime";
 
 export const MIN_CUBES = 20;
 
@@ -18,7 +19,8 @@ export function runHtml(html: string, ms = 3500): Promise<string[]> {
       `window.addEventListener("error",function(e){s((e.message||"Fehler")+(e.lineno?" (Zeile "+e.lineno+")":""))});` +
       `window.addEventListener("unhandledrejection",function(e){s("Promise: "+(e.reason&&e.reason.message||e.reason))});` +
       `var ce=console.error;console.error=function(){s([].slice.call(arguments).join(" "));ce.apply(console,arguments)};})();</script>`;
-    const doc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (h) => h + probe) : probe + html;
+    const rt = withAppRuntime(html);
+    const doc = /<head[^>]*>/i.test(rt) ? rt.replace(/<head[^>]*>/i, (h) => h + probe) : probe + rt;
     const f = document.createElement("iframe");
     f.setAttribute("sandbox", "allow-scripts");
     f.style.cssText = "position:fixed;left:-10000px;top:0;width:800px;height:600px;opacity:0;pointer-events:none";

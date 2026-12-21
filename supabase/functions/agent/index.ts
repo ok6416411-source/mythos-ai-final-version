@@ -211,7 +211,7 @@ async function planSubtasks(question: string, key: string): Promise<{ kind: "sin
       messages: [{
         role: "user",
         content: "Entscheide, ob die Anfrage auf parallele Helfer aufgeteilt werden sollte.\n" +
-          "- \"single\": eine zusammenhängende Aufgabe (auch große Einzel-Dateien, Smalltalk, eine Frage).\n" +
+          "- \"single\": eine zusammenhängende Aufgabe (auch große Einzel-Dateien, EINE App/Website/ein Spiel mit vielen Funktionen, Umbauen von Code, Smalltalk, eine Frage). Eine App NIE in Funktions-Teile (Frontend, Backend, Sync …) zerlegen.\n" +
           "- \"research\": mehrere UNABHÄNGIGE Recherche-Teile (2–4), die parallel gesucht werden können.\n" +
           "- \"build\": mehrere gleichartige oder unabhängige Ergebnisse, die einzeln gebaut werden müssen (z. B. „5 Hüte als .bbmodel“, „je eine Seite für A, B, C“) – ein Helfer pro Ergebnis (2–5).\n" +
           'Antworte NUR mit JSON: {"kind":"single|research|build","subtasks":[{"title":"kurz","task":"genaue, eigenständige Aufgabe inkl. aller nötigen Infos aus der Anfrage"}]}\n\nANFRAGE:\n' + question,
@@ -290,8 +290,8 @@ Du bist **Mythos Spark 1** — wenn du nach deinem Modell, deiner Version oder d
         const question = lastUserText(messages);
         const build = wantsLongOutput(question);
         const fullSystem = system + "\n\n" + MYTHOS_WORK_RULES + "\n\n" + MYTHOS_ABILITIES + "\n\n" + relevantCraftKnowledge(question, 3);
-        step("Aufgabe verstanden, plane die Schritte");
-        const planned = question ? await planSubtasks(question, LOVABLE_API_KEY) : { kind: "single" as const, subtasks: [] };
+        // Bauen/Umbauen: kein Planen, keine Helfer – sofort ein Agent (spart eine ganze Modell-Runde).
+        const planned = question && !build ? (step("Plane die Recherche"), await planSubtasks(question, LOVABLE_API_KEY)) : { kind: "single" as const, subtasks: [] };
         const plan = planned.subtasks;
         const interim = (t: string) => { step(t.length > 140 ? t.slice(0, 137) + "…" : t); };
 

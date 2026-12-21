@@ -99,3 +99,6 @@ verify_jwt = false
 
 [functions.connector-app]
 verify_jwt = false
+
+[functions.stt]
+verify_jwt = false

@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-
-/** In der abgeschotteten Ansicht fehlt localStorage – Ersatz im Speicher, damit Apps nicht abstürzen. */
-const SHIM = `<script>try{localStorage.length}catch(e){var m={},s={getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null}};Object.defineProperty(s,"length",{get:function(){return Object.keys(m).length}});try{Object.defineProperty(window,"localStorage",{value:s});Object.defineProperty(window,"sessionStorage",{value:s})}catch(e2){}}</script>`;
-const withShim = (h: string) => (/<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (t) => t + SHIM) : SHIM + h);
+import { useAppBridge, withAppRuntime } from "@/lib/appRuntime";
 
 /** Öffentliche Seite einer veröffentlichten App: /build/<name> – ohne Anmeldung, bildschirmfüllend. */
 export default function PublishedApp() {
   const { slug } = useParams();
   const [html, setHtml] = useState<string | null>(null);
   const [err, setErr] = useState("");
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  // Gemeinsamer Speicher: alle Besucher sehen dieselben Daten (window.mythosDB).
+  useAppBridge(frameRef, { slug: html != null ? slug : null });
   useEffect(() => {
     let dead = false;
     setHtml(null); setErr("");
@@ -37,7 +37,7 @@ export default function PublishedApp() {
   if (html == null) return <div className="h-[100dvh] animate-pulse bg-[#0b0d12]" aria-busy="true" />;
   return (
     <div className="relative h-[100dvh] bg-white">
-      <iframe title={document.title} srcDoc={withShim(html)} sandbox="allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads" allow="fullscreen; autoplay; gamepad; clipboard-write" className="h-full w-full border-0" />
+      <iframe ref={frameRef} title={document.title} srcDoc={withAppRuntime(html)} sandbox="allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads" allow="fullscreen; autoplay; gamepad; clipboard-write" className="h-full w-full border-0" />
       <Link to="/build" className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur hover:text-white">Mit Mythos gebaut</Link>
     </div>
   );

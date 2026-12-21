@@ -103,6 +103,8 @@ function needsWeb(text: string, prev = ""): { need: boolean; query: string } {
     /\b(suche|google|recherchier|recherchiere|schau nach|im internet|online nach)\b/,
     /\b(wann (kommt|ist|war|startet|erscheint)|wer ist|wer hat|wer wird|wer war|wieviel kostet|wie viel kostet|wie viele (tore|punkte)|wie lief|wie ist es ausgegangen|was ist passiert)\b/,
     /https?:\/\//,
+    // Spiele, Filme, Serien, Figuren: oft nach dem Trainingsstand erschienen (z. B. GTA 6) – nachsehen statt raten.
+    /\b(gta ?(6|vi)|figur|charakter|protagonist(in)?|erschienen|erscheint|veröffentlicht|rausgekommen|neue staffel|staffel \d+|trailer|besetzung|schauspieler(in)?|lore|story von|handlung von|season \d+|patch|dlc)\b/,
   ];
   if (patterns.some(r => r.test(t)) || recentYear.test(t)) {
     // Kurze Nachfragen („und wer hat gewonnen?“) brauchen das Thema der Frage davor, sonst findet die Suche nichts.

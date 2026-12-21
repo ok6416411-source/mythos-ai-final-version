@@ -9,6 +9,7 @@
  * Alles läuft im Browser, es gibt keinen neuen Server-Teil.
  */
 import { speaker, loadVoice } from "@/lib/mythosVoice";
+import { serverTranscribe } from "@/lib/serverStt";
 
 export type CallPhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended";
 export type CallTurn = { role: "user" | "assistant"; content: string; cut?: boolean };
@@ -86,6 +87,9 @@ function loadWhisper(onProgress: (pct: number) => void): Promise<Worker> {
   return whisper;
 }
 async function transcribe(pcm: Float32Array, onProgress: (pct: number) => void): Promise<string> {
+  // Zuerst der Server: sofort, ohne Download. Nur wenn der nicht geht, lokal mit Whisper.
+  const fast = await serverTranscribe(pcm.slice());
+  if (fast != null) return fast;
   const w = await loadWhisper(onProgress);
   return new Promise((res, rej) => {
     const id = whisperId++;
@@ -258,9 +262,8 @@ export class LiveCall {
   }
 
   private warmWhisper() {
-    loadWhisper((pct) => this.set({ sttLoading: pct < 100 ? pct : null }))
-      .then(() => this.set({ sttLoading: null }))
-      .catch((e) => this.set({ sttLoading: null, error: "Spracherkennung konnte nicht geladen werden: " + e.message }));
+    // Nichts vorab laden: der Server erkennt sofort. Whisper wird nur geholt, falls der Server ausfällt (siehe transcribe).
+    this.set({ sttLoading: null });
   }
 
   private async finishSegment(chunks: Float32Array[], len: number) {
