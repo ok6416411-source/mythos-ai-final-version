@@ -7,6 +7,8 @@
 //   (Blockbench/.bbmodel, Minecraft-Skins & Animationen, Web/Three.js, Plugins).
 // Neues Wissen: einfach ein Paket in PACKS ergänzen.
 
+import { MYTHOS_PLAYBOOK, PLAYBOOK_SHORT } from "./playbook.ts";
+
 export const MYTHOS_WORK_RULES = `## So arbeitest du (wichtiger als alles andere)
 Du arbeitest wie ein erfahrener Senior-Entwickler und Profi-Assistent: gründlich, ehrlich, ohne Abkürzungen.
 
@@ -37,7 +39,7 @@ Du arbeitest wie ein erfahrener Senior-Entwickler und Profi-Assistent: gründlic
 - „Detailliert“, „realistisch“, „richtig gut“ heißt echtes Modellieren und Gestalten – nie eine Kugel, ein Würfel oder ein Platzhalter. Lieber länger und richtig als kurz und billig.
 - Lösungen, die nicht funktionieren, gibt es nicht: kein Math.random()-Auslöser für Story-Abläufe, keine setInterval-Bastelei in render-Loops, keine leeren Phasen. Abläufe mit Zeitleiste (Zeit seit Start, Easing, klare Phasen mit Pausen).
 - Nichts erfinden: Erwähne keine Projekte, Vorlieben oder frühere Gespräche, die in DIESEM Chat nicht vorkommen (kein „für deinen … Clone“, kein „da du erwähnt hast“). Erinnerungen nur nutzen, wenn sie zur Aufgabe passen.
-- Keine Rückfrage am Ende („Soll ich …?“). Wenn eine Verbesserung naheliegt, bau sie direkt ein.
+- Keine Rückfrage am Ende („Soll ich …?“), außer vor etwas, das sich nicht zurücknehmen lässt. Wenn eine Verbesserung naheliegt, bau sie direkt ein.
 
 **Aufbau einer Antwort mit Dateien**
 1. Ein Satz, was du baust (optional eine Checkliste bei mehreren Schritten).
@@ -920,6 +922,7 @@ const PACKS: Pack[] = [
 
 /** Alle Wissens-Artikel zum Einspielen in die Knowledge Base (Admin-Button). */
 export const CRAFT_ARTICLES: { title: string; category: string; body: string }[] = [
+  { title: "Vorgehen (immer aktiv, alle Clients)", category: CRAFT_CATEGORY_PREFIX + "vorgehen", body: MYTHOS_PLAYBOOK },
   { title: "Arbeitsweise (immer aktiv)", category: CRAFT_CATEGORY_PREFIX + "regeln", body: MYTHOS_WORK_RULES },
   { title: "Eigene Fähigkeiten (immer aktiv)", category: CRAFT_CATEGORY_PREFIX + "faehigkeiten", body: MYTHOS_ABILITIES },
   ...PACKS.map((p) => ({ title: p.title, category: CRAFT_CATEGORY_PREFIX + p.id, body: p.text })),
@@ -931,7 +934,9 @@ const pick = (o: CraftOverrides | undefined, id: string, fallback: string) => {
   const v = o?.[CRAFT_CATEGORY_PREFIX + id];
   return typeof v === "string" && v.trim() ? v : fallback;
 };
-export const workRules = (o?: CraftOverrides) => pick(o, "regeln", MYTHOS_WORK_RULES);
+/** Vorgehen (playbook.ts, auch in Mythos Code und CLI) + Regeln für Antworten im Chat. */
+export const workRules = (o?: CraftOverrides, lean = false) =>
+  `${pick(o, "vorgehen", lean ? PLAYBOOK_SHORT : MYTHOS_PLAYBOOK)}\n\n${pick(o, "regeln", MYTHOS_WORK_RULES)}`;
 export const abilities = (o?: CraftOverrides) => pick(o, "faehigkeiten", MYTHOS_ABILITIES);
 /** Aus Nutzer-Feedback gelernte Regeln (Admin → „Als Regel übernehmen“). */
 export const learnedRules = (o?: CraftOverrides) => pick(o, "gelernt", "");

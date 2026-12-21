@@ -1,46 +1,90 @@
 import Foundation
 
-/// Einstellungen über das Konto abgleichen (iPhone ↔ Web ↔ Mythos Code): Design und Stimme.
-/// Je Einstellung gewinnt die neueste Änderung – wie im Web (src/components/AccountSync.tsx).
+/// Einstellungen über das Konto abgleichen (iPhone ↔ Web ↔ Mythos Code ↔ CLI): Design, Stimme,
+/// eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung – wie im Web
+/// (src/components/AccountSync.tsx und src/lib/accountPrefs.ts).
 enum SettingsSync {
     private static let seenKey = "mythos.sync.seen"
-    private static var busy = false
+    private static let userKey = "mythos.sync.user"
+    @MainActor private static var busy = false
 
+    @MainActor
     private static func local() -> [String: String] {
         var out: [String: String] = [:]
         let mode = UserDefaults.standard.string(forKey: "mythos.appearance") ?? "system"
         if mode == "light" || mode == "dark" { out["theme"] = mode }
         let voice = MythosVoice.selected
         if voice != MythosVoice.system { out["voice"] = "cloud:" + voice }
+        out["instructions"] = Instructions.text
+        out["chatProjects"] = ProjectStore.shared.packed
         return out
     }
 
     @MainActor
     static func run() async {
-        guard !busy, Backend.shared.session != nil else { return }
+        guard !busy, let user = Backend.shared.session?.userId, !Demo.on else { return }
         busy = true
         defer { busy = false }
-        var seen = (UserDefaults.standard.dictionary(forKey: seenKey) as? [String: [String: Any]]) ?? [:]
-        let now = Date().timeIntervalSince1970 * 1000
-        var out: [String: [String: Any]] = [:]
-        for (k, v) in local() {
-            if let s = seen[k], (s["value"] as? String) == v { out[k] = s }
-            else { out[k] = ["value": v, "at": seen[k] == nil ? 1 : now] }
+        let defaults = UserDefaults.standard
+        // Anderes Konto auf diesem iPhone: persönliche Texte des vorigen Kontos nicht übernehmen.
+        if let before = defaults.string(forKey: userKey), before != user {
+            defaults.removeObject(forKey: seenKey)
+            Instructions.text = ""
+            ProjectStore.shared.replace([])
         }
-        guard let res = try? await Backend.shared.call("remote", ["kind": "state_put", "settings": out], timeout: 20) else { return }
+        defaults.set(user, forKey: userKey)
+
+        let seen = (defaults.dictionary(forKey: seenKey) as? [String: [String: Any]]) ?? [:]
+        let now = (Date().timeIntervalSince1970 * 1000).rounded()
+        let mine = local()
+        var out: [String: [String: Any]] = [:]
+        for (k, v) in mine {
+            if let s = seen[k] {
+                let at = (s["at"] as? Double) ?? 0
+                out[k] = (s["value"] as? String) == v ? s : ["value": v, "at": max(now, at + 1)]
+            } else if !v.isEmpty, v != "[]" {
+                // Leere Werte beim allerersten Mal weglassen, sonst überschreiben sie das Konto.
+                out[k] = ["value": v, "at": 1.0]
+            }
+        }
+        guard let res = try? await Backend.shared.call("remote", ["kind": "state_put", "settings": out], timeout: 20),
+              let remote = res["settings"] as? [String: Any] else { return }
         var next = out
-        for (k, raw) in (res["settings"] as? [String: [String: Any]]) ?? [:] {
+        for (k, any) in remote {
+            guard let raw = any as? [String: Any], let value = raw["value"] as? String else { continue }
             let at = (raw["at"] as? Double) ?? 0
-            guard let value = raw["value"] as? String, at > ((out[k]?["at"] as? Double) ?? 0) else { continue }
-            if k == "theme", value == "light" || value == "dark" {
-                UserDefaults.standard.set(value, forKey: "mythos.appearance")
-            } else if k == "voice", value.hasPrefix("cloud:") {
+            let first = seen[k] == nil
+            let mineAt = (out[k]?["at"] as? Double) ?? 0
+            guard out[k] == nil || at > mineAt || (first && value != mine[k]) else { continue }
+            var applied = value
+            switch k {
+            case "theme" where value == "light" || value == "dark":
+                defaults.set(value, forKey: "mythos.appearance")
+            case "voice" where value.hasPrefix("cloud:"):
                 let id = String(value.dropFirst(6))
                 guard MythosVoice.options.contains(where: { $0.id == id }) else { continue }
                 MythosVoice.selected = id
-            } else { continue }
-            next[k] = raw
+            case "instructions":
+                // Inzwischen hier geändert? Dann nächste Runde.
+                guard Instructions.text == mine[k] else { next[k] = seen[k]; continue }
+                Instructions.text = first ? merged(account: value, device: Instructions.text) : value
+                if !first { applied = Instructions.text }
+            case "chatProjects":
+                guard let list = ProjectStore.decode(value) else { continue }
+                guard ProjectStore.shared.packed == mine[k] else { next[k] = seen[k]; continue }
+                ProjectStore.shared.replace(first ? ProjectStore.merge(account: list, device: ProjectStore.shared.items) : list)
+                applied = ProjectStore.encode(list)
+            default: continue
+            }
+            next[k] = ["value": applied, "at": at]
         }
-        UserDefaults.standard.set(next, forKey: seenKey)
+        for k in ["instructions", "chatProjects"] where next[k] == nil { next[k] = ["value": mine[k] ?? "", "at": 1.0] }
+        defaults.set(next, forKey: seenKey)
+    }
+
+    private static func merged(account: String, device: String) -> String {
+        let a = account.trimmingCharacters(in: .whitespacesAndNewlines), d = device.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty || d.contains(a) { return d }
+        return d.isEmpty || a.contains(d) ? a : a + "\n" + d
     }
 }

@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Analyze an uploaded file (image or PDF) using a vision model.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -8,6 +9,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const { url, prompt = "Beschreibe was du hier siehst, sei präzise und hilfreich.", mime } = await req.json();

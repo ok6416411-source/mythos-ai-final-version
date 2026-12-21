@@ -10,6 +10,8 @@
 // Gespeichert wird in einem privaten Storage-Bucket (nur service_role) statt in eigenen Tabellen:
 // die Tabellen remote_pairs/remote_tasks wurden nie angewendet, deshalb schlug /koppeln immer fehl.
 // POST { kind, ... }
+import { addReport, cleanReport, type ErrorEntry } from "../_shared/errorReports.ts";
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const corsHeaders = {
@@ -67,6 +69,7 @@ const codePath = (code: string) => `codes/${code}.json`;
 const taskPath = (pairId: string, taskId: string) => `tasks/${pairId}/${taskId}.json`;
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 
@@ -119,13 +122,35 @@ Deno.serve(async (req) => {
           for (const [k, v] of Object.entries(body.settings as Record<string, { value: unknown; at?: number }>).slice(0, 60)) {
             if (!/^[\w.-]{1,40}$/.test(k) || !v || typeof v !== "object") continue;
             const at = Number(v.at) || Date.now();
-            if (JSON.stringify(v.value ?? null).length > 20_000) continue;
+            if (JSON.stringify(v.value ?? null).length > 60_000) continue;
             if (!st.settings[k] || st.settings[k].at < at) { st.settings[k] = { value: v.value ?? null, at }; dirty = true; }
           }
         }
         if (dirty) await put(path, st);
       }
       return json({ projects: st.projects, projects_at: st.projects_at, device: st.device, settings: st.settings });
+    }
+
+    // Fehlerberichte aus allen Clients: gleiche Fehler werden gezählt statt gestapelt. Keine Chat-Inhalte.
+    if (kind === "error_report" || kind === "error_list" || kind === "error_clear") {
+      let userId: string | null = (await auth(body.api_key))?.userId ?? null;
+      if (!userId) {
+        const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+        if (token) { const { data } = await admin.auth.getUser(token); userId = data?.user?.id ?? null; }
+      }
+      if (!userId) return json({ error: "Bitte anmelden." }, 401);
+      const path = "errors/list.json";
+      if (kind !== "error_report") {
+        const { data: isAdmin } = await admin.rpc("has_role", { _user_id: userId, _role: "admin" });
+        if (!isAdmin) return json({ error: "Nur für Admins." }, 403);
+        if (kind === "error_clear") { await put(path, []); return json({ errors: [] }); }
+        return json({ errors: (await get<ErrorEntry[]>(path)) || [] });
+      }
+      const e = cleanReport(body);
+      if (!e) return json({ ok: false });
+      const id = (await sha256(`${e.client}|${e.message}|${e.stack.split("\n")[1] || ""}`)).slice(0, 16);
+      await put(path, addReport((await get<ErrorEntry[]>(path)) || [], id, e, now()));
+      return json({ ok: true });
     }
 
     if (kind === "account") {

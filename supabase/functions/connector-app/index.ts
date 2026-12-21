@@ -4,6 +4,7 @@
 // - GET ?code&state: Rückleitung des Anbieters → Token holen, am Konto speichern, zurück zur App
 // - POST Formular grant_type=refresh_token, client_id=app:<id>: Token erneuern (Secret bleibt hier)
 // - POST {action:"status"|"save"|"remove"}: nur Admins, Client-ID und Secret je Anbieter
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { SITE_URL } from "../_shared/site.ts";
 import {
@@ -133,6 +134,7 @@ async function refresh(req: Request) {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const u = new URL(req.url);
   if (req.method === "GET") return callback(u);

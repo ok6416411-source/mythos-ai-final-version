@@ -23,7 +23,7 @@ let autoYes = process.argv.includes("--yes");
 let goal = "";
 
 const SYSTEM = () => "Du bist Mythos Code, ein autonomer Coding-Agent im Terminal des Nutzers (OS: " + process.platform + ", Projektordner: " + ROOT + ").\n" +
-  TOOL_PROMPT + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + goalPrompt(goal);
+  TOOL_PROMPT + (cfg.instructions ? "\n\n## Anweisungen des Nutzers\n" + cfg.instructions : "") + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + goalPrompt(goal);
 
 const SITE = process.env.MYTHOS_SITE_URL || "__SITE__";
 const VERSION = "__CLI_VERSION__";
@@ -640,7 +640,11 @@ const HELP = [
   ["/aufwand [stufe]", "Aufwand anzeigen oder wechseln (Instant … Giga Code)"],
   ["/effekte an|aus", "Modell-Animationseffekte (gilt auch für Website und App)"],
   ["/tokens", "Gemessenen MythosAI-Verbrauch dieser Sitzung anzeigen"],
-  ["/clear", "Verlauf leeren"],
+  ["/neu", "Neuen Chat beginnen (Verlauf leeren)"],
+  ["/anpassen [text]", "Eigene Anweisungen für Mythos – gelten auf Website, iPhone und hier"],
+  ["/einladen", "Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich"],
+  ["/rückblick", "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden"],
+  ["/einstellungen", "Einstellungen auf der Website öffnen"],
   ["/review [schwerpunkt]", "Code-Review der Git-Änderungen (ändert nichts)"],
   ["/pr [branch]", "Branch pushen und Pull Request erstellen"],
   ["/stats", "Projektstatistik: Dateien, Zeilen, Sprachen"],
@@ -648,6 +652,7 @@ const HELP = [
   ["/kompakt", "Langen Chat zusammenfassen und Tokens sparen"],
   ["@pfad/datei", "Datei in der Nachricht erwähnen – ihr Inhalt geht mit"],
   ["/befehle", "Eigene Befehle (.mythos/commands/*.md) anzeigen"],
+  ["/hilfe", "Alle Befehle anzeigen"],
   ["/exit", "Beenden"],
 ];
 
@@ -686,10 +691,31 @@ async function pullRequest(name) {
   }
 }
 
+// Eigene Anweisungen aus dem Konto (wie „Anpassen“ auf Website, iPhone und in Mythos Code).
+async function syncInstructions(value) {
+  if (!cfg.key) return false;
+  const at = cfg.instructionsAt || 0;
+  const body = value === undefined ? { kind: "state_get" } : { kind: "state_put", settings: { instructions: { value, at: Date.now() } } };
+  try {
+    const r = await fetch(API.replace(/\/v1-messages.*$/, "") + "/remote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, api_key: cfg.key }), signal: AbortSignal.timeout(6000) });
+    const e = r.ok ? ((await r.json()).settings || {}).instructions : null;
+    if (e && typeof e.value === "string" && e.at > at) { cfg.instructions = e.value.slice(0, 3000); cfg.instructionsAt = e.at; save(cfg); }
+    return r.ok;
+  } catch { return false; }
+}
+
 async function command(q, history) {
   const cmd = q.split(/\s+/)[0].toLowerCase(), arg = q.slice(cmd.length).trim();
   if (cmd === "/hilfe" || cmd === "/help") return console.log(HELP.map(([c, d]) => "  " + C.c + c.padEnd(22) + C.x + d).join("\n") + "\n");
-  if (cmd === "/clear") { history.length = 0; goal = ""; return console.log("Verlauf geleert.\n"); }
+  if (cmd === "/anpassen" || cmd === "/anweisungen") {
+    if (!arg) return console.log(cfg.instructions ? cfg.instructions + "\n\n" + C.d + "Ändern: /anpassen <text> · Entfernen: /anpassen aus" + C.x + "\n" : "Sag Mythos, was es immer beachten soll: /anpassen <text>\n");
+    cfg.instructions = /^(aus|leer|löschen)$/i.test(arg) ? "" : arg.slice(0, 3000); save(cfg);
+    const ok = await syncInstructions(cfg.instructions);
+    return console.log(C.g + (cfg.instructions ? "✓ Gespeichert" : "✓ Entfernt") + C.x + (ok ? " – gilt auch auf Website, iPhone und in Mythos Code.\n" : " – vorerst nur hier, das Konto war nicht erreichbar.\n"));
+  }
+  const page = { "/einladen": "/settings/einladen", "/rückblick": "/wrapped", "/rueckblick": "/wrapped", "/einstellungen": "/settings" }[cmd];
+  if (page) { openBrowser(SITE + page); return console.log("Im Browser geöffnet: " + SITE + page + "\n"); }
+  if (cmd === "/clear" || cmd === "/neu") { history.length = 0; goal = ""; return console.log("Verlauf geleert.\n"); }
   if (cmd === "/goal" || cmd === "/ziel") {
     if (!arg) return console.log(goal ? "🎯 Aktuelles Ziel: " + goal : "So geht's: /goal <was Mythos erreichen soll>");
     if (/^(stop|aus|ende|beenden)$/i.test(arg)) { goal = ""; return console.log("🎯 Ziel beendet.\n"); }
@@ -791,7 +817,7 @@ async function main() {
   if (args[0] === "--version" || args[0] === "-v") { console.log(VERSION); process.exit(0); }
   await autoUpdate();
   const branch = gitBranch();
-  await Promise.race([pullFxCli(), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([Promise.all([pullFxCli(), syncInstructions()]), new Promise((r) => setTimeout(r, 1500))]);
   banner({ dir: "📁 " + path.basename(ROOT) + (branch ? "  ⎇ " + branch : ""), extra: (cfg.name ? "angemeldet als " + cfg.name : "by Mythoscraft") + (readMemory(ROOT) ? " · Gedächtnis ✓" : "") + " · Strg+C stoppt" });
   const history = [];
   if (args.length) { const { text, images } = extractImages(args.join(" ")); await turn(history, text, images); }

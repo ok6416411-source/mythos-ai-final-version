@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const corsHeaders = {
@@ -6,6 +7,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

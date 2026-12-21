@@ -347,7 +347,7 @@ export default function CloudPc() {
     <button onClick={() => setTab(id)}
       className={`relative flex items-center gap-1.5 rounded-lg px-3 min-h-[40px] text-sm transition-colors ${tab === id ? "bg-white/15 text-white" : "text-muted-foreground hover:bg-white/5"}`}>
       <Icon className="h-4 w-4" />{label}
-      {agentTab === id && <MousePointer2 className="h-3.5 w-3.5 text-fuchsia-300 animate-pulse" aria-label="Mythos arbeitet hier" />}
+      {agentTab === id && <MousePointer2 className="h-3.5 w-3.5 text-primary animate-pulse" aria-label="Mythos arbeitet hier" />}
     </button>
   );
 
@@ -372,14 +372,14 @@ export default function CloudPc() {
           )}
           {!agentOn && EXAMPLES.map((ex) => (
             <Button key={ex.label} variant="outline" className="min-h-[44px]" onClick={() => setTask(ex.task)}>
-              <Sparkles className="h-4 w-4 mr-1.5 text-fuchsia-300" />{ex.label}
+              <Sparkles className="h-4 w-4 mr-1.5 text-primary" />{ex.label}
             </Button>
           ))}
         </div>
       </section>
 
       {summary && (
-        <section className="glass rounded-2xl p-4 space-y-3 border border-fuchsia-500/30">
+        <section className="glass rounded-2xl p-4 space-y-3 border border-primary/30">
           <div className="flex items-center gap-2 font-display"><CheckCircle2 className="h-5 w-5 text-emerald-400" />Fertig</div>
           <div className="text-sm"><MarkdownMessage content={summary} /></div>
           <div className="flex flex-wrap gap-2">
@@ -437,7 +437,7 @@ export default function CloudPc() {
                 {files.map(([p, c]) => (
                   <button key={p} onClick={() => { typingRef.current = false; setSelected(p); }}
                     className={`w-full flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm min-h-[36px] ${selected === p ? "bg-white/15" : "hover:bg-white/5"}`}>
-                    <FileText className="h-4 w-4 shrink-0 text-fuchsia-300" />
+                    <FileText className="h-4 w-4 shrink-0 text-primary" />
                     <span className="truncate flex-1" title={p}>{p.slice(1)}</span>
                     <span className="text-[10px] text-muted-foreground shrink-0">{formatSize(c.length)}</span>
                   </button>
@@ -469,7 +469,7 @@ export default function CloudPc() {
                 onSubmit={(e) => { e.preventDefault(); const t = address.trim(); if (t) void openTarget(/^(https?:|www\.|\/)/i.test(t) || fs.isFile(norm(t)) ? t : `https://${t}`).catch((err) => toast.error(err.message)); }}>
                 <Button type="button" size="icon" variant="ghost" aria-label="Neu laden" disabled={!page} onClick={() => page && void openTarget(page.target).catch(() => {})}><RotateCw className="h-4 w-4" /></Button>
                 <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="/index.html oder https://…" aria-label="Adresse"
-                  className="flex-1 min-w-0 rounded-lg bg-white/5 px-3 min-h-[38px] text-sm outline-none focus:ring-1 focus:ring-fuchsia-400" />
+                  className="flex-1 min-w-0 rounded-lg bg-white/5 px-3 min-h-[38px] text-sm outline-none focus:ring-1 focus:ring-primary" />
                 {page?.kind === "html" && (
                   <Button type="button" size="icon" variant="ghost" title="Im neuen Tab öffnen" aria-label="Im neuen Tab öffnen"
                     onClick={() => { try { openHtmlInTab(page.content, page.target); } catch (err) { toast.error((err as Error).message); } }}><ExternalLink className="h-4 w-4" /></Button>
@@ -516,7 +516,7 @@ export default function CloudPc() {
               </p>
             )}
             {log.map((item, i) => {
-              if (item.kind === "user") return <div key={i} className="rounded-xl bg-fuchsia-500/15 px-3 py-2">{item.text}</div>;
+              if (item.kind === "user") return <div key={i} className="rounded-xl bg-primary/15 px-3 py-2">{item.text}</div>;
               if (item.kind === "hint") return <div key={i} className="rounded-xl bg-amber-500/15 px-3 py-2"><span className="text-amber-300 text-xs block">Dein Hinweis</span>{item.text}</div>;
               if (item.kind === "plan") return <div key={i} className="text-zinc-200 pt-1">{item.text}</div>;
               if (item.kind === "info") return <div key={i} className={`text-xs ${item.error ? "text-red-400" : "text-muted-foreground"}`}>{item.text}</div>;
@@ -525,7 +525,7 @@ export default function CloudPc() {
                 <button key={i} onClick={() => setTab(TAB_OF[item.action.type])}
                   className="w-full text-left rounded-lg bg-white/5 hover:bg-white/10 px-2.5 py-2">
                   <span className="flex items-center gap-2 min-w-0">
-                    <Icon className="h-4 w-4 shrink-0 text-fuchsia-300" />
+                    <Icon className="h-4 w-4 shrink-0 text-primary" />
                     <span className={`truncate flex-1 ${item.action.type === "run" ? "font-mono text-xs" : ""}`}>{actionLabel(item.action)}</span>
                     {item.status === "running" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                       : item.status === "done" ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -541,7 +541,7 @@ export default function CloudPc() {
           <form className="flex gap-2 p-2 border-t border-white/10" onSubmit={(e) => { e.preventDefault(); sendHint(); }}>
             <input value={hint} onChange={(e) => setHint(e.target.value)} aria-label="Hinweis an Mythos"
               placeholder={agentOn ? "Hinweis an Mythos, z. B. „Mach es blau“" : log.length ? "Weitere Aufgabe …" : "Aufgabe …"}
-              className="flex-1 min-w-0 rounded-lg bg-white/5 px-3 min-h-[44px] text-sm outline-none focus:ring-1 focus:ring-fuchsia-400" />
+              className="flex-1 min-w-0 rounded-lg bg-white/5 px-3 min-h-[44px] text-sm outline-none focus:ring-1 focus:ring-primary" />
             <Button type="submit" size="icon" className="h-11 w-11 shrink-0" disabled={!hint.trim()} aria-label="Senden"><Send className="h-4 w-4" /></Button>
           </form>
         </aside>

@@ -1,3 +1,5 @@
+import { versionReply } from "../_shared/versionReply.ts";
+import { longMemoryBlock, memoryBudget } from "../_shared/longMemory.ts";
 import { aiFetch } from "../_shared/ai.ts";
 import { animationPrompt, detectCommand } from "../_shared/commandIntent.ts";
 import { webSearch, readPage } from "../_shared/web.ts";
@@ -119,6 +121,7 @@ function needsWeb(text: string, prev = ""): { need: boolean; query: string } {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
@@ -499,7 +502,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     }
     const craft = voiceMode ? "" : relevantCraftKnowledge(recentUser, resolved.lean ? 1 : 3, overrides);
     const learned = learnedRules(overrides);
-    if (!voiceMode) system += `\n\n${workRules(overrides)}${resolved.lean ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
+    if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean)}${resolved.lean ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
     // Code/Dateien brauchen Platz: sonst wird z. B. eine .bbmodel oder ein Spiel mittendrin abgeschnitten.
     if (wantsLongOutput(lastText) && resolved.maxOut && !resolved.lean) {
       resolved.maxOut = Math.max(resolved.maxOut, String(chatModel).startsWith("openai/") ? 16000 : 24000);
@@ -541,6 +544,10 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     // Instant hält den Kontext klein -> deutlich schnellere Time-to-first-token.
     const histLimit = resolved.effortLabel === "Instant" ? 4 : resolved.effortLabel === "Low" ? 8 : 40;
     const trimmed = Array.isArray(messages) ? messages.slice(-histLimit) : messages;
+    // Was nicht mehr wörtlich hineinpasst, geht als kurzer Auszug mit (longMemory.ts).
+    if (Array.isArray(messages) && messages.length > histLimit) {
+      system += longMemoryBlock(messages.slice(0, -histLimit), lastText, voiceMode ? 800 : memoryBudget(resolved.effortLabel));
+    }
     const outMessages: any[] = [{ role: "system", content: system }, ...trimmed];
     const hasVideo = outMessages.some((m: any) => Array.isArray(m?.content) && m.content.some((p: any) => p?.type === "video_url"));
 

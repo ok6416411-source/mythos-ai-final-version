@@ -1,53 +1,73 @@
-// Einstellungen über das Konto abgleichen (Web ↔ Mythos Code ↔ iPhone): Design, Farbe, Stimme.
-// Je Einstellung gewinnt die neueste Änderung. Läuft unsichtbar, nur wenn angemeldet.
+// Einstellungen über das Konto abgleichen (Web ↔ Mythos Code ↔ iPhone ↔ CLI):
+// Design, Farbe, Stimme, eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung.
+// Läuft unsichtbar, nur wenn angemeldet.
 import { useEffect } from "react";
 import { useTheme } from "next-themes";
 import { supabase } from "@/integrations/supabase/client";
 import { COLOR_THEMES, applyColorTheme, getColorTheme, type ColorThemeId } from "@/lib/colorTheme";
 import { VOICES, getVoice, setVoice } from "@/lib/mythosVoice";
+import { getInstructions, getProjects, setInstructions, setProjects } from "@/lib/chatPrefs";
+import { mergeInstructions, mergeProjects, outgoing, packProjects, parseProjects, takeRemote, type Entry } from "@/lib/accountPrefs";
 
-type Entry = { value: unknown; at: number };
-const SEEN = "mythos.sync.seen";
+const SEEN = "mythos.sync.seen", USER = "mythos.sync.user";
 const readSeen = (): Record<string, Entry> => { try { return JSON.parse(localStorage.getItem(SEEN) || "{}"); } catch { return {}; } };
 const writeSeen = (v: Record<string, Entry>) => { try { localStorage.setItem(SEEN, JSON.stringify(v)); } catch { /* egal */ } };
 
 export default function AccountSync() {
   const { theme, setTheme } = useTheme();
   useEffect(() => {
-    let off = false, busy = false;
+    let off = false, busy = false, soon = 0;
     const run = async () => {
       if (busy || document.hidden) return;
       const { data: s } = await supabase.auth.getSession();
       if (!s.session || off) return;
       busy = true;
       try {
-        const local: Record<string, unknown> = { theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), voice: getVoice() };
-        const seen = readSeen(), now = Date.now(), out: Record<string, Entry> = {};
-        for (const [k, v] of Object.entries(local)) {
-          if (v === undefined) continue;
-          // Hier geändert, seit wir zuletzt abgeglichen haben → mit jetzt-Zeitstempel hochladen.
-          if (!seen[k] || JSON.stringify(seen[k].value) !== JSON.stringify(v)) out[k] = { value: v, at: seen[k] ? now : 1 };
-          else out[k] = seen[k];
-        }
-        const { data } = await supabase.functions.invoke("remote", { body: { kind: "state_put", settings: out } });
-        const remote: Record<string, Entry> = (data && data.settings) || {};
-        const next = { ...out };
-        for (const [k, r] of Object.entries(remote)) {
-          if (!r || (out[k] && r.at <= out[k].at)) continue;
+        // Anderes Konto in diesem Browser: persönliche Texte des vorigen Kontos nicht übernehmen.
+        const uid = s.session.user.id, before = localStorage.getItem(USER);
+        if (before && before !== uid) { writeSeen({}); setInstructions(""); setProjects([]); }
+        localStorage.setItem(USER, uid);
+
+        const own = getInstructions(), proj = packProjects(getProjects());
+        const local: Record<string, unknown> = {
+          theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), voice: getVoice(),
+          instructions: own, chatProjects: proj,
+        };
+        const seen = readSeen(), out = outgoing(local, seen, Date.now());
+        const { data, error } = await supabase.functions.invoke("remote", { body: { kind: "state_put", settings: out } });
+        if (error || !data?.settings || off) return;
+        const next: Record<string, Entry> = { ...out };
+        for (const [k, r] of Object.entries(data.settings as Record<string, Entry>)) {
+          if (!takeRemote(r, out[k], seen[k])) continue;
           if (k === "theme" && (r.value === "light" || r.value === "dark")) setTheme(r.value);
           else if (k === "colorTheme" && COLOR_THEMES.some((t) => t.id === r.value)) applyColorTheme(r.value as ColorThemeId);
           else if (k === "voice" && VOICES.some((v) => v.id === r.value)) setVoice(String(r.value));
-          else continue;
+          else if (k === "instructions" && typeof r.value === "string") {
+            if (getInstructions() !== own) { delete next[k]; if (seen[k]) next[k] = seen[k]; continue; } // gerade geändert → nächste Runde
+            setInstructions(seen[k] ? r.value : mergeInstructions(r.value, own));
+          } else if (k === "chatProjects") {
+            const list = parseProjects(r.value);
+            if (!list) continue;
+            if (packProjects(getProjects()) !== proj) { delete next[k]; if (seen[k]) next[k] = seen[k]; continue; }
+            setProjects(seen[k] ? list : mergeProjects(list, getProjects()));
+            // In unserer Schreibweise merken, sonst gälte dieselbe Liste vom iPhone jede Runde als Änderung.
+            next[k] = { value: packProjects(list), at: r.at };
+            continue;
+          } else continue;
           next[k] = r;
         }
+        // Noch nie abgeglichen und im Konto nichts da: als bekannt merken, damit spätere Änderungen zählen.
+        for (const k of ["instructions", "chatProjects"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
         writeSeen(next);
       } catch { /* nächstes Mal */ } finally { busy = false; }
     };
     const first = setTimeout(run, 2500);
     const t = setInterval(run, 90_000);
     const onVis = () => { if (!document.hidden) void run(); };
+    const onPrefs = () => { clearTimeout(soon); soon = window.setTimeout(run, 3000); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { off = true; clearTimeout(first); clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
+    window.addEventListener("mythos-prefs", onPrefs);
+    return () => { off = true; clearTimeout(first); clearTimeout(soon); clearInterval(t); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("mythos-prefs", onPrefs); };
   }, [theme, setTheme]);
   return null;
 }

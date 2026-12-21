@@ -154,7 +154,7 @@ export default function Welt() {
               ) : o.kind === "chat" ? (
                 <span className="text-4xl drop-shadow-lg group-hover:scale-110 transition-transform"></span>
               ) : (
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 shadow-[0_0_24px_rgba(217,70,239,0.6)] group-hover:scale-110 transition-transform">
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground group-hover:scale-110 transition-transform">
                   <AppWindow className="h-6 w-6 text-white" />
                 </span>
               )}
@@ -163,7 +163,7 @@ export default function Welt() {
           </div>
         ))}
         {/* Mitte: Mythos-Kristall */}
-        <div className="absolute pointer-events-none text-5xl drop-shadow-[0_0_18px_rgba(217,70,239,0.8)]"
+        <div className="absolute pointer-events-none text-5xl drop-"
           style={{ left: "50%", top: "58%", transform: `translate(-50%, -100%) scale(${Math.max(0.7, zoom)})`, transformOrigin: "50% 100%", zIndex: 1000, animation: "world-bob 3s ease-in-out infinite" }}></div>
         {objs && objs.length === 0 && (
           <div className="absolute inset-x-4 bottom-4 z-[2000] rounded-xl bg-black/60 p-3 text-center text-sm">Deine Insel ist noch leer. Chatte mit Mythos, lass Bilder malen oder bau Apps, dann tauchen sie hier auf.</div>
@@ -186,7 +186,7 @@ export default function Welt() {
           </DialogHeader>
           {picked?.kind === "image" && picked.url && <img src={picked.url} alt={picked.title} className="w-full max-h-[60vh] object-contain rounded-xl" />}
           {picked?.kind !== "image" && (
-            <Button className="h-11 w-full bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white" onClick={openPicked}>
+            <Button className="h-11 w-full bg-primary text-primary-foreground" onClick={openPicked}>
               {picked?.kind === "chat" ? "Chat öffnen" : "App starten"}
             </Button>
           )}

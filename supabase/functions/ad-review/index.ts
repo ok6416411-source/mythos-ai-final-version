@@ -1,5 +1,6 @@
 // Chat-Werbung: list (öffentlich, nur freigegebene), get/approve/reject (nur Admins).
 // Beim Annehmen schätzt die KI anhand des Budgets, wie häufig die Werbung erscheint (weight 1–10).
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { aiText } from "../_shared/ai.ts";
@@ -8,6 +9,7 @@ const json = (d: unknown, status = 200) =>
   new Response(JSON.stringify(d), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));

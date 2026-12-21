@@ -70,7 +70,7 @@ export default function Rueckblick() {
           <input type="checkbox" checked={useChats} onChange={(e) => setUseChats(e.target.checked)} className="h-5 w-5 accent-fuchsia-500" />
           Meine heutigen Chats mit Mythos einbeziehen
         </label>
-        <Button onClick={create} disabled={!!busy} className="w-full h-11 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+        <Button onClick={create} disabled={!!busy} className="w-full h-11 bg-primary text-primary-foreground">
           {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{busy}</> : <><Sparkles className="h-4 w-4 mr-2" />Rückblick erstellen</>}
         </Button>
       </section>

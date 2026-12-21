@@ -275,7 +275,9 @@ struct ChatView: View {
             nav.show(.code)
         case "/erinnerungen", "/memory":
             nav.sheet = .memories
-        case "/anpassen":
+        case "/projekte", "/projekt":
+            nav.sheet = .projects
+        case "/anpassen", "/anweisungen":
             nav.sheet = .instructions
         case "/einstellungen", "/settings":
             nav.sheet = .settings

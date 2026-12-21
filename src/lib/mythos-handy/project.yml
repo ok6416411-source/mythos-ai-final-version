@@ -32,6 +32,13 @@ targets:
         NSPhotoLibraryUsageDescription: Mythos AI verwendet ausgewählte Fotos als Chat-Anhang.
         NSPhotoLibraryAddUsageDescription: Mythos AI sichert Bilder, die du speichern möchtest, in deinen Fotos.
         NSLocationWhenInUseUsageDescription: Mythos AI nutzt deinen ungefähren Standort nur für Wetterfragen, wenn du es in den Einstellungen erlaubst.
+        # „Teilen → Mythos AI“ für Bilder, PDFs, Texte und Dokumente (ohne eigene Erweiterung/App-ID).
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Dateien für Mythos
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, com.adobe.pdf, public.text, public.movie, org.openxmlformats.wordprocessingml.document, org.openxmlformats.spreadsheetml.sheet, org.openxmlformats.presentationml.presentation]
         CFBundleURLTypes:
           - CFBundleURLName: com.mythoscraft.mythos
             CFBundleURLSchemes: [mythosai]

@@ -11,7 +11,10 @@ struct MythosHandyApp: App {
     @AppStorage(AccentChoice.key) private var accent = AccentChoice.olive.rawValue
     @AppStorage(TextSizeChoice.key) private var textSize = TextSizeChoice.standard.rawValue
 
-    init() { Notifier.shared.install() }
+    init() {
+        Notifier.shared.install()
+        CrashReports.shared.install()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -25,6 +28,7 @@ struct MythosHandyApp: App {
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .onOpenURL { url in
+                    if url.isFileURL { Inbox.shared.receive(url); return } // „Teilen → Mythos AI“
                     if url.host == "mcp-callback" { return } // erledigt ASWebAuthenticationSession selbst
                     _ = remote.pair(fromText: url.absoluteString)
                 }
@@ -84,7 +88,7 @@ struct RootView: View {
 final class Navigator: ObservableObject {
     enum Screen: Equatable { case chat, code, remote }
     enum Sheet: String, Identifiable {
-        case settings, connectors, memories, instructions, search, widgets, wrapped, invite
+        case settings, connectors, memories, instructions, projects, search, widgets, wrapped, invite
         var id: String { rawValue }
     }
 
@@ -189,6 +193,18 @@ struct MainView: View {
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .tint(Theme.accent)
         }
+        .onReceive(Inbox.shared.$files.filter { !$0.isEmpty }) { _ in
+            nav.sheet = nil
+            nav.show(.chat)
+        }
+        .onReceive(Inbox.shared.$question.compactMap { $0 }) { q in
+            Inbox.shared.question = nil
+            guard !chat.busy, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            nav.sheet = nil
+            nav.show(.chat)
+            chat.newChat()
+            chat.send(q)
+        }
         .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
         // Mitteilung „Antwort fertig“ angetippt: genau diesen Chat öffnen.
         .onReceive(Notifier.shared.$openChat.compactMap { $0 }) { id in
@@ -235,6 +251,7 @@ struct MainView: View {
             nav.drawerOpen = true
         case "settings": nav.sheet = .settings
         case "connectors": nav.sheet = .connectors
+        case "projects": nav.sheet = .projects
         case "memories": nav.sheet = .memories
         case "remote": nav.screen = .remote
         case "code": nav.screen = .code
@@ -285,6 +302,7 @@ struct MainView: View {
         case .connectors: NavigationStack { ConnectorsView() }
         case .memories: NavigationStack { MemoriesView() }
         case .instructions: NavigationStack { InstructionsView() }
+        case .projects: NavigationStack { ProjectsView() }
         case .search: SearchChatsView()
         case .widgets: NavigationStack { WidgetsListView() }
         case .wrapped: WebSheet(page: WebPage(title: "Jahresrückblick", path: "/wrapped"))

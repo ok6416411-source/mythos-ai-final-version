@@ -39,7 +39,7 @@ const randCode = (len = 10) => {
   return Array.from(arr, b => chars[b % chars.length]).join("");
 };
 const tierBadge = (t: string) => t === "pro" ? "Pro" : t === "light" ? "Light" : "Free";
-const tierColor = (t: string) => t === "pro" ? "text-fuchsia-400" : t === "light" ? "text-sky-400" : "text-muted-foreground";
+const tierColor = (t: string) => t === "pro" ? "text-primary" : t === "light" ? "text-sky-400" : "text-muted-foreground";
 
 /* ============ COMPONENT ============ */
 export default function RewardsAdmin() {

@@ -60,7 +60,9 @@ const dataUrl = (file) => "data:" + (file.endsWith(".svg") ? "image/svg+xml" : "
 const CONNECTORS_JSON = JSON.stringify(CONNECTOR_CATALOG.map(({ from: _f, to: _t, icon: _i, ...c }) => ({
   ...c, ...(BRAND_LOGOS[c.id] ? { path: BRAND_LOGOS[c.id].path, color: BRAND_LOGOS[c.id].color } : BRAND_FILES[c.id] ? { img: dataUrl(BRAND_FILES[c.id]) } : {}),
 })));
-const SHARED_TOOLS = fill(lib("mythos-code-shared/tools.js"), { "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": MODEL_CATALOG_JSON });
+// Arbeitsweise: dieselbe Quelle wie Website und iPhone-App (supabase/functions/_shared/playbook.ts).
+const { MYTHOS_PLAYBOOK } = await tsModule("supabase/functions/_shared/playbook.ts");
+const SHARED_TOOLS = fill(lib("mythos-code-shared/tools.js"), { "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK), "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": lib("mythos-code-shared/videorender.js"), "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": MODEL_CATALOG_JSON });
 fs.rmSync(out, { recursive: true, force: true });
 
 // ---- Desktop-App ----
@@ -92,7 +94,7 @@ for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "voice.js"
 write(app, "smartui.js", fill(lib("mythos-code-shared/smartui.js")));
 write(app, "tts-worker.js", gunzipB64(lib("mythos-code-app/tts-worker.js.gz.b64")));
 write(app, "stt-worker.js", gunzipB64(lib("mythos-code-app/stt-worker.js.gz.b64")));
-write(app, "renderer.js", fill(lib("mythos-code-app/renderer.js"), { "// @@FX_ENGINE@@": lib("mythos-code-shared/fxengine.js"), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@CONNECTORS@@*/[]": CONNECTORS_JSON, "__SITE__": SITE, "__FN__": FN_BASE }));
+write(app, "renderer.js", fill(lib("mythos-code-app/renderer.js"), { "// @@TEAM@@": lib("mythos-code-app/team.js"), "// @@ACCOUNT@@": lib("mythos-code-app/account.js"), "// @@FX_ENGINE@@": lib("mythos-code-shared/fxengine.js"), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@CONNECTORS@@*/[]": CONNECTORS_JSON, "__SITE__": SITE, "__FN__": FN_BASE }));
 write(app, "config.json", JSON.stringify({ site: SITE }, null, 2));
 
 // ---- CLI (npm-Paket) ----

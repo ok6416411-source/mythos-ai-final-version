@@ -1,5 +1,6 @@
 // Konto löschen (DSGVO Art. 17): entfernt alle Inhalte des angemeldeten Nutzers und danach das Login.
 // Nur für den Nutzer selbst, nur mit ausdrücklicher Bestätigung, nie während eines bezahlten Abos.
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const cors = {
@@ -21,6 +22,7 @@ const OWNED: [string, string][] = [
 ];
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Nur POST" }, 405);
 

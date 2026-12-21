@@ -28,8 +28,8 @@ const Grid = ({ items }: { items: Item[] }) => (
   <div className="grid gap-3 sm:grid-cols-2">
     {items.map(({ to, icon: Icon, title, text }) => (
       <Link key={to} to={to} className="glass rounded-2xl p-4 flex items-center gap-3 hover:bg-white/10 transition-colors min-h-[84px]">
-        <span className="shrink-0 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/30 to-violet-600/30">
-          <Icon className="h-6 w-6 text-fuchsia-300" />
+        <span className="shrink-0 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
+          <Icon className="h-6 w-6 text-primary" />
         </span>
         <span className="flex-1 min-w-0">
           <span className="block font-display text-base">{title}</span>

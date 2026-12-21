@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Runs scheduled agent_tasks. Triggered by pg_cron every minute.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -8,6 +9,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);

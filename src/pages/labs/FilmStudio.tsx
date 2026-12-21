@@ -406,7 +406,7 @@ export default function FilmStudio() {
           </Button>
           {!busy && !film && EXAMPLES.map((ex) => (
             <Button key={ex} variant="outline" className="min-h-[44px] max-w-full" onClick={() => setIdea(ex)}>
-              <Sparkles className="h-4 w-4 mr-1.5 shrink-0 text-fuchsia-300" /><span className="truncate">{ex.split(",")[0].slice(0, 42)}</span>
+              <Sparkles className="h-4 w-4 mr-1.5 shrink-0 text-primary" /><span className="truncate">{ex.split(",")[0].slice(0, 42)}</span>
             </Button>
           ))}
         </div>
@@ -420,7 +420,7 @@ export default function FilmStudio() {
             const active = !done && steps.findIndex((x) => x.done < x.total) === steps.indexOf(s);
             return (
               <div key={s.label} className="flex items-center gap-2 text-sm">
-                {done ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : active || s.done > 0 ? <Loader2 className="h-4 w-4 animate-spin text-fuchsia-300" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
+                {done ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : active || s.done > 0 ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
                 <span className={done ? "" : "text-muted-foreground"}>{s.label}</span>
                 {s.total > 1 && <span className="text-xs text-muted-foreground">{s.done} von {s.total}</span>}
               </div>
@@ -438,7 +438,7 @@ export default function FilmStudio() {
               <canvas ref={canvasRef} width={W} height={H} className="block w-full h-auto aspect-video" />
               {exporting !== null && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 text-center p-4">
-                  <Loader2 className="h-8 w-8 animate-spin text-fuchsia-300" />
+                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
                   <p className="text-sm">Video wird aufgenommen: {fmtTime(exporting)} von {fmtTime(total)}</p>
                   <p className="text-xs text-muted-foreground">Bitte diesen Tab geöffnet lassen, die Aufnahme läuft in Echtzeit.</p>
                   <Button size="sm" variant="secondary" onClick={() => { exportStop.current.stop = true; }}><Square className="h-4 w-4 mr-1.5" />Abbrechen</Button>
@@ -470,7 +470,7 @@ export default function FilmStudio() {
                 seek(Math.max(0, Math.min(total - 0.01, ((e.clientX - r.left) / r.width) * total)));
               }}>
                 <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded bg-white/10" />
-                <div className="absolute top-1/2 h-1 -translate-y-1/2 rounded bg-fuchsia-400" style={{ width: pct(time) }} />
+                <div className="absolute top-1/2 h-1 -translate-y-1/2 rounded bg-primary" style={{ width: pct(time) }} />
                 <div className="absolute top-0 h-6 w-0.5 bg-white" style={{ left: pct(time) }} />
               </div>
               <div className="relative">
@@ -478,10 +478,10 @@ export default function FilmStudio() {
                   {liveTl?.slots.map((s) => (
                     <button key={s.scene.id} onClick={() => { setSelected(s.index); seek(s.start + 0.01); }}
                       style={{ flexGrow: s.end - s.start, flexBasis: 0, minWidth: 72 }}
-                      className={`relative h-16 overflow-hidden rounded-lg border text-left ${s.index === selected ? "border-fuchsia-400 ring-2 ring-fuchsia-400/40" : "border-white/10"}`}>
+                      className={`relative h-16 overflow-hidden rounded-lg border text-left ${s.index === selected ? "border-primary ring-2 ring-primary/40" : "border-white/10"}`}>
                       {s.scene.image
                         ? <img src={s.scene.image} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                        : <div className="absolute inset-0 bg-gradient-to-br from-indigo-900 to-fuchsia-900" />}
+                        : <div className="absolute inset-0 bg-muted" />}
                       {imgBusy.has(s.scene.id) && <Loader2 className="absolute right-1 top-1 h-4 w-4 animate-spin text-white" />}
                       <span className="absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-0.5 text-[10px] leading-tight truncate">
                         {s.index + 1}. {s.scene.heading} · {Math.round(s.end - s.start)}s
@@ -603,11 +603,11 @@ export default function FilmStudio() {
           <div className="flex items-center gap-2 font-display"><FolderOpen className="h-4 w-4" />Meine Filme</div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {films.map((f) => (
-              <div key={f.id} className={`flex items-center gap-2 rounded-xl border p-2 ${film?.id === f.id ? "border-fuchsia-400/50" : "border-white/10"}`}>
+              <div key={f.id} className={`flex items-center gap-2 rounded-xl border p-2 ${film?.id === f.id ? "border-primary/50" : "border-white/10"}`}>
                 <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => openFilm(f)} disabled={busy}>
                   {f.scenes[0]?.image
                     ? <img src={f.scenes[0].image} alt="" className="h-10 w-16 shrink-0 rounded object-cover" loading="lazy" />
-                    : <div className="h-10 w-16 shrink-0 rounded bg-gradient-to-br from-indigo-900 to-fuchsia-900" />}
+                    : <div className="h-10 w-16 shrink-0 rounded bg-muted" />}
                   <span className="min-w-0">
                     <span className="block truncate text-sm">{f.title}</span>
                     <span className="block text-xs text-muted-foreground">{f.scenes.length} Szenen · {new Date(f.updated_at).toLocaleDateString("de-DE")}</span>

@@ -67,7 +67,7 @@ export default function Arena() {
               className="rounded-full bg-white/5 hover:bg-white/10 px-3 py-2 text-xs text-left max-w-full">{i}</button>
           ))}
         </div>
-        <Button onClick={() => start()} disabled={busy || !prompt.trim()} className="w-full h-11 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+        <Button onClick={() => start()} disabled={busy || !prompt.trim()} className="w-full h-11 bg-primary text-primary-foreground">
           {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Beide Modelle denken nach …</> : <><Swords className="h-4 w-4 mr-2" />Kampf starten</>}
         </Button>
       </section>
@@ -79,7 +79,7 @@ export default function Arena() {
               const side = fight[k];
               const won = voted === k;
               return (
-                <div key={k} className={`glass rounded-2xl p-4 flex flex-col gap-3 min-w-0 border ${won ? "border-fuchsia-400" : "border-transparent"}`}>
+                <div key={k} className={`glass rounded-2xl p-4 flex flex-col gap-3 min-w-0 border ${won ? "border-primary" : "border-transparent"}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-display text-lg">Modell {k.toUpperCase()}</span>
                     {voted && <span className="text-xs rounded-full bg-white/10 px-2 py-1 truncate">{side.label}{won ? " " : ""}</span>}
@@ -119,7 +119,7 @@ export default function Arena() {
                 <li key={r.id} className="flex items-center gap-3 text-sm">
                   <span className="w-6 text-center text-muted-foreground">{i + 1}.</span>
                   <span className="flex-1 min-w-0 truncate">{r.label}</span>
-                  <span className="hidden sm:block w-32 h-2 rounded-full bg-white/10 overflow-hidden"><span className="block h-full bg-fuchsia-400" style={{ width: `${rate}%` }} /></span>
+                  <span className="hidden sm:block w-32 h-2 rounded-full bg-white/10 overflow-hidden"><span className="block h-full bg-primary" style={{ width: `${rate}%` }} /></span>
                   <span className="text-xs text-muted-foreground whitespace-nowrap">{r.wins} Siege · {rate}%</span>
                 </li>
               );

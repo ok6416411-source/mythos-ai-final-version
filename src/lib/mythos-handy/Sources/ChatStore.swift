@@ -84,7 +84,7 @@ final class ChatStore: ObservableObject {
             conversations = try JSONDecoder().decode([Conversation].self, from: data)
             pinned = pinned.filter { id in conversations.contains { $0.id == id } }
         } catch {
-            if conversations.isEmpty { self.error = error.localizedDescription }
+            if conversations.isEmpty, !error.isCancellation { self.error = error.localizedDescription }
         }
     }
 
@@ -177,7 +177,7 @@ final class ChatStore: ObservableObject {
                 }
             }
         } catch {
-            if epoch == openEpoch { self.error = error.localizedDescription }
+            if epoch == openEpoch, !error.isCancellation { self.error = error.localizedDescription }
         }
     }
 
@@ -233,6 +233,7 @@ final class ChatStore: ObservableObject {
         webSearch = false
         goal = nil
         repo = nil
+        ProjectStore.shared.activeId = nil
     }
 
     /// Neue Code-Sitzung in einem GitHub-Repo (Code-Bereich).
@@ -411,7 +412,15 @@ final class ChatStore: ObservableObject {
     /// Verlauf im Format der KI: Werkzeug-Ergebnisse als Nutzer-Nachricht, Anhänge als Bild-/Video-Teile.
     private func historyForModel(upTo end: Int? = nil) -> [[String: Any]] {
         let list = end.map { Array(messages[..<$0]) } ?? messages
-        return list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty) }.suffix(30).map { m -> [String: Any] in
+        // Der Server fasst Älteres selbst zusammen (longMemory.ts): dafür mehr Verlauf mitschicken,
+        // vor den letzten 30 Nachrichten aber nur kurzen Text ohne Anhänge.
+        let recent = list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty) }.suffix(200)
+        let fullFrom = recent.count - 30
+        return recent.enumerated().compactMap { i, m -> [String: Any]? in
+            if i < fullFrom {
+                guard m.role != .tool, !m.content.isEmpty else { return nil }
+                return ["role": m.role == .user ? "user" : "assistant", "content": String(m.content.prefix(2000))]
+            }
             switch m.role {
             case .tool: return ["role": "user", "content": Self.toolResult(m.toolName ?? "?", m.content, limit: 6000)]
             case .user: return ["role": "user", "content": Self.content(m.content, m.attachments)]
@@ -447,6 +456,7 @@ final class ChatStore: ObservableObject {
                 convId = created.id
                 currentId = created.id
                 if let repo { repoBindings[created.id] = repo }
+                if let p = ProjectStore.shared.activeId { ProjectStore.shared.assign(created.id, to: p) }
                 conversations.insert(created, at: 0)
             }
         } catch {
@@ -740,6 +750,9 @@ final class ChatStore: ObservableObject {
         var parts: [String] = []
         let own = Instructions.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !own.isEmpty { parts.append("## Anweisungen des Nutzers\n\(own)") }
+        if let p = ProjectStore.shared.project(of: currentId), !p.instructions.isEmpty {
+            parts.append("## Projekt „\(p.name)“\n\(p.instructions)")
+        }
         let tools = connectors?.activeTools ?? []
         var toolLines = tools.map { t -> String in
             "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
@@ -933,7 +946,7 @@ final class ChatStore: ObservableObject {
     }
 }
 
-/// Eigene Anweisungen an Mythos (wie „Anpassen“ bei ChatGPT). Bleiben auf diesem Gerät.
+/// Eigene Anweisungen an Mythos (wie „Anpassen“ bei ChatGPT). Gleicht SettingsSync mit dem Konto ab.
 enum Instructions {
     static let key = "mythos.instructions"
     static var text: String {

@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // MythosAI Minecraft Plugin Bridge
 // Auth: Authorization: Bearer <api_key>
@@ -58,6 +59,7 @@ async function callAI(systemPrompt: string, userPrompt: string, apiKey: string |
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
 

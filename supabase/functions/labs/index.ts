@@ -2,6 +2,7 @@
 // Gespeichert wird (wie bei "remote") in einem privaten Storage-Bucket statt in eigenen Tabellen,
 // weil Migrationen, die über GitHub kommen, in Lovable Cloud nicht ausgeführt werden.
 // POST { kind, ... }
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { aiChat } from "../_shared/ai.ts";
 import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
@@ -93,6 +94,7 @@ const myAppsPath = (uid: string) => `apps-by-user/${uid}.json`;
 type MyApp = { slug: string; title: string; project_id?: string; updated_at: string };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));

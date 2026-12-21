@@ -35,7 +35,7 @@ export default function AppPreview({ app, onClose, canPublish = true }: Props) {
                 <Download className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Download</span>
               </Button>
               {canPublish && (
-                <Button size="sm" className="h-9 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white" onClick={() => setPublish(true)}>
+                <Button size="sm" className="h-9 bg-primary text-primary-foreground" onClick={() => setPublish(true)}>
                   <Store className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Teilen</span>
                 </Button>
               )}

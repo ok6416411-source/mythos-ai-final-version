@@ -1,0 +1,24 @@
+name: Live-Check
+
+# Prüft den echten Stand auf dem Server. „Backend deploy“ kann grün sein, obwohl nichts ausgerollt wurde –
+# dieser Lauf wird rot, wenn eine Server-Funktion oder Tabelle fehlt oder veraltet ist (Details in der Zusammenfassung).
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: neu
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/live-check.mjs

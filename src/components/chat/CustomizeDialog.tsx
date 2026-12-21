@@ -172,7 +172,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
             ].map(x => (
               <button key={x.to} onClick={() => { onOpenChange(false); nav(x.to); }}
                 className="flex items-center gap-3 rounded-xl border border-white/10 hover:bg-white/5 p-3 text-left">
-                <x.icon className="h-4 w-4 text-violet-300" />
+                <x.icon className="h-4 w-4 text-primary" />
                 <div><div className="text-sm font-medium">{x.label}</div><div className="text-xs text-muted-foreground">{x.desc}</div></div>
               </button>
             ))}

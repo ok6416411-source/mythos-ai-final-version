@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Inbound webhook for WhatsApp/SMS messages.
 // Currently accepts simple JSON: { phone_number, content, channel?, display_name? }
@@ -30,6 +31,7 @@ async function aiReply(history: { role: string; content: string }[], identity: s
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

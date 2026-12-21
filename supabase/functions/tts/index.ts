@@ -3,6 +3,7 @@
 // POST { text, voice?, speed? } -> audio/mpeg (Fish) bzw. audio/wav (Gemini). Fällt Fish aus, spricht Gemini. Nur für angemeldete Nutzer (Supabase-Login) oder mit Mythos-API-Schlüssel
 // (Code-App, Header x-api-key). Bei Fehlern/Kontingent-Ende antwortet sie mit Status != 200; die Apps
 // fallen dann auf die beste Stimme im Gerät zurück.
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "../_shared/ai.ts";
 import { DEFAULT_VOICE as FISH_DEFAULT, ENGLISH_VOICE, FISH_MODEL, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
@@ -121,6 +122,7 @@ const FISH_TO_GEMINI: Record<string, string> = {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method === "GET") {
     return json({ voices: Object.entries(FISH_VOICES).map(([id, v]) => ({ id, ...v, english: ENGLISH_VOICE[id]?.name })), default: FISH_DEFAULT });

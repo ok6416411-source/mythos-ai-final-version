@@ -64,18 +64,18 @@ export default function FotoApp() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button onClick={() => camRef.current?.click()} className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 hover:bg-white/5 p-6 min-h-[130px]">
-              <Camera className="h-8 w-8 text-fuchsia-300" /><span className="font-medium">Foto aufnehmen</span>
+              <Camera className="h-8 w-8 text-primary" /><span className="font-medium">Foto aufnehmen</span>
               <span className="text-xs text-muted-foreground">Kamera öffnen</span>
             </button>
             <button onClick={() => fileRef.current?.click()} className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/20 hover:bg-white/5 p-6 min-h-[130px]">
-              <ImagePlus className="h-8 w-8 text-fuchsia-300" /><span className="font-medium">Bild auswählen</span>
+              <ImagePlus className="h-8 w-8 text-primary" /><span className="font-medium">Bild auswählen</span>
               <span className="text-xs text-muted-foreground">Aus Galerie oder Ordner</span>
             </button>
           </div>
         )}
         <Input value={hint} onChange={(e) => setHint(e.target.value)} maxLength={300} className="h-11"
           placeholder="Optional: Was soll die App können?" />
-        <Button onClick={build} disabled={busy || !photo} className="w-full h-11 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+        <Button onClick={build} disabled={busy || !photo} className="w-full h-11 bg-primary text-primary-foreground">
           {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Die KI baut deine App …</> : <><Sparkles className="h-4 w-4 mr-2" />App bauen</>}
         </Button>
       </section>

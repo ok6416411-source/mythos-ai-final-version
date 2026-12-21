@@ -8,6 +8,7 @@
 //      { action: "image", prompt }                                              -> { url }
 //      { action: "db", op: "list"|"get"|"insert"|"update"|"delete", collection, id?, data?, where?, limit? }
 // Die KI-Kosten laufen über den Besitzer, darum hat jede App ein Tageslimit.
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { aiChat } from "../_shared/ai.ts";
 import { generateImage } from "../_shared/image.ts";
@@ -261,6 +262,7 @@ async function appDb(proj: any, body: any) {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
   let body: any;

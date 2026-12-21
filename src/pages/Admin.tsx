@@ -7,12 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Edit, Trash2, Users, Phone, Gift, Cloud, AudioLines, Gauge, BookOpen, Search, Settings2, Clapperboard, Plug } from "lucide-react";
+import { Plus, Edit, Trash2, Users, Phone, Gift, Cloud, AudioLines, Gauge, BookOpen, Search, Settings2, Clapperboard, Plug, Activity, Bug } from "lucide-react";
 import { toast } from "sonner";
 import PhoneInbox from "@/components/PhoneInbox";
 import RewardsAdmin from "@/components/RewardsAdmin";
 import OffloadAdmin from "@/components/OffloadAdmin";
 import ConnectorAppsAdmin from "@/components/ConnectorAppsAdmin";
+import SystemStatusAdmin from "@/components/SystemStatusAdmin";
+import ErrorReportsAdmin from "@/components/ErrorReportsAdmin";
 import VoiceAdmin from "@/components/VoiceAdmin";
 import VideoAdmin from "@/components/VideoAdmin";
 import TokenLimitsAdmin, { MediaKeyAdmin } from "@/components/TokenLimitsAdmin";
@@ -24,6 +26,8 @@ const SECTIONS: ShellSection[] = [
   { id: "posteingang", label: "Telefon-Posteingang", icon: Phone, group: "Support" },
   { id: "nutzer", label: "Nutzer & Rollen", icon: Users, group: "Nutzer" },
   { id: "abos", label: "Abos & Boost-Codes", icon: Gift, group: "Nutzer" },
+  { id: "status", label: "Systemstatus", icon: Activity, group: "Betrieb" },
+  { id: "fehler", label: "Fehlerberichte", icon: Bug, group: "Betrieb" },
   { id: "offload", label: "Offload Cloud", icon: Cloud, group: "KI & Backend" },
   { id: "connectoren", label: "Connector-Apps", icon: Plug, group: "KI & Backend" },
   { id: "stimme", label: "Mythos-Stimme", icon: AudioLines, group: "KI & Backend" },
@@ -125,6 +129,8 @@ const Admin = () => {
 
   return (
     <SettingsShell title="Admin" back={{ to: "/app", label: "Zurück zum Chat" }} sections={SECTIONS} active={section} basePath="/admin">
+          {section === "status" && <><SectionHeader title="Systemstatus" description="Was auf dem Server wirklich läuft." /><SystemStatusAdmin /></>}
+          {section === "fehler" && <><SectionHeader title="Fehlerberichte" description="Abstürze aus Website, iPhone-App und Mythos Code. Ohne Chat-Inhalte." /><ErrorReportsAdmin /></>}
           {section === "stimme" && <><SectionHeader title="Mythos-Stimme" description="Fish Audio für Vorlesen und Sprachmodus." /><VoiceAdmin /></>}
           {section === "video" && <><SectionHeader title="Video-Export" description="Animationen als MP4 über GitHub Actions." /><VideoAdmin /></>}
           {section === "connectoren" && <><SectionHeader title="Connector-Apps" description="Slack, Google, GitHub & Co. für alle Nutzer mit einem Klick." /><ConnectorAppsAdmin /></>}

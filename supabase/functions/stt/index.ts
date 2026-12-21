@@ -1,6 +1,7 @@
 // Schnelle Spracherkennung auf dem Server – damit Diktat und Sprachmodus sofort gehen, ohne ein Modell im Browser zu laden.
 // Eingabe: { audio: base64-WAV (16 kHz mono), lang?: "de" }. Antwort: { text }.
 // Reihenfolge: Groq Whisper (sehr schnell) → Gemini (Audio direkt). Schlüssel nur auf dem Server.
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "../_shared/ai.ts";
 
@@ -86,6 +87,7 @@ async function viaGemini(b64: string, lang: string): Promise<string | null> {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST erwartet" }, 405);
   if (!(await allowed(req))) return json({ error: "Bitte anmelden." }, 401);

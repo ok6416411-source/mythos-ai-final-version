@@ -507,7 +507,7 @@ struct InstructionsView: View {
             } header: {
                 Text("Was soll Mythos beachten?")
             } footer: {
-                Text("Gilt für alle neuen Antworten in dieser App.")
+                Text("Gilt für alle neuen Antworten – auch auf der Website, in Mythos Code und im Terminal.")
             }
             Section("Ideen") {
                 ForEach(examples, id: \.self) { e in
@@ -530,7 +530,10 @@ struct InstructionsView: View {
             }
         }
         .onChange(of: text) { _, _ in saved = false }
-        .onDisappear { Instructions.text = text }
+        .onDisappear {
+            Instructions.text = text
+            Task { await SettingsSync.run() }
+        }
     }
 }
 

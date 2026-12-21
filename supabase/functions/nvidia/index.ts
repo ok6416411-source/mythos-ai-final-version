@@ -1,6 +1,7 @@
 // NVIDIA-API über den Server: Die Schlüssel liegen nur als Secrets (NVIDIA_API_KEY, optional NVIDIA_IMAGE_API_KEY) auf Supabase,
 // nie im Browser. Nur angemeldete Nutzer dürfen die Funktion aufrufen.
 // POST { kind: "chat" | "tts" | "image" | "setkey", model?, messages?, input?, prompt?, which?, value? }
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const corsHeaders = {
@@ -12,6 +13,7 @@ const NV = "https://integrate.api.nvidia.com/v1";
 const MODEL_RE = /^[\w.\/-]{1,120}$/;
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 

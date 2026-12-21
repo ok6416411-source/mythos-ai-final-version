@@ -3,6 +3,7 @@
 // Server-Secrets (API-Schlüssel) gibt sie bewusst nicht heraus – die trägt man im neuen Projekt selbst ein.
 // Nur für Admins (has_role admin). Ändert nichts an den Daten, liest nur.
 // POST { action: "info" | "rows" | "files", schema?, table?, offset?, limit?, bucket? }
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import postgres from "npm:postgres@3.4.5";
 
@@ -47,6 +48,7 @@ async function listFiles(bucket: string, prefix = "", out: string[] = []): Promi
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 

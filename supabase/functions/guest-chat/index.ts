@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, weatherPrompt } from "../_shared/weather.ts";
 // Guest / Trial mode — no auth, no history, strict limits (worse than Free tier).
@@ -13,6 +14,7 @@ const GUEST_DAILY_LIMIT = 8;
 const hits = new Map<string, { day: string; count: number }>();
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

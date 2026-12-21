@@ -6,6 +6,9 @@
 
 // @@VIDEO_RENDER@@
 
+// Arbeitsweise aus supabase/functions/_shared/playbook.ts – beim Paketieren eingesetzt, gleich wie auf Website und iPhone.
+const PLAYBOOK = /*@@PLAYBOOK@@*/ "";
+
 const TOOL_PROMPT = [
   "Werkzeuge – antworte pro Schritt mit GENAU EINEM Block:",
   '<tool>{"name":"run","cmd":"..."}</tool>  Shell-Befehl ausführen und warten, bis er ENDET (Ausgabe läuft live mit). Nicht für Server!',
@@ -70,7 +73,7 @@ const TOOL_PROMPT = [
   "- Weiße Seite heißt fast immer: JavaScript-Fehler, eine Datei lädt nicht (404) oder falscher Pfad. check zeigt dir Konsolenfehler und fehlende Dateien – behebe die Ursache.",
   "",
   "ANTWORTEN: Vor einem Werkzeug höchstens ein kurzer Satz. Die Abschlussantwort (ohne Werkzeug) knapp und strukturiert in Markdown:",
-  "### ✅ Ergebnis – ein bis zwei Sätze, was jetzt geht",
+  "Zuerst ohne Überschrift ein bis zwei Sätze: was jetzt geht",
   "**Geändert** – Liste: `datei` – was",
   "**Geprüft** – Liste mit ✓/✗: was du ausgeführt bzw. angesehen hast",
   "**Ansehen/Starten** – Adresse (läuft schon) oder Befehl, falls relevant",
@@ -81,6 +84,8 @@ const TOOL_PROMPT = [
   "ZWISCHENNACHRICHTEN: Schreibt der Nutzer während du arbeitest, geh in deiner nächsten Antwort ausdrücklich darauf ein (beantworte die Frage bzw. sag in 1–2 Sätzen, was du änderst) und arbeite dann angepasst weiter. Nie stillschweigend übergehen.",
   "ORDNER: Ist der Arbeitsordner groß (Laufwerk, Benutzer-Ordner, Desktop), lege neue Projekte in einem eigenen Unterordner an und gib bei verify/check/publish diesen Ordner als path an.",
   "ABSCHLUSS: Genau EIN kurzer Abschlussbericht am Ende – keine Zwischen-Berichte wiederholen. Wenn du nach 2 Versuchen feststeckst (z. B. Zahlen hin- und herprobieren), höre auf und beschreibe ehrlich das Problem.",
+  "", PLAYBOOK,
+  "Nach Codeänderungen gilt für die Abschlussantwort das Format unter ANTWORTEN; dort dürfen Dateinamen stehen.",
 ].join("\n");
 
 // Modelle + Aufwände – aus dem gemeinsamen Katalog (supabase/functions/_shared/modelCatalog.ts),

@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Background memory extractor — called by frontend after each user message.
 // Looks at the last user message, extracts durable facts (name, hobbies, preferences),
@@ -11,6 +12,7 @@ const corsHeaders = {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const auth = req.headers.get("Authorization");

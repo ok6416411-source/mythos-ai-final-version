@@ -145,7 +145,7 @@ export default function KiTeam() {
         <section className="glass-strong rounded-2xl p-4 md:p-5 space-y-3">
           <Textarea value={idea} onChange={(e) => setIdea(e.target.value)} maxLength={1500} className="min-h-[110px] text-base"
             placeholder="Was soll das Team bauen? Z. B. „Eine Hausaufgaben-App mit Fächern, Fälligkeitsdatum und Häkchen“" />
-          <Button onClick={run} disabled={busy || !idea.trim()} className="w-full h-11 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+          <Button onClick={run} disabled={busy || !idea.trim()} className="w-full h-11 bg-primary text-primary-foreground">
             <Sparkles className="h-4 w-4 mr-2" />Team loslegen lassen
           </Button>
         </section>
@@ -171,7 +171,7 @@ export default function KiTeam() {
           )}
           {!busy && app && (
             <div className="glass-strong rounded-2xl p-3 space-y-2">
-              <Button onClick={() => setPreview(app)} className="w-full h-11 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><Play className="h-4 w-4 mr-2" />Fertige App öffnen</Button>
+              <Button onClick={() => setPreview(app)} className="w-full h-11 bg-primary text-primary-foreground"><Play className="h-4 w-4 mr-2" />Fertige App öffnen</Button>
               <div className="flex gap-2">
                 <Textarea value={change} onChange={(e) => setChange(e.target.value)} maxLength={800} placeholder="Änderung wünschen …" className="min-h-[44px] h-11 flex-1 resize-none" />
                 <Button onClick={requestChange} disabled={!change.trim()} className="h-11 w-11 shrink-0" size="icon" aria-label="Änderung senden"><Send className="h-4 w-4" /></Button>

@@ -143,7 +143,7 @@ function SvgDrawing({ code }: { code: string }) {
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         <span>Zeichnet … {shapes} {shapes === 1 ? "Form" : "Formen"}</span>
         <div className="ml-auto h-1 w-24 overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-gradient-to-r from-violet-400 to-sky-400 transition-all duration-500" style={{ width: Math.min(95, 8 + shapes * 1.6) + "%" }} />
+          <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: Math.min(95, 8 + shapes * 1.6) + "%" }} />
         </div>
       </div>
     </div>

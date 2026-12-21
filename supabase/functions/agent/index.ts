@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch, aiText } from "../_shared/ai.ts";
 import { admitTask, recordUsage, validTaskId, limitInfo } from "../_shared/tokens.ts";
 import { usageFromOpenAi, addUsage, type TokenUsage } from "../_shared/usageParse.ts";
@@ -6,7 +7,7 @@ import { usageFromOpenAi, addUsage, type TokenUsage } from "../_shared/usagePars
 let usageAcc: TokenUsage | null = null;
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { PLUGIN_CATEGORY_PREFIX, searchServerKnowledge } from "../_shared/serverKnowledge.ts";
-import { MYTHOS_ABILITIES, MYTHOS_WORK_RULES, relevantCraftKnowledge, wantsLongOutput } from "../_shared/craftKnowledge.ts";
+import { MYTHOS_ABILITIES, relevantCraftKnowledge, wantsLongOutput, workRules } from "../_shared/craftKnowledge.ts";
 import { readPage, webSearch } from "../_shared/web.ts";
 import { fetchWeather, focusDayOf, weatherPrompt } from "../_shared/weather.ts";
 
@@ -235,6 +236,7 @@ const lastUserText = (messages: any[]) => {
 };
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const stream = new ReadableStream({
@@ -289,7 +291,7 @@ Du bist **Mythos Spark 1** — wenn du nach deinem Modell, deiner Version oder d
 
         const question = lastUserText(messages);
         const build = wantsLongOutput(question);
-        const fullSystem = system + "\n\n" + MYTHOS_WORK_RULES + "\n\n" + MYTHOS_ABILITIES + "\n\n" + relevantCraftKnowledge(question, 3);
+        const fullSystem = system + "\n\n" + workRules() + "\n\n" + MYTHOS_ABILITIES + "\n\n" + relevantCraftKnowledge(question, 3);
         // Bauen/Umbauen: kein Planen, keine Helfer – sofort ein Agent (spart eine ganze Modell-Runde).
         const planned = question && !build ? (step("Plane die Recherche"), await planSubtasks(question, LOVABLE_API_KEY)) : { kind: "single" as const, subtasks: [] };
         const plan = planned.subtasks;

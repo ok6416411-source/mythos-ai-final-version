@@ -1,0 +1,2 @@
+// Automatisch erzeugt: node scripts/stamp-functions.mjs
+export const FUNCTION_NAMES = ["ad-review","agent","agent-runner","analyze-file","app-cloud","backend-export","browser-agent","browser-control","chat","cli-auth","connector-app","create-api-key","create-mc-key","delete-account","extract-memory","game-gen","group-chat","guest-chat","image-gen","labs","mc-bridge","mcc","mcp-proxy","music-gen","nvidia","offload-config","paypal","redeem-code","remote","render-video","stt","suggest","tts","twin-train","v1-messages","voice-config","whatsapp-webhook"];

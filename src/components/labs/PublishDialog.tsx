@@ -49,7 +49,7 @@ export default function PublishDialog({ open, onOpenChange, item, onDone }: Prop
           <div><Label>Titel</Label><Input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="mt-1.5 h-11" /></div>
           <div><Label>Beschreibung (optional)</Label><Textarea value={desc} maxLength={300} onChange={(e) => setDesc(e.target.value)} className="mt-1.5" placeholder="Was kann es?" /></div>
         </div>
-        <Button onClick={publish} disabled={busy || !title.trim()} className="h-11 w-full bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+        <Button onClick={publish} disabled={busy || !title.trim()} className="h-11 w-full bg-primary text-primary-foreground">
           {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Store className="h-4 w-4 mr-2" />}Veröffentlichen
         </Button>
       </DialogContent>

@@ -57,7 +57,7 @@ export default function SubscriptionsAdmin() {
       <div className="glass-strong rounded-2xl divide-y divide-border/50">
         {rows.map(r => {
           const active = (r.tier === "pro" || r.tier === "light") && (!r.expires_at || new Date(r.expires_at) > new Date());
-          const color = r.tier === "pro" ? "text-fuchsia-400" : r.tier === "light" ? "text-sky-400" : "text-muted-foreground";
+          const color = r.tier === "pro" ? "text-primary" : r.tier === "light" ? "text-sky-400" : "text-muted-foreground";
           return (
             <div key={r.user_id} className="p-4 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">

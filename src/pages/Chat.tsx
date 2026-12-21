@@ -58,6 +58,7 @@ import CustomizeDialog from "@/components/chat/CustomizeDialog";
 import ArtifactsDialog from "@/components/chat/ArtifactsDialog";
 import ProjectsDialog from "@/components/chat/ProjectsDialog";
 import StarterPrompts from "@/components/chat/StarterPrompts";
+import { SLASH_COMMANDS } from "@/lib/slashCommands";
 import { getInstructions, getMcpServers, getProjects, projectOfChat, setMcpServers, setProjects, type McpServer, type Project } from "@/lib/chatPrefs";
 import { Switch } from "@/components/ui/switch";
 import { callTool, collectTools, connectorStates } from "@/lib/mcpClient";
@@ -80,41 +81,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-
-const SLASH_COMMANDS = [
-  { cmd: "/image",     args: "<motiv> [hd]",    icon: ImageIcon, desc: "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern" },
-  { cmd: "/grafik",    args: "<motiv>",         icon: ImageIcon, desc: "Grafik zeichnen lassen (Logo, Poster, Szene, Icon …) – erscheint direkt als Bild" },
-  { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
-  { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },
-  { cmd: "/video",     args: "<szene>",         icon: Film,      desc: "Kurzes KI-Video (Bild + Animation, kostenlos im Browser)" },
-  { cmd: "/einladen", args: "",                 icon: Gift, desc: "Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich" },
-  { cmd: "/rückblick", args: "",                icon: CalendarHeart, desc: "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden" },
-  { cmd: "/film",      args: "[idee]",          icon: Clapperboard, desc: "Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher und Musik drehen (kostenlos)" },
-  { cmd: "/cloudpc",   args: "[aufgabe]",       icon: Monitor,   desc: "Mythos Cloud-PC: Agent mit eigenem Computer, du schaust live zu (kostenlos)" },
-  { cmd: "/agent",     args: "<aufgabe>",       icon: Globe,     desc: "Browser-Agent: KI surft live — du siehst jeden Klick (Pro)" },
-  { cmd: "/browser",   args: "[anweisung]",     icon: Puzzle,    desc: "Deinen echten Browser steuern per Mythos-Erweiterung (Pro)" },
-  { cmd: "/research",  args: "<thema>",         icon: Globe,     desc: "Deep Research mit Web-Suche" },
-  { cmd: "/animation", args: "<produkt/idee>",  icon: Film,      desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat (auch: „Mach eine Hero-Animation für …“)" },
-  { cmd: "/wetter",    args: "[ort]",           icon: CloudSun,  desc: "Live-Wetter mit 7-Tage-Vorhersage (auch einfach: „Regnet es morgen in Köln?“)" },
-  { cmd: "/translate", args: "<sprache> [text]",icon: Languages, desc: "Übersetzen (letzte AI-Antwort wenn ohne Text)" },
-  { cmd: "/summarize", args: "",                icon: FileText,  desc: "Konversation zusammenfassen" },
-  { cmd: "/identity",  args: "<name>",          icon: UserCog,   desc: "AI-Persona im Chat wechseln" },
-  { cmd: "/code",       args: "<prompt>",       icon: Bot,       desc: "Code‑Assist via Meta Llama (Kostenlos)" },
-  { cmd: "/offline",   args: "<frage>",         icon: WifiOff,   desc: "Offline-Chat im Browser (Qwen2.5-0.5B, ~500MB einmalig)" },
-  { cmd: "/offline-summary", args: "<text>",    icon: FileText,  desc: "Offline-Zusammenfassung (DistilBART, ~250MB)" },
-  { cmd: "/sentiment", args: "<text>",          icon: Smile,     desc: "Offline-Stimmungsanalyse (~65MB)" },
-  { cmd: "/koppeln",   args: "[code]",          icon: Code2,     desc: "Mit Mythos Code auf dem PC koppeln und ihn von hier steuern" },
-  { cmd: "/codeprogramm", args: "",             icon: Download,  desc: "Mythos Code als Windows-App herunterladen" },
-  { cmd: "/handyapp", args: "",                 icon: Download,  desc: "Mythos als iPhone-App herunterladen (Chat + Code-Fernsteuerung)" },
-  { cmd: "/handyappadmin", args: "",            icon: Shield,    desc: "Admin: iOS-Projekt-ZIP für den GitHub-Build erzeugen", admin: true },
-  { cmd: "/handyappupload", args: "<drive-link>", icon: Shield,  desc: "Admin: .ipa-Link veröffentlichen", admin: true },
-  { cmd: "/codeprogrammadmin", args: "",        icon: Shield,    desc: "Admin: App-ZIP für den Setup-Build erzeugen", admin: true },
-  { cmd: "/codeprogrammadminupload", args: "<drive-link>", icon: Shield, desc: "Admin: Setup-EXE-Link veröffentlichen", admin: true },
-  { cmd: "/apikeyadmin", args: "[2] <AIza…>", icon: Shield, desc: "Admin: gratis Google-AI-Ausweichschlüssel speichern (wenn Lovable-Credits leer sind)", admin: true },
-  { cmd: "/nvidiakeyadmin", args: "[bild] <nvapi-…>", icon: Shield, desc: "Admin: NVIDIA-Schlüssel sicher auf dem Server speichern", admin: true },
-  { cmd: "/musikkeyadmin", args: "<sk_…>", icon: Shield, desc: "Admin: ElevenLabs-Schlüssel für echte Songs mit Gesang speichern", admin: true },
-  { cmd: "/exeupdateadmin", args: "<drive-link> [version]", icon: Shield, desc: "Admin: Update-EXE für Mythos Code veröffentlichen", admin: true },
-];
 
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string };
@@ -754,6 +720,14 @@ const Chat = () => {
       }
       text = `Ziel: ${goalText}`;
     }
+    // Alltagsbefehle: öffnen direkt den passenden Bereich (gleiche Namen wie in den Apps).
+    const open = {
+      "/neu": () => { setProjectId(null); newChat(); }, "/suche": () => { setSidebarCollapsed(false); setMobileSidebar(true); setTimeout(() => searchRef.current?.focus(), 80); },
+      "/projekte": () => setDialog("projects"), "/connectoren": () => { setCustomizeStore(true); setDialog("customize"); },
+      "/anpassen": () => { setCustomizeStore(false); setDialog("customize"); }, "/erinnerungen": () => nav("/memories"), "/einstellungen": () => nav("/settings"),
+      "/hilfe": () => { localReply(SLASH_COMMANDS.filter(c => !("admin" in c)).map(c => `- **${c.cmd}** ${c.args ? `\`${c.args}\` ` : ""}– ${c.desc}`).join("\n") + "\n\nDu musst nichts davon tippen: Normale Sätze wie „Zeichne mir ein Logo“ funktionieren genauso."); },
+    }[text.trim().toLowerCase()];
+    if (open) { if (!override) setInput(""); open(); return; }
     // /einladen — Freunde einladen (Einstellungen)
     if (/^\/(?:einladen|invite)\b/i.test(text.trim())) {
       if (!override) setInput("");
@@ -1687,7 +1661,7 @@ const Chat = () => {
             <DropdownMenuSeparator />
             {sub.tier === "free" && (
               <DropdownMenuItem onClick={() => setPaywall({ open: true, reason: "Upgrade auf Pro für alle Features." })}>
-                <Crown className="h-4 w-4 mr-2 text-fuchsia-400" /> Auf Pro upgraden
+                <Crown className="h-4 w-4 mr-2 text-primary" /> Auf Pro upgraden
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={async () => { await signOut(); nav("/"); }}>
@@ -1756,7 +1730,7 @@ const Chat = () => {
           }}
         >
           {dragging && (
-            <div className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-violet-400/70 bg-background/70 backdrop-blur-sm">
+            <div className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-primary/70 bg-background/70 backdrop-blur-sm">
               <div className="glass-strong rounded-2xl px-6 py-4 text-sm">Dateien oder Bilder hier ablegen</div>
             </div>
           )}
@@ -1883,9 +1857,9 @@ const Chat = () => {
           )}
 
           {goal && (
-            <div className="shrink-0 border-b border-violet-400/15 bg-violet-500/[0.06] animate-fade-in">
+            <div className="shrink-0 border-b border-primary/15 bg-primary/[0.06] animate-fade-in">
               <div className="max-w-3xl mx-auto flex items-center gap-2 px-3 sm:px-6 py-2 text-sm">
-                <Target className="h-4 w-4 text-violet-300 shrink-0" />
+                <Target className="h-4 w-4 text-primary shrink-0" />
                 <span className="truncate flex-1"><span className="text-muted-foreground">{goal.auto ? "Arbeitet selbstständig: " : "Ziel: "}</span>{goal.text}</span>
                 <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1.5">
                   {goal.status === "läuft" && <><Loader2 className="h-3 w-3 animate-spin" /> Schritt {goal.step}</>}
@@ -1950,7 +1924,7 @@ const Chat = () => {
                     ) : m.role === "user" && m.metadata?.auto ? (
                       <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-muted-foreground">
                         <div className="h-px flex-1 bg-white/10" />
-                        <span className="flex items-center gap-1.5"><Target className="h-3 w-3 text-violet-300" /> Schritt {m.metadata.step}</span>
+                        <span className="flex items-center gap-1.5"><Target className="h-3 w-3 text-primary" /> Schritt {m.metadata.step}</span>
                         <div className="h-px flex-1 bg-white/10" />
                       </div>
                     ) : m.role === "tool" ? (
@@ -1985,8 +1959,8 @@ const Chat = () => {
                         <div className="min-w-0">
                           <div className="prose-mythos text-[15px] break-words">
                             {m.agents && m.agents.length > 0 && (
-                              <div className="not-prose mb-3 rounded-xl border border-violet-400/20 bg-violet-500/5 px-3 py-2 text-xs">
-                                <div className="mb-1 font-semibold text-violet-300">Multi-Agent: {m.agents.length} Agenten parallel</div>
+                              <div className="not-prose mb-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+                                <div className="mb-1 font-semibold text-primary">Multi-Agent: {m.agents.length} Agenten parallel</div>
                                 {m.agents.map(a => (
                                   <div key={a.i} className="flex items-center gap-2 py-0.5">
                                     <span className="w-4 text-center">{a.status === "fertig" ? "✓" : a.status === "fehler" ? "" : <Loader2 className="inline h-3 w-3 animate-spin" />}</span>

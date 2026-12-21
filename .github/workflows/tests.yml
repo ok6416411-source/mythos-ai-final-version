@@ -1,0 +1,34 @@
+name: Tests
+
+# Läuft bei jedem Push: Typprüfung, alle Tests, und ob sich Mythos Code und das CLI zusammenbauen lassen.
+on:
+  push:
+    branches: [neu, main, 'claude/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install --legacy-peer-deps --no-audit --no-fund --no-package-lock
+      - name: Typprüfung
+        run: npx tsc --noEmit -p tsconfig.app.json
+      - name: Tests
+        run: npx vitest run
+      - name: Mythos Code und CLI zusammenbauen
+        run: bash scripts/check-desktop.sh
+      - name: Website bauen
+        run: npx vite build

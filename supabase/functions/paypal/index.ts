@@ -10,6 +10,7 @@
 //   activate { subscriptionId }   -> Abo prüfen und freischalten (eingeloggt)
 //   sync                          -> eigenes PayPal-Abo neu prüfen (eingeloggt)
 //   cancel                        -> eigenes PayPal-Abo kündigen (eingeloggt, läuft bis Monatsende)
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const cors = {
@@ -150,6 +151,7 @@ async function ownSubId(uid: string): Promise<string | null> {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const body = await req.json().catch(() => ({}));

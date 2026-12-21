@@ -6,6 +6,7 @@
 //   POST { action: "status", id }                           -> { status, progress, url?, error?, seconds? }
 // Admin:  POST { action: "config-status" | "config-save" (token, repo?) | "config-remove" }
 // Renderer (Geheimnis des Auftrags, kein Login):  ?op=job|tts|progress|done&id=…&secret=…
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { DEFAULT_VOICE, ENGLISH_VOICE, FISH_MODEL, FISH_TTS_URL, VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
 
@@ -138,6 +139,7 @@ async function isAdmin(uid: string): Promise<boolean> {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const url = new URL(req.url);
   try {

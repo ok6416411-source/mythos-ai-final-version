@@ -6,6 +6,7 @@ struct DrawerView: View {
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
     @EnvironmentObject private var connectors: ConnectorStore
+    @ObservedObject private var projects = ProjectStore.shared
     @State private var pinnedOpen = true
     @State private var renaming: Conversation?
     @State private var newTitle = ""
@@ -16,7 +17,7 @@ struct DrawerView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text("Mythos")
-                            .font(.system(size: 30, weight: .semibold, design: .serif))
+                            .font(.system(size: 28, weight: .bold))
                         Spacer()
                         GlassIconButton(systemImage: "magnifyingglass", size: 48, label: "Chats durchsuchen") {
                             nav.sheet = .search
@@ -33,6 +34,7 @@ struct DrawerView: View {
                              badge: remote.unread > 0 ? "\(remote.unread)" : remote.paired ? (remote.online ? "PC online" : nil) : nil) {
                             nav.show(.code)
                         }
+                        item("folder", "Projekte", badge: projects.items.isEmpty ? nil : "\(projects.items.count)") { nav.sheet = .projects }
                         item("square.stack.3d.up", "Connectoren", badge: connectors.items.isEmpty ? nil : "\(connectors.items.filter(\.enabled).count)") {
                             nav.sheet = .connectors
                         }
@@ -173,6 +175,18 @@ struct DrawerView: View {
                 newTitle = c.displayTitle
                 renaming = c
             } label: { Label("Umbenennen", systemImage: "pencil") }
+            if !projects.items.isEmpty {
+                let mine = projects.project(of: c.id)?.id
+                Menu {
+                    ForEach(projects.items) { p in
+                        Button { projects.assign(c.id, to: p.id) } label: { Label(p.name, systemImage: p.id == mine ? "checkmark" : "folder") }
+                    }
+                    if mine != nil {
+                        Divider()
+                        Button("Aus Projekt entfernen") { projects.assign(c.id, to: nil) }
+                    }
+                } label: { Label("Projekt", systemImage: "folder") }
+            }
             Button(role: .destructive) {
                 Task { await chat.delete(c) }
             } label: { Label("Löschen", systemImage: "trash") }

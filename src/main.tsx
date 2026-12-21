@@ -15,9 +15,11 @@ import "@fontsource/jetbrains-mono/500.css";
 import "./index.css";
 import { initPersistentSession } from "./lib/persistentSession";
 import { installNoZoom } from "./lib/noZoom";
+import { installErrorReports } from "./lib/errorReport";
 import { installVoiceBridge } from "./lib/voiceBridge";
 
 installNoZoom();
+installErrorReports();
 // Mythos-Stimme (Fish Audio) für Animationen in Vorschau-Fenstern.
 installVoiceBridge();
 void initPersistentSession();

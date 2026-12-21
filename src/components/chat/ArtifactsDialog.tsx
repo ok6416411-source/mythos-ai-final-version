@@ -93,7 +93,7 @@ export default function ArtifactsDialog({ open, onOpenChange, onOpenChat }: Prop
                 </button>
               )}
               <div className="flex items-center gap-1 border-t border-white/5 px-2 py-1.5">
-                {a.kind === "image" ? <ImageIcon className="h-3.5 w-3.5 text-violet-300" /> : <Code2 className="h-3.5 w-3.5 text-violet-300" />}
+                {a.kind === "image" ? <ImageIcon className="h-3.5 w-3.5 text-primary" /> : <Code2 className="h-3.5 w-3.5 text-primary" />}
                 <span className="text-xs truncate flex-1">{a.kind === "image" ? a.prompt : a.lang}</span>
                 {a.kind === "code" && (
                   <>

@@ -2,6 +2,7 @@
 // deren Server den Browser per CORS blockieren. Nur für eingeloggte Nutzer, nur https,
 // keine internen Adressen. Auch für die OAuth-Anmeldung: GET (Server-Infos) und
 // Formular-POST (Token, Registrierung) über "method" und "rawBody".
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const corsHeaders = {
@@ -44,6 +45,7 @@ function blockedHost(host: string) {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 

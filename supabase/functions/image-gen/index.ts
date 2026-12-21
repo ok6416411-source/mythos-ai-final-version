@@ -1,5 +1,6 @@
 // Einfache Bildgenerierung: für das Startbild im VideoPlayer und /bild in der Code-App.
 // Nutzt dieselbe Kette wie /image im Chat (Nano Banana über Lovable/Google -> FLUX über NVIDIA).
+import { versionReply } from "../_shared/versionReply.ts";
 import { explainErrors, generateImage } from "../_shared/image.ts";
 
 const corsHeaders = {
@@ -10,6 +11,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const { prompt } = await req.json();

@@ -90,7 +90,7 @@ export default function Marktplatz() {
             <button key={k} onClick={() => setSort(k)} className={`h-9 px-3 rounded-lg text-sm ${sort === k ? "bg-white/15" : "text-muted-foreground"}`}>{l}</button>
           ))}
         </div>
-        <Button onClick={() => setPicker(true)} className="h-11 w-full sm:w-auto sm:ml-auto bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white">
+        <Button onClick={() => setPicker(true)} className="h-11 w-full sm:w-auto sm:ml-auto bg-primary text-primary-foreground">
           <Plus className="h-4 w-4 mr-2" />Etwas teilen
         </Button>
       </div>
@@ -103,10 +103,10 @@ export default function Marktplatz() {
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((e) => (
             <article key={e.id} className="glass rounded-2xl overflow-hidden flex flex-col min-w-0">
-              <button onClick={() => open(e)} className="relative block aspect-video w-full overflow-hidden bg-gradient-to-br from-fuchsia-500/20 to-violet-600/20" aria-label={`${e.title} ansehen`}>
+              <button onClick={() => open(e)} className="relative block aspect-video w-full overflow-hidden bg-primary/10" aria-label={`${e.title} ansehen`}>
                 {e.type === "image" && e.image_url
                   ? <img src={e.image_url} alt={e.title} loading="lazy" className="h-full w-full object-cover" />
-                  : <span className="flex h-full items-center justify-center"><AppWindow className="h-12 w-12 text-fuchsia-200/70" /></span>}
+                  : <span className="flex h-full items-center justify-center"><AppWindow className="h-12 w-12 text-primary/70" /></span>}
                 <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] flex items-center gap-1">
                   {e.type === "app" ? <><AppWindow className="h-3 w-3" />App</> : <><ImageIcon className="h-3 w-3" />Bild</>}
                 </span>
@@ -179,7 +179,7 @@ function SharePicker({ open, onOpenChange, onPick }: { open: boolean; onOpenChan
                 {apps.map((a) => (
                   <button key={a.id} onClick={() => onPick({ type: "app", title: a.title, html: a.html })}
                     className="w-full flex items-center gap-2 rounded-xl bg-white/5 hover:bg-white/10 p-3 text-left min-h-[44px]">
-                    <AppWindow className="h-4 w-4 shrink-0 text-fuchsia-300" /><span className="truncate">{a.title}</span>
+                    <AppWindow className="h-4 w-4 shrink-0 text-primary" /><span className="truncate">{a.title}</span>
                   </button>
                 ))}
               </div>

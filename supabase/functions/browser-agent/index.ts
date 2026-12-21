@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Browser-Agent: die KI surft wirklich (Suche + Seiten lesen) und streamt jeden Schritt,
 // damit das Frontend einen "Browser der KI" anzeigen kann.
@@ -119,6 +120,7 @@ async function openUrl(url: string) {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const stream = new ReadableStream({

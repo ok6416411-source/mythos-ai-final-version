@@ -1,5 +1,6 @@
 // Geräte-Anmeldung für die Mythos Code Desktop-App + Usage-Abfrage.
 // actions: start (App) -> approve (Website, eingeloggt) -> poll (App) ; usage (App, mit API-Key)
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { usageSummary, tierOf } from "../_shared/tokens.ts";
@@ -24,6 +25,7 @@ async function sha256(s: string) {
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   let body: any = {};

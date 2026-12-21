@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
 import { resolveModelId, familyLabel, modelCatalogPrompt, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
 import { aiChat } from "../_shared/ai.ts";
@@ -104,6 +105,7 @@ function compact(msgs: { role: string; content: OpenAIContent }[], keepLast: num
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return err("invalid_request_error", "Use POST", 405);
   const startedAt = Date.now();

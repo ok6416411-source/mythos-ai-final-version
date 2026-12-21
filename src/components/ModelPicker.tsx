@@ -67,12 +67,12 @@ export default function ModelPicker({ value, tier, onChange, onLocked }: Props) 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 text-sm font-medium">
                   {f.label}
-                  {!ok && <Crown className="h-3 w-3 text-fuchsia-400" />}
+                  {!ok && <Crown className="h-3 w-3 text-primary" />}
                 </div>
                 <div className="text-xs text-muted-foreground leading-snug">{f.desc}</div>
               </div>
               <span className="w-4 shrink-0 mt-0.5">
-                {active ? <Check className="h-4 w-4 text-violet-300" /> : !ok ? <Lock className="h-3.5 w-3.5" /> : null}
+                {active ? <Check className="h-4 w-4 text-primary" /> : !ok ? <Lock className="h-3.5 w-3.5" /> : null}
               </span>
             </DropdownMenuItem>
           );
@@ -94,7 +94,7 @@ export default function ModelPicker({ value, tier, onChange, onLocked }: Props) 
               <span>{e.label}</span>
               <span className="text-xs text-muted-foreground truncate">{e.hint}</span>
               <span className="ml-auto w-4 shrink-0">
-                {active ? <Check className="h-4 w-4 text-violet-300" /> : !ok ? <Lock className="h-3.5 w-3.5" /> : null}
+                {active ? <Check className="h-4 w-4 text-primary" /> : !ok ? <Lock className="h-3.5 w-3.5" /> : null}
               </span>
             </DropdownMenuItem>
           );

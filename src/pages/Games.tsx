@@ -80,15 +80,15 @@ export default function Games() {
     return (
       <div className="min-h-screen"><TopNav />
         <main className="container max-w-2xl py-12 text-center">
-          <Gamepad2 className="h-16 w-16 mx-auto text-fuchsia-400 mb-4" />
-          <h1 className="font-display text-3xl md:text-4xl font-bold mb-3">Game Coder <span className="text-fuchsia-400">Pro</span></h1>
+          <Gamepad2 className="h-16 w-16 mx-auto text-primary mb-4" />
+          <h1 className="font-display text-3xl md:text-4xl font-bold mb-3">Game Coder <span className="text-primary">Pro</span></h1>
           <p className="text-muted-foreground mb-6">Beschreibe ein Spiel — die KI baut dir ein komplettes 3D-Casual-Game (Poki-Style), sofort spielbar im Browser, mit Tastatur & Touch.</p>
           <div className="glass-strong rounded-2xl p-6 space-y-3 text-left text-sm">
-            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-fuchsia-400 mt-0.5 shrink-0" /><span>Endless Runner, Puzzle, Racing, Shooter, Tower-Defense — alles möglich</span></div>
-            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-fuchsia-400 mt-0.5 shrink-0" /><span>Three.js-basiert, Vollbild, mobile-ready, Score/Restart/HUD inklusive</span></div>
-            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-fuchsia-400 mt-0.5 shrink-0" /><span>Direkt im Browser spielen oder in eigenem Tab öffnen & teilen</span></div>
+            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-primary mt-0.5 shrink-0" /><span>Endless Runner, Puzzle, Racing, Shooter, Tower-Defense — alles möglich</span></div>
+            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-primary mt-0.5 shrink-0" /><span>Three.js-basiert, Vollbild, mobile-ready, Score/Restart/HUD inklusive</span></div>
+            <div className="flex items-start gap-2"><Sparkles className="h-4 w-4 text-primary mt-0.5 shrink-0" /><span>Direkt im Browser spielen oder in eigenem Tab öffnen & teilen</span></div>
           </div>
-          <Button asChild className="mt-6 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><a href="/settings/tarif">Auf Pro upgraden</a></Button>
+          <Button asChild className="mt-6 bg-primary text-primary-foreground"><a href="/settings/tarif">Auf Pro upgraden</a></Button>
         </main>
       </div>
     );
@@ -98,7 +98,7 @@ export default function Games() {
     <div className="min-h-screen"><TopNav />
       <main className="container max-w-5xl py-6 md:py-10 space-y-8">
         <header className="flex items-center gap-3">
-          <Gamepad2 className="h-7 w-7 text-fuchsia-400" />
+          <Gamepad2 className="h-7 w-7 text-primary" />
           <div>
             <h1 className="font-display text-2xl md:text-3xl font-bold">Game Coder</h1>
             <p className="text-xs text-muted-foreground">3D-Casual-Games in 30 Sekunden — Pro Feature</p>
@@ -123,7 +123,7 @@ export default function Games() {
               className="mt-1.5 min-h-[120px]" />
             <div className="text-[10px] text-muted-foreground mt-1 text-right">{prompt.length}/1000</div>
           </div>
-          <Button onClick={generate} disabled={busy || !prompt.trim()} className="w-full bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white hover:opacity-90 h-11">
+          <Button onClick={generate} disabled={busy || !prompt.trim()} className="w-full bg-primary text-primary-foreground hover:opacity-90 h-11">
             {busy ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />KI baut dein Spiel… (~20-40s)</> : <><Sparkles className="h-4 w-4 mr-2" />Spiel generieren</>}
           </Button>
         </section>
@@ -138,12 +138,12 @@ export default function Games() {
                 <div key={g.id} className="glass rounded-xl p-4 flex flex-col gap-3">
                   <div>
                     <div className="font-display text-base truncate">{g.title}</div>
-                    <div className="text-[10px] uppercase tracking-wider text-fuchsia-400">{g.genre}</div>
+                    <div className="text-[10px] uppercase tracking-wider text-primary">{g.genre}</div>
                     <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{g.prompt}</p>
                   </div>
                   <div className="text-[10px] text-muted-foreground">{g.play_count}× gespielt</div>
                   <div className="flex gap-1.5">
-                    <Button size="sm" onClick={() => play(g)} className="flex-1 bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white"><Play className="h-3.5 w-3.5 mr-1" />Spielen</Button>
+                    <Button size="sm" onClick={() => play(g)} className="flex-1 bg-primary text-primary-foreground"><Play className="h-3.5 w-3.5 mr-1" />Spielen</Button>
                     <Button size="icon" variant="outline" onClick={() => openFull(g)} title="In neuem Tab"><Maximize2 className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => del(g)} className="hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>
                   </div>

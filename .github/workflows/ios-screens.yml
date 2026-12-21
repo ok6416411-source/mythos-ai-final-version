@@ -62,7 +62,7 @@ jobs:
           mkdir -p shots
           for mode in dark light; do
             xcrun simctl ui "$DEV" appearance $mode
-            for screen in widget repo code work settings pixel photos slash add attach ui quiz chat weather empty drawer connectors remote; do
+            for screen in widget repo code work settings pixel photos slash add attach ui quiz chat weather empty drawer projects connectors remote; do
               xcrun simctl terminate "$DEV" com.mythoscraft.mythos || true
               xcrun simctl launch "$DEV" com.mythoscraft.mythos -MythosDemo -MythosScreen $screen
               sleep 6

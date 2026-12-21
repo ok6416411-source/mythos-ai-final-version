@@ -19,8 +19,8 @@ export default function LabsShell({ icon: Icon, title, subtitle, children, back 
               <ArrowLeft className="h-5 w-5" />
             </Link>
           )}
-          <span className="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500/30 to-violet-600/30">
-            <Icon className="h-5 w-5 text-fuchsia-300" />
+          <span className="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">
+            <Icon className="h-5 w-5 text-primary" />
           </span>
           <div className="min-w-0">
             <h1 className="font-display text-xl md:text-3xl font-bold truncate">{title}</h1>

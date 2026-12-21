@@ -1,3 +1,4 @@
+import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Gehirn der Mythos-Browser-Erweiterung: bekommt den Seiten-Kontext und gibt
 // konkrete Aktionen zurück, die die Extension im echten Browser ausführt.
@@ -33,6 +34,7 @@ Regeln:
 - Erfinde keine Inhalte — lies sie von der Seite.`;
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {

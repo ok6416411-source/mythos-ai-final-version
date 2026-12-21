@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
+import { reportError } from "@/lib/errorReport";
 import { AlertTriangle, Home, RotateCcw } from "lucide-react";
 
 type Props = { children: ReactNode; resetKey: string };
@@ -13,6 +14,7 @@ class Boundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Seite abgestürzt:", error, info.componentStack);
+    void reportError(error, info.componentStack || "");
   }
 
   componentDidUpdate(prev: Props) {

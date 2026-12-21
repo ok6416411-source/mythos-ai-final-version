@@ -124,7 +124,7 @@ function PendingCard({ prompt, onPlay }: { prompt: string; onPlay: () => void })
     >
       {/* Wabernde Farbwolken, wie Farbe, die sich zu einem Bild sortiert */}
       <div className="absolute -inset-1/4 opacity-80 blur-3xl" style={{ background: "conic-gradient(from 0deg, #7c3aed, #ec4899, #f59e0b, #22d3ee, #7c3aed)", animation: "mg-spin 9s linear infinite" }} />
-      <div className="absolute left-[10%] top-[15%] h-1/2 w-1/2 rounded-full bg-fuchsia-500/50 blur-2xl" style={{ animation: "mg-float 5s ease-in-out infinite" }} />
+      <div className="absolute left-[10%] top-[15%] h-1/2 w-1/2 rounded-full bg-primary/50 blur-2xl" style={{ animation: "mg-float 5s ease-in-out infinite" }} />
       <div className="absolute bottom-[10%] right-[10%] h-1/2 w-1/2 rounded-full bg-cyan-400/40 blur-2xl" style={{ animation: "mg-float2 6s ease-in-out infinite" }} />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_30%,rgba(5,3,15,.75)_100%)]" />
       <div className="pointer-events-none absolute inset-x-0 h-1/3 bg-gradient-to-b from-transparent via-white/10 to-transparent" style={{ animation: "mg-scan 2.4s linear infinite" }} />
@@ -149,7 +149,7 @@ function RevealImage({ image, onOpen }: { image: { url: string; prompt: string }
   const [loaded, setLoaded] = useState(false);
   return (
     <button onClick={onOpen} className="relative block w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0b0718]" title="Groß ansehen">
-      {!loaded && <div className="aspect-square w-full animate-pulse bg-gradient-to-br from-violet-900/40 to-cyan-900/30" />}
+      {!loaded && <div className="aspect-square w-full animate-pulse bg-muted" />}
       <img
         src={image.url}
         alt={image.prompt}

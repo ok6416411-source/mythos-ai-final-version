@@ -18,6 +18,7 @@
 //
 // Capes: PNG, Breite ein Vielfaches von 64, pro Bild Breite:Höhe = 2:1. Animierte Capes sind
 // mehrere Bilder senkrecht untereinander (frames), die alle frameTimeMs weitergeschaltet werden.
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 
 const cors = {
@@ -234,6 +235,7 @@ async function session(db: ReturnType<typeof admin>, body: Record<string, unknow
 }
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Nur POST" }, 405);
   try {

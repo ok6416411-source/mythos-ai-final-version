@@ -110,6 +110,12 @@ struct Composer: View {
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { urls.prefix(6).forEach(addFile) }
         }
+        // Aus anderen Apps geteilte Dateien landen direkt als Anhang im Eingabefeld.
+        .onReceive(Inbox.shared.$files.filter { !$0.isEmpty }.receive(on: RunLoop.main)) { urls in
+            guard !Inbox.shared.files.isEmpty else { return }
+            Inbox.shared.files = []
+            urls.prefix(6).forEach(addFile)
+        }
         .onChange(of: dictation.text) { _, spoken in
             guard dictation.listening else { return }
             text = dictationBase.isEmpty ? spoken : dictationBase + " " + spoken

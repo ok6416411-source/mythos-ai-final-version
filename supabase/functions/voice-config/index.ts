@@ -1,4 +1,5 @@
 // Admin: Fish-Audio-Schlüssel für die Mythos-Stimme prüfen und in app_secrets speichern (nur Service-Rolle liest ihn).
+import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 
@@ -7,6 +8,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 });
 
 Deno.serve(async (req) => {
+  const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "POST erforderlich." }, 405);
   try {
