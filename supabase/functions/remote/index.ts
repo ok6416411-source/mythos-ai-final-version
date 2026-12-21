@@ -96,6 +96,38 @@ Deno.serve(async (req) => {
     // ---- Konto-Verbindung (wie bei Claude): PC und Handy mit demselben Konto bekommen denselben
     // Relay-Schlüssel, ohne Link oder Code. PC meldet sich mit seinem API-Schlüssel, Handy/Website mit
     // der Anmeldung (Supabase-JWT). Der Schlüssel liegt im privaten Bucket unter accounts/<user>.json.
+    // Abgleich über das Konto (ohne Koppeln): Projekte der Mythos-Code-App + Einstellungen für Web, iPhone und PC.
+    if (kind === "state_get" || kind === "state_put") {
+      let userId: string | null = (await auth(body.api_key))?.userId ?? null;
+      if (!userId) {
+        const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+        if (token) { const { data } = await admin.auth.getUser(token); userId = data?.user?.id ?? null; }
+      }
+      if (!userId) return json({ error: "Bitte anmelden." }, 401);
+      const path = `state/${userId}.json`;
+      type State = { projects: unknown[]; projects_at: string | null; device: string | null; settings: Record<string, { value: unknown; at: number }> };
+      const st: State = (await get<State>(path)) || { projects: [], projects_at: null, device: null, settings: {} };
+      if (kind === "state_put") {
+        let dirty = false;
+        if (Array.isArray(body.projects)) {
+          const text = JSON.stringify(body.projects.slice(0, 60));
+          if (text.length > 400_000) return json({ error: "Zu viele Projektdaten." }, 413);
+          st.projects = JSON.parse(text); st.projects_at = now(); st.device = String(body.device_name || "PC").slice(0, 60); dirty = true;
+        }
+        if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) {
+          // Je Einstellung gewinnt die neueste Änderung (Zeitstempel des Geräts).
+          for (const [k, v] of Object.entries(body.settings as Record<string, { value: unknown; at?: number }>).slice(0, 60)) {
+            if (!/^[\w.-]{1,40}$/.test(k) || !v || typeof v !== "object") continue;
+            const at = Number(v.at) || Date.now();
+            if (JSON.stringify(v.value ?? null).length > 20_000) continue;
+            if (!st.settings[k] || st.settings[k].at < at) { st.settings[k] = { value: v.value ?? null, at }; dirty = true; }
+          }
+        }
+        if (dirty) await put(path, st);
+      }
+      return json({ projects: st.projects, projects_at: st.projects_at, device: st.device, settings: st.settings });
+    }
+
     if (kind === "account") {
       let userId: string | null = (await auth(body.api_key))?.userId ?? null;
       if (!userId) {

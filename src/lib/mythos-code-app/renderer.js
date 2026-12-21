@@ -1362,7 +1362,12 @@ async function relayWork(me) {
       let lastSent = "", lastAt = 0, pending = null, timer = 0;
       const flush = () => { timer = 0; if (!pending) return; const s = JSON.stringify(pending); pending = null; if (s === lastSent) return; lastSent = s; lastAt = Date.now(); return relaySend({ t: "progress", id: task.id, ...JSON.parse(s) }); };
       const progress = (p, final) => { pending = p; if (final) { clearTimeout(timer); return flush(); } if (!timer) timer = setTimeout(flush, Math.max(0, 3000 - (Date.now() - lastAt))); };
-      try { text = await runRemoteText(task.text, "Handy", progress); } catch (e) { text = "⚠ " + e.message; status = "error"; }
+      try {
+        // Vom Handy/Web für ein bestimmtes Projekt geschickt → dorthin wechseln (wenn hier gerade nichts läuft).
+        if (task.project && task.project !== cfg.folder && projects().includes(task.project) && !isBusy(chat)) await setProject(task.project);
+        if (task.chat && task.chat !== chat.id && !isBusy(chat)) await openChat(task.chat);
+        text = await runRemoteText(task.text, "Handy", progress);
+      } catch (e) { text = "⚠ " + e.message; status = "error"; }
       // ntfy-Nachrichten sind auf 4 KB begrenzt → lange Antworten in Teilen schicken.
       const parts = []; for (let i = 0; i < text.length; i += 700) parts.push(text.slice(i, i + 700));
       if (!parts.length) parts.push("");
@@ -1590,7 +1595,7 @@ async function command(q) {
     if (!arg) return note("🔊 Stimmen:\n" + vs.map((v) => ((cfg.voice || vs[0].id) === v.id ? "● " : "○ ") + v.label).join("\n") + "\nWechseln: /stimme <name> oder im Sprachmodus oben rechts");
     const v = vs.find((x) => x.id === arg || x.label.toLowerCase().startsWith(arg.toLowerCase()));
     if (!v) return note("Unbekannte Stimme. Verfügbar: " + vs.map((x) => x.label.split(" ")[0]).join(", "));
-    cfg.voice = v.id; window.mythos.setCfg(cfg); $("vvoice").value = v.id; window.MythosVoice.speaker.setVoice(v.id);
+    cfg.voice = v.id; settingTouched("voice"); accountSyncSoon(); window.mythos.setCfg(cfg); $("vvoice").value = v.id; window.MythosVoice.speaker.setVoice(v.id);
     return note("🔊 Stimme: " + v.label);
   }
   if (cmd === "/update" || cmd === "/version") return checkUpdate();
@@ -1906,7 +1911,7 @@ function renderModels() {
   renderModelBtn(); pullFx();
 }
 function applyTheme() { document.body.classList.toggle("light", cfg.theme === "light"); $("btnTheme").textContent = cfg.theme === "light" ? "🌙" : "☀"; }
-function setTheme(t) { cfg.theme = t; window.mythos.setCfg(cfg); applyTheme(); }
+function setTheme(t) { cfg.theme = t; settingTouched("theme"); window.mythos.setCfg(cfg); applyTheme(); accountSyncSoon(); }
 function setAutoTest(on) { cfg.autoTest = cfg.autoTest || {}; cfg.autoTest[cfg.folder] = !!on; window.mythos.setCfg(cfg); $("autotest").checked = !!on; }
 
 // ---------- Bearbeiten ----------
@@ -1932,7 +1937,7 @@ async function saveChat(c) {
   if (!c.history.length) return;
   c.updated = Date.now();
   const copy = Object.assign({}, c); delete copy.queue; // Warteschlange nur im Speicher
-  await window.mythos.chats.save(copy); renderSide();
+  await window.mythos.chats.save(copy); renderSide(); accountSyncSoon();
 }
 async function openChat(id) {
   inappHide();
@@ -2255,6 +2260,7 @@ function show() {
   if (cfg.discordToken && !dc) dcConnect();
   // Fernsteuerung per Konto: automatisch an, solange sie nicht mit /koppeln aus abgeschaltet wurde.
   if (!cfg.relayOff) relayAccount().then((ok) => { if (ok || (cfg.relayKey && !relay)) relayStart(); });
+  setTimeout(() => accountSync(), 3000);
   $("multi").checked = !!cfg.multi; $("wake").checked = !!cfg.wake; if (cfg.wake) setTimeout(wakeOn, 800);
   if (cfg.treeOpen && cfg.folder) { document.body.classList.add("tree-open"); renderTree(); }
   if (cfg.termOpen) { document.body.classList.add("term-open"); termCwd = cfg.folder || ""; renderTermPrompt(); }
@@ -2630,7 +2636,7 @@ function voiceInterrupt() {
 V.onSttState((s) => { if (vm.on && s.status === "loading") $("vsub").textContent = "Spracherkennung wird geladen … " + s.pct + "% (nur beim ersten Mal)"; });
 V.onTtsState((s) => { if (vm.on && s.status === "loading" && vm.phase !== "listening") $("vsub").textContent = "Stimme wird geladen … " + s.pct + "%"; });
 V.VOICES.forEach((v) => { const o = el("option", "", v.label); o.value = v.id; $("vvoice").appendChild(o); });
-$("vvoice").onchange = () => { cfg.voice = $("vvoice").value; window.mythos.setCfg(cfg); V.speaker.setVoice(cfg.voice); };
+$("vvoice").onchange = () => { cfg.voice = $("vvoice").value; settingTouched("voice"); accountSyncSoon(); window.mythos.setCfg(cfg); V.speaker.setVoice(cfg.voice); };
 $("btnVoice").onclick = () => (vm.on ? voiceStop() : voiceStart());
 $("vcamBtn").onclick = () => toggleSee("cam"); $("vscrBtn").onclick = () => toggleSee("scr");
 const paintBarge = () => $("vbarge").classList.toggle("on", cfg.bargeIn !== false);
@@ -2845,6 +2851,38 @@ async function teamTool(run, c, t) {
   activityPush(run, "👥", added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet"));
   return { result: added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet") + " – sie arbeiten im Hintergrund. Mach jetzt mit DEINEM Teil weiter (falls du einen hast) und melde ihn mit team ready, wenn er fertig ist; danach team wait.\n" + stat() };
 }
+
+// ---------- Konto-Abgleich ohne Koppeln: Projekte + Einstellungen für Web und iPhone ----------
+// Projekte (Ordner + letzte Chats) liegen dann unter /code im Web und im PC-Tab der iPhone-App;
+// Einstellungen (Design, Stimme) gelten überall – die neueste Änderung gewinnt.
+let syncTimer = 0, syncBusy = false;
+function settingTouched(k) { cfg.settingsAt = cfg.settingsAt || {}; cfg.settingsAt[k] = Date.now(); }
+function accountSyncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => accountSync(), 8000); }
+function localSettings() {
+  const at = cfg.settingsAt || {}, out = {};
+  if (cfg.theme) out.theme = { value: cfg.theme === "light" ? "light" : "dark", at: at.theme || 1 };
+  if (cfg.voice) out.voice = { value: cfg.voice, at: at.voice || 1 };
+  return out;
+}
+async function accountSync() {
+  if (!cfg.key || syncBusy) return;
+  syncBusy = true;
+  try {
+    const all = await window.mythos.chats.list().catch(() => []);
+    const list = projects().slice(0, 30).map((p) => ({
+      path: p, name: base(p), active: p === cfg.folder,
+      chats: all.filter((c) => (c.folder || "") === p).slice(0, 8).map((c) => ({ id: c.id, title: String(c.title || "Chat").slice(0, 80), updated: c.updated })),
+    }));
+    const r = await post("remote", { kind: "state_put", api_key: cfg.key, device_name: cfg.deviceName || "Windows-PC", projects: list, settings: localSettings() });
+    const j = await r.json().catch(() => null);
+    const remote = (j && j.settings) || {}, at = cfg.settingsAt || {};
+    let changed = false;
+    if (remote.theme && remote.theme.at > (at.theme || 0) && /^(light|dark)$/.test(remote.theme.value) && remote.theme.value !== cfg.theme) { cfg.theme = remote.theme.value; at.theme = remote.theme.at; applyTheme(); changed = true; }
+    if (remote.voice && remote.voice.at > (at.voice || 0) && V.VOICES.some((v) => v.id === remote.voice.value) && remote.voice.value !== cfg.voice) { cfg.voice = remote.voice.value; at.voice = remote.voice.at; changed = true; }
+    if (changed) { cfg.settingsAt = at; window.mythos.setCfg(cfg); }
+  } catch (e) { /* nächstes Mal */ } finally { syncBusy = false; }
+}
+setInterval(() => { if (!document.hidden) accountSync(); }, 120000);
 
 function setMulti(on) { cfg.multi = !!on; window.mythos.setCfg(cfg); $("multi").checked = !!on; }
 $("multi").onchange = () => setMulti($("multi").checked);

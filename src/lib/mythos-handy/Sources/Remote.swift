@@ -47,6 +47,18 @@ extension Data {
     }
 }
 
+/// Projekt der Mythos-Code-App (kommt über das Konto, ohne Koppeln).
+struct RemoteProject: Identifiable, Equatable {
+    struct ChatRef: Identifiable, Equatable { let id: String; let title: String; let updated: Date }
+    let path: String
+    let name: String
+    let active: Bool
+    let chats: [ChatRef]
+    var id: String { path }
+}
+
+struct RemoteTarget: Equatable { let project: String; let chat: String?; let label: String }
+
 struct RemoteTask: Codable, Identifiable, Equatable {
     enum Status: String, Codable { case pending, running, done, error }
     let id: String
@@ -74,6 +86,9 @@ final class RemoteStore: ObservableObject {
     /// PCs, die mit demselben Konto angemeldet sind (vom Server, für die Anzeige).
     @Published private(set) var devices: [String] = []
     @Published private(set) var searching = false
+    @Published private(set) var projects: [RemoteProject] = []
+    @Published private(set) var projectsDevice: String?
+    @Published var target: RemoteTarget?
     /// true = Schlüssel kommt vom Konto (kein Link nötig).
     @Published private(set) var viaAccount = UserDefaults.standard.bool(forKey: "mythos.remoteAccount")
 
@@ -102,6 +117,23 @@ final class RemoteStore: ObservableObject {
 
     /// Holt den Relay-Schlüssel des angemeldeten Kontos. Mythos Code am PC holt sich denselben,
     /// dadurch finden sich beide ohne Link oder Code.
+    /// Projekte und Chats der Mythos-Code-App über das Konto laden.
+    func loadProjects() async {
+        guard Backend.shared.session != nil,
+              let res = try? await Backend.shared.call("remote", ["kind": "state_get"], timeout: 20) else { return }
+        let list = (res["projects"] as? [[String: Any]]) ?? []
+        projects = list.compactMap { p in
+            guard let path = p["path"] as? String else { return nil }
+            let chats = ((p["chats"] as? [[String: Any]]) ?? []).compactMap { c -> RemoteProject.ChatRef? in
+                guard let id = c["id"] as? String else { return nil }
+                let ms = (c["updated"] as? Double) ?? 0
+                return .init(id: id, title: (c["title"] as? String) ?? "Chat", updated: Date(timeIntervalSince1970: ms / 1000))
+            }
+            return RemoteProject(path: path, name: (p["name"] as? String) ?? path, active: (p["active"] as? Bool) ?? false, chats: chats)
+        }
+        projectsDevice = res["device"] as? String
+    }
+
     func linkAccount(force: Bool = false) async {
         if !force, UserDefaults.standard.bool(forKey: accountOffKey) { return }
         guard Backend.shared.session != nil, !searching else { return }
@@ -288,7 +320,9 @@ final class RemoteStore: ObservableObject {
         persist()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task {
-            do { try await post(["t": "task", "id": task.id, "text": text], keys: keys) }
+            var msg: [String: Any] = ["t": "task", "id": task.id, "text": text]
+            if let target { msg["project"] = target.project; if let chat = target.chat { msg["chat"] = chat } }
+            do { try await post(msg, keys: keys) }
             catch {
                 if let i = tasks.firstIndex(where: { $0.id == task.id }) {
                     tasks[i].status = .error
@@ -373,7 +407,7 @@ struct RemoteView: View {
                 Button("OK", role: .cancel) {}
             } message: { Text(remote.notice ?? "") }
         }
-        .onAppear { remote.unread = 0; Task { await remote.linkAccount() } }
+        .onAppear { remote.unread = 0; Task { await remote.linkAccount(); await remote.loadProjects() } }
     }
 
     private var pairingView: some View {
@@ -446,6 +480,62 @@ struct RemoteView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    /// Projekte vom PC: antippen = neuer Chat in dem Projekt, Chat antippen = dort weiterschreiben.
+    private var projectsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Projekte" + (remote.projectsDevice.map { " auf \($0)" } ?? "")).font(.subheadline.weight(.semibold))
+                Spacer()
+                if remote.target != nil {
+                    Button("Aktueller Chat am PC") { remote.target = nil }.font(.caption)
+                }
+            }
+            ForEach(remote.projects) { p in
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button {
+                            remote.target = .init(project: p.path, chat: nil, label: p.name + " · neuer Chat")
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        } label: {
+                            Label("Neuer Chat", systemImage: "plus.bubble").font(.footnote)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                        }
+                        ForEach(p.chats) { c in
+                            Button {
+                                remote.target = .init(project: p.path, chat: c.id, label: p.name + " · " + c.title)
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            } label: {
+                                HStack {
+                                    Image(systemName: remote.target?.chat == c.id ? "checkmark.circle.fill" : "bubble.left")
+                                        .foregroundStyle(remote.target?.chat == c.id ? Theme.accent : .secondary)
+                                    Text(c.title).lineLimit(1)
+                                    Spacer()
+                                    Text(c.updated, format: .dateTime.day().month(.abbreviated)).foregroundStyle(.secondary)
+                                }
+                                .font(.footnote)
+                                .padding(.vertical, 6)
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                    .padding(.top, 4)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.fill").foregroundStyle(Theme.accent)
+                        Text(p.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                        if p.active { Text("offen").font(.caption2).foregroundStyle(.green) }
+                        if remote.target?.project == p.path && remote.target?.chat == nil {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.caption)
+                        }
+                    }
+                }
+                .tint(.secondary)
+                .padding(12)
+                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+    }
+
     private var pairedView: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -480,8 +570,10 @@ struct RemoteView: View {
                         }
                     }
 
+                    if !remote.projects.isEmpty { projectsSection }
+
                     if remote.tasks.isEmpty {
-                        Text("Schreib Mythos wie in einem Messenger. Aufgaben laufen im gerade auf dem PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft.")
+                        Text(remote.target.map { "Nachrichten gehen an \($0.label)." } ?? "Schreib Mythos wie in einem Messenger. Ohne Auswahl laufen Aufgaben im gerade auf dem PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .padding(.top, 8)

@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import TopNav from "@/components/TopNav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Loader2, MonitorSmartphone, Send, Unlink } from "lucide-react";
+import { Folder, Loader2, MessageSquare, MonitorSmartphone, Send, Unlink } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { RELAY, open, relayKeys, send as relaySend, type RelayKeys } from "@/lib/mythosRelay";
@@ -14,6 +15,7 @@ const LS_KEY = "mythos.relayKey";
 const LS_TASKS = "mythos.relayTasks"; // Verlauf wie in einem Messenger
 const LS_SINCE = "mythos.relaySince";
 type Task = { id: string; prompt: string; status: "pending" | "running" | "done" | "error"; result?: string; parts?: string[]; steps?: string[]; total?: number; now?: string };
+type Project = { path: string; name: string; active?: boolean; chats?: { id: string; title: string; updated: number }[] };
 type Msg = { t: string; id?: string; status?: string; part?: number; of?: number; text?: string; steps?: string[]; total?: number; now?: string };
 
 const QUICK = [
@@ -51,6 +53,28 @@ const CodeControl = () => {
     try { return JSON.parse(ls.get(LS_TASKS) || "[]"); } catch { return []; }
   });
   const end = useRef<HTMLDivElement>(null);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [device, setDevice] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ project?: string; chat?: string; label: string } | null>(null);
+
+  // Projekte der Mythos-Code-App über das Konto (ohne Koppeln) – alle 30 s auffrischen.
+  useEffect(() => {
+    let off = false;
+    const load = async () => {
+      const { data: s } = await supabase.auth.getSession();
+      if (off) return;
+      setSignedIn(!!s.session);
+      if (!s.session) return;
+      const { data } = await supabase.functions.invoke("remote", { body: { kind: "state_get" } });
+      if (off || !data) return;
+      setProjects(Array.isArray(data.projects) ? data.projects : []);
+      setDevice(data.device || null);
+    };
+    void load();
+    const t = setInterval(() => { if (!document.hidden) void load(); }, 30000);
+    return () => { off = true; clearInterval(t); };
+  }, []);
 
   // Angemeldet? Dann den Schlüssel des Kontos holen – PC und Browser finden sich ohne Link (wie bei Claude).
   useEffect(() => {
@@ -120,7 +144,7 @@ const CodeControl = () => {
     const task: Task = { id: crypto.randomUUID(), prompt: text, status: "pending" };
     setTasks((prev) => [...prev, task]);
     try {
-      await relaySend(keys, { t: "task", id: task.id, text });
+      await relaySend(keys, { t: "task", id: task.id, text, ...(target?.project ? { project: target.project } : {}), ...(target?.chat ? { chat: target.chat } : {}) });
     } catch (e) {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: "error", result: (e as Error).message } : t)));
     }
@@ -137,9 +161,11 @@ const CodeControl = () => {
             </div>
             <h1 className="font-display text-2xl font-bold">Mythos vom Handy schreiben</h1>
             <p className="text-sm text-muted-foreground">
-              Melde dich hier mit demselben Konto an wie in der Mythos-Code-App auf deinem PC, dann verbindet sich alles von selbst.
-              Ohne Anmeldung: am PC <code className="font-mono">/koppeln</code> eingeben und den Link öffnen.
+              {signedIn === false
+                ? "Melde dich mit demselben Konto an wie in der Mythos-Code-App auf deinem PC – dann erscheinen hier deine Projekte, ganz ohne Koppeln."
+                : "Öffne Mythos Code auf deinem PC und melde dich dort mit diesem Konto an – dann verbindet sich alles von selbst."}
             </p>
+            {signedIn === false && <Button asChild><Link to="/auth?next=/code">Anmelden</Link></Button>}
           </div>
         ) : (
           <div className="space-y-4">
@@ -150,7 +176,38 @@ const CodeControl = () => {
               </span>
               <Button variant="ghost" size="sm" onClick={disconnect} className="text-muted-foreground"><Unlink className="h-3.5 w-3.5 mr-1" /> Trennen</Button>
             </div>
-            <p className="text-xs text-muted-foreground">Schreib Mythos wie in einem Messenger. Aufgaben laufen im gerade auf dem PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft. Tipp: Seite zum Startbildschirm hinzufügen.</p>
+            {projects.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-baseline justify-between">
+                  <h2 className="text-sm font-semibold">Projekte{device ? ` auf ${device}` : ""}</h2>
+                  {target && <button type="button" onClick={() => setTarget(null)} className="text-xs text-muted-foreground hover:text-foreground">Aktuellen Chat am PC nutzen</button>}
+                </div>
+                <div className="space-y-1.5">
+                  {projects.map((p) => (
+                    <details key={p.path} className="glass rounded-xl px-3 py-2" open={p.active}>
+                      <summary className="flex cursor-pointer items-center gap-2 text-sm">
+                        <Folder className="h-4 w-4 text-muted-foreground" />
+                        <span className="flex-1 truncate font-medium">{p.name}</span>
+                        {p.active && <span className="text-[11px] text-emerald-500">offen</span>}
+                        <button type="button" onClick={(e) => { e.preventDefault(); setTarget({ project: p.path, label: p.name + " · neuer Chat" }); }}
+                          className={`rounded-md px-2 py-0.5 text-xs ${target?.project === p.path && !target.chat ? "bg-foreground text-background" : "hover:bg-muted"}`}>Neuer Chat</button>
+                      </summary>
+                      <div className="mt-1.5 space-y-0.5">
+                        {(p.chats || []).map((ch) => (
+                          <button key={ch.id} type="button" onClick={() => setTarget({ project: p.path, chat: ch.id, label: p.name + " · " + ch.title })}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${target?.chat === ch.id ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60"}`}>
+                            <MessageSquare className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate">{ch.title}</span>
+                            <span className="shrink-0 opacity-60">{new Date(ch.updated).toLocaleDateString("de-DE", { day: "numeric", month: "short" })}</span>
+                          </button>
+                        ))}
+                        {!(p.chats || []).length && <p className="px-2 py-1 text-xs text-muted-foreground">Noch keine Chats.</p>}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">{target ? <>Nachrichten gehen an <b>{target.label}</b>.</> : "Schreib Mythos wie in einem Messenger. Ohne Auswahl laufen Aufgaben im gerade am PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft."}</p>
             <div className="flex flex-wrap gap-2">
               {QUICK.map((q) => (
                 <Button key={q.label} size="sm" variant="outline" disabled={!keys} onClick={() => (q.fill ? setPrompt(q.text) : send(q.text))}>{q.label}</Button>

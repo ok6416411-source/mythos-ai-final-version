@@ -205,6 +205,7 @@ struct MainView: View {
             await chat.restoreLastChat()
             chat.rememberActive()
             await connectors.load()
+            await SettingsSync.run()
             if Demo.on { await showDemo() }
         }
         // Die PC-Verbindung nur im Vordergrund offen halten; beim Zurückkommen holt sie Verpasstes nach.
@@ -216,6 +217,7 @@ struct MainView: View {
                     if stay { await chat.refreshCurrent() }
                     await chat.loadConversations()
                     await connectors.load()
+                    await SettingsSync.run()
                 }
             } else if phase == .background {
                 chat.rememberActive()

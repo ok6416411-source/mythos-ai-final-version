@@ -1,3 +1,4 @@
+import AccountSync from "@/components/AccountSync";
 import ErrorCenter from "@/components/ErrorCenter";
 import ModelFxLayer from "@/components/ModelFxLayer";
 import EmbeddedBrowser from "@/components/EmbeddedBrowser";
@@ -95,6 +96,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <ErrorCenter />
+      <AccountSync />
       <ModelFxLayer />
       <EmbeddedBrowser />
       <BrowserRouter>
