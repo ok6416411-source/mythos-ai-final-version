@@ -586,6 +586,23 @@ body.light #themePanel .tp-mode{background:rgba(0,0,0,.04)}
 .pm-t{display:flex;flex-direction:column;min-width:0;flex:1}.pm-t span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pm-sub{color:var(--muted);font-size:11px}
 .pm-sec{padding:8px 10px 4px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.pm-empty{padding:2px 10px 6px;font-size:12px;color:var(--muted)}
 body.light .wx{background:rgba(0,0,0,.015)}body.light .clogo{background:#fff}
+/* ---- Design-Grundregeln (ruhig, linksbündig, keine Deko-Verläufe) ---- */
+.bg{display:none}
+.grad{background:none!important;-webkit-text-fill-color:currentColor!important;color:var(--fg)}
+#login h1.serif{font-family:Inter,"Segoe UI",system-ui,sans-serif;font-weight:650;letter-spacing:-.03em;font-size:44px}
+#empty{text-align:left;padding-top:10vh;max-width:640px}
+#empty img{width:44px;height:44px;animation:none;filter:none}
+#empty h2{font-family:Inter,"Segoe UI",system-ui,sans-serif;font-weight:650;font-size:34px;letter-spacing:-.025em;margin:18px 0 6px}
+#empty p{font-size:14.5px;margin:0 0 22px}
+#empty .sugg{justify-content:flex-start}
+.logo-xl{animation:none;filter:none;width:96px;height:96px}
+#themePanel::before{display:none}
+.tp-card:hover{transform:none}
+.btn:hover{transform:none;filter:brightness(1.08)}
+.btn:active:not(:disabled){transform:scale(.97)}
+.switch input::after{transition:left .32s cubic-bezier(.34,1.56,.64,1),width .12s,background .2s}
+@keyframes mShake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}
+.shake{animation:mShake .4s cubic-bezier(.36,.07,.19,.97)}
 </style></head><body>
 <div class="bg"><div class="blob b1"></div><div class="blob b2"></div></div>
 <div id="login" class="screen">
@@ -651,8 +668,8 @@ body.light .wx{background:rgba(0,0,0,.015)}body.light .clogo{background:#fff}
   <div id="log"><div class="col" id="col">
     <div id="empty">
       <img src="icon.png" alt="">
-      <h2 class="serif grad">Was bauen wir heute?</h2>
-      <p>Wähle links ein Projekt und beschreibe deine Aufgabe. Tippe <b>/</b> für Befehle, zieh Dateien oder Bilder einfach ins Fenster.</p>
+      <h2>Was bauen wir heute?</h2>
+      <p>Was bauen wir heute? Wähle links ein Projekt, tippe <b>/</b> für Befehle oder zieh Dateien ins Fenster.</p>
       <div class="sugg"></div>
     </div>
   </div></div>

@@ -226,6 +226,9 @@ function renderChat() { follow = true;
   const col = $("col"); col.textContent = "";
   if (!chat.view.length && !isBusy(chat)) {
     const e = EMPTY.cloneNode(true);
+    const h = new Date().getHours(), first = String(cfg.name || "").trim().split(/\s+/)[0];
+    const hi = h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Hallo" : h < 22 ? "Guten Abend" : "Gute Nacht";
+    e.querySelector("h2").textContent = first ? `${hi}, ${first}` : hi;
     fillSugg(e.querySelector(".sugg"));
     col.appendChild(e);
   }

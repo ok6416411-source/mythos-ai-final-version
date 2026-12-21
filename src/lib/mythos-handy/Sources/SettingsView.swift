@@ -8,7 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject private var remote: RemoteStore
     @EnvironmentObject private var connectors: ConnectorStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("mythos.appearance") private var appearance = "system"
+    @AppStorage(AccentChoice.key) private var accentRaw = AccentChoice.olive.rawValue
     @AppStorage("mythos.haptics") private var haptics = true
     @AppStorage(Notifier.enabledKey) private var notifyLong = true
     @AppStorage(WeatherPrefs.locationKey) private var useLocation = false
@@ -53,7 +53,7 @@ struct SettingsView: View {
                         UsageRow(label: "Letzte 7 Tage", used: usage.week, limit: usage.limitWeek)
                         UsageRow(label: "Letzte 30 Tage", used: usage.month, limit: usage.limitMonth)
                         Button { web = WebPage(title: "Tarif", path: "/settings/tarif") } label: {
-                            Label(usage.tier == "free" ? "Auf Pro upgraden" : "Tarif verwalten", systemImage: "sparkles")
+                            SettingLabel(usage.tier == "free" ? "Auf Pro upgraden" : "Tarif verwalten", "sparkles")
                         }
                     } header: {
                         Text("Nutzung · \(usage.tierName)")
@@ -67,21 +67,21 @@ struct SettingsView: View {
                         ForEach(modelOptions) { option in
                             Text(option.name + (option.pro ? " (Pro)" : "")).tag(option.id)
                         }
-                    } label: { Label("Modell", systemImage: "cpu") }
+                    } label: { SettingLabel("Modell", "cpu") }
                     NavigationLink { WidgetsListView() } label: {
-                        Label("Meine Widgets", systemImage: "rectangle.3.group")
+                        SettingLabel("Meine Widgets", "rectangle.3.group")
                     }
                     NavigationLink { VoiceSettingsView() } label: {
                         LabeledContent {
                             Text(MythosVoice.name(MythosVoice.selected))
-                        } label: { Label("Stimme", systemImage: "waveform") }
+                        } label: { SettingLabel("Stimme", "waveform") }
                     }
-                    NavigationLink { InstructionsView() } label: { Label("Anpassen", systemImage: "slider.horizontal.3") }
-                    NavigationLink { MemoriesView() } label: { Label("Erinnerungen", systemImage: "brain.head.profile") }
+                    NavigationLink { InstructionsView() } label: { SettingLabel("Anpassen", "slider.horizontal.3") }
+                    NavigationLink { MemoriesView() } label: { SettingLabel("Erinnerungen", "brain.head.profile") }
                     NavigationLink { ConnectorsView() } label: {
                         LabeledContent {
                             Text("\(connectors.items.filter(\.enabled).count) aktiv")
-                        } label: { Label("Connectoren", systemImage: "square.stack.3d.up") }
+                        } label: { SettingLabel("Connectoren", "square.stack.3d.up") }
                     }
                 }
 
@@ -91,7 +91,7 @@ struct SettingsView: View {
                         .submitLabel(.done)
                     Toggle(isOn: Binding(get: { useLocation }, set: { on in
                         if on { Task { useLocation = await LocationOnce.shared.requestPermission() } } else { useLocation = false }
-                    })) { Label("Standort verwenden", systemImage: "location") }
+                    })) { SettingLabel("Standort verwenden", "location") }
                 } header: {
                     Text("Wetter")
                 } footer: {
@@ -100,14 +100,13 @@ struct SettingsView: View {
                 .onChange(of: place) { _, value in WeatherPrefs.place = value }
 
                 Section {
-                    Picker("Design", selection: $appearance) {
-                        Text("System").tag("system")
-                        Text("Hell").tag("light")
-                        Text("Dunkel").tag("dark")
+                    NavigationLink { AppearanceView() } label: {
+                        LabeledContent {
+                            Text(AccentChoice(rawValue: accentRaw)?.name ?? "Olivgrün")
+                        } label: { SettingLabel("Aussehen", "paintbrush") }
                     }
-                    .pickerStyle(.segmented)
-                    Toggle("Vibrieren beim Antworten", isOn: $haptics)
-                    Toggle("Mitteilung bei langen Antworten", isOn: $notifyLong)
+                    Toggle(isOn: $haptics) { SettingLabel("Vibrieren beim Antworten", "iphone.radiowaves.left.and.right") }
+                    Toggle(isOn: $notifyLong) { SettingLabel("Mitteilung bei langen Antworten", "bell.badge") }
                         .onChange(of: notifyLong) { _, on in if on { Task { await Notifier.askOnce() } } }
                 } header: {
                     Text("Darstellung")
@@ -118,14 +117,14 @@ struct SettingsView: View {
                 Section("Mythos Code") {
                     LabeledContent {
                         Text(remote.paired ? (remote.online ? "Online" : "Verbunden") : "Nicht verbunden")
-                    } label: { Label("PC", systemImage: "desktopcomputer") }
+                    } label: { SettingLabel("PC", "desktopcomputer") }
                 }
 
                 Section("Konto") {
-                    Button { web = WebPage(title: "Konto", path: "/settings/konto") } label: { Label("Konto auf der Website", systemImage: "person.crop.circle") }
-                    Link(destination: Config.page("/")) { Label("Website öffnen", systemImage: "safari") }
-                    Button { web = WebPage(title: "Datenschutz", path: "/datenschutz") } label: { Label("Datenschutz", systemImage: "hand.raised") }
-                    Button { web = WebPage(title: "Impressum", path: "/impressum") } label: { Label("Impressum", systemImage: "doc.text") }
+                    Button { web = WebPage(title: "Konto", path: "/settings/konto") } label: { SettingLabel("Konto auf der Website", "person.crop.circle") }
+                    Link(destination: Config.page("/")) { SettingLabel("Website öffnen", "safari") }
+                    Button { web = WebPage(title: "Datenschutz", path: "/datenschutz") } label: { SettingLabel("Datenschutz", "hand.raised") }
+                    Button { web = WebPage(title: "Impressum", path: "/impressum") } label: { SettingLabel("Impressum", "doc.text") }
                 }
 
                 Section {
@@ -526,5 +525,24 @@ struct InstructionsView: View {
         }
         .onChange(of: text) { _, _ in saved = false }
         .onDisappear { Instructions.text = text }
+    }
+}
+
+/// Zeile wie in den iOS-Einstellungen: ein Icon-Set, Icon in einer ruhigen Kachel in der Akzentfarbe.
+struct SettingLabel: View {
+    let title: String
+    let icon: String
+    init(_ title: String, _ icon: String) { self.title = title; self.icon = icon }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 29, height: 29)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent.opacity(0.14)))
+        }
     }
 }

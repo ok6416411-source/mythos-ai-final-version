@@ -8,6 +8,8 @@ struct MythosHandyApp: App {
     @StateObject private var backend = Backend.shared
     @StateObject private var remote = RemoteStore()
     @AppStorage("mythos.appearance") private var appearance = "system"
+    @AppStorage(AccentChoice.key) private var accent = AccentChoice.olive.rawValue
+    @AppStorage(TextSizeChoice.key) private var textSize = TextSizeChoice.standard.rawValue
 
     init() { Notifier.shared.install() }
 
@@ -16,7 +18,10 @@ struct MythosHandyApp: App {
             RootView()
                 .environmentObject(backend)
                 .environmentObject(remote)
-                .tint(Theme.accent)
+                // Akzentfarbe über die Umgebung: Theme.accent (= Color.accentColor) folgt der Wahl sofort überall.
+                .accentColor((AccentChoice(rawValue: accent) ?? .olive).color)
+                .tint((AccentChoice(rawValue: accent) ?? .olive).color)
+                .dynamicTypeSize((TextSizeChoice(rawValue: textSize) ?? .standard).size)
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .onOpenURL { url in
@@ -28,9 +33,13 @@ struct MythosHandyApp: App {
 }
 
 enum Theme {
-    static let accent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x9BB561) : UIColor(rgb: 0x5F7436) })
-    /// Schrift auf Akzentflächen: im dunklen Modus dunkel, sonst weiß (lesbar in beiden).
-    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x10120C) : .white })
+    /// Die gewählte Akzentfarbe (Einstellungen → Aussehen); kommt aus der Umgebung und wechselt live.
+    static var accent: Color { Color.accentColor }
+    /// Schrift auf Akzentflächen: beim hellen Olivgrün im dunklen Modus dunkel, sonst weiß.
+    static let onAccent = Color(UIColor { trait in
+        let olive = (UserDefaults.standard.string(forKey: AccentChoice.key) ?? "olive") == "olive"
+        return olive && trait.userInterfaceStyle == .dark ? UIColor(rgb: 0x10120C) : .white
+    })
     static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0B0B0A) : UIColor(rgb: 0xFBFAF7) })
     static let drawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x161514) : UIColor(rgb: 0xF2F0EA) })
     static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1C1B19) : .white })

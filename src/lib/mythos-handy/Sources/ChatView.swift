@@ -369,7 +369,8 @@ struct EmptyChatView: View {
                     .frame(width: 44, height: 44)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(repo == nil ? greeting : "Code")
-                    .font(.system(size: 32, weight: .semibold, design: .serif))
+                    .font(.system(size: 32, weight: .semibold))
+                    .lineLimit(2)
                 if let repo {
                     Label(repo.fullName + " · " + (repo.directPush ? repo.defaultBranch : "eigener Branch"), systemImage: "arrow.triangle.branch")
                         .font(.subheadline)
@@ -566,8 +567,12 @@ struct MessageRowView: View {
                 copied = true
                 Haptics.success()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-            } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
-                .accessibilityLabel("Kopieren")
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(copied ? Theme.accent : .secondary)
+            }
+                .accessibilityLabel(copied ? "Kopiert" : "Kopieren")
             Button { speaker.toggle(message.content, id: message.id) } label: {
                 if speaker.speakingId == message.id && speaker.loading {
                     ProgressView().controlSize(.mini)
@@ -577,14 +582,23 @@ struct MessageRowView: View {
             }
             .accessibilityLabel(speaker.speakingId == message.id ? "Vorlesen stoppen" : "Vorlesen")
             Button {
-                vote = true
+                vote = true; Haptics.select()
                 chat.feedback(message, up: true)
-            } label: { Image(systemName: vote == true ? "hand.thumbsup.fill" : "hand.thumbsup") }
+            } label: {
+                Image(systemName: vote == true ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: vote == true)
+                    .foregroundStyle(vote == true ? Theme.accent : .secondary)
+            }
                 .accessibilityLabel("Gute Antwort")
             Button {
-                vote = false
+                vote = false; Haptics.select()
                 chat.feedback(message, up: false)
-            } label: { Image(systemName: vote == false ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
+            } label: {
+                Image(systemName: vote == false ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: vote == false)
+            }
                 .accessibilityLabel("Schlechte Antwort")
             if isLast {
                 Button { chat.regenerate() } label: { Image(systemName: "arrow.clockwise") }
