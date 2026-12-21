@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { LogoMark } from "@/components/Logo";
 import LabsShell from "@/components/labs/LabsShell";
 import AppPreview from "@/components/labs/AppPreview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Globe2, RotateCcw, RotateCw, ZoomIn, ZoomOut, MessageSquare, Image as ImageIcon, AppWindow, Loader2 } from "lucide-react";
+import { Globe2, RotateCcw, RotateCw, ZoomIn, ZoomOut, MessageSquare, Image as ImageIcon, AppWindow, Loader2, TreePine, TreeDeciduous, Flower2, type LucideIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { listMyApps } from "@/lib/labs";
@@ -17,9 +18,11 @@ const WORLD = 640; // Durchmesser der Insel in px (wird per Zoom an den Bildschi
 const TILT = (50 * Math.PI) / 180;
 const COS = Math.cos(TILT);
 // Bäume und Steine als Deko, damit man das Drehen sieht.
-const DECOR = [
-  { x: 250, y: 40, emoji: "" }, { x: -240, y: -90, emoji: "" }, { x: 60, y: -265, emoji: "" }, { x: -120, y: 250, emoji: "" },
-  { x: 180, y: 190, emoji: "" }, { x: -280, y: 60, emoji: "" }, { x: 210, y: -180, emoji: "" },
+const DECOR: { x: number; y: number; icon: LucideIcon; size: number; cls: string }[] = [
+  { x: 250, y: 40, icon: TreeDeciduous, size: 44, cls: "text-emerald-950" }, { x: -240, y: -90, icon: TreePine, size: 48, cls: "text-emerald-950" },
+  { x: 60, y: -265, icon: TreePine, size: 40, cls: "text-emerald-950" }, { x: -120, y: 250, icon: TreeDeciduous, size: 44, cls: "text-emerald-950" },
+  { x: 180, y: 190, icon: Flower2, size: 24, cls: "text-amber-100" }, { x: -280, y: 60, icon: Flower2, size: 22, cls: "text-amber-100" },
+  { x: 210, y: -180, icon: TreePine, size: 44, cls: "text-emerald-950" },
 ];
 
 /** Punkt auf der Insel (x, y) gedreht und schräg von oben projiziert. Hinten = kleiner und weiter unten im Stapel. */
@@ -51,10 +54,12 @@ export default function Welt() {
   const sceneRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; moved: number } | null>(null);
 
-  // Startzoom passend zur Bildschirmbreite, damit die Insel aufs Handy passt.
+  // Startzoom passend zu Breite und Höhe, damit die ganze Insel zu sehen ist (Mitte liegt bei 58 % der Höhe).
   useEffect(() => {
     const w = sceneRef.current?.clientWidth || window.innerWidth;
-    setZoom(Math.max(0.45, Math.min(1, (w - 16) / (WORLD * 0.95))));
+    const h = sceneRef.current?.clientHeight || 420;
+    const fitHeight = (h * 0.42 - 26) / ((WORLD / 2) * COS);
+    setZoom(Math.max(0.45, Math.min(1, (w - 16) / (WORLD * 0.95), fitHeight)));
   }, []);
 
   useEffect(() => {
@@ -132,17 +137,17 @@ export default function Welt() {
       </div>
 
       <div ref={sceneRef}
-        className="relative isolate w-full h-[58dvh] min-h-[340px] max-h-[640px] overflow-hidden rounded-3xl bg-gradient-to-b from-sky-900/60 via-indigo-950/60 to-background select-none cursor-grab active:cursor-grabbing"
+        className="relative isolate w-full h-[58dvh] min-h-[340px] max-h-[640px] overflow-hidden rounded-3xl bg-gradient-to-b from-sky-900/40 to-background select-none cursor-grab active:cursor-grabbing"
         style={{ touchAction: "pan-y" }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp} onPointerCancel={onUp}>
         {objs === null && <div className="absolute inset-0 flex items-center justify-center z-[2000]"><Loader2 className="h-6 w-6 animate-spin" /></div>}
         {/* Wasser und Insel (Ellipse = schräg von oben gesehen) */}
         <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 rounded-[50%]"
-          style={{ width: (WORLD + 120) * zoom, height: (WORLD + 120) * zoom * COS, background: "radial-gradient(closest-side, rgba(56,189,248,0.35) 80%, transparent)" }} />
-        <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] shadow-[0_18px_0_#854d0e,0_0_60px_rgba(16,185,129,0.25)]"
-          style={{ width: WORLD * zoom, height: WORLD * zoom * COS, background: "radial-gradient(closest-side, #4ade80 0%, #22c55e 50%, #15803d 92%, #ca8a04 93%)" }} />
+          style={{ width: (WORLD + 120) * zoom, height: (WORLD + 120) * zoom * COS, background: "radial-gradient(closest-side, rgba(110,160,185,0.3) 80%, transparent)" }} />
+        <div className="absolute left-1/2 top-[58%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] shadow-[0_18px_0_#6b5236]"
+          style={{ width: WORLD * zoom, height: WORLD * zoom * COS, background: "radial-gradient(closest-side, #86a86b 0%, #6b8f56 55%, #4d6b3f 92%, #a88a5c 93%)" }} />
         {DECOR.map((d, i) => (
-          <div key={"d" + i} className="absolute pointer-events-none text-3xl" style={placeStyle(project(d.x, d.y, angle), zoom)}>{d.emoji}</div>
+          <div key={"d" + i} className={`absolute pointer-events-none ${d.cls}`} style={placeStyle(project(d.x, d.y, angle), zoom)}><d.icon style={{ width: d.size, height: d.size }} strokeWidth={1.75} aria-hidden /></div>
         ))}
         {placed.map((o, i) => (
           <div key={o.key} className="absolute" style={placeStyle(project(o.x, o.y, angle), zoom)}>
@@ -152,7 +157,9 @@ export default function Welt() {
                   <img src={o.url} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
                 </span>
               ) : o.kind === "chat" ? (
-                <span className="text-4xl drop-shadow-lg group-hover:scale-110 transition-transform"></span>
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-card text-primary border border-border group-hover:scale-110 transition-transform">
+                  <MessageSquare className="h-6 w-6" />
+                </span>
               ) : (
                 <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground group-hover:scale-110 transition-transform">
                   <AppWindow className="h-6 w-6 text-white" />
@@ -163,8 +170,8 @@ export default function Welt() {
           </div>
         ))}
         {/* Mitte: Mythos-Kristall */}
-        <div className="absolute pointer-events-none text-5xl drop-"
-          style={{ left: "50%", top: "58%", transform: `translate(-50%, -100%) scale(${Math.max(0.7, zoom)})`, transformOrigin: "50% 100%", zIndex: 1000, animation: "world-bob 3s ease-in-out infinite" }}></div>
+        <div className="absolute pointer-events-none"
+          style={{ left: "50%", top: "58%", transform: `translate(-50%, -100%) scale(${Math.max(0.7, zoom)})`, transformOrigin: "50% 100%", zIndex: 1000, animation: "world-bob 3s ease-in-out infinite" }}><LogoMark size="lg" /></div>
         {objs && objs.length === 0 && (
           <div className="absolute inset-x-4 bottom-4 z-[2000] rounded-xl bg-black/60 p-3 text-center text-sm">Deine Insel ist noch leer. Chatte mit Mythos, lass Bilder malen oder bau Apps, dann tauchen sie hier auf.</div>
         )}

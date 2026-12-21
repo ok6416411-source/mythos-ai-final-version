@@ -3,7 +3,7 @@
 // Bild). Fertige Bilder werden mit einem Aufdeck-Effekt eingeblendet, Klick öffnet die Großansicht.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Download, ExternalLink, Gamepad2, Sparkles, X } from "lucide-react";
+import { Download, ExternalLink, Gamepad2, Heart, Sparkles, X } from "lucide-react";
 
 const STYLE = `
 @keyframes mg-spin { to { transform: rotate(360deg); } }
@@ -294,7 +294,9 @@ function PaintCatcher({ onExit }: { onExit: () => void }) {
       <div className="pointer-events-none absolute left-3 top-3 text-xs font-semibold text-white/90">
         {score} <span className="text-white/50">· Best {Math.max(best, score)}</span>
       </div>
-      <div className="pointer-events-none absolute right-10 top-3 text-xs">{"".repeat(Math.max(lives, 0))}</div>
+      <div className="pointer-events-none absolute right-10 top-3 flex gap-0.5 text-white/90" aria-label={`${Math.max(lives, 0)} Leben`}>
+        {Array.from({ length: Math.max(lives, 0) }, (_, i) => <Heart key={i} className="h-3.5 w-3.5 fill-current" />)}
+      </div>
       <button onClick={onExit} className="absolute right-2 top-2 rounded-full bg-black/40 p-1 text-white/80 hover:bg-black/60" title="Spiel beenden">
         <X className="h-3.5 w-3.5" />
       </button>

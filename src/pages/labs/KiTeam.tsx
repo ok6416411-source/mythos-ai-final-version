@@ -6,18 +6,22 @@ import MyApps from "@/components/labs/MyApps";
 import MarkdownMessage from "@/components/MarkdownMessage";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Users, Loader2, Play, Sparkles, Send, Square } from "lucide-react";
+import { Users, Loader2, Play, Sparkles, Send, Square, Palette, Code2, ClipboardCheck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { APP_RULES, askAI, extractHtml, extractJson, listMyApps, saveMyApp, type MyApp } from "@/lib/labs";
 
 // Gleiche Idee wie der Multi-Agent-Modus der Coding-App (src/lib/mythos-code-app/renderer.js):
 // mehrere Agenten mit eigener Rolle, deren Fortschritt live sichtbar ist.
 type Role = "designer" | "coder" | "tester";
-const ROLES: Record<Role, { name: string; job: string; emoji: string; color: string }> = {
-  designer: { name: "Dana", job: "Designerin", emoji: "", color: "from-pink-500/30 to-rose-500/20" },
-  coder: { name: "Kai", job: "Programmierer", emoji: "", color: "from-sky-500/30 to-indigo-500/20" },
-  tester: { name: "Tom", job: "Tester", emoji: "", color: "from-emerald-500/30 to-teal-500/20" },
+const ROLES: Record<Role, { name: string; job: string; icon: LucideIcon }> = {
+  designer: { name: "Dana", job: "Designerin", icon: Palette },
+  coder: { name: "Kai", job: "Programmierer", icon: Code2 },
+  tester: { name: "Tom", job: "Tester", icon: ClipboardCheck },
 };
+function RoleIcon({ role, className = "" }: { role: Role; className?: string }) {
+  const Icon = ROLES[role].icon;
+  return <span className={`flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary ${className}`}><Icon className="h-4 w-4" aria-hidden /></span>;
+}
 type Status = "wartet" | "arbeitet" | "fertig";
 type Msg = { role: Role | "user"; text: string; html?: string };
 
@@ -130,8 +134,8 @@ export default function KiTeam() {
     <LabsShell icon={Users} title="KI-Team" subtitle="Designerin, Programmierer und Tester bauen gemeinsam deine App und besprechen sich dabei im Chat.">
       <section className="grid grid-cols-3 gap-2">
         {(Object.keys(ROLES) as Role[]).map((r) => (
-          <div key={r} className={`rounded-xl bg-gradient-to-br ${ROLES[r].color} p-2.5 sm:p-3 text-center min-w-0`}>
-            <div className="text-2xl">{ROLES[r].emoji}</div>
+          <div key={r} className="rounded-xl bg-card p-2.5 sm:p-3 text-center min-w-0">
+            <RoleIcon role={r} className="mx-auto mb-1.5" />
             <div className="text-xs font-medium truncate">{ROLES[r].name}</div>
             <div className="text-[10px] sm:text-[11px] text-foreground/70 truncate">{ROLES[r].job}</div>
             <div className="text-[10px] sm:text-[11px] text-muted-foreground flex items-center justify-center gap-1">
@@ -157,7 +161,7 @@ export default function KiTeam() {
             <div key={i} className="flex justify-end"><div className="max-w-[85%] rounded-2xl bg-white/10 px-4 py-2.5 text-sm break-words">{m.text}</div></div>
           ) : (
             <div key={i} className="flex gap-2.5 min-w-0">
-              <span className={`shrink-0 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br ${ROLES[m.role].color} text-lg`}>{ROLES[m.role].emoji}</span>
+              <RoleIcon role={m.role} className="shrink-0" />
               <div className="glass rounded-2xl px-4 py-3 min-w-0 flex-1">
                 <div className="text-xs text-muted-foreground mb-1">{ROLES[m.role].name} · {ROLES[m.role].job}</div>
                 <div className="text-sm"><MarkdownMessage content={m.text} /></div>

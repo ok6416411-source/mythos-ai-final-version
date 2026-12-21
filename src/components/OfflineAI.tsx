@@ -58,8 +58,7 @@ export default function OfflineAI({ task }: { task: OfflineTask }) {
       } else {
         const out: any = await pipe(task.text);
         const r = out?.[0];
-        const emoji = r?.label === "POSITIVE" ? "" : "";
-        text = `${emoji} ${r?.label}  (${(r?.score * 100).toFixed(1)}%)`;
+        text = `${r?.label === "POSITIVE" ? "Positiv" : "Negativ"}  (${(r?.score * 100).toFixed(1)}%)`;
       }
 
       setResult(text.trim() || "(leer)");

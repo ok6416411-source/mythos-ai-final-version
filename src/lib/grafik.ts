@@ -27,7 +27,7 @@ export async function savePixelImage(svg: string, kind: "png" | "ppm", name = "m
   const canvas = await pixel().rasterize(svg);
   const blob = kind === "png"
     ? await pixel().toPNG(canvas)
-    : new Blob([pixel().toP6(canvas)], { type: "image/x-portable-pixmap" });
+    : new Blob([pixel().toP6(canvas) as BlobPart], { type: "image/x-portable-pixmap" });
   if (!blob) throw new Error("Bild konnte nicht erzeugt werden");
   const a = document.createElement("a");
   const url = URL.createObjectURL(blob);

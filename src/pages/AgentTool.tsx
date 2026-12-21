@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Bot, RefreshCcw, Loader2 } from "lucide-react";
+import { Bot, RefreshCcw, Loader2, Clock } from "lucide-react";
 import TopNav from "@/components/TopNav";
 
 type Action = { id: number; description: string; status: "pending" | "running" | "done" };
@@ -57,7 +57,7 @@ const AgentTool = () => {
               <span className="flex items-center gap-1 text-sm">
                 {a.status === "running" && <Loader2 className="h-4 w-4 animate-spin" />}
                 {a.status === "done" && <span className="text-primary">✓</span>}
-                {a.status === "pending" && <span className="text-muted-foreground"></span>}
+                {a.status === "pending" && <Clock className="h-4 w-4 text-muted-foreground" aria-label="wartet" />}
               </span>
             </Card>
           ))}
