@@ -603,6 +603,18 @@ body.light .wx{background:rgba(0,0,0,.015)}body.light .clogo{background:#fff}
 .switch input::after{transition:left .32s cubic-bezier(.34,1.56,.64,1),width .12s,background .2s}
 @keyframes mShake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}
 .shake{animation:mShake .4s cubic-bezier(.36,.07,.19,.97)}
+/* ---- Aufgeräumt: Kopfzeile, Chatliste, Profilkarte ---- */
+header .brand span{font-family:Inter,"Segoe UI",system-ui,sans-serif;font-weight:650;font-size:17px;letter-spacing:-.02em}
+header .chip{font-size:12px}
+#usage{max-width:220px;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+/* Aktionsknöpfe nehmen keinen Platz weg, bis man über die Zeile fährt – sonst werden Chatnamen nach 10 Zeichen abgeschnitten */
+.item .x{display:none}
+.item:hover .x,.item:focus-within .x{display:grid}
+.item:hover .date,.item:focus-within .date{display:none}
+.item .date{flex-shrink:0;margin-left:4px}
+/* Chats rutschen nicht mehr unter der Profilkarte durch */
+aside#side{padding-bottom:0}
+#profileBox{margin-left:-10px!important;margin-right:-10px!important;width:calc(100% + 20px)!important;padding:12px 20px 14px!important;z-index:2}
 </style></head><body>
 <div class="bg"><div class="blob b1"></div><div class="blob b2"></div></div>
 <div id="login" class="screen">
@@ -616,7 +628,7 @@ body.light .wx{background:rgba(0,0,0,.015)}body.light .clogo{background:#fff}
 </div>
 <div id="app" class="screen" style="display:none">
   <header>
-    <div class="brand"><img src="icon.png" alt=""><span class="serif">Mythos Code</span></div>
+    <div class="brand"><img src="icon.png" alt=""><span>Mythos Code</span></div>
     <div class="mpick"><button class="chip" id="modelBtn" title="Modell und Aufwand"></button><div id="modelMenu" class="glass"></div></div>
     <button class="chip" id="btnFolder" title="Arbeitsordner wählen"><span id="folder">Ordner wählen</span></button>
     <button class="chip mono" id="git" style="display:none">⎇ <span id="gitb"></span></button>
@@ -647,6 +659,7 @@ body.light .wx{background:rgba(0,0,0,.015)}body.light .clogo{background:#fff}
     <button class="nav" id="navFilm" title="Aus einer Idee einen Kurzfilm mit Sprecher und Musik drehen"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M3 12h18"/><path d="M3 7.5h4"/><path d="M3 16.5h4"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg></span>Filmstudio</button>
     <button class="nav" id="navRaum" title="Gemeinsam mit anderen im selben Chat mit Mythos arbeiten – mit Live-Cursorn, Notiz und Dateien"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>Räume</button>
     <button class="nav" id="navArt"><span class="ic">◇</span>Artifacts</button>
+    <button class="nav" id="navWrapped" title="Dein Jahr mit Mythos – wie ein Jahresrückblick"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3"/><path d="M12 18v3"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="M12 8l1.6 2.4L16 12l-2.4 1.6L12 16l-1.6-2.4L8 12l2.4-1.6z"/></svg></span>Rückblick</button>
     <button class="nav" id="navRout"><span class="ic">◷</span>Routinen</button>
     <button class="nav" id="navCust"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></span>Anpassungen</button>
     <div id="asec" style="display:none"><div class="sec">Arbeitet gerade</div><div id="alist"></div></div>

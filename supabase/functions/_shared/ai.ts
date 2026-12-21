@@ -8,7 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
-import { OFFLOAD_BASE, offloadBody, offloadFirst } from "./offload.ts";
+import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadModels } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 
@@ -267,28 +267,58 @@ export function lovableKeyOrNull(k?: string | null): string | undefined {
 
 const googleCooldown = new Map<string, number>();
 
+/** Offload-Schlüssel nur serverseitig aus app_secrets; 60 s Zwischenspeicher, damit nicht jede Anfrage wartet. */
+let offloadCache: { key: string | null; at: number } | null = null;
+async function offloadKey(): Promise<string | null> {
+  if (offloadCache && Date.now() - offloadCache.at < 60_000) return offloadCache.key;
+  const url = Deno.env.get("SUPABASE_URL"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !service) return null;
+  try {
+    const { data } = await createClient(url, service).from("app_secrets").select("value").eq("name", "OFFLOAD_CLOUD_KEY").maybeSingle();
+    offloadCache = { key: data?.value ? String(data.value) : null, at: Date.now() };
+  } catch { offloadCache = { key: null, at: Date.now() }; }
+  return offloadCache.key;
+}
+
 export async function aiChat(
   body: Record<string, any>,
   lovableKey?: string,
 ): Promise<Response> {
-  // Cloud key is read server-side only; no cache so admin changes apply immediately.
-  const resp = await offloadFirst(async () => {
-    if (body.modalities?.includes("image")) return null;
-    const url = Deno.env.get("SUPABASE_URL"), service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!url || !service) return null;
-    const { data } = await createClient(url, service).from("app_secrets").select("value").eq("name", "OFFLOAD_CLOUD_KEY").maybeSingle();
-    if (!data?.value) return null;
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 12000);
-    try {
-      const response = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
-        method: "POST", signal: ctrl.signal,
-        headers: { Authorization: `Bearer ${data.value}`, "Content-Type": "application/json" },
-        body: JSON.stringify(offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) })),
-      });
-      return response.ok && body.stream === true ? await firstContent(response, ctrl.signal) : response;
-    } finally { clearTimeout(timeout); }
-  }, () => existingAiChat(body, lovableKey));
+  // So schnell wie möglich: Offload zuerst (Groq, kurz danach „auto“), die übrigen Anbieter starten dazu,
+  // sobald Offload gescheitert ist oder nach OFFLOAD_GRACE_MS noch kein Wort geliefert hat.
+  // Wer zuerst echten Text liefert, antwortet – alle anderen werden sofort abgebrochen.
+  const streaming = body.stream === true;
+  const offKey = body.modalities?.includes("image") ? null : await offloadKey();
+  let resp: Response;
+  if (!offKey) {
+    resp = await existingAiChat(body, lovableKey);
+  } else {
+    const payload = offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) });
+    const models = offloadModels(body);
+    let left = models.length;
+    let wake: () => void = () => {};
+    const offloadGone = new Promise<void>((r) => (wake = r));
+    const failed = () => { if (--left <= 0) wake(); return null; };
+    const cands: Array<(signal: AbortSignal) => Promise<Response | null>> = models.map((model, i) => async (signal) => {
+      try {
+        if (i > 0 && !(await waitUnlessAborted(OFFLOAD_HEDGE_MS * i, signal))) return null;
+        const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
+          method: "POST", signal,
+          headers: { Authorization: `Bearer ${offKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ...payload, model }),
+        });
+        if (!r.ok) { console.warn("[ai] offload", model, r.status); await r.body?.cancel().catch(() => {}); return failed(); }
+        const got = streaming ? await firstContent(r, signal) : r;
+        return got ?? failed();
+      } catch { return signal.aborted ? null : failed(); }
+    });
+    cands.push(async (signal) => {
+      await Promise.race([waitUnlessAborted(OFFLOAD_GRACE_MS, signal), offloadGone]);
+      if (signal.aborted) return null;
+      return await existingAiChat(body, lovableKey);
+    });
+    resp = (await staggered(cands, 0)) ?? new Response(JSON.stringify({ error: "AI unavailable: kein Anbieter erreichbar" }), { status: 503, headers: { "Content-Type": "application/json" } });
+  }
   // Fällt ein Anbieter mitten in der Antwort aus, schreibt der schnellste andere im selben Stream weiter.
   if (body.stream !== true || !resp.ok || !resp.body) return resp;
   return resilientStream(resp, body, (b) => existingAiChat(b, lovableKey));
@@ -303,7 +333,9 @@ async function existingAiChat(
   // "alt": bewusst die andere Modell-Familie fragen (zweite Meinung / Gegenprüfung).
   const alt = body.mythos_route === "alt";
   const maxHint = Number(body.mythos_max_tokens) || 0;
-  if ("mythos_tier" in body || "mythos_route" in body || "mythos_max_tokens" in body) { body = { ...body }; delete body.mythos_tier; delete body.mythos_route; delete body.mythos_max_tokens; }
+  // Eine Ersatz-Variante startet selbst keine weiteren Varianten.
+  const isVariant = body.mythos_variant === true;
+  if ("mythos_tier" in body || "mythos_route" in body || "mythos_max_tokens" in body || "mythos_variant" in body) { body = { ...body }; delete body.mythos_tier; delete body.mythos_route; delete body.mythos_max_tokens; delete body.mythos_variant; }
   const streaming = body.stream === true;
   const key = lovableKeyOrNull(lovableKey) ?? lovableKeyOrNull(Deno.env.get("LOVABLE_API_KEY"));
 
@@ -337,12 +369,12 @@ async function existingAiChat(
   for (const p of extras) cands.push((s) => freeChat(p, body, tier, s));
   // Erst-Wort-Garantie: Denkt das gewählte Modell zu lange still nach, starten zeitversetzt schnellere
   // Varianten desselben Auftrags. Das erste echte Wort gewinnt – die Antwort kommt immer an.
-  if (cands.length) {
+  if (cands.length && !isVariant) {
     for (const v of firstWordVariants(body, hint === "strong")) {
       cands.push(async (s) => {
         if (!(await waitUnlessAborted(v.delayMs, s))) return null;
         console.warn(`[ai] kein erstes Wort nach ${v.delayMs / 1000}s – starte Variante: ${v.label}`);
-        return await existingAiChat(v.body, lovableKey);
+        return await existingAiChat({ ...v.body, mythos_variant: true }, lovableKey);
       });
     }
   }

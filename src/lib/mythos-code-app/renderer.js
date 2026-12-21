@@ -394,7 +394,9 @@ async function usage() { try { const j = await (await post("cli-auth", { action:
   window.__adTier = j.admin ? "admin" : (j.tier || "free");
   try { renderProfile(); } catch { /* egal */ }
   if (j.tokens) { const u = j.tokens.usage, l = j.tokens.limits; const fmtLimit = (k) => fmtTok(u[k]) + " / " + (l[k] == null ? "∞" : fmtTok(l[k]));
-    $("usage").textContent = "MythosAI · Stunde " + fmtLimit("hour") + " · Woche " + fmtLimit("week") + " · Monat " + fmtLimit("month");
+    // Kurz in der Kopfzeile (nur die Woche), alles Weitere im Tooltip und per Klick.
+    $("usage").textContent = "Woche " + (l.week == null ? fmtTok(u.week) : fmtLimit("week"));
+    $("usage").title = "MythosAI-Tokens · Stunde " + fmtLimit("hour") + " · Woche " + fmtLimit("week") + " · Monat " + fmtLimit("month");
   } else $("usage").textContent = "Verbrauch nicht verfügbar"; } catch (e) {} }
 // „Nutzung“ wie bei Claude: Klick auf den Verbrauch zeigt Balken pro Zeitfenster.
 function showUsage() {
@@ -1251,6 +1253,7 @@ const COMMANDS = [
   ["/projekt", "", "Projektordner wählen"],
   ["/raum", "[einladungslink]", "👥 Gemeinsame Räume: mit anderen im selben Chat mit Mythos arbeiten (Live-Cursor, Notiz, Dateien)"],
   ["/film", "[idee]", "🎬 Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher, Musik und Schnitt drehen"],
+  ["/rückblick", "", "Dein Mythos-Jahresrückblick: dein Jahr mit Mythos in Zahlen, Themen und Rekorden"],
   ["/cloudpc", "[aufgabe]", "🖥 Mythos Cloud-PC öffnen: Agent mit eigenem Computer, du schaust live zu"],
   ["/modell", "[name]", "Modell anzeigen oder wechseln"],
   ["/vorschau", "[url|datei]", "Live-Vorschau öffnen (lädt bei Änderungen neu)"],
@@ -1609,6 +1612,7 @@ async function command(q) {
   if (cmd === "/projekt") return pickProject();
   if (cmd === "/raum" || cmd === "/raeume" || cmd === "/räume") return openRaeume(arg);
   if (cmd === "/film" || cmd === "/filmstudio" || cmd === "/kurzfilm") return openFilmStudio(arg);
+  if (cmd === "/rückblick" || cmd === "/rueckblick" || cmd === "/wrapped" || cmd === "/jahresrückblick") return openWrapped();
   if (cmd === "/cloudpc" || cmd === "/cloud-pc" || cmd === "/pc" || cmd === "/computer") return openCloudPc(arg);
   if (cmd === "/modell" || cmd === "/model") {
     const c = curModel();
@@ -2410,6 +2414,9 @@ function openFilmStudio(idea) {
   inappOpen("film", "🎬 Filmstudio", siteUrl("/filmstudio" + (idea ? "?idee=" + encodeURIComponent(idea) : "")), !!idea);
 }
 $("navFilm").onclick = () => openFilmStudio("");
+// Jahresrückblick („Dein Mythos 2026“) – dieselbe Seite wie auf der Website, angemeldet im App-Fenster.
+function openWrapped() { inappOpen("wrapped", "Dein Mythos " + new Date().getFullYear(), siteUrl("/wrapped"), true); }
+{ const nw = $("navWrapped"); if (nw) nw.onclick = () => openWrapped(); }
 function openRaeume(invite) {
   // Einladungslink oder "<raum-id>.<code>" direkt übernehmen, sonst die Raumliste öffnen.
   const m = String(invite || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.:_-][a-z0-9]+/i);

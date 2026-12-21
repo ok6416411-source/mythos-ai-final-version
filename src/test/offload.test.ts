@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { offloadBody, offloadFirst } from "../../supabase/functions/_shared/offload";
+import { offloadBody, offloadFirst, offloadModels } from "../../supabase/functions/_shared/offload";
 
 describe("Offload primary routing", () => {
   it("uses Offload first without calling other providers on success", async () => {
@@ -24,5 +24,9 @@ describe("Offload primary routing", () => {
     expect(offloadBody({ model: "mythos-v2", messages, tools, stream: true, stream_options: { include_usage: true }, mythos_tier: "strong" })).toEqual({
       model: "auto", messages, tools, stream: true, stream_options: { include_usage: true },
     });
+  });
+  it("nimmt zuerst Groq (am schnellsten), mit Bildern nur auto", () => {
+    expect(offloadModels({ messages: [{ role: "user", content: "Hallo" }] })).toEqual(["groq", "auto"]);
+    expect(offloadModels({ messages: [{ role: "user", content: [{ type: "text", text: "Was ist das?" }, { type: "image_url", image_url: { url: "data:," } }] }] })).toEqual(["auto"]);
   });
 });
