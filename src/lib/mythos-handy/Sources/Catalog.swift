@@ -1,4 +1,4 @@
-// Connector-Verzeichnis wie auf der Website (43 offizielle Connectoren). Die Liste kommt beim Bauen aus
+// Connector-Verzeichnis wie auf der Website (offizielle Connectoren). Die Liste kommt beim Bauen aus
 // src/lib/connectorCatalog.ts (Resources/connectors.json), damit App und Website nie auseinanderlaufen.
 import SwiftUI
 

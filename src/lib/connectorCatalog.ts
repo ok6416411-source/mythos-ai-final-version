@@ -84,6 +84,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "neon", name: "Neon", desc: "Postgres-Datenbanken anlegen, abfragen und migrieren.", url: "https://mcp.neon.tech/mcp", category: "Daten & KI", mode: "oauth", from: "#00e599", to: "#00a36c", icon: "db" },
   { id: "prisma", name: "Prisma Postgres", desc: "Datenbanken verwalten und Migrationen ausführen.", url: "https://mcp.prisma.io/mcp", category: "Daten & KI", mode: "oauth", from: "#0c344b", to: "#5a67d8", icon: "db" },
   { id: "posthog", name: "PostHog", desc: "Produkt-Analysen, Feature-Flags und Fehler abfragen.", url: "https://mcp.posthog.com/mcp", category: "Daten & KI", mode: "oauth", from: "#1d4aff", to: "#f9bd2b", icon: "chart" },
+  { id: "fishaudio", name: "Fish Audio", desc: "Stimmen finden und klonen, Texte vertonen, Audio abschreiben, Bilder und Videos erzeugen.", url: "https://api.fish.audio/mcp", category: "Daten & KI", mode: "oauth", from: "#111827", to: "#6b7280", icon: "chat" },
   { id: "huggingface", name: "Hugging Face", desc: "Modelle, Datensätze und Spaces im Hub finden.", url: "https://huggingface.co/mcp", category: "Daten & KI", mode: "oauth", from: "#ff9d00", to: "#ffd21e", icon: "hf" },
 
   // Zahlungen

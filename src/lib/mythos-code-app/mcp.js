@@ -19,6 +19,7 @@ function contentToText(result) {
   const parts = (result.content || []).map((c) => {
     if (c.type === "text") return c.text;
     if (c.type === "image") return `[Bild ${c.mimeType || ""}]`;
+    if (c.type === "audio") return `[Audio ${c.mimeType || ""}]`;
     if (c.type === "resource") return c.resource?.text ?? `[Ressource ${c.resource?.uri || ""}]`;
     if (c.type === "resource_link") return `[Link ${c.uri}]`;
     return JSON.stringify(c);

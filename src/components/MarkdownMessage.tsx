@@ -1,3 +1,4 @@
+import { isAudioUrl } from "@/lib/audioLink";
 import { useEffect, useMemo, useState } from "react";
 import { openInMythosBrowser } from "@/components/EmbeddedBrowser";
 import { closePartialSvg, pixelSize, savePixelImage } from "@/lib/grafik";
@@ -273,6 +274,15 @@ export default function MarkdownMessage({ content: raw, live = false }: { conten
           // Externe Links öffnen in neuem Tab, damit der Chat offen bleibt.
           a: ({ href, children }) => {
             const external = !!href && /^https?:\/\//i.test(href) && !href.startsWith(window.location.origin);
+            // Geladen wird erst beim Abspielen.
+            if (isAudioUrl(href)) {
+              return (
+                <span className="not-prose my-2 block max-w-md">
+                  <a href={href} target="_blank" rel="noopener noreferrer" className="mb-1 block truncate text-sm">{children}</a>
+                  <audio controls preload="none" src={href} className="w-full" />
+                </span>
+              );
+            }
             return external
               ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
               : <a href={href}>{children}</a>;

@@ -137,6 +137,7 @@ export async function callTool(server: McpServer, name: string, args: unknown): 
   const parts = (r?.content || []).map((c: any) =>
     c.type === "text" ? c.text :
     c.type === "image" ? `[Bild ${c.mimeType || ""}]` :
+    c.type === "audio" ? `[Audio ${c.mimeType || ""}]` :
     c.type === "resource" ? (c.resource?.text ?? `[Ressource ${c.resource?.uri || ""}]`) :
     c.type === "resource_link" ? `[Link ${c.uri}]` : JSON.stringify(c));
   if (!parts.length && r?.structuredContent) parts.push(JSON.stringify(r.structuredContent, null, 2));

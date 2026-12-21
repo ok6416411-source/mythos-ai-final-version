@@ -1,5 +1,6 @@
 // Schlanke Markdown-Darstellung für Antworten: Überschriften, Absätze, Listen, Zitate, Code-Blöcke
 // und Tabellen. Inline-Formatierung (fett, kursiv, Code, Links) übernimmt AttributedString.
+import AVFoundation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -14,10 +15,28 @@ enum MDBlock: Hashable {
     case code(String, String)
     case table([String], [[String]])
     case image(String, String)
+    case audio(String, String)
     case rule
 }
 
 enum Markdown {
+    /// Zeile, die nur aus einem Link auf eine Audiodatei besteht: „[Titel](https://….mp3)“ oder die nackte Adresse.
+    static func audioLink(_ line: String) -> (url: String, title: String)? {
+        guard let start = line.range(of: "https://") else { return nil }
+        var url = String(line[start.lowerBound...])
+        var title = "Audio"
+        if url.hasSuffix(")") {
+            guard line.hasPrefix("["), let mid = line.range(of: "]("), mid.upperBound == start.lowerBound else { return nil }
+            url.removeLast()
+            title = String(line[line.index(after: line.startIndex)..<mid.lowerBound])
+        } else if start.lowerBound != line.startIndex {
+            return nil
+        }
+        let audio = "^https://[^?#\\s()]+\\.(mp3|wav|m4a|aac|flac)([?#][^\\s()]*)?$"
+        guard url.range(of: audio, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return (url, title)
+    }
+
     /// Sieht der Inhalt eines Code-Blocks eher wie formatierter Text aus als wie Code?
     static func looksLikeProse(_ lines: [String]) -> Bool {
         var prose = 0, code = 0
@@ -80,6 +99,12 @@ enum Markdown {
                 let alt = t.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
                 let url = t.drop(while: { $0 != "(" }).dropFirst().dropLast()
                 blocks.append(.image(String(url), String(alt)))
+                i += 1; continue
+            }
+            // Audiodatei in eigener Zeile (z. B. von Fish Audio): als Player zeigen statt nur als Link.
+            if let audio = audioLink(trimmed) {
+                flush()
+                blocks.append(.audio(audio.url, audio.title))
                 i += 1; continue
             }
             if let level = headingLevel(trimmed) {
@@ -248,9 +273,53 @@ struct MarkdownView: View {
             TableBlockView(header: header, rows: rows)
         case let .image(url, alt):
             WebImageView(url: url, alt: alt)
+        case let .audio(url, title):
+            AudioLinkView(url: url, title: title)
         case .rule:
             Divider()
         }
+    }
+}
+
+/// Audiodatei aus dem Netz mit Abspielen und Teilen. Geladen wird erst beim Antippen.
+struct AudioLinkView: View {
+    let url: String
+    let title: String
+    @State private var player: AVPlayer?
+    @State private var playing = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: toggle) {
+                Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 34))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playing ? "Pause" : "Abspielen")
+            Text(title).font(.subheadline).lineLimit(2)
+            Spacer(minLength: 0)
+            if let link = URL(string: url) {
+                ShareLink(item: link) { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Teilen")
+            }
+        }
+        .padding(12)
+        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
+            guard let item = player?.currentItem, (note.object as? AVPlayerItem) === item else { return }
+            playing = false
+            player?.seek(to: .zero)
+        }
+        .onDisappear { player?.pause(); playing = false }
+    }
+
+    private func toggle() {
+        if playing { player?.pause(); playing = false; return }
+        if player == nil, let link = URL(string: url) { player = AVPlayer(url: link) }
+        guard let player else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.play()
+        playing = true
     }
 }
 

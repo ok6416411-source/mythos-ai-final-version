@@ -19,6 +19,12 @@
         const a = mk("a", "", label); a.href = "#"; a.title = url;
         a.onclick = (e) => { e.preventDefault(); if (/^https?:\/\//i.test(url)) openLink(url); };
         parent.appendChild(a);
+        // Audiodatei (z. B. von Fish Audio): Player direkt darunter, geladen wird erst beim Abspielen.
+        if (/^https:\/\/[^?#]+\.(mp3|wav|m4a|aac|ogg|opus|flac)(?:[?#]|$)/i.test(url)) {
+          const player = mk("audio"); player.controls = true; player.preload = "none"; player.src = url;
+          player.style.cssText = "display:block;width:100%;max-width:420px;margin:6px 0";
+          parent.appendChild(player);
+        }
       }
     }
     if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
