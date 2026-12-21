@@ -37,6 +37,7 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/einstellungen", args: "", icon: "gearshape", desc: "Einstellungen öffnen"),
         SlashCommand(cmd: "/codeprogramm", args: "", icon: "arrow.down.circle", desc: "Mythos Code für Windows herunterladen"),
         SlashCommand(cmd: "/widgets", args: "", icon: "square.grid.2x2", desc: "Meine Widgets ansehen und verwalten"),
+        SlashCommand(cmd: "/rückblick", args: "", icon: "sparkles.rectangle.stack", desc: "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden"),
         SlashCommand(cmd: "/hilfe", args: "", icon: "list.bullet", desc: "Alle Befehle anzeigen"),
     ]
 

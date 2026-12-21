@@ -2,6 +2,7 @@ import { Settings2, ArrowDown, Keyboard } from "lucide-react";
 import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
+import { wrappedSeason, wrappedYear } from "@/lib/wrapped";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -34,7 +35,7 @@ import {
   PanelLeftClose, PanelLeft, LogOut, Key, Shield, Bot, Users, BarChart3,
   Crown, Gamepad2, Server, Ticket, User as UserIcon, Search, Puzzle,
   ArrowLeft, ArrowRight, FolderOpen, Shapes, Clock, Briefcase, Target, Square, Code2, Wrench, ChevronRight,
-  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, Phone, Pencil, Plug, Store, CloudSun, MapPin,
+  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, TimelineRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
@@ -86,6 +87,7 @@ const SLASH_COMMANDS = [
   { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
   { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },
   { cmd: "/video",     args: "<szene>",         icon: Film,      desc: "Kurzes KI-Video (Bild + Animation, kostenlos im Browser)" },
+  { cmd: "/rückblick", args: "",                icon: CalendarHeart, desc: "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden" },
   { cmd: "/film",      args: "[idee]",          icon: Clapperboard, desc: "Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher und Musik drehen (kostenlos)" },
   { cmd: "/cloudpc",   args: "[aufgabe]",       icon: Monitor,   desc: "Mythos Cloud-PC: Agent mit eigenem Computer, du schaust live zu (kostenlos)" },
   { cmd: "/agent",     args: "<aufgabe>",       icon: Globe,     desc: "Browser-Agent: KI surft live — du siehst jeden Klick (Pro)" },
@@ -746,6 +748,12 @@ const Chat = () => {
         return;
       }
       text = `Ziel: ${goalText}`;
+    }
+    // /rückblick — Jahresrückblick („Dein Mythos <Jahr>“)
+    if (/^\/(?:r(?:ü|ue)ckblick|jahresr(?:ü|ue)ckblick|wrapped)\b/i.test(text.trim())) {
+      if (!override) setInput("");
+      nav("/wrapped");
+      return;
     }
     // /film — Mythos Filmstudio öffnen, optional direkt mit Idee
     const filmMatch = text.match(/^\/(?:film|filmstudio|kurzfilm)\b\s*([\s\S]*)$/i);
@@ -1569,6 +1577,7 @@ const Chat = () => {
         <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
         <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} badge="Neu" />
         <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} badge="Neu" />
+        <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} badge={wrappedSeason() ? String(wrappedYear()) : undefined} />
         <NavItem icon={Compass} label="Entdecken" onClick={() => nav("/entdecken")} badge="Neu" />
       </div>
 
@@ -1902,6 +1911,11 @@ const Chat = () => {
               <div className="h-full flex flex-col justify-center px-4">
                 <div className="mx-auto w-full max-w-2xl">
                   <LogoMark size="lg" className="mb-5" />
+                  {wrappedSeason() && (
+                    <button onClick={() => nav("/wrapped")} className="press mb-4 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3.5 py-1.5 text-[13px] font-medium text-primary hover:bg-primary/15">
+                      <CalendarHeart className="h-4 w-4" />Dein Mythos {wrappedYear()} ist da – ansehen ›
+                    </button>
+                  )}
                   <h1 className="!font-sans text-3xl md:text-4xl font-semibold tracking-tight mb-1.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
                   <p className="text-muted-foreground text-[15px] mb-7">
                     Womit kann ich helfen? Tippe <code className="font-mono bg-muted text-foreground px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Befehle.

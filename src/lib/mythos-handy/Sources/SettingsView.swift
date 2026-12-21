@@ -68,6 +68,9 @@ struct SettingsView: View {
                             Text(option.name + (option.pro ? " (Pro)" : "")).tag(option.id)
                         }
                     } label: { SettingLabel("Modell", "cpu") }
+                    Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
+                        SettingLabel("Dein Jahresrückblick", "sparkles.rectangle.stack")
+                    }
                     NavigationLink { WidgetsListView() } label: {
                         SettingLabel("Meine Widgets", "rectangle.3.group")
                     }

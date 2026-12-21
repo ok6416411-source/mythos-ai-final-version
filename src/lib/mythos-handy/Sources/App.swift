@@ -84,7 +84,7 @@ struct RootView: View {
 final class Navigator: ObservableObject {
     enum Screen: Equatable { case chat, code, remote }
     enum Sheet: String, Identifiable {
-        case settings, connectors, memories, instructions, search, widgets
+        case settings, connectors, memories, instructions, search, widgets, wrapped
         var id: String { rawValue }
     }
 
@@ -285,6 +285,7 @@ struct MainView: View {
         case .instructions: NavigationStack { InstructionsView() }
         case .search: SearchChatsView()
         case .widgets: NavigationStack { WidgetsListView() }
+        case .wrapped: WebSheet(page: WebPage(title: "Jahresrückblick", path: "/wrapped"))
         }
     }
 }

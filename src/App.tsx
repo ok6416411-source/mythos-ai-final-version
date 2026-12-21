@@ -79,6 +79,7 @@ const Rueckblick = lazyPage(() => import("./pages/labs/Rueckblick"));
 const Marktplatz = lazyPage(() => import("./pages/labs/Marktplatz"));
 const CloudPc = lazyPage(() => import("./pages/labs/CloudPc"));
 const FilmStudio = lazyPage(() => import("./pages/labs/FilmStudio"));
+const Wrapped = lazyPage(() => import("./pages/Wrapped"));
 
 const queryClient = new QueryClient();
 
@@ -151,6 +152,8 @@ const App = () => (
             <Route path="/marktplatz" element={<RequireAuth><Marktplatz /></RequireAuth>} />
             <Route path="/cloud-pc" element={<RequireAuth><CloudPc /></RequireAuth>} />
             <Route path="/filmstudio" element={<RequireAuth><FilmStudio /></RequireAuth>} />
+            <Route path="/wrapped" element={<RequireAuth><Wrapped /></RequireAuth>} />
+            <Route path="/rueckblick" element={<RequireAuth><Wrapped /></RequireAuth>} />
             <Route path="/build" element={<RequireAuth><Build /></RequireAuth>} />
             <Route path="/build/:slug" element={<PublishedApp />} />
             <Route path="/impressum" element={<Impressum />} />

@@ -59,6 +59,7 @@ enum CommandIntent {
             ("(?:koppel\\w*\\s+(?:dich\\s+)?(?:mit\\s+)?(?:meinem\\s+|dem\\s+)?pc|verbind\\w*\\s+(?:dich\\s+)?mit\\s+(?:meinem\\s+|dem\\s+)?(?:pc|computer|rechner))", "/koppeln"),
             ("(?:zeig\\w*\\s+(?:mir\\s+)?(?:alle\\s+)?(?:befehle|commands)|welche\\s+befehle\\s+gibt\\s+es|was\\s+kannst\\s+du\\s+alles)", "/hilfe"),
             ("(?:zeig\\w*|öffne|oeffne)\\s+(?:mir\\s+)?(?:meine\\s+)?widgets", "/widgets"),
+            ("(?:(?:zeig\\w*|öffne|oeffne)\\s+(?:mir\\s+)?)?(?:meinen\\s+|mein\\s+|den\\s+)?(?:mythos[-\\s]+)?(?:jahresr(?:ü|ue)ckblick|wrapped)(?:\\s+20\\d\\d)?", "/rückblick"),
         ]
         for (pattern, cmd) in actions where match(t, pattern + "\\s*[?.!]?$") != nil { return cmd }
         return nil

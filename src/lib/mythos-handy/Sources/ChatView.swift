@@ -291,6 +291,8 @@ struct ChatView: View {
             UIApplication.shared.open(Config.page("/downloads"))
         case "/widgets":
             nav.sheet = .widgets
+        case "/rückblick", "/rueckblick", "/wrapped", "/jahresrückblick":
+            nav.sheet = .wrapped
         case "/hilfe", "/help", "/befehle":
             chat.localReply(SlashCommand.helpText)
         case "/quiz":

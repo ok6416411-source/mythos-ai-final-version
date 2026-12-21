@@ -7,6 +7,7 @@ export type CommandInfo = { cmd: string; args: string; desc: string; admin?: boo
 const AREAS: [string, string][] = [
   ["/voice", "Live-Anruf mit Mythos (sprechen, dazwischenreden)"],
   ["/filmstudio", "Kurzfilm aus einer Idee mit Sprecher und Musik"],
+  ["/wrapped", "Jahresrückblick „Dein Mythos <Jahr>“ wie Spotify Wrapped (Befehl /rückblick)"],
   ["/cloud-pc", "Agent mit eigenem PC im Browser, live zuschauen"],
   ["/raeume", "Gemeinsame Räume: Gruppen-Chat mit Live-Cursorn, Notiz und Dateien"],
   ["/groups", "Gruppen-Chats"],
