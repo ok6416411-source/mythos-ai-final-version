@@ -23,6 +23,8 @@ on:
       - 'src/lib/mythos-code-cli/**'
       - 'src/lib/mythos-code-shared/**'
       - 'src/lib/mythosCli.ts'
+      - 'src/lib/connectorCatalog.ts'
+      - 'src/lib/connectorLogos.ts'
       - 'public/icon.png'
       - 'scripts/build-desktop.mjs'
       - 'supabase/functions/_shared/modelCatalog.ts'

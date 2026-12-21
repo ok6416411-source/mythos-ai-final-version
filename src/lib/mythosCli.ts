@@ -20,6 +20,7 @@ import APP_TEAM from "./mythos-code-app/team.js?raw";
 import APP_ACCOUNT from "./mythos-code-app/account.js?raw";
 import APP_MARKDOWN from "./mythos-code-app/markdown.js?raw";
 import APP_MCP from "./mythos-code-app/mcp.js?raw";
+import APP_CONNSYNC from "./mythos-code-app/connsync.js?raw";
 import APP_VOICE from "./mythos-code-app/voice.js?raw";
 // Gebündelte Sprach-Worker (npm run build:app-voice): Piper (Stimme) und Whisper (Erkennung), gzip + base64.
 import APP_TTS_WORKER_GZ from "./mythos-code-app/tts-worker.js.gz.b64?raw";
@@ -77,13 +78,18 @@ mythos
 \`\`\`
 `;
 
+const cliConnectors = () => JSON.stringify(CONNECTOR_CATALOG.map(({ id, name, desc, url, mode, tokenHint, tokenUrl }) => ({ id, name, desc, url, mode, tokenHint, tokenUrl })));
+
 export async function buildCliZip(site: string): Promise<Blob> {
   const zip = new JSZip();
   const root = zip.folder(CLI_PKG)!;
   const ver = zipCliVersion();
   root.file("package.json", pkgJson(ver));
   root.file("README.md", readme());
-  root.folder("bin")!.file("mythos.js", fill(CLI_JS, { "// @@SHARED_TOOLS@@": SHARED_TOOLS, "__API__": API, "__SITE__": site, "__CLI_VERSION__": ver, "__CLI_PKG__": CLI_PKG }), { unixPermissions: "755" });
+  root.folder("bin")!.file("mythos.js", fill(CLI_JS, { "// @@SHARED_TOOLS@@": SHARED_TOOLS, "__API__": API, "__SITE__": site, "__CLI_VERSION__": ver, "__CLI_PKG__": CLI_PKG, "/*@@CLI_CONNECTORS@@*/[]": cliConnectors() }), { unixPermissions: "755" });
+  // Connectoren: dieselben Module wie in der Desktop-App (CommonJS, deshalb .cjs).
+  root.folder("bin")!.file("mcp.cjs", fill(APP_MCP));
+  root.folder("bin")!.file("connsync.cjs", fill(APP_CONNSYNC));
   return zip.generateAsync({ type: "blob", platform: "UNIX" });
 }
 
@@ -183,7 +189,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "smartui.js", "markdown.js", "mcp.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "smartui.js", "markdown.js", "mcp.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -240,6 +246,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("smartui.js", fill(SMART_UI));
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
+  root.file("connsync.js", fill(APP_CONNSYNC));
   root.file("voice.js", fill(APP_VOICE));
   root.file("tts-worker.js", await gunzipB64(APP_TTS_WORKER_GZ));
   root.file("stt-worker.js", await gunzipB64(APP_STT_WORKER_GZ));

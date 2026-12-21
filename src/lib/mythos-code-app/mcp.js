@@ -393,4 +393,20 @@ class McpManager {
   stopAll() { for (const c of this.clients.values()) c.stop(); }
 }
 
-module.exports = { McpManager, probe, REDIRECT_PORT, setAppAccount };
+/** Liste der Connectoren und Werkzeuge für den System-Prompt (App und Kommandozeilen-Tool). */
+function mcpPrompt(all, where) {
+  const tools = all.filter((s) => s.status === "connected").flatMap((s) => s.tools.map((t) => ({ server: s.name, ...t })));
+  const label = { connected: "verbunden", auth: "Anmeldung nötig", error: "nicht erreichbar", connecting: "verbindet gerade" };
+  // Aktueller Stand aller Connectoren – sonst hält sich Mythos an alte Chats (z. B. „nur Higgsfield“).
+  const list = "\n\nDEINE CONNECTOREN (MCP) – aktueller Stand, nur diese Liste gilt:\n" +
+    (all.length ? all.map((s) => "- " + s.name + ": " + (label[s.status] || s.status) + (s.status === "connected" ? " (" + s.tools.length + " Werkzeuge: " + s.tools.slice(0, 15).map((t) => t.name).join(", ") + (s.tools.length > 15 ? ", …" : "") + ")" : "")).join("\n") : "- Keine Connectoren eingerichtet.") +
+    "\nFragt der Nutzer, womit du verbunden bist oder welche MCPs du hast, nenne genau diese Liste mit Stand. Ältere Aussagen im Chat über Connectoren können veraltet sein." +
+    (all.some((s) => s.status !== "connected") ? " Nicht verbundene kannst du nicht benutzen – sag dem Nutzer, dass er sie " + where + " anmelden oder prüfen kann." : "");
+  if (!tools.length) return list + "\nNutze kein mcp-Werkzeug.";
+  const args = (t) => (t.inputSchema && t.inputSchema.properties
+    ? " · args: " + JSON.stringify(Object.fromEntries(Object.entries(t.inputSchema.properties).map(([k, v]) => [k, (v && v.type) || "any"]))).slice(0, 200) : "");
+  return list + '\n\nMCP-Werkzeuge – Aufruf: <tool>{"name":"mcp","server":"<Connector-Name>","tool":"...","args":{...}}</tool>\n' +
+    tools.slice(0, 80).map((t) => "- " + t.server + " / " + t.name + ": " + (t.description || "").replace(/\s+/g, " ").slice(0, 160) + args(t)).join("\n");
+}
+
+module.exports = { McpManager, mcpPrompt, probe, REDIRECT_PORT, setAppAccount };

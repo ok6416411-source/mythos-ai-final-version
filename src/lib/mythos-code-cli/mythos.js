@@ -6,6 +6,7 @@ import os from "node:os";
 import readline from "node:readline";
 import http from "node:http";
 import { exec, spawn, execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 
 // @@SHARED_TOOLS@@
 
@@ -23,7 +24,33 @@ let autoYes = process.argv.includes("--yes");
 let goal = "";
 
 const SYSTEM = () => "Du bist Mythos Code, ein autonomer Coding-Agent im Terminal des Nutzers (OS: " + process.platform + ", Projektordner: " + ROOT + ").\n" +
-  TOOL_PROMPT + (cfg.instructions ? "\n\n## Anweisungen des Nutzers\n" + cfg.instructions : "") + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + goalPrompt(goal);
+  TOOL_PROMPT + (cfg.instructions ? "\n\n## Anweisungen des Nutzers\n" + cfg.instructions : "") + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + (cfg.key ? mcpPrompt(mcp.status(), "mit /connectoren") : "") + goalPrompt(goal);
+
+// ---------- Connectoren (MCP) am Konto: dieselben wie auf Website, iPhone und in Mythos Code ----------
+const nodeRequire = createRequire(import.meta.url);
+const { McpManager, mcpPrompt, setAppAccount } = nodeRequire("./mcp.cjs");
+const { createConnSync, connKey } = nodeRequire("./connsync.cjs");
+const CONNECTORS = /*@@CLI_CONNECTORS@@*/[];
+const connFile = (n) => path.join(os.homedir(), ".mythos-code-" + n + ".json");
+const conn = createConnSync({
+  configFile: () => connFile("mcp"), syncFile: () => connFile("mcp-sync"),
+  readTokens: () => { try { return JSON.parse(fs.readFileSync(connFile("mcp-oauth"), "utf8")); } catch { return {}; } },
+  writeTokens: (all) => { fs.writeFileSync(connFile("mcp-oauth"), JSON.stringify(all), { mode: 0o600 }); },
+});
+const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
+const mcpExtra = () => ({ mcp: mcp.status().filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })) });
+let connError = null, connAt = 0;
+/** Mit dem Konto abgleichen und verbinden. Ohne erreichbares Konto gelten die Connectoren von diesem Gerät. */
+async function syncConnectors(force) {
+  if (!cfg.key || (!force && Date.now() - connAt < 60000)) return;
+  connAt = Date.now();
+  const p = conn.sync(API.replace(/\/v1-messages.*$/, ""), cfg.key);
+  setAppAccount(conn.account());
+  connError = (await p).error;
+  mcp.configure(conn.servers());
+}
+/** Wartet kurz, bis alle Connectoren geantwortet haben. */
+async function mcpReady(ms) { const end = Date.now() + ms; while (Date.now() < end && mcp.status().some((s) => s.status === "connecting")) await new Promise((r) => setTimeout(r, 100)); }
 
 const SITE = process.env.MYTHOS_SITE_URL || "__SITE__";
 const VERSION = "__CLI_VERSION__";
@@ -450,6 +477,7 @@ async function runTool(t) {
     : t.name === "websearch" ? "websearch " + t.query
     : t.name === "fetch" ? "fetch " + t.url
     : t.name === "cloud" ? "cloud verbinden: " + (t.app || "App")
+    : t.name === "mcp" ? t.server + " / " + t.tool
     : t.name === "video" ? "video " + (t.path || "") + " → MP4"
     : t.name + " " + (t.path || "");
   say(C.y + "⚙  " + label + C.x);
@@ -463,13 +491,18 @@ async function runTool(t) {
     startTick();
     if (a !== "j" && a !== "y") return "Vom Nutzer abgelehnt (Sicherheitsnetz). Finde einen sichereren Weg.";
   }
-  if (["run", "start", "verify", "write", "edit", "cloud"].includes(t.name) && !autoYes && !why) {
+  if (["run", "start", "verify", "write", "edit", "cloud", "mcp"].includes(t.name) && !autoYes && !why) {
     stopTick();
     const a = (await ask(C.d + "   Erlauben? [j/N/a=immer] " + C.x)).trim().toLowerCase();
     startTick();
     if (a === "a") autoYes = true; else if (a !== "j" && a !== "y") return "Vom Nutzer abgelehnt.";
   }
   if (t.name === "run") return runLive(t.cmd);
+  if (t.name === "mcp") {
+    const r = await mcp.call(t.server, t.tool, t.args || {});
+    say((r.error ? C.r : C.d) + "   " + r.output.replace(/\s+/g, " ").slice(0, 160) + C.x);
+    return r.output.slice(0, 30000);
+  }
   if (t.name === "cloud") return cloudConnect(t);
   if (t.name === "publish") {
     const b = bundleSite(process.cwd(), t.path || ".");
@@ -521,7 +554,7 @@ async function turnInner(history) {
     }
     nudges = 0;
     if (pb.error) { history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>." }); continue; }
-    let t = pb.tool; const bad = toolProblem(t);
+    let t = pb.tool; const bad = toolProblem(t, mcpExtra());
     if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
     if (bad) { history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
     const res = await runTool(t), resText = typeof res === "string" ? res : res.text;
@@ -628,6 +661,7 @@ function extractImages(input) {
 const HELP = [
   ["/goal <ziel>", "Mythos arbeitet selbstständig, bis das Ziel erreicht ist (+ Zusammenfassung)"],
   ["/goal stop", "Ziel beenden"],
+  ["/connectoren", "Verbundene Connectoren anzeigen, neue verbinden (z. B. /connectoren notion)"],
   ["/weiter", "Unterbrochene Arbeit fortsetzen"],
   ["/merken <text>", "Etwas ins Projekt-Gedächtnis (MYTHOS.md) schreiben"],
   ["/gedaechtnis", "Projekt-Gedächtnis anzeigen"],
@@ -704,6 +738,53 @@ async function syncInstructions(value) {
   } catch { return false; }
 }
 
+/** /connectoren [verzeichnis | an|aus|entfernen <name> | <name oder https-Adresse>] */
+async function connectorCommand(arg) {
+  await syncConnectors(true); await mcpReady(6000);
+  const hint = connError ? C.y + "Der Abgleich mit deinem Konto geht gerade nicht – die Connectoren gelten nur auf diesem Gerät." + C.x + "\n" : "";
+  const [, verb, rest] = arg.match(/^(an|aus|entfernen)\s+(.+)$/i) || [];
+  const servers = conn.servers(), find = (n) => Object.keys(servers).find((k) => k.toLowerCase() === n.trim().toLowerCase());
+  if (verb) {
+    const name = find(rest);
+    if (!name) return console.log("Diesen Connector gibt es hier nicht: " + rest + "\n");
+    if (/entfernen/i.test(verb)) conn.remove(name);
+    else { const e = { ...servers[name] }; if (/aus/i.test(verb)) e.disabled = true; else delete e.disabled; conn.add(name, e); }
+    await conn.flush(); mcp.configure(conn.servers());
+    return console.log(hint + C.g + "✓ " + name + (/entfernen/i.test(verb) ? " entfernt" : /aus/i.test(verb) ? " ausgeschaltet" : " eingeschaltet") + C.x + "\n");
+  }
+  if (/^(verzeichnis|alle)$/i.test(arg)) return console.log(CONNECTORS.map((c) => "  " + C.c + c.name.padEnd(22) + C.x + c.desc).join("\n") + "\n\n" + C.d + "Verbinden: /connectoren <name>" + C.x + "\n");
+  if (!arg) {
+    const label = { connected: C.g + "verbunden" + C.x, auth: C.y + "Anmeldung nötig" + C.x, error: C.r + "nicht erreichbar" + C.x, connecting: "verbindet noch" }, st = mcp.status();
+    const lines = Object.keys(servers).map((n) => { const s = st.find((x) => x.name === n); return "  " + n.padEnd(22) + (s ? (label[s.status] || s.status) + (s.status === "connected" ? C.d + " · " + s.tools.length + " Werkzeuge" + C.x : "") : C.d + "aus" + C.x); });
+    return console.log(hint + (lines.length ? lines.join("\n") : "Noch keine Connectoren verbunden.") + "\n\n" + C.d + "Verbinden: /connectoren <name oder https-Adresse> · Auswahl: /connectoren verzeichnis · /connectoren an|aus|entfernen <name>" + C.x + "\n");
+  }
+  // Verbinden: Name aus dem Verzeichnis, schon vorhandener Connector oder eigene Adresse.
+  const low = arg.toLowerCase(), entry = CONNECTORS.find((c) => c.id === low || c.name.toLowerCase() === low) || CONNECTORS.find((c) => c.name.toLowerCase().startsWith(low) || connKey(c.url) === connKey(arg));
+  const url = entry ? entry.url : /^https:\/\//i.test(arg) ? arg : null;
+  let name = find(arg) || (url && Object.keys(servers).find((n) => servers[n].url && connKey(servers[n].url) === connKey(url)));
+  if (!name) {
+    if (!url) return console.log("Nicht gefunden: " + arg + ". Die Auswahl zeigt /connectoren verzeichnis.\n");
+    if (entry && entry.mode === "manual") { openBrowser(SITE + "/app"); return console.log(entry.name + " verbindest du auf der Website unter Connectoren, danach ist es auch hier da.\n"); }
+    const def = { type: "http", url };
+    if (entry && entry.mode === "token") {
+      const key = (await ask((entry.tokenHint || "Zugangs-Token") + (entry.tokenUrl ? " (" + entry.tokenUrl + ")" : "") + ": ")).trim();
+      if (!key) return console.log("Abgebrochen.\n");
+      def.headers = { Authorization: /^bearer /i.test(key) ? key : "Bearer " + key };
+    }
+    name = conn.add(entry ? entry.name : new URL(url).hostname.replace(/^(mcp|api|www)\./, ""), def);
+    if (!name) return console.log("Dieser Connector konnte nicht gespeichert werden.\n");
+    mcp.configure(conn.servers()); await mcpReady(15000);
+  }
+  const state = () => mcp.status().find((s) => s.name === name) || {};
+  if (state().status === "auth") {
+    console.log("Melde dich im Browser bei " + name + " an …");
+    try { await mcp.login(name); await mcpReady(20000); } catch (e) { return console.log(C.r + "Anmeldung nicht geklappt: " + e.message + C.x + "\n"); }
+  }
+  await conn.flush();
+  const s = state();
+  console.log(hint + (s.status === "connected" ? C.g + "✓ " + name + " verbunden" + C.x + " · " + s.tools.length + " Werkzeuge\n" : C.r + name + " antwortet nicht: " + (s.error || "keine Verbindung") + C.x + "\n"));
+}
+
 async function command(q, history) {
   const cmd = q.split(/\s+/)[0].toLowerCase(), arg = q.slice(cmd.length).trim();
   if (cmd === "/hilfe" || cmd === "/help") return console.log(HELP.map(([c, d]) => "  " + C.c + c.padEnd(22) + C.x + d).join("\n") + "\n");
@@ -715,6 +796,7 @@ async function command(q, history) {
   }
   const page = { "/einladen": "/settings/einladen", "/rückblick": "/wrapped", "/rueckblick": "/wrapped", "/einstellungen": "/settings" }[cmd];
   if (page) { openBrowser(SITE + page); return console.log("Im Browser geöffnet: " + SITE + page + "\n"); }
+  if (cmd === "/connectoren" || cmd === "/connectors" || cmd === "/mcp") return connectorCommand(arg);
   if (cmd === "/clear" || cmd === "/neu") { history.length = 0; goal = ""; return console.log("Verlauf geleert.\n"); }
   if (cmd === "/goal" || cmd === "/ziel") {
     if (!arg) return console.log(goal ? "🎯 Aktuelles Ziel: " + goal : "So geht's: /goal <was Mythos erreichen soll>");
@@ -812,12 +894,17 @@ async function main() {
   const args = process.argv.slice(2).filter((a) => a !== "--yes" && a !== "--key" && a !== "--no-update");
   if (args[0] === "login" || !cfg.key) await login();
   if (args[0] === "login") process.exit(0);
-  if (args[0] === "logout") { save({}); console.log("Abgemeldet."); process.exit(0); }
+  if (args[0] === "logout") {
+    // Connectoren bleiben am Konto, ihre Zugänge aber nicht auf diesem Gerät liegen (nur, wenn der Abgleich geklappt hat).
+    await syncConnectors(true).catch(() => {});
+    if (cfg.key && !connError) for (const n of ["mcp", "mcp-oauth", "mcp-sync"]) fs.rmSync(connFile(n), { force: true });
+    save({}); console.log("Abgemeldet."); process.exit(0);
+  }
   if (args[0] === "update") { await autoUpdate(true); process.exit(0); }
   if (args[0] === "--version" || args[0] === "-v") { console.log(VERSION); process.exit(0); }
   await autoUpdate();
   const branch = gitBranch();
-  await Promise.race([Promise.all([pullFxCli(), syncInstructions()]), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([Promise.all([pullFxCli(), syncInstructions(), syncConnectors(true).then(() => mcpReady(1500)).catch(() => {})]), new Promise((r) => setTimeout(r, 1500))]);
   banner({ dir: "📁 " + path.basename(ROOT) + (branch ? "  ⎇ " + branch : ""), extra: (cfg.name ? "angemeldet als " + cfg.name : "by Mythoscraft") + (readMemory(ROOT) ? " · Gedächtnis ✓" : "") + " · Strg+C stoppt" });
   const history = [];
   if (args.length) { const { text, images } = extractImages(args.join(" ")); await turn(history, text, images); }
@@ -832,6 +919,7 @@ async function main() {
     if (files.length) console.log(C.d + "📎 " + files.map((f) => f.name).join(", ") + C.x);
     await turn(history, text + files.map((f) => "\n\n### " + f.name + "\n```\n" + f.content + "\n```").join(""), images);
   }
+  await Promise.race([conn.flush(), new Promise((r) => setTimeout(r, 2000))]);
   rl.close();
   process.exit(0); // beendet auch Hintergrund-Server (process.on("exit") in den Werkzeugen)
 }

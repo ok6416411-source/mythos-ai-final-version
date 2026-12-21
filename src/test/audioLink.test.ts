@@ -13,6 +13,8 @@ describe("Fish Audio und Audio-Links", () => {
   });
   it("steht im Verzeichnis, und jeder Connector hat ein Logo", () => {
     expect(catalogIdFor("https://api.fish.audio/mcp/")).toBe("fishaudio");
+    expect(catalogIdFor("https://connect.composio.dev/mcp")).toBe("composio");
+    expect(catalogIdFor("https://mcp.higgsfield.ai/mcp")).toBe("higgsfield");
     expect(CONNECTOR_CATALOG.filter((c) => !BRAND_LOGOS[c.id] && !BRAND_FILES[c.id]).map((c) => c.id)).toEqual([]);
   });
 });

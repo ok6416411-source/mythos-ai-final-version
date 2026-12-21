@@ -47,6 +47,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "calcom", name: "Cal.com", desc: "Buchungen, Termine und freie Zeiten verwalten.", url: "https://mcp.cal.com/mcp", category: "Produktivität", mode: "oauth", from: "#111827", to: "#6b7280", icon: "clock" },
   { id: "intercom", name: "Intercom", desc: "Kundenunterhaltungen, Tickets und Nutzerdaten abfragen.", url: "https://mcp.intercom.com/mcp", category: "Produktivität", mode: "oauth", from: "#1f8ded", to: "#6ec1ff", icon: "intercom" },
   { id: "zapier", name: "Zapier", desc: "Tausende Apps über deine Zapier-Aktionen steuern.", url: "https://mcp.zapier.com/api/mcp/mcp", category: "Produktivität", mode: "oauth", from: "#ff4f00", to: "#ff9a5c", icon: "zap" },
+  { id: "composio", name: "Composio For You", desc: "Über 1.500 Apps mit einer Anmeldung, z. B. Gmail, Kalender, Slack und Strava.", url: "https://connect.composio.dev/mcp", category: "Produktivität", mode: "oauth", from: "#111111", to: "#6b7280", icon: "zap", featured: true },
   { id: "make", name: "Make", desc: "Szenarien starten und Automationen auslösen.", url: "https://mcp.make.com/mcp", category: "Produktivität", mode: "oauth", from: "#6d00cc", to: "#d14cff", icon: "workflow" },
   { id: "gmail", name: "Gmail", desc: "E-Mails suchen, lesen und Entwürfe anlegen.", url: "https://gmailmcp.googleapis.com/mcp/v1", category: "Produktivität", mode: "manual", app: "google", from: "#ea4335", to: "#fbbc04", icon: "mail" },
   { id: "gcal", name: "Google Kalender", desc: "Termine ansehen, anlegen und Zeiten finden.", url: "https://calendarmcp.googleapis.com/mcp/v1", category: "Produktivität", mode: "manual", app: "google", from: "#4285f4", to: "#34a853", icon: "calendar" },
@@ -85,6 +86,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "prisma", name: "Prisma Postgres", desc: "Datenbanken verwalten und Migrationen ausführen.", url: "https://mcp.prisma.io/mcp", category: "Daten & KI", mode: "oauth", from: "#0c344b", to: "#5a67d8", icon: "db" },
   { id: "posthog", name: "PostHog", desc: "Produkt-Analysen, Feature-Flags und Fehler abfragen.", url: "https://mcp.posthog.com/mcp", category: "Daten & KI", mode: "oauth", from: "#1d4aff", to: "#f9bd2b", icon: "chart" },
   { id: "fishaudio", name: "Fish Audio", desc: "Stimmen finden und klonen, Texte vertonen, Audio abschreiben, Bilder und Videos erzeugen.", url: "https://api.fish.audio/mcp", category: "Daten & KI", mode: "oauth", from: "#111827", to: "#6b7280", icon: "chat" },
+  { id: "higgsfield", name: "Higgsfield", desc: "Bilder und Videos mit vielen KI-Modellen erzeugen und bearbeiten.", url: "https://mcp.higgsfield.ai/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#c8ff00", icon: "palette" },
   { id: "huggingface", name: "Hugging Face", desc: "Modelle, Datensätze und Spaces im Hub finden.", url: "https://huggingface.co/mcp", category: "Daten & KI", mode: "oauth", from: "#ff9d00", to: "#ffd21e", icon: "hf" },
 
   // Zahlungen

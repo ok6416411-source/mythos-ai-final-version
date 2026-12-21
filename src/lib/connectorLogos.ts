@@ -53,4 +53,6 @@ export const BRAND_FILES: Record<string, string> = {
   tavily: "/connectors/tavily.png",
   apify: "/connectors/apify.png",
   fishaudio: "/connectors/fishaudio.png",
+  composio: "/connectors/composio.png",
+  higgsfield: "/connectors/higgsfield.png",
 };
