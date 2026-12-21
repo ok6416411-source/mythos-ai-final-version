@@ -289,7 +289,7 @@ async function systemPrompt(run) {
   return "Du bist Mythos Code, ein autonomer Coding-Agent als Desktop-App (Windows). Arbeitsordner: " + (run.folder || "(keiner)") +
     (run.git ? " · Git-Branch: " + run.git.branch : "") + ". Pfade relativ zum Arbeitsordner.\n" + await window.mythos.systemPrompt(run.folder, run.chat.goal || "") +
     "\n\n" + appCommandsPrompt() + (window.MythosSmartUI ? "\n\n" + window.MythosSmartUI.PROMPT : "") +
-    "\n\n" + MODUS_PROMPT +
+    "\n\n" + MODUS_PROMPT + "\n\n" + TEAM_PROMPT +
     (window.MythosWork ? "\n\n" + window.MythosWork.PROMPT + "\nIn Mythos Code gilt zusätzlich: Solange du Werkzeuge benutzt, arbeitest du ohnehin automatisch weiter. Den Marker brauchst du nur, wenn eine Antwort ohne Werkzeug noch nicht das Ende ist." : "");
 }
 // Unsichtbare Einordnung jeder neuen Anfrage: kurz (direkt antworten) oder groß (Plan + jeder Schritt sichtbar).
@@ -688,6 +688,12 @@ async function runAgent(c, opts) {
       if (text && (pb.tool || pb.error)) addTo(c, "a", text);
       if (!pb.tool && !pb.error) {
         if (takeInject()) { interim(); continue; }
+        // Team arbeitet noch (oder hat ungelesene Berichte): erst warten und die Ergebnisse zusammenführen.
+        if (run.team && run.team.agents.some((a) => a.status === "läuft" || a.status === "wartet" || !a.reported)) {
+          interim();
+          const r = await teamTool(run, c, { name: "team", action: "wait" });
+          c.history.push({ role: "user", content: "Werkzeug-Ergebnis (team wait):\n" + r.result }); saveChat(c); continue;
+        }
         // Offene Punkte in der Aufgabenliste -> nicht mittendrin aufhören.
         const open = openTodos();
         if (open.length && nudges < 4) { interim(); nudges++; c.history.push({ role: "user", content: "Es sind noch " + open.length + " Punkte offen: " + open.map((x) => x.text).join("; ") + ". Mach mit dem nächsten Werkzeug weiter. Hake nur wirklich erledigte Punkte ab; blockierte Punkte bleiben offen und werden erklärt." }); saveChat(c); continue; }
@@ -755,7 +761,7 @@ async function runAgent(c, opts) {
       nudges = 0;
       // Kaputte oder erfundene Aufrufe nie anzeigen, sondern dem Modell erklären, was es gibt.
       if (pb.error) { c.history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>; Zeilenumbrüche in Strings als \\n escapen." }); continue; }
-      let t = pb.tool; const bad = toolProblem(t, toolExtra());
+      let t = pb.tool; const bad = t && t.name === "team" ? "" : toolProblem(t, toolExtra());
       // verify ohne Ordner im großen Arbeitsordner (z. B. C:\) → automatisch das Projekt nehmen, an dem Mythos gerade arbeitet.
       if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
       if (bad) { c.history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); saveChat(c); continue; }
@@ -765,6 +771,7 @@ async function runAgent(c, opts) {
       activityPush(run, t.name === "run" ? "⌘" : t.name === "mcp" ? "🔌" : t.name === "browser" ? "◎" : (t.name === "edit" || t.name === "write") ? "✎" : "•", toolLabel(t));
       let r;
       if (t.name === "todo") r = updateTodos(run, c, t);
+      else if (t.name === "team") r = await teamTool(run, c, t);
       else if ((r = await safetyGate(c, t))) { /* Sicherheitsnetz */ }
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Mythos möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
       else {
@@ -2636,10 +2643,11 @@ const AGENT_ICON = { wartet: "⏳", läuft: "⚙", fertig: "✓", fehler: "⚠",
 const agentEls = new WeakMap();
 function renderAgents(d, it) {
   d.textContent = "";
-  d.appendChild(el("div", "ah", "🧩 Multi-Agent: " + it.agents.length + " Agenten arbeiten parallel"));
+  const busy = it.agents.filter((a) => a.status === "läuft").length, done = it.agents.filter((a) => a.status === "fertig").length;
+  d.appendChild(el("div", "ah", (it.team ? "👥 Team: " + it.agents.length + " Agenten · " + busy + " arbeiten · " + done + " fertig" : "🧩 Multi-Agent: " + it.agents.length + " Agenten arbeiten parallel")));
   it.agents.forEach((a) => {
     const row = el("div", "ag");
-    row.append(el("span", "st", AGENT_ICON[a.status] || "⏳"), el("span", "ti", "Agent " + (a.i + 1) + ": " + a.title), el("span", "ph", a.phase || a.status));
+    row.append(el("span", "st", AGENT_ICON[a.status] || "⏳"), el("span", "ti", (a.name || "Agent " + (a.i + 1)) + ": " + a.title), el("span", "ph", a.phase || a.status));
     d.appendChild(row);
   });
 }
@@ -2688,12 +2696,12 @@ async function multiAgentPhase(run, c) {
 }
 async function runSubAgent(run, c, s, n, task, sys, update) {
   s.status = "läuft"; update();
-  const tag = "🤖" + (s.i + 1) + " ";
-  const hist = [{ role: "user", content: "Gesamtaufgabe:\n" + task + "\n\nDEINE Teilaufgabe (Agent " + (s.i + 1) + " von " + n + "): " + s.title + "\n" + s.task +
+  const tag = (s.icon || "🤖" + (s.i + 1)) + " ";
+  const hist = s.prompt ? [{ role: "user", content: s.prompt }] : [{ role: "user", content: "Gesamtaufgabe:\n" + task + "\n\nDEINE Teilaufgabe (Agent " + (s.i + 1) + " von " + n + "): " + s.title + "\n" + s.task +
     (s.files.length ? "\nDu bist zuständig für: " + s.files.join(", ") + ". Ändere keine anderen Dateien – andere Agenten arbeiten gleichzeitig daran." : "") +
     "\nArbeite selbstständig und ohne Rückfragen. Am Ende: kurze Zusammenfassung, was du gemacht hast." }];
   try {
-    for (let step = 0; step < 25 && !run.stopped; step++) {
+    for (let step = 0; step < (s.maxSteps || 25) && !run.stopped; step++) {
       s.phase = "denkt …"; update();
       const out = (await call(s, hist, sys)).text;
       if (run.stopped) break;
@@ -2713,7 +2721,7 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
       s.phase = toolLabel(t); update();
       if (t.name !== "todo") addTo(c, "tool", tag + toolLabel(t));
       let r;
-      if (t.name === "todo") r = updateTodos(s, c, t, "Agent " + (s.i + 1));
+      if (t.name === "todo") r = updateTodos(s, c, t, s.name || "Agent " + (s.i + 1));
       else if ((r = await safetyGate(c, t, "Agent " + (s.i + 1)))) { /* Sicherheitsnetz */ }
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Agent " + (s.i + 1) + " möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
       else {
@@ -2725,12 +2733,119 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
       pushResult(hist, r);
     }
     s.status = run.stopped ? "gestoppt" : "fertig"; s.phase = "";
-    if (s.result && !run.stopped) addTo(c, "a", "**" + tag + "Agent " + (s.i + 1) + " – " + s.title + ":** " + s.result);
+    if (s.result && !run.stopped) addTo(c, "a", "**" + tag + (s.name || "Agent " + (s.i + 1)) + " – " + s.title + ":** " + s.result);
   } catch (e) {
     s.status = run.stopped ? "gestoppt" : "fehler"; s.phase = run.stopped ? "" : e.message; s.result = "FEHLER: " + e.message;
   }
   update();
 }
+// ---------- Team: der Nutzer stellt selbst Agenten auf („10 Agenten: du riggst, 7 coden, 2 prüfen, 1 recherchiert“) ----------
+// Der Haupt-Agent (Lead) startet sie mit dem Werkzeug team; sie laufen im Hintergrund, während der Lead selbst weiterarbeitet.
+// Reihenfolge über "after" (Namen oder "lead"), "then":"code" = danach beim Programmieren helfen. Nachzügler per team add.
+const TEAM_ROLES = {
+  code: { icon: "💻", hint: "Du bist Programmierer. Schreibe vollständigen, lauffähigen Code für DEINE Dateien – keine Platzhalter. Halte dich exakt an die gemeinsame Schnittstellen-Beschreibung." },
+  review: { icon: "🔍", hint: "Du bist Prüfer. Lies den Code der anderen gründlich, führe verify/check/Tests aus, spiele bzw. klicke es wirklich durch. Behebe kleine, eindeutige Fehler direkt (nur in Dateien ohne festen Besitzer oder mit edit an genau der Fehlerstelle) und berichte alles Größere konkret mit Datei und Zeile." },
+  research: { icon: "🌐", hint: "Du bist Rechercheur. Suche mit websearch und fetch nach dem besten, aktuellen Weg (offizielle Doku, SDKs, Beispiele). Schreibe das Ergebnis als konkrete Anleitung mit Code-Beispielen in deine Notiz-Datei, damit die Programmierer es direkt umsetzen können." },
+  model: { icon: "🧊", hint: "Du baust 3D-Modelle/Assets (z. B. per Blender-Python-Skript: bpy, dann mit run \"blender -b -P skript.py\" ausführen; ist Blender nicht installiert, installiere es per winget oder liefere das fertige Skript plus Anleitung). Exportiere in das vereinbarte Format und lege die Dateien dort ab, wo die Schnittstellen-Beschreibung es sagt." },
+  design: { icon: "🎨", hint: "Du gestaltest Oberfläche, Grafiken und Texte im vereinbarten Stil." },
+  other: { icon: "🤖", hint: "" },
+};
+const TEAM_PROMPT = "TEAM-WERKZEUG (nur wenn der Nutzer ausdrücklich Agenten/ein Team will, z. B. „stelle 10 Agenten auf“, oder bei einem wirklich großen Projekt mit klar getrennten Teilen):\n" +
+  '<tool>{"name":"team","brief":"AGENTS_BRIEF.md","agents":[{"name":"Coder 1","role":"code","task":"…","files":["src/a.js"]},{"name":"Prüfer 1","role":"review","task":"…","after":["Coder 1","Coder 2"]},{"name":"Recherche","role":"research","task":"…","files":["RESEARCH.md"],"then":"code"},{"name":"Blender 1","role":"model","task":"…","after":["lead"]}]}</tool>  Agenten starten – sie arbeiten im Hintergrund parallel, du arbeitest währenddessen an deinem eigenen Teil weiter.\n' +
+  '<tool>{"name":"team","action":"add","agents":[…]}</tool> weitere Agenten dazuholen (z. B. wenn der Nutzer mittendrin welche nachbestellt). ' +
+  '<tool>{"name":"team","action":"ready"}</tool> melden, dass DEIN Teil fertig ist (startet alle mit "after":["lead"]). ' +
+  '<tool>{"name":"team","action":"status"}</tool> Stand ansehen. <tool>{"name":"team","action":"wait"}</tool> warten, bis alle fertig sind, und ihre Berichte bekommen.\n' +
+  "Rollen: code, review, research, model (3D/Blender), design. Regeln: Schreibe ZUERST mit write die gemeinsame Schnittstellen-Beschreibung (brief: Ordner, Dateien je Agent, Funktionen/Events/Datenformate) – jeder Agent bekommt sie. " +
+  "Jede Datei gehört genau einem Agenten. Halte dich an die Anzahl und Rollen, die der Nutzer nennt; übernimmt der Nutzer „du machst X“, machst DU X selbst und meldest danach ready. " +
+  '"then":"code" = sobald der Agent fertig ist, hilft er beim Programmieren. Prüfer immer mit "after" auf die Programmierer. Erst nach wait die Abschlussantwort.';
+
+function teamOf(run, c) {
+  if (run.team) return run.team;
+  let leadReady; const leadP = new Promise((r) => { leadReady = r; });
+  addTo(c, "agents", "", { agents: [], team: true });
+  const item = c.view[c.view.length - 1];
+  const team = run.team = { agents: [], brief: "", leadReady, leadP, leadDone: false, item, running: 0, waitQ: [],
+    update() {
+      item.agents = team.agents.map((a) => ({ i: a.i, name: a.name, title: a.title, status: a.status, phase: a.phase }));
+      const d = agentEls.get(item); if (d && d.isConnected) renderAgents(d, item);
+      saveChat(c);
+    } };
+  return team;
+}
+// Höchstens 6 Agenten fragen gleichzeitig das Modell (sonst bremsen sie sich gegenseitig aus).
+async function teamSlot(team) { if (team.running < 6) { team.running++; return; } await new Promise((r) => team.waitQ.push(r)); team.running++; }
+function teamFree(team) { team.running--; const n = team.waitQ.shift(); if (n) n(); }
+
+async function teamStart(run, c, team, a) {
+  const deps = (Array.isArray(a.after) ? a.after : a.after ? [a.after] : []).map(String);
+  const wait = deps.map((d) => /^(lead|du|ich|haupt)/i.test(d) ? team.leadP : (team.agents.find((x) => x.name.toLowerCase() === d.toLowerCase()) || {}).done).filter(Boolean);
+  if (wait.length) { a.status = "wartet"; a.phase = "wartet auf " + deps.join(", "); team.update(); await Promise.all(wait); }
+  if (run.stopped) { a.status = "gestoppt"; team.update(); return; }
+  await teamSlot(team);
+  try {
+    const role = TEAM_ROLES[a.role] || TEAM_ROLES.other;
+    const others = team.agents.filter((x) => x !== a).map((x) => "- " + x.name + " (" + x.role + "): " + x.title + (x.files.length ? " → " + x.files.join(", ") : "")).join("\n");
+    a.prompt = "Gesamtauftrag des Nutzers:\n" + team.task + "\n\n" + (team.brief ? "Gemeinsame Schnittstellen-Beschreibung (" + team.brief + ") – lies sie zuerst mit read und halte dich daran.\n\n" : "") +
+      "DU bist „" + a.name + "“ (" + a.role + "). " + role.hint + "\nDeine Aufgabe: " + a.task +
+      (a.files.length ? "\nDeine Dateien: " + a.files.join(", ") + ". Andere Dateien gehören anderen Agenten – nicht ändern." : "") +
+      (others ? "\n\nDas Team:\n" + others : "") + "\n\nArbeite selbstständig, ohne Rückfragen. Am Ende: kurze Zusammenfassung (was gemacht, wo, was offen ist).";
+    await runSubAgent(run, c, a, team.agents.length, team.task, team.sys, () => team.update());
+    if (a.then === "code" && !run.stopped && a.status === "fertig") {
+      // Danach beim Programmieren helfen: offene Lücken übernehmen (nur eigene neue Dateien oder freie Dateien).
+      const first = a.result;
+      a.status = "läuft"; a.title = "hilft beim Programmieren"; a.role = "code"; a.maxSteps = 25; team.update();
+      a.prompt = "Gesamtauftrag:\n" + team.task + "\n\n" + (team.brief ? "Schnittstellen-Beschreibung: " + team.brief + " (zuerst lesen).\n" : "") +
+        "Du (" + a.name + ") bist mit deiner ersten Aufgabe fertig (" + first.slice(0, 600) + ") und hilfst jetzt beim Programmieren. Stand der anderen:\n" +
+        team.agents.filter((x) => x !== a).map((x) => "- " + x.name + ": " + x.status + (x.files.length ? " (" + x.files.join(", ") + ")" : "")).join("\n") +
+        "\nSuche Lücken (fehlende Dateien/Funktionen laut Beschreibung, Integration, Einbau deiner Recherche) und setze sie um. Ändere keine Dateien, die einem anderen, noch arbeitenden Agenten gehören. Am Ende kurze Zusammenfassung.";
+      await runSubAgent(run, c, a, team.agents.length, team.task, team.sys, () => team.update());
+      a.result = first + "\n\nDanach beim Programmieren: " + a.result;
+    }
+  } finally { teamFree(team); a.resolve(); team.update(); }
+}
+
+async function teamTool(run, c, t) {
+  const action = String(t.action || (t.agents ? (run.team ? "add" : "start") : "status")).toLowerCase();
+  const team = teamOf(run, c);
+  if (!team.task) team.task = String((c.history.filter((m) => m.role === "user" && !/^Werkzeug-Ergebnis/.test(m.content)).slice(-3)[0] || {}).content || "").slice(0, 4000);
+  if (!team.sys) team.sys = (await systemPrompt(run)) + "\n\nTEAM: Du bist ein Agent in einem Team und arbeitest parallel mit anderen. Bleib strikt bei deiner Rolle, deiner Aufgabe und deinen Dateien. Das Werkzeug team ist nur für den Lead – du nutzt es nicht.";
+  const stat = () => team.agents.map((a) => "- " + a.name + " (" + a.role + "): " + a.status + (a.phase ? " – " + a.phase : "")).join("\n") || "(noch keine Agenten)";
+  if (action === "ready") { team.leadDone = true; team.leadReady(); activityPush(run, "👥", "Mein Teil ist fertig – wartende Agenten starten"); return { result: "OK – alle Agenten mit after:[\"lead\"] starten jetzt.\n" + stat() }; }
+  if (action === "status") return { result: stat() };
+  if (action === "wait") {
+    activityPush(run, "👥", "Wartet auf das Team");
+    if (!team.leadDone) { team.leadDone = true; team.leadReady(); }
+    // Zurückkommen, sobald alle fertig sind – oder sobald der Nutzer etwas schreibt (z. B. noch Agenten nachbestellt).
+    while (!run.stopped && team.agents.some((a) => a.status === "läuft" || a.status === "wartet") && !((c.queue || []).some((q) => !String(q.q || "").startsWith("/")))) await new Promise((r) => setTimeout(r, 700));
+    const open = team.agents.filter((a) => a.status === "läuft" || a.status === "wartet");
+    return { result: (open.length ? "Der Nutzer hat geschrieben – lies die Nachricht. Noch arbeiten: " + open.map((a) => a.name).join(", ") + ".\n\n" : "Alle Agenten sind fertig.\n\n") +
+      team.agents.filter((a) => a.status !== "läuft" && a.status !== "wartet" && !a.reported).map((a) => { a.reported = true; return "### " + a.name + " (" + a.role + ", " + a.status + ")\n" + (a.result || "").slice(0, 3000); }).join("\n\n") +
+      (open.length ? "" : "\n\nPrüfe jetzt als Lead, ob alles zusammenpasst (lesen, verify/check), behebe Lücken und gib dann die Abschlussantwort.") };
+  }
+  const list = Array.isArray(t.agents) ? t.agents : [];
+  if (!list.length) return { result: 'FEHLER: "agents" fehlt, z. B. {"name":"team","agents":[{"name":"Coder 1","role":"code","task":"…","files":["a.js"]}]}' };
+  if (t.brief) team.brief = String(t.brief);
+  const norm = (f) => String(f || "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  if (!team.owner) team.owner = new Map();
+  const added = [];
+  for (const raw of list.slice(0, Math.max(0, 16 - team.agents.length))) {
+    const i = team.agents.length;
+    const role = TEAM_ROLES[String(raw.role || "").toLowerCase()] ? String(raw.role).toLowerCase() : "other";
+    let name = String(raw.name || (role === "code" ? "Coder" : role === "review" ? "Prüfer" : role === "research" ? "Recherche" : role === "model" ? "Blender" : "Agent") + " " + (i + 1)).slice(0, 40);
+    if (team.agents.some((x) => x.name === name)) name += " " + (i + 1);
+    const a = { i, name, role, icon: TEAM_ROLES[role].icon, title: String(raw.title || raw.task || role).slice(0, 70), task: String(raw.task || raw.title || ""), files: (Array.isArray(raw.files) ? raw.files : []).map(String),
+      after: raw.after, then: raw.then, status: "wartet", phase: "", id: run.id + "-t" + i, ctl: null, chat: c, model: run.model, result: "", changed: false, owner: team.owner, norm,
+      get stopped() { return run.stopped; } };
+    a.files = a.files.filter((f) => { const k = norm(f); if (!k || team.owner.has(k)) return false; team.owner.set(k, i); return true; });
+    a.done = new Promise((r) => { a.resolve = r; });
+    team.agents.push(a); added.push(a);
+  }
+  team.update();
+  added.forEach((a) => { a.job = teamStart(run, c, team, a).catch((e) => { a.status = "fehler"; a.phase = e.message; a.resolve(); team.update(); }); });
+  activityPush(run, "👥", added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet"));
+  return { result: added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet") + " – sie arbeiten im Hintergrund. Mach jetzt mit DEINEM Teil weiter (falls du einen hast) und melde ihn mit team ready, wenn er fertig ist; danach team wait.\n" + stat() };
+}
+
 function setMulti(on) { cfg.multi = !!on; window.mythos.setCfg(cfg); $("multi").checked = !!on; }
 $("multi").onchange = () => setMulti($("multi").checked);
 
