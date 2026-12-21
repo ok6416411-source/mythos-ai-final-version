@@ -19,6 +19,20 @@ const NotFound = () => {
     document.head.appendChild(robots);
     return () => robots.remove();
   }, []);
+  // Oft ist die Seite neu und nur der Offline-Speicher alt: einmal nach einer neuen Version suchen und neu laden.
+  useEffect(() => {
+    const key = "mythos.404-update:" + pathname;
+    if (sessionStorage.getItem(key)) return;
+    navigator.serviceWorker?.getRegistration().then(async (reg) => {
+      if (!reg) return;
+      await reg.update().catch(() => {});
+      const next = reg.waiting || reg.installing;
+      if (!next) return;
+      sessionStorage.setItem(key, "1");
+      next.postMessage({ type: "SKIP_WAITING" });
+      setTimeout(() => window.location.reload(), 900);
+    }).catch(() => {});
+  }, [pathname]);
   return (
     <main className="flex min-h-[100dvh] flex-col items-center justify-center px-4 py-16 text-center">
       <Logo size="lg" />

@@ -5,7 +5,7 @@ import { buildTexture, finishBBModel } from "@/lib/bbmodel";
 
 /** Datei-Blöcke (```datei:…) aus der Antwort lösen: Sie erscheinen gesammelt als Karten am Ende.
  *  Ein noch offener Block (Antwort läuft noch) wird als „wird geschrieben“ angezeigt, nie als halbe Datei. */
-export function splitFiles(md: string) {
+export function splitFiles(md: string, final = false) {
   const files: { name: string; content: string; base64: boolean }[] = [];
   let writing: { name: string; lines: number } | null = null;
   const out: string[] = [];
@@ -23,6 +23,8 @@ export function splitFiles(md: string) {
     let closed = false;
     while (++i < lines.length) { if (/^\s*```\s*$/.test(lines[i])) { closed = true; break; } body.push(lines[i]); }
     if (closed) files.push({ name: file.name, content: body.join("\n"), base64: file.base64 });
+    // Antwort ist schon zu Ende, der Block aber offen (Anbieter brach ab): Datei trotzdem zeigen, nie ewig „wird geschrieben“.
+    else if (final && body.length) { files.push({ name: file.name, content: body.join("\n"), base64: file.base64 }); out.push("\n_⚠ „" + file.name + "“ wurde nicht ganz fertig – schreib „weiter“, dann ergänzt Mythos den Rest._"); }
     else writing = { name: file.name, lines: body.length };
   }
   return { text: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), files, writing };

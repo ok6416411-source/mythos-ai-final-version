@@ -35,3 +35,14 @@ describe("Mythos-Apps für Connectoren", () => {
     for (const t of Object.values(CONNECTOR_TARGETS)) expect(CONNECTOR_APPS[t.app]).toBeTruthy();
   });
 });
+
+import { looksCut } from "../../supabase/functions/_shared/continueStream";
+describe("abgebrochene Antworten erkennen", () => {
+  it("erkennt halbe Sätze und Listen", () => {
+    expect(looksCut("Damit es startet, müssen zwei Dinge erfüllt sein:\n\n1. **tkinter", "stop")).toBe(true);
+    expect(looksCut("Bitte prüfe Folgendes:", "stop")).toBe(true);
+    expect(looksCut("Fertig.\n\n1. Python\n2.", "stop")).toBe(true);
+    expect(looksCut("Alles klar, das **Skript** läuft jetzt.", "stop")).toBe(false);
+    expect(looksCut("```py\nprint('a:')\n```\nFertig.", "stop")).toBe(false);
+  });
+});

@@ -51,6 +51,8 @@ function toTray() {
 const single = app.requestSingleInstanceLock();
 if (!single) app.quit(); else app.on("second-instance", showWin);
 app.whenReady().then(() => {
+  // Eingebettete Website (Cloud-PC, Rückblick …) ohne alten Offline-Speicher laden – sonst zeigt sie neue Seiten als 404.
+  try { session.fromPartition("persist:mythos-cloudpc").clearStorageData({ storages: ["serviceworkers", "cachestorage"] }).catch(() => {}); } catch { /* egal */ }
   const allowed = new Set(["media", "display-capture", "notifications", "clipboard-read", "clipboard-sanitized-write", "fullscreen"]);
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allowed.has(perm) && wc === (w && w.webContents)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allowed.has(perm));

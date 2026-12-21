@@ -37,7 +37,10 @@ const isPreviewHost =
   window.location.hostname.includes("id-preview--") ||
   window.location.hostname.includes("lovableproject.com");
 
-if (isPreviewHost || isInIframe) {
+// In Mythos Code (Electron-Webview) kein Offline-Speicher: sonst bleibt dort eine alte Version hängen
+// und neue Seiten wie /wrapped landen auf „404“.
+const isDesktopApp = /Electron\//.test(navigator.userAgent);
+if (isPreviewHost || isInIframe || isDesktopApp) {
   navigator.serviceWorker?.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
 } else if ("serviceWorker" in navigator) {
   // Lazy-load the virtual PWA register module only in production-like contexts.

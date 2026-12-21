@@ -230,9 +230,9 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
 
 export const stripEmoji = (s: string) => String(s || "").replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
 
-export default function MarkdownMessage({ content: raw }: { content: string }) {
+export default function MarkdownMessage({ content: raw, live = false }: { content: string; live?: boolean }) {
   const content = useMemo(() => stripEmoji(raw), [raw]);
-  const split = useMemo(() => splitFiles(content), [content]);
+  const split = useMemo(() => splitFiles(content, !live), [content, live]);
   const [viewing, setViewing] = useState<ViewFile | null>(null);
   const blocks = useMemo(() => extractBlocks(content), [content]);
   // Hat Mythos echte Dateien geschickt, kommen nur die ins ZIP; sonst alle Codeblöcke + die Antwort.

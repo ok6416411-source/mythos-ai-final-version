@@ -5,7 +5,7 @@
 import { cleanHead } from "./continueStream.ts";
 
 export const MAX_SWITCHES = 2;
-export const STALL_MS = 45_000;
+export const STALL_MS = 25_000;
 export const RESUME_PROMPT =
   "Der vorige KI-Anbieter ist mitten in deiner Antwort ausgefallen. Schreib EXAKT ab dem letzten Zeichen deiner bisherigen Antwort weiter: " +
   "keine Einleitung, nichts wiederholen, keinen neuen ```-Block öffnen, wenn du noch mitten im Code bist.";

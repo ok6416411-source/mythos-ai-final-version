@@ -15,7 +15,12 @@ export function looksCut(text: string, finish?: string | null): boolean {
   if (finish && /^(length|max_tokens|MAX_TOKENS)$/i.test(finish)) return true;
   const fences = (text.match(/^\s*```/gm) || []).length;
   if (fences % 2 === 1) return true;
-  return /<html[\s>]/i.test(text) && !/<\/html>/i.test(text);
+  if (/<html[\s>]/i.test(text) && !/<\/html>/i.test(text)) return true;
+  // Mitten im Satz/in der Liste aufgehört (z. B. „1. **tkinter“ oder „…zwei Dinge erfüllt sein:“).
+  const prose = text.replace(/```[\s\S]*?```/g, "").trimEnd();
+  if (((prose.match(/\*\*/g) || []).length) % 2 === 1) return true;
+  if (/:$/.test(prose) && prose.length < 4000) return true;
+  return /(^|\n)\s*(?:\d+\.|[-*])\s*$/.test(prose);
 }
 
 /** Anfang einer Fortsetzung säubern: neu geöffneten ```-Block im offenen Block und wiederholten Text entfernen. */
