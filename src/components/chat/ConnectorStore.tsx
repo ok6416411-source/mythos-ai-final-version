@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Check, ExternalLink, KeyRound, Plus, Search } from "lucide-react";
 import ConnectorLogo from "@/components/chat/ConnectorLogo";
 import { newId, type McpServer } from "@/lib/chatPrefs";
+import { availableApps } from "@/lib/mcpOauth";
 import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory, type ConnectorMode } from "@/lib/connectorCatalog";
 import { cn } from "@/lib/utils";
 
@@ -36,20 +37,25 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
 
-  useEffect(() => { if (open) { setQ(""); setCat("Alle"); setTokenFor(null); setToken(""); setErr(""); } }, [open]);
+  const [apps, setApps] = useState<string[]>([]);
+
+  useEffect(() => { if (open) { setQ(""); setCat("Alle"); setTokenFor(null); setToken(""); setErr(""); void availableApps().then(setApps); } }, [open]);
+  /** Anbieter ohne Registrierung, für die ein Admin die Mythos-App freigeschaltet hat: ein Klick wie bei Claude. */
+  const viaApp = (c: CatalogEntry) => !!c.app && apps.some(u => sameUrl(u, c.url));
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     const hits = CONNECTOR_CATALOG.filter(c => (cat === "Alle" || c.category === cat) && (!s || c.name.toLowerCase().includes(s) || c.desc.toLowerCase().includes(s) || c.category.toLowerCase().includes(s)));
     // Beliebte zuerst, dann was mit einem Klick geht, dann der Rest (stabil sortiert).
-    const rank = (c: CatalogEntry) => (c.featured ? 0 : 2) + (c.mode === "oauth" || c.mode === "open" ? 0 : 1);
+    const rank = (c: CatalogEntry) => (c.featured ? 0 : 2) + (c.mode === "oauth" || c.mode === "open" || viaApp(c) ? 0 : 1);
     return hits.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map(x => x.c);
-  }, [q, cat]);
+  }, [q, cat, apps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const connected = (c: CatalogEntry) => servers.some(s => sameUrl(s.url, c.url));
 
   const connect = (c: CatalogEntry) => {
     setErr("");
+    if (viaApp(c)) { onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "now", clientMode: "app" }); return; }
     if (c.mode === "manual") { onCustom({ name: c.name, url: c.url }); return; }
     if (c.mode === "token") { setTokenFor(tokenFor === c.id ? null : c.id); setToken(""); return; }
     if (c.mode === "open") { onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "none" }); return; }
@@ -114,13 +120,13 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
 
                 <div className="mt-auto flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {MODE_LABEL[c.mode]}
+                    {viaApp(c) ? "Anmeldung im Browser" : MODE_LABEL[c.mode]}
                   </span>
                   {on ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary"><Check className="h-3.5 w-3.5" /> Verbunden</span>
                   ) : (
                     <Button size="sm" className="h-8 rounded-full px-4 text-xs" onClick={() => connect(c)}>
-                      {c.mode === "manual" ? "Einrichten" : "Verbinden"}
+                      {c.mode === "manual" && !viaApp(c) ? "Einrichten" : "Verbinden"}
                     </Button>
                   )}
                 </div>

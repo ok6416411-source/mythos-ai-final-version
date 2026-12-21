@@ -46,7 +46,12 @@ async function discover(mcpUrl, wwwAuth) {
   }
   const found = !!(meta || prm);
   if (!meta) meta = { authorization_endpoint: `${iss.origin}/authorize`, token_endpoint: `${iss.origin}/token`, registration_endpoint: `${iss.origin}/register` };
-  return { meta, found, prm: !!prm, resource: (prm && prm.resource) || mcpUrl, scope: prm && Array.isArray(prm.scopes_supported) ? prm.scopes_supported.join(" ") : undefined };
+  return { meta, found, prm: !!prm, resource: (prm && prm.resource) || mcpUrl, scope: scopeOf(prm, meta) };
+}
+// Scopes aus der Ressourcen-Beschreibung, sonst vom Anmeldeserver (Miro/Tavily brauchen sie schon bei der Registrierung).
+function scopeOf(prm, meta) {
+  const list = prm && Array.isArray(prm.scopes_supported) && prm.scopes_supported.length ? prm.scopes_supported : meta && Array.isArray(meta.scopes_supported) ? meta.scopes_supported : [];
+  return list.length ? list.join(" ") : undefined;
 }
 /** Verbindet sich einmal mit dem Server (wie Claude beim Hinzufügen) und erkennt, welche Anmeldung er braucht. */
 async function probe(mcpUrl, headers) {
@@ -81,9 +86,48 @@ async function tokenRequest(o, params) {
   if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || "Token-Fehler (HTTP " + r.status + ")");
   return { accessToken: j.access_token, refreshToken: j.refresh_token || undefined, expiresAt: j.expires_in ? Date.now() + Number(j.expires_in) * 1000 : undefined };
 }
+// Konto für die Mythos-App (Slack, Google, GitHub …): main.js setzt es nach dem Anmelden.
+let appAccount = null;
+function setAppAccount(acct) { appAccount = acct || null; }
+
+/** Anmeldung über die Server-Funktion connector-app: Secret bleibt auf dem Server, Rückleitung an 127.0.0.1. */
+async function appLogin(mcpUrl, openExternal) {
+  if (!appAccount) throw new Error("Bitte zuerst in Mythos Code anmelden.");
+  const server = http.createServer();
+  const listen = (port) => new Promise((res, rej) => { server.once("error", rej); server.listen(port, "127.0.0.1", res); });
+  try { await listen(REDIRECT_PORT); } catch { await listen(0); }
+  try {
+    const state = b64url(crypto.randomBytes(16));
+    const r = await fetch(appAccount.fn + "/connector-app", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "start", url: mcpUrl, client: "code", port: server.address().port, state, api_key: appAccount.key }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) throw new Error(j.error || "Anmeldung konnte nicht gestartet werden (HTTP " + r.status + ").");
+    const raw = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Anmeldung abgebrochen")), 10 * 60000);
+      server.on("request", (req, res) => {
+        const u = new URL(req.url, "http://127.0.0.1");
+        if (u.pathname !== "/callback") { res.writeHead(404); return res.end(); }
+        const ok = u.searchParams.get("state") === state && u.searchParams.get("app");
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(`<body style="font-family:system-ui;background:#0b0b10;color:#eee;display:grid;place-items:center;height:100vh"><h2>${ok ? "✓ Verbunden – du kannst dieses Fenster schließen." : "Anmeldung fehlgeschlagen."}</h2></body>`);
+        clearTimeout(timer);
+        if (ok) resolve(u.searchParams.get("app"));
+        else reject(new Error(u.searchParams.get("error") || "Anmeldung fehlgeschlagen"));
+      });
+      openExternal(j.url);
+    });
+    const got = JSON.parse(Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    if (!got || !got.oauth || !got.oauth.accessToken) throw new Error("Anmeldung fehlgeschlagen");
+    return got.oauth;
+  } finally { server.close(); }
+}
+
 /** Öffnet den Login im Standard-Browser und wartet auf die Rückleitung an 127.0.0.1. */
 async function oauthLogin(mcpUrl, openExternal, opts) {
   const o = opts || {};
+  if (o.client === "app") return appLogin(mcpUrl, openExternal);
   const { meta, resource, scope } = await discover(mcpUrl);
   const server = http.createServer();
   const listen = (port) => new Promise((res, rej) => { server.once("error", rej); server.listen(port, "127.0.0.1", res); });
@@ -102,7 +146,7 @@ async function oauthLogin(mcpUrl, openExternal, opts) {
       if (!meta.registration_endpoint && !canCimd) throw new Error("Dieser Server erlaubt keine automatische Registrierung – wähle „Eigenen OAuth-Client verwenden“.");
       const reg = meta.registration_endpoint ? await fetch(meta.registration_endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ client_name: "Mythos Code", client_uri: "https://mythos-ai-final-versionolololo.lovable.app", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+        body: JSON.stringify({ client_name: "Mythos Code", client_uri: "https://mythos-ai-final-versionolololo.lovable.app", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", ...(scope ? { scope } : {}) }),
       }).catch(() => null) : null;
       if (reg && reg.ok) rj = await reg.json();
       // Keine Registrierung erlaubt (z. B. Dropbox), aber Client-Dokumente: veröffentlichte Identität von Mythos Code.
@@ -348,4 +392,4 @@ class McpManager {
   stopAll() { for (const c of this.clients.values()) c.stop(); }
 }
 
-module.exports = { McpManager, probe, REDIRECT_PORT };
+module.exports = { McpManager, probe, REDIRECT_PORT, setAppAccount };

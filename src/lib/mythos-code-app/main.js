@@ -636,10 +636,20 @@ function connSchedule() { if (!connAcct) return; clearTimeout(connTimer); connTi
 ipcMain.handle("mcp:sync", async (_e, fn, key) => {
   if (!fn || !key) { connAcct = null; return { ok: true, changed: false }; }
   connAcct = { fn: String(fn), key: String(key), id: require("crypto").createHash("sha256").update(String(key)).digest("hex").slice(0, 16) };
+  require("./mcp").setAppAccount(connAcct);
   let changed = false, error = null;
   connBusy = connBusy.then(async () => { changed = await connPull(); }, async () => { changed = await connPull(); }).catch((e) => { error = e.message; });
   await connBusy;
   return { ok: !error, changed, error };
+});
+// Anbieter, für die ein Admin die Mythos-App freigeschaltet hat (Slack, Google, GitHub …).
+ipcMain.handle("mcp:apps", async () => {
+  if (!connAcct) return [];
+  try {
+    const r = await fetch(connAcct.fn + "/connector-app", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "available" }), signal: AbortSignal.timeout(10000) });
+    const j = await r.json();
+    return Array.isArray(j.urls) ? j.urls : [];
+  } catch { return []; }
 });
 // Dialog „Connector hinzufügen“: Server einmal ansprechen und Anmeldung erkennen.
 ipcMain.handle("mcp:probe", async (_e, url, headers) => {

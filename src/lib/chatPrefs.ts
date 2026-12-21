@@ -11,7 +11,7 @@ export type McpServer = {
   /** Anmeldung wie bei Claude: jetzt, bei Bedarf oder gar nicht. */
   authMode?: "now" | "ondemand" | "none";
   /** OAuth-Client: veröffentlichte Identität (CIMD), automatisch registrieren (DCR) oder eigener Client. */
-  clientMode?: "cimd" | "dcr" | "custom";
+  clientMode?: "cimd" | "dcr" | "custom" | "app";
   clientId?: string;
   clientSecret?: string;
   /** zusätzliche Request-Header (bis zu 4) */

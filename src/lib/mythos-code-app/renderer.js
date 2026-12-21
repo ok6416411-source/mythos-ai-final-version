@@ -1095,21 +1095,27 @@ function connLogo(entry, small) {
 async function connectCatalog(c, btn, token) {
   const name = connName(c.name), have = connStatusFor(c);
   if (have && have.status === "connected") return note("🔌 „" + have.name + "“ ist schon verbunden.");
-  if (c.mode === "manual") { closeDirectory(); return mcpDialog({ name: c.name, url: c.url, client: "custom" }); }
+  const app = viaApp(c);
+  if (c.mode === "manual" && !app) { closeDirectory(); return mcpDialog({ name: c.name, url: c.url, client: "custom" }); }
   if (btn) { btn.disabled = true; btn.textContent = "Verbinde …"; }
   if (!have) {
     const entry = { type: "http", url: c.url };
-    if (c.mode === "token") entry.headers = { Authorization: "Bearer " + token };
-    if (c.mode === "oauth") entry.oauth = { auth: "now", client: "dcr" };
+    if (app) entry.oauth = { auth: "now", client: "app" };
+    else if (c.mode === "token") entry.headers = { Authorization: "Bearer " + token };
+    else if (c.mode === "oauth") entry.oauth = { auth: "now", client: "dcr" };
     if (!(await window.mythos.mcp.add(name, entry))) { if (btn) { btn.disabled = false; btn.textContent = "Verbinden"; } return note("⚠ Connector konnte nicht gespeichert werden."); }
     await configureMcp();
   }
   renderDirectory();
-  if (c.mode === "oauth") return mcpLogin((connStatusFor(c) || { name }).name, btn);
+  if (app || c.mode === "oauth") return mcpLogin((connStatusFor(c) || { name }).name, btn);
   note("🔌 „" + c.name + "“ verbunden – Mythos kann seine Werkzeuge jetzt benutzen.");
 }
-const dir = { cat: "Alle", q: "", tokenFor: null };
+const dir = { cat: "Alle", q: "", tokenFor: null, apps: [] };
+// Slack, Google, GitHub …: ein Klick, sobald ein Admin die Mythos-App freigeschaltet hat.
+const normUrl = (u) => String(u || "").trim().replace(/\/+$/, "").toLowerCase();
+function viaApp(c) { return !!c.app && dir.apps.some((u) => normUrl(u) === normUrl(c.url)); }
 function openDirectory() {
+  window.mythos.mcp.apps().then((a) => { dir.apps = Array.isArray(a) ? a : []; if ($("connDir")) renderDirectory(); }).catch(() => {});
   let wrap = $("connDir");
   if (!wrap) {
     wrap = el("div", "connect-modal"); wrap.id = "connDir";
@@ -1150,10 +1156,10 @@ function renderDirectory() {
       const row = el("div", "conn-actions"); row.append(inp, go, cancel); tb.append(row); card.append(tb);
       setTimeout(() => inp.focus(), 20);
     }
-    const foot = el("div", "cdir-foot"); foot.append(el("span", "meta", st && st.status === "auth" ? "Anmeldung nötig" : CONN_MODE[c.mode] || ""));
-    const b = el("button", "chip" + (on ? "" : " primary"), on ? "✓ Verbunden" : st && st.status === "auth" ? "Anmelden" : c.mode === "manual" ? "Einrichten" : "Verbinden");
+    const foot = el("div", "cdir-foot"); foot.append(el("span", "meta", st && st.status === "auth" ? "Anmeldung nötig" : viaApp(c) ? CONN_MODE.oauth : CONN_MODE[c.mode] || ""));
+    const b = el("button", "chip" + (on ? "" : " primary"), on ? "✓ Verbunden" : st && st.status === "auth" ? "Anmelden" : c.mode === "manual" && !viaApp(c) ? "Einrichten" : "Verbinden");
     b.disabled = !!on;
-    b.onclick = () => { if (c.mode === "token" && !st) { dir.tokenFor = c.id; return renderDirectory(); } connectCatalog(c, b); };
+    b.onclick = () => { if (c.mode === "token" && !st && !viaApp(c)) { dir.tokenFor = c.id; return renderDirectory(); } connectCatalog(c, b); };
     foot.append(b); card.append(foot); grid.append(card);
   });
   if (!list.length) grid.append(el("div", "meta", "Nichts gefunden. Eigene Server gehen über „Eigener Connector“."));
@@ -1254,6 +1260,7 @@ const COMMANDS = [
   ["/raum", "[einladungslink]", "👥 Gemeinsame Räume: mit anderen im selben Chat mit Mythos arbeiten (Live-Cursor, Notiz, Dateien)"],
   ["/film", "[idee]", "🎬 Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher, Musik und Schnitt drehen"],
   ["/rückblick", "", "Dein Mythos-Jahresrückblick: dein Jahr mit Mythos in Zahlen, Themen und Rekorden"],
+  ["/einladen", "", "Freunde einladen: dein Link, 7 Tage Light für sie, 7 Tage Pro für dich"],
   ["/cloudpc", "[aufgabe]", "🖥 Mythos Cloud-PC öffnen: Agent mit eigenem Computer, du schaust live zu"],
   ["/modell", "[name]", "Modell anzeigen oder wechseln"],
   ["/vorschau", "[url|datei]", "Live-Vorschau öffnen (lädt bei Änderungen neu)"],
@@ -1613,6 +1620,7 @@ async function command(q) {
   if (cmd === "/raum" || cmd === "/raeume" || cmd === "/räume") return openRaeume(arg);
   if (cmd === "/film" || cmd === "/filmstudio" || cmd === "/kurzfilm") return openFilmStudio(arg);
   if (cmd === "/rückblick" || cmd === "/rueckblick" || cmd === "/wrapped" || cmd === "/jahresrückblick") return openWrapped();
+  if (cmd === "/einladen" || cmd === "/invite") return openInvite();
   if (cmd === "/cloudpc" || cmd === "/cloud-pc" || cmd === "/pc" || cmd === "/computer") return openCloudPc(arg);
   if (cmd === "/modell" || cmd === "/model") {
     const c = curModel();
@@ -2417,6 +2425,8 @@ $("navFilm").onclick = () => openFilmStudio("");
 // Jahresrückblick („Dein Mythos 2026“) – dieselbe Seite wie auf der Website, angemeldet im App-Fenster.
 function openWrapped() { inappOpen("wrapped", "Dein Mythos " + new Date().getFullYear(), siteUrl("/wrapped"), true); }
 { const nw = $("navWrapped"); if (nw) nw.onclick = () => openWrapped(); }
+function openInvite() { inappOpen("einladen", "Freunde einladen", siteUrl("/settings/einladen"), true); }
+{ const ni = $("navInvite"); if (ni) ni.onclick = () => openInvite(); }
 function openRaeume(invite) {
   // Einladungslink oder "<raum-id>.<code>" direkt übernehmen, sonst die Raumliste öffnen.
   const m = String(invite || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.:_-][a-z0-9]+/i);

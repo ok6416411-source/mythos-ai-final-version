@@ -66,6 +66,15 @@ final class ConnectorStore: ObservableObject {
     /// Fehlt die Tabelle user_connectors auf dem Server noch (Migration nicht eingespielt), merkt sich die App
     /// die Connectoren im Schlüsselbund – wie die Website im Browser. Sobald die Tabelle da ist, wandern sie ins Konto.
     @Published private(set) var localOnly = false
+    /// Adressen, für die ein Admin die Mythos-App freigeschaltet hat (Slack, Google, GitHub …).
+    @Published private(set) var appURLs: [String] = []
+
+    func loadApps() async {
+        guard let j = try? await Backend.shared.call("connector-app", ["action": "available"], timeout: 15) else { return }
+        appURLs = (j["urls"] as? [String]) ?? []
+    }
+
+    func viaApp(_ url: String) -> Bool { appURLs.contains { CatalogEntry.same($0, url) } }
     private static let localKey = "mythos.connectors"
 
     private struct Session { var id: String?; var ready = false }
@@ -157,7 +166,7 @@ final class ConnectorStore: ObservableObject {
         _ = try? await Backend.shared.rest("user_connectors?url=eq.\(Self.q(url))", method: "DELETE")
     }
 
-    func add(url raw: String, name rawName: String, apiKey: String) async -> Bool {
+    func add(url raw: String, name rawName: String, apiKey: String, viaApp: Bool = false) async -> Bool {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.lowercased().hasPrefix("http") { text = "https://" + text }
         guard let url = URL(string: text), url.scheme == "https", let host = url.host, !host.isEmpty else {
@@ -168,7 +177,8 @@ final class ConnectorStore: ObservableObject {
         let name = rawName.trimmingCharacters(in: .whitespaces).isEmpty
             ? host.replacingOccurrences(of: "^(mcp|api|www)\\.", with: "", options: .regularExpression).components(separatedBy: ".").first?.capitalized ?? host
             : rawName.trimmingCharacters(in: .whitespaces)
-        var config: [String: Any] = ["authMode": "ondemand"]
+        var config: [String: Any] = ["authMode": viaApp ? "now" : "ondemand"]
+        if viaApp { config["clientMode"] = "app" }
         let key = apiKey.trimmingCharacters(in: .whitespaces)
         if !key.isEmpty { config["auth"] = key.lowercased().hasPrefix("bearer ") ? key : "Bearer " + key; config["authMode"] = "none" }
         let row: [String: Any] = ["user_id": uid, "url": text, "name": String(name.prefix(80)), "enabled": true, "config": config]
@@ -187,7 +197,9 @@ final class ConnectorStore: ObservableObject {
             return false
         }
         await load()
-        if case .needsLogin = items.first(where: { $0.url == text })?.status {
+        if viaApp {
+            await login(text)
+        } else if case .needsLogin = items.first(where: { $0.url == text })?.status {
             await login(text)
         }
         return true
@@ -482,8 +494,11 @@ final class ConnectorStore: ObservableObject {
     }
 
     /// Anmeldung im Browser-Fenster von iOS. Danach ist der Connector auf allen Geräten verbunden.
+    static let cimdURL = "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-ios.json"
+
     func login(_ url: String) async {
         guard let c = items.first(where: { $0.url == url }), let mcp = URL(string: url), let origin = mcp.host.map({ "https://" + $0 }) else { return }
+        if (c.config["clientMode"] as? String) == "app" { return await appLogin(url) }
         do {
             // 1. Server-Daten finden (wie auf der Website).
             let path = mcp.path.hasSuffix("/") ? String(mcp.path.dropLast()) : mcp.path
@@ -502,7 +517,11 @@ final class ConnectorStore: ObservableObject {
             let authEndpoint = (meta?["authorization_endpoint"] as? String) ?? "\(issuerOrigin)/authorize"
             let tokenEndpoint = (meta?["token_endpoint"] as? String) ?? "\(issuerOrigin)/token"
             let resource = (prm?["resource"] as? String) ?? url
-            let scope = (prm?["scopes_supported"] as? [String])?.joined(separator: " ")
+            // Scopes aus der Ressourcen-Beschreibung, sonst vom Anmeldeserver (Miro/Tavily brauchen sie schon bei der Registrierung).
+            let prmScopes = (prm?["scopes_supported"] as? [String]) ?? []
+            let scopeList = prmScopes.isEmpty ? ((meta?["scopes_supported"] as? [String]) ?? []) : prmScopes
+            let scope: String? = scopeList.isEmpty ? nil : scopeList.joined(separator: " ")
+            let canCimd = (meta?["client_id_metadata_document_supported"] as? Bool) == true
             // Manche Anbieter (Canva, Vercel …) lassen keine App-Adresse zu, wohl aber die lokale Adresse 127.0.0.1 (RFC 8252).
             // Dann nimmt ein kleiner Empfänger in der App die Rückleitung an und gibt sie an das Anmeldefenster weiter.
             let app = "mythosai://mcp-callback"
@@ -516,7 +535,12 @@ final class ConnectorStore: ObservableObject {
                 clientId = id
                 clientSecret = c.config["clientSecret"] as? String
             } else {
-                guard let reg = (meta?["registration_endpoint"] as? String).flatMap(URL.init(string:)) else {
+                let regURL = (meta?["registration_endpoint"] as? String).flatMap(URL.init(string:))
+                if regURL == nil, canCimd {
+                    // Keine Registrierung, aber Client-Dokumente: veröffentlichte Identität der iPhone-App.
+                    clientId = Self.cimdURL
+                } else {
+                guard let reg = regURL else {
                     throw McpError(message: "\(c.name) erlaubt keine automatische Anmeldung aus Apps. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
                 }
                 func register(_ uri: String) async throws -> (Int, Data) {
@@ -524,11 +548,13 @@ final class ConnectorStore: ObservableObject {
                     req.httpMethod = "POST"
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     req.setValue("application/json", forHTTPHeaderField: "Accept")
-                    req.httpBody = try JSONSerialization.data(withJSONObject: [
+                    var body: [String: Any] = [
                         "client_name": "Mythos AI (iPhone)", "client_uri": Config.site.absoluteString, "redirect_uris": [uri],
                         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none",
                         "application_type": "native",
-                    ])
+                    ]
+                    if let scope { body["scope"] = scope }
+                    req.httpBody = try JSONSerialization.data(withJSONObject: body)
                     let (data, response) = try await URLSession.shared.data(for: req)
                     return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
                 }
@@ -540,11 +566,17 @@ final class ConnectorStore: ObservableObject {
                     (status, data) = try await register(redirect)
                 }
                 let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-                guard status < 300, let id = json["client_id"] as? String else {
+                if status < 300, let id = json["client_id"] as? String {
+                    clientId = id
+                    clientSecret = json["client_secret"] as? String
+                } else if canCimd {
+                    // Registrierung voll oder abgelehnt (z. B. Cal.com): veröffentlichte Identität der iPhone-App.
+                    clientId = Self.cimdURL
+                    redirect = app
+                } else {
                     throw McpError(message: "\(c.name) lässt die App nicht direkt zu. Melde dich einmal auf der Website oder in Mythos Code an – danach ist er auch hier verbunden.")
                 }
-                clientId = id
-                clientSecret = json["client_secret"] as? String
+                }
             }
 
             // 3. Anmelden (PKCE).
@@ -590,6 +622,36 @@ final class ConnectorStore: ObservableObject {
             notice = e.message
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             // abgebrochen – nichts tun
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    /// Slack, Google, GitHub …: Anmeldung über die Mythos-App auf dem Server (Secret bleibt dort).
+    private func appLogin(_ url: String) async {
+        do {
+            let state = Self.random(16)
+            let start = try await Backend.shared.call("connector-app", ["action": "start", "url": url, "client": "ios", "state": state])
+            guard let auth = (start["url"] as? String).flatMap(URL.init(string:)) else { throw McpError(message: "Anmeldung konnte nicht gestartet werden.") }
+            let callback = try await openLogin(auth)
+            let answer = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let err = answer.first(where: { $0.name == "error" })?.value { throw McpError(message: err) }
+            guard answer.first(where: { $0.name == "state" })?.value == state,
+                  var raw = answer.first(where: { $0.name == "app" })?.value else { throw McpError(message: "Anmeldung abgebrochen") }
+            raw = raw.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            while raw.count % 4 != 0 { raw += "=" }
+            guard let data = Data(base64Encoded: raw),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let oauth = json["oauth"] as? [String: Any], oauth["accessToken"] is String else { throw McpError(message: "Anmeldung fehlgeschlagen") }
+            await saveOAuth(url, oauth)
+            sessions[url] = nil
+            Haptics.success()
+            await check(url)
+        } catch let e as APIError {
+            notice = e.message
+        } catch let e as McpError {
+            notice = e.message
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
         } catch {
             notice = error.localizedDescription
         }

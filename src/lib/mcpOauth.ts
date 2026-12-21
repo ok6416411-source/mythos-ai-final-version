@@ -56,7 +56,7 @@ async function getJson(url: string) {
   } catch { return null; }
 }
 
-type Meta = { authorization_endpoint: string; token_endpoint: string; registration_endpoint?: string; client_id_metadata_document_supported?: boolean };
+type Meta = { authorization_endpoint: string; token_endpoint: string; registration_endpoint?: string; client_id_metadata_document_supported?: boolean; scopes_supported?: string[] };
 
 async function discover(mcpUrl: string, wwwAuth?: string) {
   const u = new URL(mcpUrl), p = u.pathname.replace(/\/$/, "");
@@ -72,7 +72,15 @@ async function discover(mcpUrl: string, wwwAuth?: string) {
   }
   const found = !!(meta || prm);
   if (!meta) meta = { authorization_endpoint: `${iss.origin}/authorize`, token_endpoint: `${iss.origin}/token`, registration_endpoint: `${iss.origin}/register` };
-  return { meta, found, prm: !!prm, resource: (prm?.resource as string) || mcpUrl, scope: Array.isArray(prm?.scopes_supported) ? prm.scopes_supported.join(" ") : undefined };
+  return { meta, found, prm: !!prm, resource: (prm?.resource as string) || mcpUrl, scope: scopeOf(prm, meta) };
+}
+
+/** Scopes wie Claude: aus der Ressourcen-Beschreibung, sonst vom Anmeldeserver. Miro und Tavily lassen
+ *  die Anmeldung nur zu, wenn die Scopes schon bei der Registrierung genannt wurden. */
+function scopeOf(prm: { scopes_supported?: unknown } | null, meta: Meta | null): string | undefined {
+  const p = Array.isArray(prm?.scopes_supported) ? (prm!.scopes_supported as string[]) : [];
+  const list = p.length ? p : Array.isArray(meta?.scopes_supported) ? meta!.scopes_supported : [];
+  return list.length ? list.join(" ") : undefined;
 }
 
 export type ProbeResult = { auth: "now" | "ondemand" | "none"; client: "cimd" | "dcr" | "custom"; oauth: boolean };
@@ -129,13 +137,14 @@ export const openLoginPopup = () => window.open("about:blank", "mythos-mcp-login
 export async function login(server: McpServer, popup?: Window | null): Promise<McpToken> {
   const win = popup || openLoginPopup();
   if (!win) throw new Error("Popup blockiert – bitte Popups für diese Seite erlauben.");
+  if (server.clientMode === "app") return appLogin(server, win);
   try {
     const { meta, resource, scope } = await discover(server.url);
     let redirect = LOOPBACK_HOSTS.has(new URL(meta.authorization_endpoint).host) || LOOPBACK_HOSTS.has(new URL(server.url).host) ? LOOPBACK_REDIRECT : redirectUri();
     let clientId: string, clientSecret: string | undefined;
     const register = (uri: string) => rawFetch(meta.registration_endpoint!, {
       method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ client_name: "Mythos", client_uri: window.location.origin, redirect_uris: [uri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+      body: JSON.stringify({ client_name: "Mythos", client_uri: window.location.origin, redirect_uris: [uri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", ...(scope ? { scope } : {}) }),
     });
     if (server.clientMode === "custom") {
       if (!server.clientId) throw new Error("Bitte eine Client-ID angeben.");
@@ -176,15 +185,66 @@ export async function login(server: McpServer, popup?: Window | null): Promise<M
   }
 }
 
+// ---- Mythos-App (Slack, Google, GitHub …): Anmeldung über die Server-Funktion connector-app ----
+
+let appCache: { at: number; urls: string[] } | null = null;
+
+/** Adressen, für die ein Admin die Mythos-App freigeschaltet hat (kurz zwischengespeichert). */
+export async function availableApps(): Promise<string[]> {
+  if (appCache && Date.now() - appCache.at < 60_000) return appCache.urls;
+  try {
+    const { data } = await supabase.functions.invoke("connector-app", { body: { action: "available" } });
+    appCache = { at: Date.now(), urls: Array.isArray(data?.urls) ? data.urls : [] };
+  } catch { appCache = { at: Date.now(), urls: [] }; }
+  return appCache.urls;
+}
+
+/** Token aus der Rückleitung der Mythos-App lesen (base64url-JSON). */
+export function decodeAppResult(raw: string): { url: string; name: string; oauth: McpToken } | null {
+  try {
+    const bin = atob(raw.replace(/-/g, "+").replace(/_/g, "/"));
+    const j = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    return j?.oauth?.accessToken && j?.oauth?.tokenEndpoint ? j : null;
+  } catch { return null; }
+}
+
+async function appLogin(server: McpServer, win: Window): Promise<McpToken> {
+  try {
+    const state = random(16);
+    const { data, error } = await supabase.functions.invoke("connector-app", { body: { action: "start", url: server.url, client: "web", state } });
+    if (error || !data?.url) {
+      let msg = data?.error as string | undefined;
+      try { msg = msg || (await (error as { context?: Response })?.context?.json())?.error; } catch { /* egal */ }
+      throw new Error(msg || "Anmeldung konnte nicht gestartet werden.");
+    }
+    win.location.href = data.url;
+    const r = await waitForResult(state, win);
+    const got = r.app ? decodeAppResult(r.app) : null;
+    if (!got) throw new Error("Anmeldung fehlgeschlagen");
+    return got.oauth;
+  } catch (e) {
+    try { win.close(); } catch { /* egal */ }
+    throw e;
+  }
+}
+
 const RESULT_KEY = "mythos.mcpOauthResult";
 
+type CallbackResult = { state?: string; code?: string; error?: string; app?: string };
+
+async function waitForCode(state: string, win: Window): Promise<string> {
+  const r = await waitForResult(state, win);
+  if (!r.code) throw new Error(r.error || "Anmeldung fehlgeschlagen");
+  return r.code;
+}
+
 /** Wartet auf die Rückleitung (/mcp-callback meldet sich per postMessage oder localStorage). */
-function waitForCode(state: string, win: Window): Promise<string> {
+function waitForResult(state: string, win: Window): Promise<CallbackResult> {
   return new Promise((resolve, reject) => {
-    const done = (r: { state?: string; code?: string; error?: string } | null) => {
+    const done = (r: CallbackResult | null) => {
       if (!r || r.state !== state) return;
       cleanup();
-      if (r.code) resolve(r.code); else reject(new Error(r.error || "Anmeldung fehlgeschlagen"));
+      if (r.code || r.app) resolve(r); else reject(new Error(r.error || "Anmeldung fehlgeschlagen"));
     };
     const onMsg = (e: MessageEvent) => { if (e.origin === window.location.origin && e.data?.type === "mythos-mcp-oauth") done(e.data); };
     const onStorage = (e: StorageEvent) => { if (e.key === RESULT_KEY && e.newValue) { try { done(JSON.parse(e.newValue)); } catch { /* egal */ } } };
@@ -250,8 +310,12 @@ function waitForPastedCode(state: string, win: Window, provider: string): Promis
 /** Wird von der Seite /mcp-callback im Popup aufgerufen. */
 export function reportCallback() {
   const p = new URLSearchParams(window.location.search);
-  const r = { type: "mythos-mcp-oauth", state: p.get("state") || "", code: p.get("code") || undefined, error: p.get("error_description") || p.get("error") || undefined };
+  // Die Mythos-App liefert ihr Ergebnis im Fragment (#app=…), damit Token nicht in Server-Logs stehen.
+  const h = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const get = (k: string) => h.get(k) || p.get(k) || undefined;
+  const r = { type: "mythos-mcp-oauth", state: get("state") || "", code: get("code"), app: get("app"), error: get("error_description") || get("error") };
+  if (r.app || h.toString()) try { history.replaceState(null, "", window.location.pathname); } catch { /* egal */ }
   try { localStorage.setItem(RESULT_KEY, JSON.stringify(r)); } catch { /* egal */ }
   try { window.opener?.postMessage(r, window.location.origin); } catch { /* egal */ }
-  return !!r.code;
+  return !!(r.code || r.app);
 }

@@ -1,0 +1,11 @@
+{
+  "client_id": "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-ios.json",
+  "client_name": "Mythos AI (iPhone)",
+  "client_uri": "https://mythos-ai-final-versionolololo.lovable.app",
+  "logo_uri": "https://mythos-ai-final-versionolololo.lovable.app/icon-192.png",
+  "redirect_uris": ["mythosai://mcp-callback", "http://127.0.0.1:53682/mcp-callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native"
+}

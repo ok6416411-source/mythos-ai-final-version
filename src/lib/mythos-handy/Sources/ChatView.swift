@@ -293,6 +293,8 @@ struct ChatView: View {
             nav.sheet = .widgets
         case "/rückblick", "/rueckblick", "/wrapped", "/jahresrückblick":
             nav.sheet = .wrapped
+        case "/einladen", "/invite":
+            nav.sheet = .invite
         case "/hilfe", "/help", "/befehle":
             chat.localReply(SlashCommand.helpText)
         case "/quiz":

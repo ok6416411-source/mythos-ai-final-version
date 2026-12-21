@@ -35,7 +35,7 @@ import {
   PanelLeftClose, PanelLeft, LogOut, Key, Shield, Bot, Users, BarChart3,
   Crown, Gamepad2, Server, Ticket, User as UserIcon, Search, Puzzle,
   ArrowLeft, ArrowRight, FolderOpen, Shapes, Clock, Briefcase, Target, Square, Code2, Wrench, ChevronRight,
-  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Phone, Pencil, Plug, Store, CloudSun, MapPin,
+  Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Gift, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
 import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, TimelineRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
@@ -87,6 +87,7 @@ const SLASH_COMMANDS = [
   { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
   { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },
   { cmd: "/video",     args: "<szene>",         icon: Film,      desc: "Kurzes KI-Video (Bild + Animation, kostenlos im Browser)" },
+  { cmd: "/einladen", args: "",                 icon: Gift, desc: "Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich" },
   { cmd: "/rückblick", args: "",                icon: CalendarHeart, desc: "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden" },
   { cmd: "/film",      args: "[idee]",          icon: Clapperboard, desc: "Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher und Musik drehen (kostenlos)" },
   { cmd: "/cloudpc",   args: "[aufgabe]",       icon: Monitor,   desc: "Mythos Cloud-PC: Agent mit eigenem Computer, du schaust live zu (kostenlos)" },
@@ -748,6 +749,12 @@ const Chat = () => {
         return;
       }
       text = `Ziel: ${goalText}`;
+    }
+    // /einladen — Freunde einladen (Einstellungen)
+    if (/^\/(?:einladen|invite)\b/i.test(text.trim())) {
+      if (!override) setInput("");
+      nav("/settings/einladen");
+      return;
     }
     // /rückblick — Jahresrückblick („Dein Mythos <Jahr>“)
     if (/^\/(?:r(?:ü|ue)ckblick|jahresr(?:ü|ue)ckblick|wrapped)\b/i.test(text.trim())) {

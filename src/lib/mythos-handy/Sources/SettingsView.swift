@@ -71,6 +71,9 @@ struct SettingsView: View {
                     Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
                         SettingLabel("Dein Jahresrückblick", "sparkles.rectangle.stack")
                     }
+                    NavigationLink { InviteView() } label: {
+                        SettingLabel("Freunde einladen", "gift")
+                    }
                     NavigationLink { WidgetsListView() } label: {
                         SettingLabel("Meine Widgets", "rectangle.3.group")
                     }

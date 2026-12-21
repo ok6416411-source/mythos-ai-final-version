@@ -13,6 +13,8 @@ struct CatalogEntry: Decodable, Identifiable, Hashable {
     var featured: Bool?
     var tokenHint: String?
     var tokenUrl: String?
+    /// Anbieter ohne Registrierung: Anmeldung über die Mythos-App, sobald ein Admin sie freigeschaltet hat.
+    var app: String?
 
     var badge: String? {
         switch mode {
@@ -100,12 +102,23 @@ struct ConnectorDirectoryView: View {
         } header: {
             Text("Verzeichnis · \(CatalogEntry.all.count) Connectoren")
         }
+        .task { await connectors.loadApps() }
     }
 
     private func row(_ e: CatalogEntry) -> some View {
         let added = connectors.items.first { CatalogEntry.same($0.url, e.url) }
+        let app = e.app != nil && connectors.viaApp(e.url)
         return Button {
             guard added == nil, busy == nil else { return }
+            if app {
+                busy = e.id
+                Haptics.tap()
+                Task {
+                    _ = await connectors.add(url: e.url, name: e.name, apiKey: "", viaApp: true)
+                    busy = nil
+                }
+                return
+            }
             switch e.mode {
             case "token": tokenFor = e
             case "manual": manualInfo = e
@@ -123,7 +136,7 @@ struct ConnectorDirectoryView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(e.name).foregroundStyle(.primary)
-                        if let b = e.badge {
+                        if let b = app ? nil : e.badge {
                             Text(b).font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .foregroundStyle(e.mode == "manual" ? Color.secondary : Theme.accent)
@@ -138,9 +151,9 @@ struct ConnectorDirectoryView: View {
                 } else if added != nil {
                     Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
                 } else {
-                    Image(systemName: e.mode == "manual" ? "info.circle" : "plus.circle.fill")
+                    Image(systemName: e.mode == "manual" && !app ? "info.circle" : "plus.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(e.mode == "manual" ? Color.secondary : Theme.accent)
+                        .foregroundStyle(e.mode == "manual" && !app ? Color.secondary : Theme.accent)
                 }
             }
             .contentShape(Rectangle())

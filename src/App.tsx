@@ -153,7 +153,6 @@ const App = () => (
             <Route path="/cloud-pc" element={<RequireAuth><CloudPc /></RequireAuth>} />
             <Route path="/filmstudio" element={<RequireAuth><FilmStudio /></RequireAuth>} />
             <Route path="/wrapped" element={<RequireAuth><Wrapped /></RequireAuth>} />
-            <Route path="/rueckblick" element={<RequireAuth><Wrapped /></RequireAuth>} />
             <Route path="/build" element={<RequireAuth><Build /></RequireAuth>} />
             <Route path="/build/:slug" element={<PublishedApp />} />
             <Route path="/impressum" element={<Impressum />} />
