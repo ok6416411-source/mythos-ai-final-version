@@ -63,6 +63,8 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "sentry", name: "Sentry", desc: "Fehler und Performance-Probleme finden und analysieren.", url: "https://mcp.sentry.dev/mcp", category: "Entwicklung", mode: "oauth", from: "#362d59", to: "#e1567c", icon: "sentry" },
   { id: "vercel", name: "Vercel", desc: "Projekte und Deployments verwalten, Logs und Doku durchsuchen.", url: "https://mcp.vercel.com", category: "Entwicklung", mode: "oauth", from: "#000000", to: "#52525b", icon: "vercel" },
   { id: "netlify", name: "Netlify", desc: "Seiten erstellen, deployen und Einstellungen verwalten.", url: "https://netlify-mcp.netlify.app/mcp", category: "Entwicklung", mode: "oauth", from: "#014847", to: "#32e6e2", icon: "rocket" },
+  { id: "lovable", name: "Lovable", desc: "Lovable-Projekte ansehen, ändern und neue Websites bauen.", url: "https://mcp.lovable.dev", category: "Entwicklung", mode: "oauth", from: "#ff5a36", to: "#6d7cff", icon: "rocket", featured: true },
+  { id: "expo", name: "Expo", desc: "Handy-Apps mit Expo bauen, prüfen und veröffentlichen.", url: "https://mcp.expo.dev/mcp", category: "Entwicklung", mode: "oauth", from: "#1c2024", to: "#6b7280", icon: "rocket" },
   { id: "cloudflare", name: "Cloudflare", desc: "Workers, KV, R2 und D1 in deinem Konto verwalten.", url: "https://bindings.mcp.cloudflare.com/mcp", category: "Entwicklung", mode: "oauth", from: "#f38020", to: "#fbad41", icon: "cloud" },
   { id: "jam", name: "Jam", desc: "Bug-Reports mit Konsole, Netzwerk und Video auswerten.", url: "https://mcp.jam.dev/mcp", category: "Entwicklung", mode: "oauth", from: "#ff5ea0", to: "#ffb0d0", icon: "bug" },
 
@@ -86,7 +88,11 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "prisma", name: "Prisma Postgres", desc: "Datenbanken verwalten und Migrationen ausführen.", url: "https://mcp.prisma.io/mcp", category: "Daten & KI", mode: "oauth", from: "#0c344b", to: "#5a67d8", icon: "db" },
   { id: "posthog", name: "PostHog", desc: "Produkt-Analysen, Feature-Flags und Fehler abfragen.", url: "https://mcp.posthog.com/mcp", category: "Daten & KI", mode: "oauth", from: "#1d4aff", to: "#f9bd2b", icon: "chart" },
   { id: "fishaudio", name: "Fish Audio", desc: "Stimmen finden und klonen, Texte vertonen, Audio abschreiben, Bilder und Videos erzeugen.", url: "https://api.fish.audio/mcp", category: "Daten & KI", mode: "oauth", from: "#111827", to: "#6b7280", icon: "chat" },
+  { id: "runway", name: "Runway", desc: "KI-Videos und Bilder in hoher Qualität erzeugen.", url: "https://mcp.runwayml.com/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#6b7280", icon: "palette" },
+  { id: "heygen", name: "HeyGen", desc: "Videos mit sprechenden Avataren erstellen und übersetzen.", url: "https://mcp.heygen.com/mcp", category: "Design", mode: "oauth", from: "#7559ff", to: "#00c2ff", icon: "users" },
   { id: "higgsfield", name: "Higgsfield", desc: "Bilder und Videos mit vielen KI-Modellen erzeugen und bearbeiten.", url: "https://mcp.higgsfield.ai/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#c8ff00", icon: "palette" },
+  { id: "replicate", name: "Replicate", desc: "Tausende KI-Modelle für Bilder, Video, Musik und Text starten.", url: "https://mcp.replicate.com/mcp", category: "Daten & KI", mode: "oauth", from: "#111111", to: "#6b7280", icon: "zap" },
+  { id: "fal", name: "fal", desc: "Schnelle Bild-, Video- und Audio-Modelle nutzen.", url: "https://mcp.fal.ai/mcp", category: "Daten & KI", mode: "oauth", from: "#ec0648", to: "#ff9db8", icon: "zap" },
   { id: "huggingface", name: "Hugging Face", desc: "Modelle, Datensätze und Spaces im Hub finden.", url: "https://huggingface.co/mcp", category: "Daten & KI", mode: "oauth", from: "#ff9d00", to: "#ffd21e", icon: "hf" },
 
   // Zahlungen
