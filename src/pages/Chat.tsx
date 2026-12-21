@@ -14,7 +14,7 @@ import { draftDeckPrompt, draftTheme } from "@/lib/draft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import MinecraftAvatar from "@/components/MinecraftAvatar";
-import Logo, { LogoMark } from "@/components/Logo";
+import { LogoMark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -1899,13 +1899,15 @@ const Chat = () => {
             {messages.length === 0 && (loadingChat || (chatId && activeId !== chatId)) ? (
               <ChatSkeleton />
             ) : messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center px-4">
-                <div className="mb-6"><Logo size="lg" /></div>
-                <h1 className="font-display text-3xl md:text-4xl text-center mb-2 gradient-text">Womit kann ich helfen?</h1>
-                <p className="text-muted-foreground text-sm text-center max-w-md mb-8">
-                  Frag mich alles. Tippe <code className="font-mono bg-muted text-foreground px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Befehle.
-                </p>
-                <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
+              <div className="h-full flex flex-col justify-center px-4">
+                <div className="mx-auto w-full max-w-2xl">
+                  <LogoMark size="lg" className="mb-5" />
+                  <h1 className="!font-sans text-3xl md:text-4xl font-semibold tracking-tight mb-1.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
+                  <p className="text-muted-foreground text-[15px] mb-7">
+                    Womit kann ich helfen? Tippe <code className="font-mono bg-muted text-foreground px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Befehle.
+                  </p>
+                  <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
+                </div>
               </div>
             ) : (
               <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6 space-y-6">
@@ -2405,3 +2407,15 @@ const Chat = () => {
 };
 
 export default Chat;
+
+
+/** Begrüßung nach Tageszeit – kurz und persönlich statt „Womit kann ich helfen?“ in Riesenschrift. */
+function greeting(d = new Date()) {
+  const h = d.getHours();
+  return h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Hallo" : h < 22 ? "Guten Abend" : "Gute Nacht";
+}
+/** Nur der Vorname, und nur wenn es wie ein Name aussieht (kein E-Mail-Teil mit Zahlen). */
+function firstName(name: string) {
+  const f = String(name || "").trim().split(/\s+/)[0] || "";
+  return f && f !== "Account" && /^[\p{L}][\p{L}'-]{1,20}$/u.test(f) ? f[0].toUpperCase() + f.slice(1) : "";
+}

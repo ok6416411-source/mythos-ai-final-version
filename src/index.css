@@ -507,3 +507,34 @@ html:has(.observe) { scroll-behavior: smooth; }
 .dark .tok-num { color: hsl(28 85% 65%); }
 .dark .tok-fn, .dark .tok-prop { color: hsl(210 80% 72%); }
 .dark .tok-type { color: hsl(280 60% 75%); }
+
+/* ---- Design-Grundregeln (Mikro-Interaktionen, Textgröße, Ecken) ---- */
+/* Textgröße und Ecken-Stil aus Einstellungen → Aussehen */
+html[data-text="sm"] { font-size: 15px; }
+html[data-text="lg"] { font-size: 17.5px; }
+html[data-text="xl"] { font-size: 19px; }
+html[data-ui="soft"] { --radius: 0.75rem; }
+html[data-ui="crisp"] { --radius: 0.375rem; }
+.ease-spring { transition-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
+/* Alles Tippbare gibt nach, wenn man drückt */
+.press { transition: scale .16s cubic-bezier(.2, .8, .2, 1), background-color .15s, color .15s, box-shadow .2s; }
+.press:active:not(:disabled) { scale: .97; }
+@layer base {
+  /* „scale“ statt „transform“, damit Verschiebungen (z. B. -translate-y-1/2) erhalten bleiben */
+  button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active, a[class*="rounded"]:active { scale: .97; }
+  button, [role="button"], a[class*="rounded"] { transition: scale .16s cubic-bezier(.2, .8, .2, 1); }
+}
+/* Schwebende Leisten mit Glas */
+.glass-bar { background: hsl(var(--card) / .78); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6); border: 1px solid hsl(var(--border) / .6); }
+/* Falsche Eingabe: kurz schütteln */
+@keyframes mythos-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
+.shake { animation: mythos-shake .45s cubic-bezier(.36, .07, .19, .97) both; }
+/* Herz/Daumen: kleiner Pop */
+@keyframes mythos-pop { 0% { transform: scale(1); } 35% { transform: scale(1.35); } 70% { transform: scale(.92); } 100% { transform: scale(1); } }
+.pop { animation: mythos-pop .42s cubic-bezier(.34, 1.56, .64, 1); }
+/* Schalter federt */
+button[role="switch"] > span { transition-timing-function: cubic-bezier(.34, 1.56, .64, 1) !important; transition-duration: .28s !important; }
+@media (prefers-reduced-motion: reduce) {
+  .press:active, button:active, [role="button"]:active, a[class*="rounded"]:active { scale: none !important; }
+  .shake, .pop { animation: none; }
+}

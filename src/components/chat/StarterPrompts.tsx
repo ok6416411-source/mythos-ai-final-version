@@ -76,15 +76,15 @@ export default function StarterPrompts({ titles, onPick }: { titles: string[]; o
           <button
             key={label}
             onClick={() => onPick(label)}
-            className="border border-white/10 hover:border-white/20 hover:bg-white/5 rounded-2xl p-4 text-sm text-left transition-colors flex items-start gap-3"
+            className="press bg-secondary/50 hover:bg-secondary rounded-2xl p-4 text-sm text-left flex items-start gap-3"
           >
-            <Icon className="h-4 w-4 text-foreground/60 mt-0.5 shrink-0" />
+            <Icon className="h-4 w-4 text-primary mt-0.5 shrink-0" />
             <span className="text-foreground/90">{label}</span>
           </button>
         ))}
       </div>
-      <div className="mt-3 flex justify-center">
-        <button onClick={() => setRound((r) => r + 1)} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground">
+      <div className="mt-3 flex">
+        <button onClick={() => setRound((r) => r + 1)} className="-ml-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
           <RefreshCw className="h-3 w-3" /> Andere Vorschläge
         </button>
       </div>

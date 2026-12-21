@@ -82,7 +82,7 @@ export default function ApiKeysPanel() {
 
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3">
         {[["Aktive Schlüssel", active.length], ["Anfragen, 24 h", usage24h], ["Anfragen gesamt", total]].map(([l, v]) => (
-          <div key={l as string} className="rounded-2xl border border-border bg-card p-4">
+          <div key={l as string} className="rounded-2xl bg-card p-4">
             <div className="truncate text-xs text-muted-foreground">{l}</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{nf.format(Number(v))}</div>
           </div>

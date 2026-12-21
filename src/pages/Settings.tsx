@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import ColorThemePicker from "@/components/ColorThemePicker";
+import AppearancePanel from "@/components/settings/AppearancePanel";
 import DesignSettings from "@/components/DesignSettings";
 import DeleteAccountCard from "@/components/DeleteAccountCard";
 import InvitePanel from "@/components/InvitePanel";
@@ -118,11 +118,9 @@ function General() {
 
   return (
     <>
-      <SectionHeader title="Allgemein" description="Aussehen und Verhalten von Mythos." />
+      <SectionHeader title="Allgemein" description="Aussehen und Verhalten" />
 
-      <SettingsCard title="Farbthema" description="Gilt für die ganze Website.">
-        <div className="p-5 pt-4"><ColorThemePicker /></div>
-      </SettingsCard>
+      <AppearancePanel />
 
       <DesignSettings />
 

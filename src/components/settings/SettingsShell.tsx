@@ -33,7 +33,7 @@ export default function SettingsShell({ title, back, sections, active, basePath,
         <Link to={back.to} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" aria-hidden /> {back.label}
         </Link>
-        <h1 className="mt-3 text-2xl sm:text-3xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight">{title}</h1>
 
         {/* Handy: Abschnitte als wischbare Leiste */}
         <nav aria-label={title} className="md:hidden sticky top-0 z-20 -mx-4 mt-4 border-b border-border bg-background/95 px-4 backdrop-blur">
@@ -97,7 +97,7 @@ export const SectionHeader = ({ title, description, action }: { title: string; d
 
 /** Karte mit optionalem Titel. */
 export const SettingsCard = ({ title, description, children, className = "" }: { title?: string; description?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={`rounded-2xl border border-border bg-card ${className}`}>
+  <section className={`rounded-2xl bg-card [&.divide-y>*+*]:border-border/50 ${className}`}>
     {title && (
       <div className="px-5 pt-5">
         <h3 className="font-medium">{title}</h3>
@@ -110,13 +110,13 @@ export const SettingsCard = ({ title, description, children, className = "" }: {
 
 /** Eine Zeile mit Symbol, Text und Bedienelement rechts (Schalter, Knopf …). */
 export const SettingsRow = ({ icon: Icon, title, description, htmlFor, children }: { icon?: LucideIcon; title: string; description?: ReactNode; htmlFor?: string; children?: ReactNode }) => (
-  <div className="flex items-start gap-3 p-5">
-    {Icon && <Icon className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />}
+  <div className="flex items-start gap-3.5 p-4 sm:p-5">
+    {Icon && <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-primary/10 text-primary"><Icon className="h-[18px] w-[18px]" aria-hidden /></span>}
     <div className="min-w-0 flex-1">
-      {htmlFor ? <label htmlFor={htmlFor} className="block font-medium">{title}</label> : <div className="font-medium">{title}</div>}
-      {description && <div className="mt-0.5 text-sm text-muted-foreground">{description}</div>}
+      {htmlFor ? <label htmlFor={htmlFor} className="block font-medium leading-snug">{title}</label> : <div className="font-medium leading-snug">{title}</div>}
+      {description && <div className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{description}</div>}
     </div>
-    {children && <div className="shrink-0">{children}</div>}
+    {children && <div className="shrink-0 self-center">{children}</div>}
   </div>
 );
 
@@ -124,8 +124,8 @@ export const SettingsRow = ({ icon: Icon, title, description, htmlFor, children 
 export const LinkList = ({ links }: { links: { to: string; icon: LucideIcon; label: string; hint?: string }[] }) => (
   <div className="p-1.5">
     {links.map(l => (
-      <Link key={l.to} to={l.to} className="group flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm hover:bg-secondary">
-        <l.icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+      <Link key={l.to} to={l.to} className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm hover:bg-secondary">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-primary/10 text-primary"><l.icon className="h-4 w-4" aria-hidden /></span>
         <span className="min-w-0 flex-1">
           <span className="block">{l.label}</span>
           {l.hint && <span className="block truncate text-xs text-muted-foreground">{l.hint}</span>}

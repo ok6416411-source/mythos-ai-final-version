@@ -1,4 +1,5 @@
 import { applyColorTheme, getColorTheme } from "@/lib/colorTheme";
+import { applyTextAndStyle, savedAppearance } from "@/lib/appearance";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import { startConnectorSync } from "@/lib/connectorSync";
@@ -78,6 +79,7 @@ if (isPreviewHost || isInIframe) {
 }
 
 applyColorTheme(getColorTheme());
+applyTextAndStyle(savedAppearance());
 // Connectoren mit dem Konto abgleichen (Website <-> Mythos Code).
 startConnectorSync();
 createRoot(document.getElementById("root")!).render(<App />);

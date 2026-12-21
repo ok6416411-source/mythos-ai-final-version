@@ -7,7 +7,7 @@ import { playModelSelect, setFxEnabled, setFxModel, useModelFx } from "@/lib/mod
 export default function DesignSettings() {
   const fx = useModelFx();
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+    <div className="rounded-2xl bg-card p-5 space-y-4">
       <div className="flex items-start gap-4">
         <div className="flex-1">
           <h3 className="font-medium">Modell-Animationseffekte</h3>
