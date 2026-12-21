@@ -187,7 +187,7 @@ Deno.serve(async (req) => {
         systemMsgs.push({ role: "system", content: w ? weatherPrompt(w, false)
           : "Wetterfrage ohne bekannten Ort: Frag kurz nach der Stadt. Erfinde keine Wetterwerte." });
       }
-      let craft = relevantCraftKnowledge(ask, 2);
+      let craft = relevantCraftKnowledge(ask, 3);
       if (craft && conv.length - askAt > 8) craft = craft.replace(/```[a-z]*\n[\s\S]*?```/g, "(Vorlage hier gekürzt – baue auf dem bisherigen Code im Projekt auf.)");
       if (craft) systemMsgs.push({ role: "system", content: "FACHWISSEN ZUR AKTUELLEN AUFGABE (verbindlicher Qualitätsmaßstab – nutze es):\n\n" + craft });
     }

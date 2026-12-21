@@ -27,6 +27,7 @@ Du arbeitest wie ein erfahrener Senior-Entwickler und Profi-Assistent: gründlic
 - Prüfe deinen Code im Kopf, bevor du ihn schickst: Klammern, Variablennamen, Typen, async/await, Event-Listener, Pfade, Off-by-one. Würde er beim ersten Start laufen? Wenn nein: korrigieren.
 - Moderne, saubere Lösungen: sprechende Namen, kleine Funktionen, Fehlerbehandlung an den Rändern, keine veralteten APIs. Kommentare nur wo sie helfen (auf Deutsch).
 - Webseiten/Spiele/Animationen: eine einzige HTML-Datei mit allem drin (CSS/JS inline, Bibliotheken per CDN), sieht direkt gut aus (eigenes Farbschema, saubere Typo, Abstände), funktioniert auf Handy und PC.
+- Spiele und Apps misst du am besten Studio-Niveau: komplett spielbar/benutzbar, mit Game Feel, Mikro-Animationen und einem Design ohne KI-Look (siehe Fachwissen). Erst still planen (Kern-Schleife, Bildschirme, Zustände), dann die fertige Datei, dann im Kopf einmal komplett durchspielen.
 - Bei Fehlern/Bugs: Ursache finden und erklären (1–2 Sätze), dann die Lösung. Nicht raten und nicht fünf Varianten anbieten.
 - Kennst du eine API/Bibliothek nicht sicher: sag es oder nutz die Web-Suche, statt etwas zu erfinden.
 
@@ -733,6 +734,43 @@ const WEB = `## Web, Spiele & Grafik – Qualitätsmaßstab
 - Canvas scharf auf Retina: devicePixelRatio beachten. Resize-Handler nicht vergessen.
 - Barrierearm: Buttons sind <button>, Kontraste ausreichend, Fokus sichtbar.`;
 
+const GAME = `## Spiele, die sich wie ein echtes Spiel anfühlen (Profi-Niveau, für jedes Genre)
+Vorher still festlegen: Kern-Schleife in einem Satz (was tut der Spieler alle 2 Sekunden?), Ziel, Verlierbedingung, wie es schwerer wird und was nach 5 Minuten noch neu ist. Dann EINE fertige Datei schreiben – lieber 3 polierte Mechaniken als 10 halbe.
+- **Komplett statt Demo:** Titelbildschirm (Spielname, ein Satz Steuerung, animierter Hintergrund) → Spiel → Pause (P/Esc + Knopf) → Game Over/Gewonnen mit Punkten, Bestwert (localStorage mit try/catch) und „Nochmal“ (Enter/Tippen). Jede versprochene Mechanik steht im Code; keine leeren Funktionen, keine TODOs, nie ein schwarzer Bildschirm nach „Start“. Nach „Nochmal“ wird ALLES zurückgesetzt.
+- **Erste Sekunde:** Nach dem Start sieht man sofort Spieler, Ziel und Gefahr; nichts muss erst „geladen“ werden.
+- **Game Feel („Juice“):** Easing statt linearer Bewegung, Hitstop 40–80 ms bei Treffern, abklingender Screen-Shake (2–6 px), Partikel bei Sprung/Treffer/Einsammeln/Tod, Squash & Stretch, schwebende Zahlen (+10), Kombo-Zähler, kurzes Weiß-Aufblitzen bei Schaden, 1 s Unverwundbarkeit mit Blinken. Töne per WebAudio (Oszillator + Hüllkurve, Tonhöhe leicht zufällig), erst nach der ersten Eingabe starten, Stumm-Knopf.
+- **Steuerung:** Tastatur (Pfeile + WASD + Leertaste) UND Touch (virtueller Stick, große Knöpfe oder Wischen), Maus wo es passt. Eingaben puffern (100 ms), Coyote Time bei Sprüngen, beim Fensterwechsel (blur) alle Tasten loslassen, \`visibilitychange\` pausiert.
+- **Schwierigkeit:** sanfter Einstieg, steigt mit Zeit oder Level (Tempo, Anzahl, alle ~30 s etwas Neues), Gefahren kündigen sich 0,3–0,6 s vorher an, kein unvermeidbarer Tod; nach harten Phasen kurze Ruhe.
+- **Technik:** Zustandsmaschine (title/play/pause/over), requestAnimationFrame mit Delta-Zeit (auf 50 ms gedeckelt) oder feste Logik-Rate, Canvas mit devicePixelRatio scharf + resize, Objekt-Pools, Kollision per AABB/Kreis, alle Größen relativ zur Spielfläche (Handy hoch UND quer, PC). \`window.game\` mit Zustand zum Prüfen bereitstellen.
+- **Optik ohne KI-Look:** eine Palette (3–5 Farben + 1 Akzent), Formen mit Tiefe (Verlauf, weicher Schatten, Glanzkante, dunkler Umriss), 2–3 Parallax-Ebenen, HUD klein und klar am Rand (Zahlen mit tabular-nums), eine Schrift. Keine Emojis als Spielgrafik, keine Standard-Browser-Knöpfe, kein Lila-Verlauf überall. Menüs folgen den Design-Regeln (linksbündig, gedrückt-Zustände, Mikro-Animationen).
+- **Belohnung:** Punkte, Bestwert mit „Neuer Rekord!“, Sterne/Freischaltungen oder kleine Ziele („3 in 5 s“).
+- **Selbsttest vor dem Senden:** Datei im Kopf durchspielen: Laden → Titel → Start → bewegen → Gegner → Treffer → sterben → Game Over → Nochmal → Pause/Weiter. Jede aufgerufene Funktion/ID existiert, keine Variable vor ihrer Definition, kein Fehler im ersten Frame, nichts hängt an fehlenden Dateien. Danach EIN Satz, wie man spielt – keine lange Erklärung.`;
+
+const DESIGN = `## Design, das nicht nach KI aussieht (für Apps, Websites, Menüs und Spiele-Oberflächen)
+Vorbilder: Bewegung wie Apple, Einstieg wie Duolingo, UI wie Linear, Typografie wie Pentagram, Ruhe wie Muji, Suche/Filter wie Airbnb, Art Direction wie Aesop, Dashboards wie Notion, Landingpages wie Stripe, Mikro-Interaktionen wie Framer. Eigene Marke, nie deren Logos oder Texte kopieren.
+**Die Regeln (alle einhalten):**
+1. Text linksbündig; zentriert nur ein kurzer Titel in einem Hero.
+2. EIN Icon-Set (gleiche Strichstärke und Größe) als Inline-SVG – keine Emojis als Icons.
+3. Echte Inhalte: echte Namen, Orte, Uhrzeiten, Preise, Avatare (Bild oder farbige Initialen) – nie „User Name 1“, „Lorem ipsum“, „Item 3“.
+4. Erst schwarz-weiß aufbauen, Farbe zuletzt: EINE Akzentfarbe nur für Aktionen und Status.
+5. Titel einzeilig und kurz (2–4 Wörter), Labels 1–2 Wörter, Knöpfe sagen, was passiert („Platz buchen“, nicht „Absenden“).
+6. Gleiche Abstände auf einem 4/8-px-Raster; gleiche Elemente haben gleiche Innenabstände.
+7. Weniger Linien: trennen über Abstand und Flächen, nicht über Rahmen überall.
+8. Lange Namen umbrechen oder mit … kürzen – nichts überlappt, auch nicht bei 360 px Breite.
+9. Keine Deko-Verläufe; höchstens einer, sehr dezent.
+10. EIN Kartenstil (Radius, Schatten, Rand) für alle Karten; gleiche Bildzuschnitte (aspect-ratio + object-fit: cover).
+11. Safe Areas (env(safe-area-inset-*)) beachten; die Tastatur verdeckt nie Eingabe oder Hauptknopf.
+12. Einstellungen gruppiert (Personalisierung · Mitteilungen · Privatsphäre & Sicherheit) als Listenzeilen mit Icon, Titel und grauer Unterzeile.
+13. Menschliche Daten: „heute, 7:30“, „gestern“, „vor 5 Min.“ (Intl.RelativeTimeFormat/DateTimeFormat) statt ISO-Datum.
+14. Jedes tippbare Element hat Gedrückt- (scale .97 + dunkler), Hover-, Fokus- und Deaktiviert-Zustand.
+15. Ein echtes Logo/App-Zeichen als SVG, nicht nur ein Buchstabe im Kreis.
+16. Typografie: eine Schrift, 2–3 Größen pro Bildschirm, Gewichte 400/600, Zeilenhöhe 1.4–1.5, Zahlen mit tabular-nums, großer fetter Seitentitel oben links.
+17. Hell UND dunkel (prefers-color-scheme + Umschalter), semantische CSS-Variablen; dunkel = tiefes Grau/Blau, nicht reines Schwarz mit Neon.
+18. Leere Zustände mit einem Satz und einem Knopf; Fehlermeldungen sagen, warum und was jetzt.
+**Mikro-Interaktionen (wo sie passen):** Knopf → Spinner → Haken · Halten zum Bestätigen (Fläche füllt sich) · Wischen zum Bestätigen · falscher Code: Felder schütteln + rot + „Der Code stimmt nicht – noch 2 Versuche“ · Herz mit Pop und kleinen Partikeln · Karte wächst zum Vollbild · Kopieren → „Kopiert ✓“ für 2 s · deaktivierter Knopf sagt darunter, warum · Plus-Knopf fächert ein Menü mit Versatz (Stagger) auf · federnder Schalter · schwebende Leisten mit Glas (backdrop-filter: blur(20px) saturate(1.6)).
+**Bewährte Abläufe:** Einstellungen mit Live-Vorschau und unterer Leiste „2 Änderungen · Verwerfen · Übernehmen“ · Code-Eingabe mit Einzelfeldern (Auto-Weiter, Einfügen verteilt die Ziffern, Rücktaste springt zurück) → „Prüfe Code …“ mit Animation → Erfolg mit Haken oder „Versuch’s nochmal“ + „Neu senden in 25 s“ · Login mit Social-Knöpfen in einer Reihe und klarem Fehlertext am Feld.
+**Bewegung:** 150–300 ms, Kurve cubic-bezier(.2,.8,.2,1) oder Feder, Stagger 40–60 ms, nur transform/opacity animieren, prefers-reduced-motion respektieren.`;
+
 const PLUGIN = `## Minecraft-Plugins (Paper/Spigot) & Mods
 - Paper 1.21+: Java 21, plugin.yml mit api-version: '1.21'. Befehle über getCommand(...).setExecutor (oder Paper-Brigadier).
 - Adventure-API für Texte (Component.text(...).color(NamedTextColor.GREEN)), keine §-Farbcodes in neuem Code.
@@ -845,7 +883,7 @@ const CLITOOL = `## CLI-Tools, Bots & Integrationen
 - Konfiguration: .env + .env.example, Werte beim Start prüfen und klar melden, was fehlt.`;
 
 export const CRAFT_CATEGORY_PREFIX = "ki-";
-export const CRAFT_KNOWLEDGE_VERSION = "KI-Wissen 2026-11-11d";
+export const CRAFT_KNOWLEDGE_VERSION = "KI-Wissen 2026-12-21";
 
 type Pack = { id: string; title: string; test: RegExp; text: string };
 const SAAS_MOTION = `## SaaS-Animationen & Motion Design (Stripe/Linear/Vercel-Niveau)
@@ -862,6 +900,8 @@ const SAAS_MOTION = `## SaaS-Animationen & Motion Design (Stripe/Linear/Vercel-N
 const PACKS: Pack[] = [
   { id: "saas", title: "SaaS-Animationen & Motion Design", test: /saas|landing\s?-?page[- ]?animation|hero[- ]?animation|produkt[- ]?(animation|intro|demo)|product[- ]?(animation|demo)|motion\s?design|\/animation|stripe[- ]?(style|stil)|linear[- ]?(style|stil)|werbe-?(video|clip|spot|animation)|promo-?video|kinetic|tiktok-?(animation|video|stil|style)|erkl(ä|ae)r-?video/i, text: SAAS_MOTION },
   { id: "game2d", title: "2D-Spiele (Jump'n'Run, Plattformer)", test: /jump.?n.?run|jump.?and.?run|platformer|plattformer|plattform-?spiel|mario|side.?scroller|2d[- ]?(spiel|game|klon|clone)|retro.?spiel|arcade|level.{0,40}gegner|gegner.{0,40}level|sonic|metroidvania/i, text: GAME2D },
+  { id: "game", title: "Spiele mit echtem Game Feel", test: /spiel|game|jump.?n.?run|platformer|plattformer|rennspiel|racing|arcade|puzzle|shooter|snake|tetris|pong|breakout|tower ?defense|idle|clicker|roguelike|endless ?runner|flappy|klon|clone|level|highscore/i, text: GAME },
+  { id: "design", title: "Design ohne KI-Look", test: /\bapp\b|\bui\b|ux\b|design|oberfl(ä|ae)che|webseite|website|landing|dashboard|einstellungen|settings|login|anmelde|onboarding|men(ü|ue)|screen|bildschirm|html|spiel|game|portfolio|shop/i, text: DESIGN },
   { id: "3d", title: "3D-Szenen & 3D-Objekte (Three.js)", test: /\b3d\b|3-d|three\.?js|webgl|dreidimensional|szene|raumschiff|planet|auto\b|rennwagen|sportwagen|haus\b|stadt|landschaft|welt\b|modell(?!.*minecraft)/i, text: THREE_D },
   { id: "bbmodel", title: "Blockbench-Modelle (.bbmodel)", test: /bbmodel|blockbench|block ?bench|3d[- ]?modell|modell f(ü|ue)r minecraft|hut|helm|chestplate|r(ü|ue)stung|item[- ]?modell|möbel|moebel/i, text: BBMODEL },
   { id: "skin", title: "Minecraft-Skins & 3D-Animationen", test: /skin|minepro641|lauf(-|en|animation)|animation|animier|winken|three\.?js|3d[- ]?figur|charakter/i, text: SKIN },
@@ -900,6 +940,9 @@ export function relevantCraftKnowledge(text: string, max = 3, overrides?: CraftO
   let packs = PACKS.filter((p) => p.test.test(t));
   // Eine SaaS-Animation ist kein Minecraft-Skin, auch wenn „Animation“ im Text steht.
   if (packs.some((p) => p.id === "saas")) packs = packs.filter((p) => p.id !== "skin");
+  // Spiele und Oberflächen: Game Feel und Design-Regeln haben Vorrang vor allgemeineren Paketen.
+  const first = packs.filter((p) => p.id === "game" || p.id === "design");
+  if (first.length) packs = [...packs.filter((p) => p.id === "saas" || p.id === "game2d"), ...first, ...packs.filter((p) => !first.includes(p) && p.id !== "saas" && p.id !== "game2d")];
   const hits = packs.slice(0, max).map((p) => pick(overrides, p.id, p.text));
   // Bei jeder Coding-/Bau-Anfrage zusätzlich die allgemeinen Profi-Regeln (nicht nur bei Spielen).
   if (hits.length || wantsLongOutput(t)) hits.push(pick(overrides, "engineering", ENGINEERING));

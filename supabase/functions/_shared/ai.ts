@@ -10,6 +10,7 @@ import { nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts"
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
 import { OFFLOAD_BASE, offloadBody, offloadFirst } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
+import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -334,6 +335,17 @@ async function existingAiChat(
   if (gReady) cands.push(() => googleChat(gBody));
   if (nvReady) cands.push((s) => nvidiaChat(body, tier, { signal: s, skip: alt ? 1 : 0 }));
   for (const p of extras) cands.push((s) => freeChat(p, body, tier, s));
+  // Erst-Wort-Garantie: Denkt das gewählte Modell zu lange still nach, starten zeitversetzt schnellere
+  // Varianten desselben Auftrags. Das erste echte Wort gewinnt – die Antwort kommt immer an.
+  if (cands.length) {
+    for (const v of firstWordVariants(body, hint === "strong")) {
+      cands.push(async (s) => {
+        if (!(await waitUnlessAborted(v.delayMs, s))) return null;
+        console.warn(`[ai] kein erstes Wort nach ${v.delayMs / 1000}s – starte Variante: ${v.label}`);
+        return await existingAiChat(v.body, lovableKey);
+      });
+    }
+  }
 
   let resp: Response | null = null;
   if (cands.length) resp = await staggered(cands.map((c) => async (s: AbortSignal) => {
