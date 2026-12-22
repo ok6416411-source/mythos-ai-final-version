@@ -199,7 +199,9 @@ final class Digest {
         count += 1
         let nc = String(format: "%08x", count)
         let cnonce = String(format: "%016llx", UInt64.random(in: 0...UInt64.max))
-        let response = md5("\(md5("\(user):\(realm):\(password)")):\(nonce):\(nc):\(cnonce):auth:\(md5("\(method):\(path)"))")
+        let who = md5("\(user):\(realm):\(password)")
+        let what = md5("\(method):\(path)")
+        let response = md5([who, nonce, nc, cnonce, "auth", what].joined(separator: ":"))
         var out = "Digest username=\"\(user)\", realm=\"\(realm)\", nonce=\"\(nonce)\", uri=\"\(path)\", qop=auth, nc=\(nc), cnonce=\"\(cnonce)\", response=\"\(response)\""
         if let opaque { out += ", opaque=\"\(opaque)\"" }
         return out
@@ -267,7 +269,7 @@ final class PhilipsPairing: CodePairing {
 
     func begin() async throws {
         try await api.detect()
-        device = ["device_name": "iPhone", "device_os": "iOS", "type": "native", "app_id": "zapper", "app_name": "Zapper",
+        device = ["device_name": "iPhone", "device_os": "Android", "type": "native", "app_id": "zapper", "app_name": "Zapper",
                   "id": (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()]
         let answer = try await api.post("pair/request", ["access": ["scope": ["read", "write", "control"]], "device": device])
         guard let o = LocalNet.object(answer.data), o["error_id"] as? String == "SUCCESS", let auth = o["auth_key"] as? String else {

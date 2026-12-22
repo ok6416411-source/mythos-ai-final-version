@@ -17,6 +17,13 @@ final class Viera {
 
     // MARK: Verschlüsselung
 
+    /// In jedem Viererblock tauschen die vordere und die hintere Hälfte die Plätze.
+    private static func swapped(_ i: Int) -> Int {
+        let block: Int = i / 4 * 4
+        let place: Int = (i % 4 + 2) % 4
+        return block + place
+    }
+
     private static func aes(_ operation: Int, _ data: Data, key: Data, iv: Data) -> Data {
         var out = Data(count: data.count + kCCBlockSizeAES128)
         let capacity = out.count
@@ -96,8 +103,17 @@ final class Viera {
         let c = [UInt8](challenge)
         let mask: [UInt8] = [0x15, 0xC9, 0x5A, 0xC2, 0xB0, 0x8A, 0xA7, 0xEB, 0x4E, 0x22, 0x8F, 0x81, 0x1E, 0x34, 0xD0, 0x4F,
                              0xA5, 0x4B, 0xA7, 0xDC, 0xAC, 0x98, 0x79, 0xFA, 0x8A, 0xCD, 0xA3, 0xFC, 0x24, 0x4F, 0x38, 0x54]
-        let pinKey = Data((0..<16).map { ~c[$0 / 4 * 4 + 3 - $0 % 4] })
-        let pinMac = Data((0..<32).map { mask[$0] ^ c[($0 / 4 * 4 + ($0 % 4 + 2) % 4) & 0xF] })
+        var keyBytes: [UInt8] = []
+        for i in 0..<16 {
+            let block: Int = i / 4 * 4
+            keyBytes.append(~c[block + 3 - i % 4])
+        }
+        var macBytes: [UInt8] = []
+        for i in 0..<32 {
+            let source: Int = Self.swapped(i) % 16
+            macBytes.append(mask[i] ^ c[source])
+        }
+        let pinKey = Data(keyBytes), pinMac = Data(macBytes)
         let sealed = Self.seal("<X_PinCode>\(code)</X_PinCode>", key: pinKey, iv: challenge, mac: pinMac)
         let answer = try await soap("X_RequestAuth", "<X_AuthInfo>\(sealed)</X_AuthInfo>")
         let result = Self.open(XML.value("X_AuthResult", in: answer) ?? "", key: pinKey, iv: challenge)
@@ -115,7 +131,9 @@ final class Viera {
         appId = saved[0]
         iv = word
         let v = [UInt8](word)
-        key = Data((0..<16).map { v[$0 / 4 * 4 + ($0 % 4 + 2) % 4] })
+        var keyBytes: [UInt8] = []
+        for i in 0..<16 { keyBytes.append(v[Self.swapped(i)]) }
+        key = Data(keyBytes)
         macKey = word + word
         let sealed = Self.seal("<X_ApplicationId>\(appId)</X_ApplicationId>", key: key, iv: iv, mac: macKey)
         let answer = try await soap("X_GetEncryptSessionId", "<X_ApplicationId>\(appId)</X_ApplicationId><X_EncInfo>\(sealed)</X_EncInfo>")
