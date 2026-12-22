@@ -30,6 +30,19 @@ export default function AppearancePanel() {
   savedRef.current = saved;
   useEffect(() => () => previewAppearance(savedRef.current, setMode), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Neue Farbe oder Größe vom iPhone oder aus Mythos Code übernehmen – außer es sind gerade Änderungen offen.
+  const pendingRef = useRef(false);
+  pendingRef.current = changes > 0;
+  useEffect(() => {
+    const onSynced = () => {
+      if (pendingRef.current) return;
+      const now = savedAppearance();
+      if (changedCount(now, savedRef.current)) { setSaved(now); setDraft(now); }
+    };
+    window.addEventListener("mythos-synced", onSynced);
+    return () => window.removeEventListener("mythos-synced", onSynced);
+  }, []);
+
   const set = <K extends keyof Appearance>(k: K, v: Appearance[K]) => { setJustSaved(false); setDraft((d) => ({ ...d, [k]: v })); };
   const discard = () => setDraft(saved);
   const apply = () => { saveAppearance(draft, setMode); setSaved(draft); setJustSaved(true); setTimeout(() => setJustSaved(false), 1800); };

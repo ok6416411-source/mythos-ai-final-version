@@ -3183,13 +3183,16 @@ window.addEventListener("unhandledrejection", (e) => showError((e.reason && e.re
     panel.querySelectorAll(".tp-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.t === cur)));
     panel.querySelectorAll(".tp-mode button").forEach((b) => b.setAttribute("aria-checked", String((b.dataset.m === "light") === (cfg.theme === "light"))));
   };
-  function setColorTheme(id) {
+  /** synced: Farbe kam aus dem Konto und muss nicht wieder hochgeladen werden. */
+  function setColorTheme(id, synced) {
     if (!THEMES.some((t) => t.id === id)) return;
     cur = id; document.documentElement.dataset.theme = id;
     try { localStorage.setItem(KEY, id); } catch (e) { /* ignore */ }
+    if (!synced) { settingTouched("colorTheme"); window.mythos.setCfg(cfg); accountSyncSoon(); }
     paint();
   }
   window.setColorTheme = setColorTheme;
+  window.getColorTheme = () => cur;
   document.documentElement.dataset.theme = cur;
 
   panel.textContent = "";

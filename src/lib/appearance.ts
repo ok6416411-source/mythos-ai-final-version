@@ -63,6 +63,14 @@ export function saveAppearance(a: Appearance, setMode: (m: Mode) => void) {
   write(STYLE_KEY, a.style);
   applyTextAndStyle(a);
   setMode(a.mode);
+  window.dispatchEvent(new Event("mythos-prefs")); // gleich mit dem Konto abgleichen
+}
+
+/** Textgröße für den Konto-Abgleich (iPhone hat dieselben vier Stufen). */
+export const getTextSize = (): TextSize => savedAppearance().text;
+export function setTextSize(text: TextSize) {
+  write(TEXT_KEY, text);
+  document.documentElement.dataset.text = text;
 }
 
 /** Wie viele Einstellungen weichen vom gespeicherten Stand ab? */

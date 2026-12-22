@@ -18,6 +18,22 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Name derselben Farbe auf der Website und in Mythos Code (für den Konto-Abgleich).
+    var webId: String {
+        switch self {
+        case .olive: "olive"
+        case .orange: "terracotta"
+        case .red: "christmas"
+        case .blue: "ocean"
+        case .pink: "rose"
+        case .violet: "violet"
+        }
+    }
+    init?(webId: String) {
+        guard let match = AccentChoice.allCases.first(where: { $0.webId == webId }) else { return nil }
+        self = match
+    }
+
     var color: Color {
         func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
             Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
@@ -42,6 +58,19 @@ enum TextSizeChoice: String, CaseIterable, Identifiable {
     case small, standard, large, xlarge
     static let key = "mythos.textSize"
     var id: String { rawValue }
+    /// Name derselben Stufe auf der Website (für den Konto-Abgleich).
+    var webId: String {
+        switch self {
+        case .small: "sm"
+        case .standard: "md"
+        case .large: "lg"
+        case .xlarge: "xl"
+        }
+    }
+    init?(webId: String) {
+        guard let match = TextSizeChoice.allCases.first(where: { $0.webId == webId }) else { return nil }
+        self = match
+    }
     var name: String {
         switch self {
         case .small: "Klein"
@@ -288,6 +317,7 @@ struct AppearanceView: View {
                         savedMode = mode
                         savedAccent = accent.rawValue
                         savedText = text.rawValue
+                        Task { await SettingsSync.run() }
                         Haptics.success()
                         withAnimation(.snappy) { saved = true }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(.snappy) { saved = false } }

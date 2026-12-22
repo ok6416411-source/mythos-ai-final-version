@@ -1,10 +1,11 @@
 // Einstellungen über das Konto abgleichen (Web ↔ Mythos Code ↔ iPhone ↔ CLI):
-// Design, Farbe, Stimme, eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung.
+// Design, Farbe, Textgröße, Stimme, eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung.
 // Läuft unsichtbar, nur wenn angemeldet.
 import { useEffect } from "react";
 import { useTheme } from "next-themes";
 import { supabase } from "@/integrations/supabase/client";
 import { COLOR_THEMES, applyColorTheme, getColorTheme, type ColorThemeId } from "@/lib/colorTheme";
+import { TEXT_SIZES, getTextSize, setTextSize, type TextSize } from "@/lib/appearance";
 import { VOICES, getVoice, setVoice } from "@/lib/mythosVoice";
 import { getInstructions, getProjects, setInstructions, setProjects } from "@/lib/chatPrefs";
 import { mergeInstructions, mergeProjects, outgoing, packProjects, parseProjects, takeRemote, type Entry } from "@/lib/accountPrefs";
@@ -30,7 +31,7 @@ export default function AccountSync() {
 
         const own = getInstructions(), proj = packProjects(getProjects());
         const local: Record<string, unknown> = {
-          theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), voice: getVoice(),
+          theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), textSize: getTextSize(), voice: getVoice(),
           instructions: own, chatProjects: proj,
         };
         const seen = readSeen(), out = outgoing(local, seen, Date.now());
@@ -41,6 +42,7 @@ export default function AccountSync() {
           if (!takeRemote(r, out[k], seen[k])) continue;
           if (k === "theme" && (r.value === "light" || r.value === "dark")) setTheme(r.value);
           else if (k === "colorTheme" && COLOR_THEMES.some((t) => t.id === r.value)) applyColorTheme(r.value as ColorThemeId);
+          else if (k === "textSize" && TEXT_SIZES.some((t) => t.id === r.value)) setTextSize(r.value as TextSize);
           else if (k === "voice" && VOICES.some((v) => v.id === r.value)) setVoice(String(r.value));
           else if (k === "instructions" && typeof r.value === "string") {
             if (getInstructions() !== own) { delete next[k]; if (seen[k]) next[k] = seen[k]; continue; } // gerade geändert → nächste Runde
@@ -59,6 +61,7 @@ export default function AccountSync() {
         // Noch nie abgeglichen und im Konto nichts da: als bekannt merken, damit spätere Änderungen zählen.
         for (const k of ["instructions", "chatProjects"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
         writeSeen(next);
+        window.dispatchEvent(new Event("mythos-synced"));
       } catch { /* nächstes Mal */ } finally { busy = false; }
     };
     const first = setTimeout(run, 2500);

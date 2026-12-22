@@ -1,6 +1,6 @@
 import Foundation
 
-/// Einstellungen über das Konto abgleichen (iPhone ↔ Web ↔ Mythos Code ↔ CLI): Design, Stimme,
+/// Einstellungen über das Konto abgleichen (iPhone ↔ Web ↔ Mythos Code ↔ CLI): Design, Farbe, Textgröße, Stimme,
 /// eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung – wie im Web
 /// (src/components/AccountSync.tsx und src/lib/accountPrefs.ts).
 enum SettingsSync {
@@ -13,6 +13,10 @@ enum SettingsSync {
         var out: [String: String] = [:]
         let mode = UserDefaults.standard.string(forKey: "mythos.appearance") ?? "system"
         if mode == "light" || mode == "dark" { out["theme"] = mode }
+        let accent = UserDefaults.standard.string(forKey: AccentChoice.key).flatMap(AccentChoice.init(rawValue:)) ?? .olive
+        out["colorTheme"] = accent.webId
+        let text = UserDefaults.standard.string(forKey: TextSizeChoice.key).flatMap(TextSizeChoice.init(rawValue:)) ?? .standard
+        out["textSize"] = text.webId
         let voice = MythosVoice.selected
         if voice != MythosVoice.system { out["voice"] = "cloud:" + voice }
         out["instructions"] = Instructions.text
@@ -60,6 +64,12 @@ enum SettingsSync {
             switch k {
             case "theme" where value == "light" || value == "dark":
                 defaults.set(value, forKey: "mythos.appearance")
+            case "colorTheme":
+                guard let accent = AccentChoice(webId: value) else { continue }
+                defaults.set(accent.rawValue, forKey: AccentChoice.key)
+            case "textSize":
+                guard let text = TextSizeChoice(webId: value) else { continue }
+                defaults.set(text.rawValue, forKey: TextSizeChoice.key)
             case "voice" where value.hasPrefix("cloud:"):
                 let id = String(value.dropFirst(6))
                 guard MythosVoice.options.contains(where: { $0.id == id }) else { continue }
