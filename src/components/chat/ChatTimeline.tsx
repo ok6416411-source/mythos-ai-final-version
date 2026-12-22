@@ -1,7 +1,7 @@
 // Bausteine für den Chat im Stil von Lovable: aufklappbarer Denk-Block, Schritt-Zeitleiste,
 // Werkzeug-Zeilen, Tages-Trenner, relative Zeit und die Vorschlags-Leiste über dem Eingabefeld.
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, RefreshCw, X } from "lucide-react";
+import { ChevronRight, RefreshCw, X } from "lucide-react";
 import ConnectorLogo from "@/components/chat/ConnectorLogo";
 import { CONNECTOR_CATALOG } from "@/lib/connectorCatalog";
 import { connectorStep, describeStep, LOGO_SVG, stepIconSvg } from "@/lib/steps";
@@ -68,37 +68,32 @@ export function StepIcon({ icon, tone }: { icon: string; tone?: string }) {
   return <span className={`step-tile ${tone ? `k-${tone}` : ""}`} aria-hidden dangerouslySetInnerHTML={{ __html: stepIconSvg(icon) }} />;
 }
 
-/** Eine einzige Zeile, solange noch nichts anderes zu sehen ist: Zeichen, ehrlicher Status, Laufzeit. */
-export function ThinkingLine({ label }: { label?: string }) {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
+/** Statuszeile ganz unten, solange gearbeitet wird: Logo, was gerade passiert, Laufzeit. label={null}: nur Logo und Zeit. */
+export function ThinkingLine({ label, since }: { label?: string | null; since?: number }) {
+  const [mounted] = useState(() => Date.now());
+  const start = since ?? mounted;
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  const ms = now - start;
-  const text = label ?? (ms >= 40_000 ? "Arbeitet an einer langen Antwort …" : ms >= 15_000 ? "Denkt gründlich nach …" : "Denkt nach …");
+  const ms = Math.max(0, now - start);
+  const text = label === undefined ? (ms >= 40_000 ? "Arbeitet an einer langen Antwort …" : ms >= 15_000 ? "Denkt gründlich nach …" : "Denkt nach …") : label;
   return (
-    <div className="not-prose flex max-w-full items-center gap-3 text-[14px] text-muted-foreground" role="status">
+    <div className="not-prose mt-3 flex max-w-full items-center gap-3 text-[14px] text-muted-foreground" role="status">
       <LiveMark live />
-      <span className="mythos-shimmer truncate">{text}</span>
-      {ms >= 2000 && <span className="shrink-0 tabular-nums opacity-70" aria-hidden>{fmtDur(ms)}</span>}
+      {text && <span className="mythos-shimmer truncate">{text}</span>}
+      {(ms >= 2000 || !text) && <span className="shrink-0 tabular-nums" aria-hidden>{fmtDur(ms)}</span>}
     </div>
   );
 }
 
-/** Denk-Zeile wie bei Lovable ("Nachgedacht für 9 Sekunden"). Die rohen Gedanken des Modells
+/** Denk-Zeile ("Nachgedacht für 9 Sekunden"). Die rohen Gedanken des Modells
  *  werden bewusst NICHT angezeigt (AGENTS.md): sichtbar sind nur Dauer und die Arbeitsschritte. */
 export function ThinkingBlock({ ms }: { ms?: number }) {
-  return (
-    <div className="not-prose mb-3 flex items-center gap-3 text-[14px] text-muted-foreground">
-      <LiveMark />
-      <span>{thinkLabel(ms)}</span>
-    </div>
-  );
+  return <div className="not-prose mb-3 text-[14px] text-muted-foreground">{thinkLabel(ms)}</div>;
 }
 
-/** Eine Zeile in der Zeitleiste (Symbol links, Text, optional aufklappbarer Inhalt). */
-export function TimelineRow({ label, detail, logo, children }: { label: ReactNode; detail?: string; /** Connector: echtes Logo statt Symbol. */ logo?: { id?: string; name: string }; children?: ReactNode }) {
+/** Ein Arbeitsschritt als ruhige graue Zeile („In Notion gesucht ›“), aufklappbar zu den Einzelheiten. */
+export function TimelineRow({ label, detail, logo, live, children }: { label: ReactNode; detail?: string; /** Connector: Logo in den Einzelheiten. */ logo?: { id?: string; name: string }; live?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const info = describeStep(typeof label === "string" ? label : detail ?? "");
   const expandable = !!children;
   return (
     <div>
@@ -107,14 +102,23 @@ export function TimelineRow({ label, detail, logo, children }: { label: ReactNod
         disabled={!expandable}
         aria-expanded={expandable ? open : undefined}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full min-w-0 items-center gap-3 py-0.5 text-left text-[14px] text-foreground/90 disabled:cursor-default"
+        className="flex max-w-full items-center gap-1.5 py-0.5 text-left text-[14px] text-muted-foreground transition-colors enabled:hover:text-foreground"
       >
-        {logo ? <ConnectorLogo id={logo.id} name={logo.name} size="sm" className="!h-[29px] !w-[29px] !rounded-[9px]" /> : <StepIcon icon={info.icon} tone={info.tone} />}
-        <span className="min-w-0 truncate font-medium">{label}</span>
-        {detail && <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">{detail}</span>}
-        {expandable && <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />}
+        <span className={`min-w-0 truncate ${live ? "mythos-shimmer" : ""}`}>{label}</span>
+        {expandable && <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />}
       </button>
-      {open && children && <div className="mb-2 ml-[41px] mt-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs">{children}</div>}
+      {open && children && (
+        <div className="step-row mb-2 mt-2 rounded-xl border border-border bg-card p-3 text-xs">
+          {(logo || detail) && (
+            <div className="mb-2.5 flex items-center gap-2.5 text-[13px] text-foreground/85">
+              {logo && <ConnectorLogo id={logo.id} name={logo.name} size="sm" className="!h-[29px] !w-[29px] !rounded-[9px]" />}
+              {logo && <span className="font-medium">{logo.name}</span>}
+              {detail && <span className={logo ? "font-mono text-[12px] text-muted-foreground" : "text-muted-foreground"}>{detail}</span>}
+            </div>
+          )}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -125,29 +129,22 @@ const fmtDur = (ms: number) => {
   return s < 60 ? `${s} Sek.` : `${Math.floor(s / 60)} Min. ${s % 60} Sek.`;
 };
 
-/** Arbeits-Protokoll wie bei Claude: eine Kopfzeile (aktueller Schritt + Zeit), aufklappbar zu allen Schritten. */
+/** Arbeits-Protokoll: eine graue Zeile (laufender Schritt oder Zusammenfassung), aufklappbar zu allen Schritten mit Symbol. */
 export function StepsTimeline({ steps, live, ms }: { steps: string[]; live?: boolean; ms?: number }) {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(Date.now());
-  const [open, setOpen] = useState<boolean | null>(null);
-  useEffect(() => { if (!live) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [live]);
+  const [open, setOpen] = useState(false);
   if (!steps.length) return null;
-  const isOpen = open ?? (!!live || steps.length <= 2);
-  const dur = live ? now - start : ms;
-  // Der laufende Schritt steht in der Kopfzeile, darunter nur die erledigten.
-  const rows = live ? steps.slice(0, -1) : steps;
-  const head = live ? steps[steps.length - 1] : `${steps.length} ${steps.length === 1 ? "Schritt" : "Schritte"} erledigt`;
+  const last = steps[steps.length - 1];
+  const head = live || steps.length === 1 ? describeStep(last).title : `${steps.length} Schritte erledigt`;
   return (
     <div className="not-prose mb-3">
-      <button type="button" onClick={() => setOpen(!isOpen)} className="flex max-w-full items-center gap-3 text-[14px] text-muted-foreground hover:text-foreground">
-        <LiveMark live={live} />
-        <span className={`truncate ${live ? "mythos-shimmer" : ""}`}>{head}</span>
-        {!!dur && dur > 1500 && <span className="shrink-0 tabular-nums opacity-70">{fmtDur(dur)}</span>}
-        {rows.length > 0 && <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? "" : "-rotate-90"}`} />}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex max-w-full items-center gap-1.5 py-0.5 text-left text-[14px] text-muted-foreground transition-colors hover:text-foreground">
+        <span className={`min-w-0 truncate ${live ? "mythos-shimmer" : ""}`}>{head}</span>
+        {!live && !!ms && ms > 1500 && <span className="shrink-0 tabular-nums">· {fmtDur(ms)}</span>}
+        <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
-      {isOpen && rows.length > 0 && (
-        <div className="mt-2.5 space-y-2.5">
-          {rows.map((s, i) => {
+      {open && (
+        <div className="mt-2 space-y-2.5">
+          {steps.map((s, i) => {
             const info = describeStep(s);
             return (
               <div key={i} className="step-row flex min-w-0 items-center gap-3 text-[14px] text-foreground/85">

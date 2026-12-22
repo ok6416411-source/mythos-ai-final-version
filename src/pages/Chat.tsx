@@ -213,6 +213,8 @@ const Chat = () => {
     return () => clearTimeout(t);
   }, [input]);
   const [sending, setSending] = useState(false);
+  // Beginn der laufenden Antwort, damit die Zeit unten nicht bei jedem Schritt neu zählt.
+  const sendStart = useMemo(() => (sending ? Date.now() : undefined), [sending]);
   const [mode, setMode] = useState(defaultChatMode);
   const [mythosId, setMythosId] = useState<string>(() => {
     if (typeof window === "undefined") return DEFAULT_MYTHOS_ID;
@@ -1977,7 +1979,7 @@ const Chat = () => {
                             {m.thinking && m.content && (
                               <ThinkingBlock ms={m.thinkingMs} />
                             )}
-                            {m.steps && m.steps.length > 0 && <StepsTimeline steps={m.steps} live={sending && i === messages.length - 1} ms={m.metadata?.workMs} />}
+                            {m.steps && m.steps.length > 0 && <StepsTimeline steps={m.steps} live={sending && i === messages.length - 1 && !m.content} ms={m.metadata?.workMs} />}
                             {m.videoNotes?.map((v, k) => (
                               <div key={k} className="not-prose mb-3">
                                 <TimelineRow label={`Video angesehen: ${v.name}`} detail="Was Mythos gesehen hat">
@@ -2001,11 +2003,13 @@ const Chat = () => {
                                 )}
                               </>
                             ) : !m.image && !m.imagePending && !m.music && !m.song && !m.video && !m.agent && !m.ext ? (
-                              // Laufende Schritte zeigen den Status schon selbst.
-                              m.steps?.length ? null : <ThinkingLine label={m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
+                              // Der laufende Schritt steht schon in der Zeile darüber, dann reichen Logo und Zeit.
+                              <ThinkingLine since={sendStart} label={m.steps?.length ? null : m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
                             ) : null}
-                            {m.status && m.content && <ThinkingLine label={m.status} />}
+                            {/* Beschreibung als Text, darunter das Bild als Karte. */}
+                            {!m.content && m.image?.prompt && <p>{m.image.prompt}</p>}
                             {(m.image || m.imagePending) && <ImageGeneration image={m.image} pending={m.imagePending} />}
+                            {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? "Schreibt …"} />}
                             {m.music && <FunkPlayer pattern={m.music} />}
                             {m.song && <SongPlayer request={m.song} />}
                             {m.video && <VideoPlayer request={m.video} />}

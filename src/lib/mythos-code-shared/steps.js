@@ -73,8 +73,9 @@
   ];
   function describe(text) {
     const s = String(text == null ? "" : text).replace(/^[^\p{L}\p{N}/]+/u, "").trim();
+    const plain = s.replace(/^\d{1,2}\s+/, ""); // Schritt eines Helfers: „2 run npm test“
     for (const [re, icon, title] of RULES) {
-      const m = s.match(re);
+      const m = s.match(re) || plain.match(re);
       if (m) return { icon: icon, tone: TONE[icon] || "", title: title.replace("$1", m[1] || ""), detail: (m[m.length - 1] || "").trim() };
     }
     const c = s.match(/^([^/\n]{1,40}) \/ ([\w.-]+)$/) || s.match(/^([\w.-]+?)__([\w.-]+)$/);
@@ -82,8 +83,39 @@
     const g = GUESS.find(([re]) => re.test(s)), icon = g ? g[1] : "wrench";
     return { icon: icon, tone: TONE[icon] || "", title: s, detail: "" };
   }
+  // Mehrere Schritte als ein Satz („7 Dateien bearbeitet, 4 Befehle ausgeführt“): [Einzahl, Mehrzahl, läuft gerade].
+  const COUNT = {
+    pencil: ["Datei bearbeitet", "Dateien bearbeitet", "Bearbeitet"], file: ["Datei gelesen", "Dateien gelesen", "Liest"],
+    terminal: ["Befehl ausgeführt", "Befehle ausgeführt", "Führt aus:"],
+  };
+  const NOW = {
+    play: "Startet im Hintergrund:", stop: "Stoppt", globe: "Sucht im Internet:", link: "Liest", eye: "Sieht sich die Seite an:", flask: "Prüft das Projekt", folder: "Sucht Dateien:",
+    search: "Sucht im Code:", users: "Helfer arbeiten", list: "Aktualisiert die Aufgabenliste", cloud: "Verbindet Mythos Cloud", film: "Rendert das Video", rocket: "Veröffentlicht",
+  };
+  /** Zusammenfassung mehrerer Schritte in der Reihenfolge ihres ersten Auftretens. */
+  function summarize(texts) {
+    const infos = texts.map(describe), kinds = new Map();
+    if (new Set(texts).size === 1) return { title: infos[0].title + (texts.length > 1 ? " " + texts.length + "×" : ""), detail: infos[0].server ? "" : infos[0].detail };
+    infos.forEach((s) => {
+      const key = COUNT[s.icon] ? s.icon : s.title, k = kinds.get(key) || { n: 0, seen: new Set(), title: s.title, icon: s.icon };
+      const many = /^(\d+) Dateien gelesen$/.exec(s.title);
+      if (many) k.n += +many[1];
+      else if (key === "terminal" || !COUNT[key] || !k.seen.has(s.detail)) k.n++;
+      k.seen.add(s.detail); kinds.set(key, k);
+    });
+    const parts = [...kinds].map(([key, k]) => (COUNT[key] ? k.n + " " + COUNT[key][k.n === 1 ? 0 : 1] : k.title.replace(/^I(?=[mn] )/, "i") + (k.n > 1 ? " " + k.n + "×" : "")));
+    const more = parts.length - 4, title = parts.slice(0, 4).join(", ") + (more > 0 ? " und " + more + " weitere" : "");
+    return { title: title.replace(/^i(?=[mn] )/, "I"), detail: "" };
+  }
+  /** Derselbe Schritt, solange er läuft: „Führt aus: npm run build“. */
+  function running(text) {
+    const s = describe(text);
+    if (s.server) return { title: "Arbeitet in " + s.server + " …", detail: "" };
+    const now = COUNT[s.icon] ? COUNT[s.icon][2] : NOW[s.icon];
+    return now && s.title !== text ? { title: s.detail ? now : now.replace(/:$/, ""), detail: s.detail } : { title: s.title, detail: s.detail };
+  }
   const iconSvg = (name) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || ICONS.wrench) + "</svg>";
   /** Mythos-Logo einfarbig, aus zwölf Blättern (hintere = .b). Farbe und Bewegung kommen aus dem CSS (.mlogo). */
   const LOGO = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="p b" style="--i:0" d="M12 0.57C11.66 1.82 11.04 2.67 10.64 3.24 10.19 3.86 9.96 4.37 10.1 4.83 10.36 5.11 11.66 5.62 11.72 7.15 11.77 8.57 11.89 9.7 12 11.01 12.11 9.7 12.23 8.57 12.28 7.15 12.34 5.62 13.64 5.11 13.9 4.83 14.04 4.37 13.81 3.86 13.36 3.24 12.96 2.67 12.34 1.82 12 0.57z"/><path class="p" style="--i:1" d="M15.91 4.09C15.23 4.37 14.55 4.83 13.81 5.28 13.08 5.73 12.65 6.41 12.62 7.26 12.57 8.57 12.4 10.1 12.06 11.57 13.13 10.38 14.27 9.25 15.35 8.17 15.97 7.55 16.31 6.87 16.31 6.02 16.31 5.28 16.14 4.71 15.91 4.09z"/><path class="p" style="--i:2" d="M19.91 8.09C19.63 8.77 19.17 9.45 18.72 10.19 18.27 10.92 17.59 11.35 16.74 11.38 15.43 11.43 13.9 11.6 12.43 11.94 13.62 10.87 14.75 9.73 15.83 8.65 16.45 8.03 17.13 7.69 17.98 7.69 18.72 7.69 19.29 7.86 19.91 8.09z"/><path class="p b" style="--i:3" d="M23.43 12C22.18 11.66 21.33 11.04 20.76 10.64 20.14 10.19 19.63 9.96 19.17 10.1 18.89 10.36 18.38 11.66 16.85 11.72 15.43 11.77 14.3 11.89 12.99 12 14.3 12.11 15.43 12.23 16.85 12.28 18.38 12.34 18.89 13.64 19.17 13.9 19.63 14.04 20.14 13.81 20.76 13.36 21.33 12.96 22.18 12.34 23.43 12z"/><path class="p" style="--i:4" d="M19.91 15.91C19.63 15.23 19.17 14.55 18.72 13.81 18.27 13.08 17.59 12.65 16.74 12.62 15.43 12.57 13.9 12.4 12.43 12.06 13.62 13.13 14.75 14.27 15.83 15.35 16.45 15.97 17.13 16.31 17.98 16.31 18.72 16.31 19.29 16.14 19.91 15.91z"/><path class="p" style="--i:5" d="M15.91 19.91C15.23 19.63 14.55 19.17 13.81 18.72 13.08 18.27 12.65 17.59 12.62 16.74 12.57 15.43 12.4 13.9 12.06 12.43 13.13 13.62 14.27 14.75 15.35 15.83 15.97 16.45 16.31 17.13 16.31 17.98 16.31 18.72 16.14 19.29 15.91 19.91z"/><path class="p b" style="--i:6" d="M12 23.43C12.34 22.18 12.96 21.33 13.36 20.76 13.81 20.14 14.04 19.63 13.9 19.17 13.64 18.89 12.34 18.38 12.28 16.85 12.23 15.43 12.11 14.3 12 12.99 11.89 14.3 11.77 15.43 11.72 16.85 11.66 18.38 10.36 18.89 10.1 19.17 9.96 19.63 10.19 20.14 10.64 20.76 11.04 21.33 11.66 22.18 12 23.43z"/><path class="p" style="--i:7" d="M8.09 19.91C8.77 19.63 9.45 19.17 10.19 18.72 10.92 18.27 11.35 17.59 11.38 16.74 11.43 15.43 11.6 13.9 11.94 12.43 10.87 13.62 9.73 14.75 8.65 15.83 8.03 16.45 7.69 17.13 7.69 17.98 7.69 18.72 7.86 19.29 8.09 19.91z"/><path class="p" style="--i:8" d="M4.09 15.91C4.37 15.23 4.83 14.55 5.28 13.81 5.73 13.08 6.41 12.65 7.26 12.62 8.57 12.57 10.1 12.4 11.57 12.06 10.38 13.13 9.25 14.27 8.17 15.35 7.55 15.97 6.87 16.31 6.02 16.31 5.28 16.31 4.71 16.14 4.09 15.91z"/><path class="p b" style="--i:9" d="M0.57 12C1.82 12.34 2.67 12.96 3.24 13.36 3.86 13.81 4.37 14.04 4.83 13.9 5.11 13.64 5.62 12.34 7.15 12.28 8.57 12.23 9.7 12.11 11.01 12 9.7 11.89 8.57 11.77 7.15 11.72 5.62 11.66 5.11 10.36 4.83 10.1 4.37 9.96 3.86 10.19 3.24 10.64 2.67 11.04 1.82 11.66 0.57 12z"/><path class="p" style="--i:10" d="M4.09 8.09C4.37 8.77 4.83 9.45 5.28 10.19 5.73 10.92 6.41 11.35 7.26 11.38 8.57 11.43 10.1 11.6 11.57 11.94 10.38 10.87 9.25 9.73 8.17 8.65 7.55 8.03 6.87 7.69 6.02 7.69 5.28 7.69 4.71 7.86 4.09 8.09z"/><path class="p" style="--i:11" d="M8.09 4.09C8.77 4.37 9.45 4.83 10.19 5.28 10.92 5.73 11.35 6.41 11.38 7.26 11.43 8.57 11.6 10.1 11.94 11.57 10.87 10.38 9.73 9.25 8.65 8.17 8.03 7.55 7.69 6.87 7.69 6.02 7.69 5.28 7.86 4.71 8.09 4.09z"/></svg>';
-  root.MythosSteps = { describe, connector, iconSvg, LOGO };
+  root.MythosSteps = { describe, summarize, running, connector, iconSvg, LOGO };
 })(typeof window !== "undefined" ? window : globalThis);

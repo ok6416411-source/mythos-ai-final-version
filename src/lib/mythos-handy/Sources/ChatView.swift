@@ -556,7 +556,7 @@ struct MessageRowView: View {
                 MarkdownView(text: message.content)
             }
             if message.streaming, !message.content.isEmpty {
-                WritingLine(content: message.content, status: message.status)
+                WritingLine(content: message.content, status: message.status, since: message.startedAt)
                     .transition(.opacity)
             }
             if !message.streaming && !message.failed && !message.content.isEmpty {
@@ -715,11 +715,12 @@ struct ThinkingPanel: View {
 struct WritingLine: View {
     let content: String
     let status: String?
+    var since: Date?
 
-    private var text: String? {
+    private var text: String {
         if let status, !status.isEmpty { return status }
         let fences = content.components(separatedBy: "```").count - 1
-        guard fences % 2 == 1, let start = content.range(of: "```", options: .backwards) else { return nil }
+        guard fences % 2 == 1, let start = content.range(of: "```", options: .backwards) else { return "Schreibt …" }
         let code = content[start.upperBound...]
         let firstLine = code.prefix { $0 != "\n" }
         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count - 1
@@ -729,12 +730,14 @@ struct WritingLine: View {
     }
 
     var body: some View {
-        if let text {
-            HStack(spacing: 8) {
-                MythosMark(active: true).scaleEffect(0.8)
-                Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary).shimmer()
+        HStack(spacing: 9) {
+            MythosMark(active: true)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).shimmer()
+            if let since {
+                Text(since, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary).fixedSize()
             }
         }
+        .padding(.top, 4)
     }
 }
 

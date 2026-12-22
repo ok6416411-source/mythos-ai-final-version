@@ -665,35 +665,32 @@ struct RemoteComposer: View {
     }
 }
 
-/// Arbeitsprotokoll einer Aufgabe am PC: wie „Denkt nach …“ in Mythos Code, aufklappbar.
+/// Arbeitsschritte einer Aufgabe am PC: eine ruhige graue Zeile zum Aufklappen, darunter Logo und Laufzeit – wie in Mythos Code.
 struct RemoteSteps: View {
     let task: RemoteTask
-    @State private var open = true
+    @State private var open = false
 
     private var working: Bool { task.status == .pending || task.status == .running }
     private var count: Int { task.stepTotal ?? task.steps?.count ?? 0 }
-    /// Kopfzeile: was gerade passiert, in verständlichen Worten.
+    /// Was gerade passiert, in verständlichen Worten.
     private var headline: String { (task.now ?? task.steps?.last).map { StepInfo.describe($0).title } ?? "Arbeitet …" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    if working { MythosMark(active: true) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+        VStack(alignment: .leading, spacing: 10) {
+            Button { Haptics.select(); withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 6) {
                     Text(working ? headline : "\(count) \(count == 1 ? "Schritt" : "Schritte") erledigt")
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline)
                         .lineLimit(1)
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 4)
-                    if working, let started = task.started {
-                        Text(started, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    }
+                        .foregroundStyle(.secondary)
+                        .modifier(ShimmerIf(active: working))
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 11)
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -704,11 +701,18 @@ struct RemoteSteps: View {
                     }
                     StepList(steps: steps, live: working)
                 }
-                .padding(.horizontal, 14).padding(.bottom, 12)
                 .transition(.opacity)
             }
+            if working {
+                HStack(spacing: 9) {
+                    MythosMark(active: true)
+                    if let started = task.started {
+                        Text(started, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                    }
+                    Text("1 Aufgabe läuft").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         }
-        .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onChange(of: task.status) { _, status in
             if status == .done { withAnimation(.snappy) { open = false } }
         }

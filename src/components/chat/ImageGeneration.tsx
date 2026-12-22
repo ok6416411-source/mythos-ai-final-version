@@ -52,7 +52,7 @@ export default function ImageGeneration({ pending, image }: Props) {
   const ready = !!image && status === "ready";
 
   return (
-    <div className="not-prose mt-2 w-full max-w-md">
+    <div className="not-prose mt-2 w-full max-w-[420px]">
       <style>{STYLE}</style>
       {playing && (busy || ready) ? (
         <div className="relative">
@@ -148,7 +148,7 @@ function PendingCard({ prompt, onPlay }: { prompt: string; onPlay: () => void })
 function RevealImage({ image, onOpen }: { image: { url: string; prompt: string }; onOpen: () => void }) {
   const [loaded, setLoaded] = useState(false);
   return (
-    <button onClick={onOpen} className="relative block w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0b0718]" title="Groß ansehen">
+    <button onClick={onOpen} className="relative block w-full overflow-hidden rounded-2xl border border-border bg-card" title="Groß ansehen">
       {!loaded && <div className="aspect-square w-full animate-pulse bg-muted" />}
       <img
         src={image.url}

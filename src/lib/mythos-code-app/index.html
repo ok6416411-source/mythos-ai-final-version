@@ -337,11 +337,6 @@ body.light .todo{background:rgba(0,0,0,.015)!important}
 .fb.on{color:var(--fg)}.fb.on svg{fill:currentColor}.fbar.sent .fb:not(.on){opacity:.35;pointer-events:none}
 .fbform{display:flex;gap:6px;margin-left:6px}.fbform input{height:28px;width:220px;border-radius:99px;border:1px solid var(--line2);background:transparent;color:inherit;padding:0 12px;font:inherit;font-size:12.5px;outline:none}
 
-details.interim{align-self:stretch;margin:2px 0 2px 44px;color:var(--muted);font-size:13px}
-details.interim>summary{cursor:pointer;list-style:none;padding:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-details.interim>summary::-webkit-details-marker{display:none}
-details.interim>summary:hover{color:var(--fg)}
-details.interim[open]>.body{padding:6px 0 4px 12px;border-left:2px solid var(--line2);color:#cfcfcf}
 /* ============ Feinschliff: kleine Bedienelemente ============ */
 :root{--hover:rgba(255,255,255,.07);--press:rgba(255,255,255,.12);--ring:rgba(255,255,255,.34);--ease:cubic-bezier(.2,.8,.2,1);--pop:0 12px 36px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.06)}
 body.light{--hover:rgba(0,0,0,.05);--press:rgba(0,0,0,.09);--ring:rgba(0,0,0,.32);--pop:0 12px 32px rgba(0,0,0,.14),0 0 0 1px rgba(0,0,0,.06)}
@@ -618,6 +613,29 @@ body.light .mlogo{color:var(--acc)}
 details.diff summary,details.out summary{display:flex;align-items:center;gap:10px;padding:7px 12px 7px 7px;min-width:0;list-style:none}
 details.diff summary::-webkit-details-marker,details.out summary::-webkit-details-marker{display:none}
 details.diff summary .dpath{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---- Ruhiger Textfluss: Schritte als eine Zeile, Bilder als Karte ---- */
+.sgroup{align-self:stretch;min-width:0}
+.sgroup>summary,body.light .sgroup>summary{font-family:inherit;color:var(--muted)}
+.sgroup>summary{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:2px 0;cursor:pointer;list-style:none;font-size:14.5px;user-select:none;transition:color .15s}
+.sgroup>summary::-webkit-details-marker{display:none}
+.sgroup>summary:hover,body.light .sgroup>summary:hover{color:var(--fg)}
+.sgroup .gt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgroup .plus{color:#5fd08a}.sgroup .minus{color:#f0786e}.sgroup .gbad{font-size:13px;opacity:.8}.sgroup>summary>.plus,.sgroup>summary>.minus{font-variant-numeric:tabular-nums;margin:0}
+body.light .sgroup .plus{color:#1f8a4c}body.light .sgroup .minus{color:#c0392f}
+.gchev{flex-shrink:0;display:grid;place-items:center}.gchev svg{width:15px;height:15px;transition:transform .18s}.sgroup[open]>summary .gchev svg{transform:rotate(90deg)}
+.glive{flex-shrink:0;color:inherit;font-size:13.5px;text-decoration:underline;text-underline-offset:3px;padding:0}
+.sgroup.now .gt{background:linear-gradient(100deg,var(--muted) 35%,var(--fg) 50%,var(--muted) 65%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:stShimmer 2.2s linear infinite}
+@media (prefers-reduced-motion:reduce){.sgroup.now .gt{color:var(--muted);background:none}}
+.gbody{display:flex;flex-direction:column;gap:12px;padding:10px 0 4px}.gbody .t.st + .t.st{margin-top:0}.gbody .tool:has(+ .diff){display:none}
+.m.a .body>*:has(+ .fbar){margin-bottom:0}
+.liveline.quiet .lbox{display:none}.liveline .ltime{font-size:14px}
+.t.done.st .stt{font-size:14px;font-variant-numeric:tabular-nums}
+.m.a:not(:has(+ .t.done)) .fbar{display:none}
+.m.a .body img{display:block;width:auto;height:auto;max-width:min(420px,100%);max-height:420px;margin:8px 0;border-radius:16px;border:1px solid var(--line2)}
+.imgcard{position:relative;display:inline-block;max-width:min(420px,100%);margin-top:4px;border-radius:16px;overflow:hidden;border:1px solid var(--line2);background:var(--panel)}
+.imgcard img,.m.a .imgcard img{margin:0;border:0;border-radius:0;max-width:100%;cursor:zoom-in}
+.imgcard.big{max-width:100%}.imgcard.big img{max-height:none;cursor:zoom-out}
+.imgcard .chip{position:absolute;right:10px;bottom:10px;opacity:0;transition:opacity .15s;background:var(--bg)}.imgcard:hover .chip,.imgcard .chip:focus-visible{opacity:1}
 </style></head><body>
 <div class="bg"><div class="blob b1"></div><div class="blob b2"></div></div>
 <div id="login" class="screen">
