@@ -496,8 +496,24 @@ html[data-native-app="ios"] .kb-hide { display: none; }
 :root[data-theme="rose"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(345 62% 48%), hsl(15 78% 42%)); --primary: 345 60% 48%; --ring: 345 60% 48%; --accent: 345 70% 93%; --accent-foreground: 345 50% 22%; }
 :root[data-theme="violet"] { --primary: 258 65% 62%; --accent: 275 70% 72%; --ring: 258 65% 62%; --sidebar-primary: 258 65% 62%; --gradient-primary: linear-gradient(135deg, hsl(258 65% 60%), hsl(280 75% 72%)); --shadow-glow: 0 0 70px hsl(258 65% 62% / 0.22); }
 :root[data-theme="violet"]:not(.dark) { --gradient-primary: linear-gradient(135deg, hsl(258 60% 54%), hsl(280 70% 52%)); --primary: 258 60% 52%; --ring: 258 60% 52%; --accent: 262 80% 94%; --accent-foreground: 258 45% 24%; }
+/* Farbe überall: Jede Fläche (Hintergrund, Karten, Seitenleiste, Linien) bekommt einen Hauch der gewählten Farbe.
+   --th ist nur der Farbton; Helligkeiten bleiben gleich, damit Text überall gut lesbar ist. */
+:root { --th: 78; }
+:root[data-theme="terracotta"] { --th: 18; } :root[data-theme="christmas"] { --th: 355; } :root[data-theme="ocean"] { --th: 215; }
+:root[data-theme="rose"] { --th: 342; } :root[data-theme="violet"] { --th: 258; }
+:root.dark {
+  --background: var(--th) 13% 7.5%; --card: var(--th) 13% 11%; --popover: var(--th) 13% 10.5%;
+  --secondary: var(--th) 13% 16%; --muted: var(--th) 12% 15%; --muted-foreground: var(--th) 10% 67%;
+  --border: var(--th) 14% 21%; --input: var(--th) 14% 20%; --bubble: var(--th) 22% 19%;
+  --sidebar-background: var(--th) 14% 6.5%; --sidebar-accent: var(--th) 18% 15%; --sidebar-border: var(--th) 14% 17%;
+}
+:root:not(.dark) {
+  --background: var(--th) 28% 97.5%; --secondary: var(--th) 28% 93%; --muted: var(--th) 24% 94%; --muted-foreground: var(--th) 10% 38%;
+  --border: var(--th) 20% 86%; --input: var(--th) 20% 85%; --bubble: var(--th) 38% 90%;
+  --sidebar-background: var(--th) 28% 95.5%; --sidebar-accent: var(--th) 32% 90%; --sidebar-border: var(--th) 20% 87%;
+}
 /* Dunkel: Akzentfarben hell genug für Text auf dunklem Grund, darauf dunkle Schrift (beides WCAG 4.5:1). */
-:root.dark { --primary-foreground: 30 15% 9%; --sidebar-primary-foreground: 30 15% 9%; }
+:root.dark { --primary-foreground: var(--th) 20% 7%; --sidebar-primary-foreground: var(--th) 20% 7%; }
 :root.dark[data-theme="christmas"] { --primary: 355 72% 60%; --ring: 355 72% 60%; --sidebar-primary: 355 72% 60%; --gradient-primary: linear-gradient(135deg, hsl(355 72% 62%), hsl(140 45% 52%)); }
 :root.dark[data-theme="violet"] { --primary: 258 65% 66%; --ring: 258 65% 66%; --sidebar-primary: 258 65% 66%; --gradient-primary: linear-gradient(135deg, hsl(258 65% 66%), hsl(280 75% 74%)); }
 :root.dark[data-theme="ocean"] { --gradient-primary: linear-gradient(135deg, hsl(215 70% 60%), hsl(200 70% 62%)); }

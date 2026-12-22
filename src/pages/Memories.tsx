@@ -14,11 +14,11 @@ type Memory = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  personal: "bg-blue-500/15 text-blue-300",
+  personal: "bg-primary/15 text-primary",
   preference: "bg-primary/15 text-primary",
-  hobby: "bg-green-500/15 text-green-300",
-  minecraft: "bg-emerald-500/15 text-emerald-300",
-  work: "bg-orange-500/15 text-orange-300",
+  hobby: "bg-primary/15 text-primary",
+  minecraft: "bg-primary/15 text-primary",
+  work: "bg-primary/15 text-primary",
   general: "bg-secondary text-muted-foreground",
   other: "bg-secondary text-muted-foreground",
 };

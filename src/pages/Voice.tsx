@@ -325,7 +325,7 @@ export default function Voice() {
           </div>
         )}
         <label className="flex items-center gap-2 text-[11px] text-white/45 select-none cursor-pointer">
-          <input type="checkbox" checked={bargeIn} onChange={(e) => setBargeIn(e.target.checked)} className="accent-violet-500" />
+          <input type="checkbox" checked={bargeIn} onChange={(e) => setBargeIn(e.target.checked)} className="accent-primary" />
           Dazwischenreden erlaubt (bei Lautsprechern ohne Kopfhörer ggf. ausschalten)
         </label>
       </div>

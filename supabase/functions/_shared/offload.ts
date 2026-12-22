@@ -17,9 +17,9 @@ export function offloadModels(body: Record<string, unknown>): string[] {
   return media ? ["auto"] : ["groq", "auto"];
 }
 /** So lange bekommt Groq allein, bevor „auto“ dazustartet. */
-export const OFFLOAD_HEDGE_MS = 1_500;
+export const OFFLOAD_HEDGE_MS = 900;
 /** So lange hat Offload Vorrang; liefert es bis dahin kein erstes Wort, starten die anderen Anbieter dazu. */
-export const OFFLOAD_GRACE_MS = 4_000;
+export const OFFLOAD_GRACE_MS = 2_500;
 
 export async function offloadFirst(
   attempt: () => Promise<Response | null>,

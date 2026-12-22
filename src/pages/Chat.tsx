@@ -945,11 +945,24 @@ const Chat = () => {
     const fnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${(mode === "agent" || autoAgent) && !toChat ? "agent" : "chat"}`;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    const setLast = (patch: Partial<Msg>) => setMessages(prev => {
+    // Schnelle Modelle schicken Hunderte Wortstücke pro Sekunde. Jedes einzeln zu zeichnen macht lange Chats ruckelig:
+    // Text wird gesammelt und höchstens alle 45 ms gezeichnet, alles andere sofort (mit dem neuesten Text).
+    let waitingText: string | null = null, paintTimer = 0;
+    const applyLast = (patch: Partial<Msg>) => setMessages(prev => {
       const next = [...prev];
       next[next.length - 1] = { ...next[next.length - 1], role: "assistant", ...patch };
       return next;
     });
+    const setLast = (patch: Partial<Msg>) => {
+      window.clearTimeout(paintTimer); paintTimer = 0;
+      const text = waitingText; waitingText = null;
+      applyLast(text === null || "content" in patch ? patch : { content: text, ...patch });
+    };
+    const paintText = (content: string) => {
+      waitingText = content;
+      if (!paintTimer) paintTimer = window.setTimeout(() => { paintTimer = 0; if (waitingText !== null) { const t = waitingText; waitingText = null; applyLast({ content: t }); } }, 45);
+    };
+    const flushText = () => { if (waitingText !== null) setLast({}); };
     const doFetch = () => fetch(fnUrl, {
       method: "POST",
       signal: ctrl.signal,
@@ -1075,11 +1088,12 @@ const Chat = () => {
             if (c) {
               if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
               full += c;
-              if (!expectImage || pendingImage || imageData) setLast({ content: prefix + stitch(prefix, full) });
+              if (!expectImage || pendingImage || imageData) paintText(prefix + stitch(prefix, full));
             }
           } catch { /* Ignore malformed events rather than blocking every later token. */ }
         }
       }
+      flushText();
       if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
       // Bild-Wunsch, aber der Server hat nur Text geschickt (alte Server-Version) oder die Verbindung brach ab:
       // den Text verwerfen und das Bild direkt über image-gen holen (gleiche Kette: Nano Banana, dann FLUX).
@@ -1103,6 +1117,7 @@ const Chat = () => {
       const interrupted = !sawDone && !!full && !imageData && !musicData;
       return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
     } catch (e) {
+      flushText();
       if ((e as Error)?.name === "AbortError") {
         // Gestoppt: was schon da ist, bleibt stehen.
         if (!full && !imageData) { if (!prefix) setMessages(prev => prev.slice(0, -1)); return null; }
@@ -1869,7 +1884,7 @@ const Chat = () => {
                 <span className="truncate flex-1"><span className="text-muted-foreground">{goal.auto ? "Arbeitet selbstständig: " : "Ziel: "}</span>{goal.text}</span>
                 <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1.5">
                   {goal.status === "läuft" && <><Loader2 className="h-3 w-3 animate-spin" /> Schritt {goal.step}</>}
-                  {goal.status === "erreicht" && <span className="text-emerald-400">✓ {goal.auto ? "Fertig" : "Erreicht"} nach {goal.step} {goal.step === 1 ? "Schritt" : "Schritten"}</span>}
+                  {goal.status === "erreicht" && <span className="text-primary">✓ {goal.auto ? "Fertig" : "Erreicht"} nach {goal.step} {goal.step === 1 ? "Schritt" : "Schritten"}</span>}
                   {goal.status === "gestoppt" && "Gestoppt"}
                   {goal.status === "limit" && `Pause nach ${goal.auto ? goal.step : GOAL_MAX_STEPS} Schritten`}
                 </span>
@@ -1955,7 +1970,7 @@ const Chat = () => {
                               : <button key={j} type="button" onClick={() => openAttachment(a)} title="Ansehen" className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-xs hover:bg-white/10"><Paperclip className="h-3 w-3" />{a.name}</button>)}
                           </div>
                         )}
-                        <div className="max-w-[85%] rounded-2xl px-4 py-3 bg-white/[0.08] text-foreground">
+                        <div className="max-w-[85%] rounded-2xl px-4 py-3 bg-[hsl(var(--bubble))] text-foreground">
                           <p className="text-[15px] whitespace-pre-wrap break-words leading-relaxed">{m.content}</p>
                         </div>
                         <span className="text-xs text-muted-foreground">{relTime(m.created_at)}</span>
@@ -1997,7 +2012,7 @@ const Chat = () => {
                               <>
                                 <MarkdownMessage content={forDisplay(m.content)} live={sending && i === messages.length - 1} />
                                 {GOAL_DONE.test(m.content) && (
-                                  <div className="not-prose mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
+                                  <div className="not-prose mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-primary">
                                     <Target className="h-3 w-3" /> Ziel erreicht
                                   </div>
                                 )}

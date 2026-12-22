@@ -209,7 +209,7 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
             <Download className="h-3.5 w-3.5" />
           </IconBtn>
           <IconBtn onClick={copy} title="Kopieren">
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
           </IconBtn>
         </div>
       </div>

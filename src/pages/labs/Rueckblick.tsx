@@ -67,7 +67,7 @@ export default function Rueckblick() {
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1500} className="min-h-[100px] text-base"
           placeholder="Was war heute los? (optional, z. B. „Schule, danach Minecraft mit Ben, Pizza zum Abendessen“)" />
         <label className="flex items-center gap-3 text-sm cursor-pointer select-none min-h-[44px]">
-          <input type="checkbox" checked={useChats} onChange={(e) => setUseChats(e.target.checked)} className="h-5 w-5 accent-fuchsia-500" />
+          <input type="checkbox" checked={useChats} onChange={(e) => setUseChats(e.target.checked)} className="h-5 w-5 accent-primary" />
           Meine heutigen Chats mit Mythos einbeziehen
         </label>
         <Button onClick={create} disabled={!!busy} className="w-full h-11 bg-primary text-primary-foreground">

@@ -93,7 +93,7 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
           )}
           {!file?.base64 && !file?.url && (
             <button type="button" onClick={copy} title="Kopieren" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
-              {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
             </button>
           )}
           {isHtml && (published ? (

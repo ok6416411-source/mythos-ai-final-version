@@ -11,6 +11,7 @@ import { freeChat, freeProvidersReady } from "./freeProviders.ts";
 import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadModels } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
+import { rankedRace, strongWindow, type Runner } from "./race.ts";
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -19,7 +20,15 @@ const enc = new TextEncoder();
 const sse = (obj: unknown) => enc.encode(`data: ${JSON.stringify(obj)}\n\n`);
 const sseDone = () => enc.encode("data: [DONE]\n\n");
 
+let googleKeyCache: { at: number; keys: string[] } | null = null;
+/** Schlüssel eine Minute merken: vorher ging vor jeder Antwort eine eigene Datenbank-Abfrage drauf. */
 export async function googleKeys(): Promise<string[]> {
+  if (googleKeyCache && Date.now() - googleKeyCache.at < 60_000) return googleKeyCache.keys;
+  const keys = await readGoogleKeys();
+  googleKeyCache = { at: Date.now(), keys };
+  return keys;
+}
+async function readGoogleKeys(): Promise<string[]> {
   const fromEnv = [Deno.env.get("GOOGLE_AI_API_KEY"), Deno.env.get("GOOGLE_AI_API_KEY_BACKUP")];
   if (fromEnv.every((k) => k && k.length > 5)) return fromEnv as string[];
   try {
@@ -153,35 +162,6 @@ export function tierOf(model: unknown): Tier {
   return "mid";
 }
 
-/** Mehrere Anbieter gestaffelt starten: der erste zuerst; antwortet er nicht schnell genug (oder scheitert),
- *  startet der nächste dazu. Die erste gute Antwort gewinnt, der Rest wird abgebrochen. */
-async function staggered(cands: Array<(signal: AbortSignal) => Promise<Response | null>>, delayMs: number): Promise<Response | null> {
-  return await new Promise((resolve) => {
-    const ctls = cands.map(() => new AbortController());
-    let started = 0, finished = 0, done = false, lastBad: Response | null = null;
-    const timers: number[] = [];
-    const finish = (r: Response | null, winner: number) => {
-      if (done) return; done = true;
-      timers.forEach((t) => clearTimeout(t));
-      ctls.forEach((c, i) => { if (i !== winner) c.abort(); });
-      resolve(r);
-    };
-    const start = () => {
-      if (done || started >= cands.length) return;
-      const i = started++;
-      if (started < cands.length) timers.push(setTimeout(start, delayMs) as unknown as number);
-      cands[i](ctls[i].signal).then((r) => {
-        if (done) { r?.body?.cancel().catch(() => {}); return; }
-        if (r && r.ok) return finish(r, i);
-        if (r) lastBad = r;
-        finished++;
-        if (finished >= cands.length) finish(lastBad, -1); else start();
-      }).catch(() => { finished++; if (finished >= cands.length) finish(lastBad, -1); else start(); });
-    };
-    start();
-  });
-}
-
 /** Wartet bei einem Stream, bis wirklich Text (oder ein Werkzeug-Aufruf) kommt – erst dann zählt der Anbieter
  *  als „hat geantwortet“. Leere Streams zählen als gescheitert. Gibt einen Stream mit allem Gelesenen zurück. */
 async function firstContent(r: Response, signal: AbortSignal): Promise<Response | null> {
@@ -280,14 +260,32 @@ async function offloadKey(): Promise<string | null> {
   return offloadCache.key;
 }
 
+/** Alle Schlüssel schon laden, während die Anfrage noch geprüft wird – dann startet das Modell ohne Umweg. */
+export function warmKeys(): void {
+  for (const p of [offloadKey(), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
+}
+
+/** Schwere Aufgabe (Code, Dateien, gründliche Stufen)? „fast“ schaltet den Vorrang für starke Modelle ausdrücklich ab. */
+export function wantsStrong(body: Record<string, any>): boolean {
+  if (body.stream !== true || body.mythos_tier === "fast" || body.mythos_variant === true) return false;
+  return body.mythos_tier === "strong" || tierOf(body.model) === "strong";
+}
+/** So lange wartet eine schnelle Antwort, ob ein stärkeres Modell noch zu schreiben anfängt. */
+const outerWindow = strongWindow(6_000), innerWindow = strongWindow(5_000);
+/** Bei schweren Aufgaben starten die starken Anbieter kurz nach Offload mit. */
+const STRONG_JOIN_MS = 300;
+
 export async function aiChat(
   body: Record<string, any>,
   lovableKey?: string,
 ): Promise<Response> {
-  // So schnell wie möglich: Offload zuerst (Groq, kurz danach „auto“), die übrigen Anbieter starten dazu,
-  // sobald Offload gescheitert ist oder nach OFFLOAD_GRACE_MS noch kein Wort geliefert hat.
-  // Wer zuerst echten Text liefert, antwortet – alle anderen werden sofort abgebrochen.
+  // Offload startet immer zuerst (Groq, kurz danach „auto“).
+  // - Alltag: Wer zuerst echten Text liefert, antwortet. Die übrigen Anbieter kommen erst dazu, wenn Offload
+  //   gescheitert ist oder nach OFFLOAD_GRACE_MS noch kein Wort geliefert hat.
+  // - Schwere Aufgabe: Die starken Modelle starten sofort mit und haben Vorrang; liefern sie im Zeitfenster kein
+  //   Wort, schreibt das beste, das schon bereit ist (race.ts).
   const streaming = body.stream === true;
+  const strong = wantsStrong(body);
   const offKey = body.modalities?.includes("image") ? null : await offloadKey();
   let resp: Response;
   if (!offKey) {
@@ -299,9 +297,10 @@ export async function aiChat(
     let wake: () => void = () => {};
     const offloadGone = new Promise<void>((r) => (wake = r));
     const failed = () => { if (--left <= 0) wake(); return null; };
-    const cands: Array<(signal: AbortSignal) => Promise<Response | null>> = models.map((model, i) => async (signal) => {
+    // Vorrang bei schweren Aufgaben: gewähltes starkes Modell (0) vor Offload „auto“ (1) vor Groq (2).
+    const cands: Runner[] = models.map((model, i) => ({ rank: strong ? (model === "auto" ? 1 : 2) : 0, run: async (signal) => {
       try {
-        if (i > 0 && !(await waitUnlessAborted(OFFLOAD_HEDGE_MS * i, signal))) return null;
+        if (i > 0 && !strong && !(await waitUnlessAborted(OFFLOAD_HEDGE_MS * i, signal))) return null;
         const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
           method: "POST", signal,
           headers: { Authorization: `Bearer ${offKey}`, "Content-Type": "application/json" },
@@ -311,13 +310,13 @@ export async function aiChat(
         const got = streaming ? await firstContent(r, signal) : r;
         return got ?? failed();
       } catch { return signal.aborted ? null : failed(); }
-    });
-    cands.push(async (signal) => {
-      await Promise.race([waitUnlessAborted(OFFLOAD_GRACE_MS, signal), offloadGone]);
+    } }));
+    cands.push({ rank: 0, run: async (signal) => {
+      await Promise.race([waitUnlessAborted(strong ? STRONG_JOIN_MS : OFFLOAD_GRACE_MS, signal), offloadGone]);
       if (signal.aborted) return null;
       return await existingAiChat(body, lovableKey);
-    });
-    resp = (await staggered(cands, 0)) ?? new Response(JSON.stringify({ error: "AI unavailable: kein Anbieter erreichbar" }), { status: 503, headers: { "Content-Type": "application/json" } });
+    } });
+    resp = (await rankedRace(cands, strong ? outerWindow.ms() : 0, strong ? (rank) => outerWindow.report(rank) : undefined)) ?? new Response(JSON.stringify({ error: "AI unavailable: kein Anbieter erreichbar" }), { status: 503, headers: { "Content-Type": "application/json" } });
   }
   // Fällt ein Anbieter mitten in der Antwort aus, schreibt der schnellste andere im selben Stream weiter.
   if (body.stream !== true || !resp.ok || !resp.body) return resp;
@@ -329,7 +328,8 @@ async function existingAiChat(
   lovableKey?: string,
 ): Promise<Response> {
   // Interner Hinweis (nie an Anbieter weitergeben): diese Anfrage braucht das stärkste Modell, z. B. Dateien/Code.
-  const hint = body.mythos_tier === "strong" ? "strong" as Tier : null;
+  const tierHint = body.mythos_tier;
+  const hint = tierHint === "strong" ? "strong" as Tier : null;
   // "alt": bewusst die andere Modell-Familie fragen (zweite Meinung / Gegenprüfung).
   const alt = body.mythos_route === "alt";
   const maxHint = Number(body.mythos_max_tokens) || 0;
@@ -337,6 +337,7 @@ async function existingAiChat(
   const isVariant = body.mythos_variant === true;
   if ("mythos_tier" in body || "mythos_route" in body || "mythos_max_tokens" in body || "mythos_variant" in body) { body = { ...body }; delete body.mythos_tier; delete body.mythos_route; delete body.mythos_max_tokens; delete body.mythos_variant; }
   const streaming = body.stream === true;
+  const strong = !isVariant && wantsStrong({ ...body, mythos_tier: tierHint });
   const key = lovableKeyOrNull(lovableKey) ?? lovableKeyOrNull(Deno.env.get("LOVABLE_API_KEY"));
 
   const skippedGateway = !!key && Date.now() <= gatewayEmptyUntil;
@@ -352,9 +353,11 @@ async function existingAiChat(
   // ---- Rennen: alle verfügbaren Anbieter gleichzeitig (Lovable, Google, NVIDIA, OpenRouter, Groq, Cerebras) ----
   // Wer zuerst echten Text liefert, antwortet; die anderen werden sofort abgebrochen.
   // Alle bekommen denselben Verlauf (gleiches „Gedächtnis“), egal wer gewinnt.
-  const cands: Array<(signal: AbortSignal) => Promise<Response | null>> = [];
+  // Schwere Aufgaben: das gewählte Modell (0) hat Vorrang vor Gemini/NVIDIA (1), danach kommen die schnellen Dienste (2).
+  const cands: Runner[] = [];
+  const add = (rank: number, run: Runner["run"]) => cands.push({ rank: strong ? rank : 0, run });
   if (key && !skippedGateway && !alt) {
-    cands.push(async (signal) => {
+    add(0, async (signal) => {
       const r = await fetch(GATEWAY, { method: "POST", signal, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (r.ok) return r;
       const info = await r.text().catch(() => "");
@@ -364,14 +367,14 @@ async function existingAiChat(
       return shouldFallback(r.status) ? null : new Response(info, { status: r.status, headers: { "Content-Type": "application/json" } });
     });
   }
-  if (gReady) cands.push(() => googleChat(gBody));
-  if (nvReady) cands.push((s) => nvidiaChat(body, tier, { signal: s, skip: alt ? 1 : 0 }));
-  for (const p of extras) cands.push((s) => freeChat(p, body, tier, s));
+  if (gReady) add(1, () => googleChat(gBody));
+  if (nvReady) add(1, (s) => nvidiaChat(body, tier, { signal: s, skip: alt ? 1 : 0 }));
+  for (const p of extras) add(2, (s) => freeChat(p, body, tier, s));
   // Erst-Wort-Garantie: Denkt das gewählte Modell zu lange still nach, starten zeitversetzt schnellere
   // Varianten desselben Auftrags. Das erste echte Wort gewinnt – die Antwort kommt immer an.
   if (cands.length && !isVariant) {
     for (const v of firstWordVariants(body, hint === "strong")) {
-      cands.push(async (s) => {
+      add(2, async (s) => {
         if (!(await waitUnlessAborted(v.delayMs, s))) return null;
         console.warn(`[ai] kein erstes Wort nach ${v.delayMs / 1000}s – starte Variante: ${v.label}`);
         return await existingAiChat({ ...v.body, mythos_variant: true }, lovableKey);
@@ -380,10 +383,10 @@ async function existingAiChat(
   }
 
   let resp: Response | null = null;
-  if (cands.length) resp = await staggered(cands.map((c) => async (s: AbortSignal) => {
-    const r = await c(s).catch(() => null);
+  if (cands.length) resp = await rankedRace(cands.map((c) => ({ rank: c.rank, run: async (s: AbortSignal) => {
+    const r = await c.run(s).catch(() => null);
     return r && r.ok && streaming ? await firstContent(r, s) : r;
-  }), 0);
+  } })), strong ? innerWindow.ms() : 0, strong ? (rank) => innerWindow.report(rank) : undefined);
   if (resp && resp.ok) return resp;
 
   // Auch das hat nicht geklappt: Gateway doch wieder versuchen (vielleicht wurde Guthaben nachgeladen).

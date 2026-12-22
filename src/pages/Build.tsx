@@ -607,7 +607,7 @@ export default function Build() {
       <Btn onClick={() => setDevice((d) => (d === "phone" ? "desktop" : "phone"))} title={device === "phone" ? "Desktop-Ansicht" : "Handy-Ansicht"}>
         {device === "phone" ? <Monitor className="h-4 w-4" /> : <Smartphone className="h-4 w-4" />}
       </Btn>
-      <Btn onClick={doCopy} title="Code kopieren" disabled={!html}>{copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}</Btn>
+      <Btn onClick={doCopy} title="Code kopieren" disabled={!html}>{copied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}</Btn>
       <Btn onClick={() => downloadFile("index.html", html)} title="index.html herunterladen" disabled={!html}><Download className="h-4 w-4" /></Btn>
       <Btn onClick={openTab} title="In neuem Tab öffnen" disabled={!html}><ExternalLink className="h-4 w-4" /></Btn>
     </div>
@@ -651,7 +651,7 @@ export default function Build() {
                 autoFocus spellCheck={false} autoCapitalize="none" placeholder="mein-cafe" className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 text-sm font-medium outline-none" aria-label="Name der Adresse" />
             </div>
           </label>
-          <p className={`flex items-center gap-1.5 text-xs ${slugState.s === "free" ? "text-emerald-400" : slugState.s === "checking" || slugState.s === "idle" ? "text-muted-foreground" : "text-red-400"}`} role="status">
+          <p className={`flex items-center gap-1.5 text-xs ${slugState.s === "free" ? "text-primary" : slugState.s === "checking" || slugState.s === "idle" ? "text-muted-foreground" : "text-red-400"}`} role="status">
             {slugState.s === "checking" ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Prüft, ob der Name frei ist…</> : slugState.s === "free" ? <><Check className="h-3.5 w-3.5" /> {slugState.msg}</> : slugState.s === "idle" ? "" : <><X className="h-3.5 w-3.5" /> {slugState.msg}</>}
           </p>
           {active.slug && (

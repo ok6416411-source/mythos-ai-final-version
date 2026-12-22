@@ -14,7 +14,7 @@ const TIER_CARDS = [
     price: TIER_LIMITS.light.priceLabel,
     tag: "Mitte",
     features: ["150 Chats / Tag", "Bilder generieren", "Alle Personas", "Keine Werbung"],
-    accent: "from-sky-400 to-indigo-500",
+    accent: "from-primary/70 to-primary",
   },
   {
     key: "pro" as const,
@@ -23,7 +23,7 @@ const TIER_CARDS = [
     price: TIER_LIMITS.pro.priceLabel,
     tag: "Beliebt",
     features: ["Unbegrenzte Chats", "Live-Sprachchat", "Bilder · Musik · Video", "Mythos Code App & CLI", "Priorität bei Updates"],
-    accent: "from-fuchsia-500 to-rose-500",
+    accent: "from-primary to-accent",
     highlight: true,
   },
 ];
@@ -74,7 +74,7 @@ export default function Paywall({ open, onOpenChange, reason }: { open: boolean;
                 ))}
               </ul>
               {sub.tier === t.key && sub.paidViaPayPal ? (
-                <div className="mt-4 text-center text-xs text-emerald-400">✓ Dein aktueller Tarif</div>
+                <div className="mt-4 text-center text-xs text-primary">✓ Dein aktueller Tarif</div>
               ) : (
                 <Button onClick={() => setPicked(t.key)} variant={picked === t.key ? "default" : "outline"} className="mt-4 w-full rounded-full">
                   {picked === t.key ? "Ausgewählt" : `${t.name} wählen`}

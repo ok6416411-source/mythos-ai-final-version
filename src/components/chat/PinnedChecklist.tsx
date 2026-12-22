@@ -27,7 +27,7 @@ export default function PinnedChecklist({ list, convId }: { list: List; convId: 
   return (
     <div className="mb-2 overflow-hidden rounded-2xl border border-border bg-card/80 backdrop-blur-md">
       <div className="flex items-center gap-2.5 px-3.5 py-2.5">
-        <ListChecks className={`h-4 w-4 shrink-0 ${all ? "text-emerald-500" : "text-muted-foreground"}`} />
+        <ListChecks className={`h-4 w-4 shrink-0 ${all ? "text-primary" : "text-muted-foreground"}`} />
         <button type="button" onClick={() => setOpen(o => !o)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="truncate text-[13.5px] font-medium">{list.title}</span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{done}/{items.length}</span>
@@ -38,14 +38,14 @@ export default function PinnedChecklist({ list, convId }: { list: List; convId: 
         </button>
       </div>
       <div className="h-[2px] bg-muted">
-        <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
+        <div className="h-full bg-primary transition-all duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
       </div>
       {open && (
         <ul className="max-h-48 overflow-y-auto px-2 py-1.5">
           {items.map((it, i) => (
             <li key={i}>
               <button type="button" onClick={() => toggle(it.text, it.done)} className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left text-[13px] hover:bg-muted/60">
-                <span className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors ${it.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-muted-foreground/50"}`}>
+                <span className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border transition-colors ${it.done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"}`}>
                   {it.done && <Check className="h-3 w-3" strokeWidth={3} />}
                 </span>
                 <span className={it.done ? "text-muted-foreground line-through" : ""}>{it.text}</span>

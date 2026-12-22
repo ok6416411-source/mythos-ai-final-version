@@ -7,11 +7,11 @@
 /** Ab hier gilt die Anfrage als „denkt lange“ und bekommt die Ersatz-Varianten. */
 export const SLOW_EFFORTS = new Set(["medium", "high", "xhigh"]);
 /** Nach so vielen Millisekunden ohne erstes Wort startet die Variante mit weniger Nachdenken. */
-export const FIRST_WORD_MS = 8_000;
+export const FIRST_WORD_MS = 6_000;
 /** Kommt dann immer noch nichts, startet die schnelle Variante ohne Nachdenk-Phase. */
-export const FAST_WORD_MS = 15_000;
+export const FAST_WORD_MS = 10_000;
 /** Auch ohne lange Nachdenk-Stufe: hängt ein Modell so lange ohne erstes Wort, startet das schnelle Modell dazu. */
-export const PLAIN_FAST_MS = 10_000;
+export const PLAIN_FAST_MS = 5_000;
 /** Schnelles, starkes Ersatzmodell (gleiche Aufgabe, keine Nachdenk-Phase). */
 export const FAST_MODEL = "google/gemini-3.5-flash";
 

@@ -637,6 +637,31 @@ body.light .sgroup .plus{color:#1f8a4c}body.light .sgroup .minus{color:#c0392f}
 .imgcard img,.m.a .imgcard img{margin:0;border:0;border-radius:0;max-width:100%;cursor:zoom-in}
 .imgcard.big{max-width:100%}.imgcard.big img{max-height:none;cursor:zoom-out}
 .imgcard .chip{position:absolute;right:10px;bottom:10px;opacity:0;transition:opacity .15s;background:var(--bg)}.imgcard:hover .chip,.imgcard .chip:focus-visible{opacity:1}
+
+/* ---- Farbe überall: Flächen, Linien, Blasen und Knöpfe leiten sich aus --acc ab. Helligkeiten bleiben gleich (lesbarer Text). ---- */
+body{--bg:color-mix(in oklab,#101010 93%,var(--acc));--panel:color-mix(in oklab,#1a1a1a 90%,var(--acc));--panel2:color-mix(in oklab,#0c0c0c 95%,var(--acc));
+  --muted:color-mix(in oklab,#a3a3a3 88%,var(--acc));--line:color-mix(in srgb,color-mix(in oklab,#fff 55%,var(--acc-hi)) 12%,transparent);--line2:color-mix(in srgb,color-mix(in oklab,#fff 55%,var(--acc-hi)) 21%,transparent);--hover:color-mix(in srgb,color-mix(in oklab,#fff 45%,var(--acc-hi)) 10%,transparent);
+  --bub:color-mix(in oklab,#222 78%,var(--acc))}
+body.light{--bg:color-mix(in oklab,#f9f9f9 94%,var(--acc));--panel:color-mix(in oklab,#fff 97%,var(--acc));--panel2:color-mix(in oklab,#fff 95%,var(--acc));
+  --muted:color-mix(in oklab,#5f5f5f 88%,var(--acc));--line:color-mix(in srgb,color-mix(in oklab,#000 50%,var(--acc)) 13%,transparent);--line2:color-mix(in srgb,color-mix(in oklab,#000 50%,var(--acc)) 22%,transparent);--hover:color-mix(in srgb,color-mix(in oklab,#000 40%,var(--acc)) 8%,transparent);
+  --bub:color-mix(in oklab,#f1f1f1 82%,var(--acc))}
+.u,body.light .u{background:var(--bub)!important}
+.glass{background:linear-gradient(135deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),color-mix(in srgb,var(--panel) 82%,transparent)}
+body.light .glass{background:color-mix(in srgb,var(--panel) 86%,transparent)}
+.composer{background:var(--panel)}body.light .composer{background:var(--panel)}
+.m pre,.codeblock,.liveout,#edtext,.item .ren{background:var(--panel2)}
+body.light .m pre,body.light .codeblock,body.light details.diff,body.light details.out,body.light .liveout,body.light #edtext,body.light .item .ren{background:var(--panel2)}
+select.chip option{background:var(--panel)}
+.item.on,body.light .item.on{background:color-mix(in srgb,var(--acc) 26%,transparent)}
+.item:hover,body.light .item:hover{background:var(--hover)}
+.switch input:checked,body.light .switch input:checked{background:var(--acc)}.switch input:checked::after,body.light .switch input:checked::after{background:#fff}
+body.light #btnSend:not(.stop),body.light .composer #btnSend:not(.stop):not(:disabled),body.light .btn,body.light #updBtn{background:color-mix(in oklab,var(--acc) 88%,#000);color:#fff}
+#updBtn,.btn{background:color-mix(in oklab,var(--acc) 86%,#000);color:#fff}
+.fileacts button.primary,body.voice-on #btnVoice,#voicebar .chip.on{background:var(--acc);border-color:var(--acc)}
+.todo .tfill,.todo .ti.done .tb,.todo.alldone .tic{background:var(--acc-hi)!important;border-color:var(--acc-hi)!important}
+body.light #tokens,body.light #mcp,body.light #git,body.light #editbar,body.light #goalbar,body.light .sumhead,body.light .item.running .name{color:color-mix(in oklab,var(--acc) 78%,#000)}
+body.light .a .body a,body.light .cdir-token a{color:color-mix(in oklab,var(--acc) 85%,#000)}
+body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,body.light #btnImprove,body.light #btnVoice{color:#333}
 </style></head><body>
 <div class="bg"><div class="blob b1"></div><div class="blob b2"></div></div>
 <div id="login" class="screen">

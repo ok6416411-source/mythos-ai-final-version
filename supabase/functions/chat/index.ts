@@ -1,6 +1,7 @@
 import { versionReply } from "../_shared/versionReply.ts";
 import { longMemoryBlock, memoryBudget } from "../_shared/longMemory.ts";
-import { aiFetch } from "../_shared/ai.ts";
+import { aiFetch, warmKeys } from "../_shared/ai.ts";
+import { asksAboutMythos, isAutoMessage, needOf, shortHints, wantsWebExplicitly } from "../_shared/need.ts";
 import { animationPrompt, detectCommand } from "../_shared/commandIntent.ts";
 import { webSearch, readPage } from "../_shared/web.ts";
 import { resolveModelId, familyLabel, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
@@ -8,7 +9,7 @@ import { explainErrors, generateImage, PROVIDER_LABEL } from "../_shared/image.t
 import { classifyImageRequest, isImageRequest, maybeImageRequest, resolveImagePrompt } from "../_shared/imageIntent.ts";
 import { mythosIdentity, mythosIdentityReminder } from "../_shared/identity.ts";
 import { MYTHOS_CATALOG, MYTHOS_FILES } from "../_shared/catalog.ts";
-import { CRAFT_CATEGORY_PREFIX, abilities, learnedRules, relevantCraftKnowledge, wantsLongOutput, workRules, type CraftOverrides } from "../_shared/craftKnowledge.ts";
+import { CRAFT_CATEGORY_PREFIX, abilities, learnedRules, relevantCraftKnowledge, workRules, type CraftOverrides } from "../_shared/craftKnowledge.ts";
 import { PLUGIN_CATEGORY_PREFIX, formatServerArticles, isServerQuestion, relevantServerArticles, serverKnowledgeText } from "../_shared/serverKnowledge.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { tierOf as planTierOf, admitTask, recordUsage, validTaskId, limitInfo, LIMIT_HEADERS } from "../_shared/tokens.ts";
@@ -30,7 +31,8 @@ async function webResearch(query: string, apiKey: string): Promise<string> {
   // Echte Suche + Seiten lesen, unabhängig davon, ob das Modell Werkzeuge kann.
   const hits = await webSearch(query, 6);
   if (hits.length) {
-    const pages = await Promise.all(hits.slice(0, 3).map((h) => readPage(h.url, 2500)));
+    // Eine lahme Seite darf die Antwort nicht aufhalten: nach 3 s zählt nur noch der Auszug aus der Suche.
+    const pages = await Promise.all(hits.slice(0, 3).map((h) => Promise.race([readPage(h.url, 2500), new Promise<null>((r) => setTimeout(() => r(null), 3000))])));
     return hits.map((h, i) => `### ${i + 1}. ${h.title}\n${h.url}\n${h.snippet}${pages[i]?.text ? `\n\nAuszug: ${pages[i]!.text}` : ""}`).join("\n\n");
   }
   // Fallback: Modell-gestützte Recherche
@@ -120,6 +122,17 @@ function needsWeb(text: string, prev = ""): { need: boolean; query: string } {
   return { need: false, query: "" };
 }
 
+/** Im Admin bearbeitete Wissens-Artikel: eine Minute merken statt vor jeder Antwort neu zu laden. */
+let craftCache: { at: number; map: CraftOverrides } | null = null;
+async function craftOverrides(db: any): Promise<CraftOverrides> {
+  if (craftCache && Date.now() - craftCache.at < 60_000) return craftCache.map;
+  const map: CraftOverrides = {};
+  const { data, error } = await db.from("knowledge_articles").select("category,body").eq("is_published", true).like("category", `${CRAFT_CATEGORY_PREFIX}%`);
+  for (const r of (data || []) as { category: string; body: string }[]) map[r.category] = r.body;
+  if (!error) craftCache = { at: Date.now(), map };
+  return map;
+}
+
 Deno.serve(async (req) => {
   const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -144,24 +157,31 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
     const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") || "";
+    warmKeys();
     const { data: claims } = await supabase.auth.getClaims(bearer);
     const clientUserId = claims?.claims?.sub;
     if (!clientUserId) return new Response(JSON.stringify({ error: "Bitte zuerst anmelden." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    // Chat, Tarif und Wissen gleichzeitig laden statt nacheinander – jede Runde zur Datenbank kostet Zeit vor dem ersten Wort.
+    const craftReady = voiceMode ? Promise.resolve({} as CraftOverrides) : craftOverrides(supabase).catch(() => ({} as CraftOverrides));
+    const [ownRes, planName] = await Promise.all([
+      conversationId ? supabase.from("conversations").select("identity_override,user_id").eq("id", conversationId).maybeSingle() : Promise.resolve({ data: null }),
+      planTierOf(supabase, clientUserId).catch(() => null),
+    ]);
+    const own = ownRes.data as { identity_override: string | null; user_id: string } | null;
     if (conversationId) {
-      const { data: own } = await supabase.from("conversations").select("user_id").eq("id", conversationId).maybeSingle();
       if (!own || own.user_id !== clientUserId) return new Response(JSON.stringify({ error: "Chat nicht gefunden." }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     // Modell- und Aufwand-Freigabe nach Plan (Free/Light/Pro) – serverseitig, nicht nur in der Oberfläche.
     {
       const R: Record<string, number> = { free: 0, light: 1, pro: 2, admin: 2 };
       const pick = resolveModelId(mythos);
-      const plan = R[await planTierOf(supabase, clientUserId).catch(() => "free")] ?? 0;
+      const plan = R[planName ?? "free"] ?? 0;
       if (plan < R[pick.family.minTier] || plan < R[pick.effort.minTier]) {
         const need = R[pick.family.minTier] === 2 || R[pick.effort.minTier] === 2 ? "Pro" : "Light";
         return new Response(JSON.stringify({ error: `${familyLabel(pick.family)} · ${CATALOG_EFFORTS[pick.effort.id].label} braucht Mythos ${need}.` }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
     }
-    const admission = await admitTask(supabase, clientUserId, validTaskId(requestedTaskId) ?? crypto.randomUUID(), "web");
+    const admission = await admitTask(supabase, clientUserId, validTaskId(requestedTaskId) ?? crypto.randomUUID(), "web", planName ?? undefined);
     const taskId = admission.taskId;
     if (!admission.allowed) return new Response(JSON.stringify(limitInfo(admission)), { status: 429, headers: { ...corsHeaders, ...LIMIT_HEADERS, "Content-Type": "application/json" } });
 
@@ -386,12 +406,11 @@ Deno.serve(async (req) => {
     let convUserId: string | null = clientUserId || null;
     const loadMemories = (uid: string) => supabase.from("user_memories").select("content,category").eq("user_id", uid).order("created_at", { ascending: false }).limit(400);
     const wantMemory = resolved.memory !== false;
-    const [convRes, personaRes, memRes] = await Promise.all([
-      conversationId ? supabase.from("conversations").select("identity_override,user_id").eq("id", conversationId).maybeSingle() : Promise.resolve({ data: null }),
+    const [personaRes, memRes] = await Promise.all([
       personaId ? supabase.from("ai_personas").select("name,system_prompt,is_public,user_id,use_count").eq("id", personaId).maybeSingle() : Promise.resolve({ data: null }),
       wantMemory && clientUserId ? loadMemories(clientUserId) : Promise.resolve({ data: null }),
     ]);
-    const conv = convRes.data as { identity_override: string | null; user_id: string } | null;
+    const conv = own;
     identityOverride = conv?.identity_override ?? null;
     if (conv?.user_id) convUserId = conv.user_id;
 
@@ -494,17 +513,26 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
       .map((m: any) => typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((p: any) => p?.text || "").join(" ") : "")
       .join("\n");
     // Im Admin eingespielte/bearbeitete KI-Wissens-Artikel (Kategorie ki-…) haben Vorrang vor dem Code.
-    const overrides: CraftOverrides = {};
-    if (!voiceMode) {
-      const { data: kiRows } = await supabase.from("knowledge_articles").select("category,body")
-        .eq("is_published", true).like("category", `${CRAFT_CATEGORY_PREFIX}%`);
-      for (const r of (kiRows || []) as { category: string; body: string }[]) overrides[r.category] = r.body;
-    }
+    const overrides: CraftOverrides = await craftReady;
+    // Wie viel braucht diese Nachricht? Kurze Frage → kleiner Prompt und schnellstes Modell; Bauen/Code → alles.
+    const lastAnswer = [...messages].reverse().find((m: any) => m?.role === "assistant");
+    // Werkzeug-Ergebnisse und automatische Schritte erben den Bedarf der eigentlichen Bitte.
+    const ask = isAutoMessage(lastText)
+      ? [...messages].reverse().map((m: any) => m?.role === "user" && typeof m.content === "string" ? m.content : "").find((t: string) => t && !isAutoMessage(t)) ?? lastText
+      : lastText;
+    const need = build ? "hard" : needOf(ask, {
+      lastAnswer: typeof lastAnswer?.content === "string" ? lastAnswer.content : "",
+      hasMedia: Array.isArray(lastTextRaw) && lastTextRaw.some((p: any) => p?.type && p.type !== "text"),
+    });
+    const short = need === "simple" && !asksAboutMythos(ask) && !isAutoMessage(lastText);
+    // Wer ausdrücklich High/Ultra wählt, bekommt auch bei kurzen Fragen das gründliche Modell.
+    const quick = need === "simple" && ["Instant", "Low", "Normal"].includes(resolved.effortLabel);
+    if (quick) { resolved.depth = false; if (resolved.reasoning && resolved.reasoning !== "none") resolved.reasoning = "low"; }
     const craft = voiceMode ? "" : relevantCraftKnowledge(recentUser, resolved.lean ? 1 : 3, overrides);
     const learned = learnedRules(overrides);
-    if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean)}${resolved.lean ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
+    if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean || short)}${resolved.lean || short ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
     // Code/Dateien brauchen Platz: sonst wird z. B. eine .bbmodel oder ein Spiel mittendrin abgeschnitten.
-    if (wantsLongOutput(lastText) && resolved.maxOut && !resolved.lean) {
+    if (need === "hard" && resolved.maxOut && !resolved.lean) {
       resolved.maxOut = Math.max(resolved.maxOut, String(chatModel).startsWith("openai/") ? 16000 : 24000);
       // Dateien/Code: gründlich statt schnell – Denk-Anleitung an, und erst planen, dann schreiben.
       resolved.depth = true;
@@ -515,7 +543,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     // Spar-Modus (Instant/Low): Katalog- und Datei-Blöcke weglassen -> viel kleinerer Prompt.
     system = resolved.lean
       ? `${mythosIdentity(identityOpts)}\n\n${todayBlock(true)}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}`
-      : `${mythosIdentity(identityOpts)}\n\n${todayBlock(false)}\n\n${MYTHOS_CATALOG}\n\n${MYTHOS_FILES}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
+      : `${mythosIdentity(identityOpts)}\n\n${todayBlock(false)}\n\n${short ? "" : `${MYTHOS_CATALOG}\n\n${MYTHOS_FILES}\n\n`}${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
 
 
     // ---- optional live web search (streamed status first) ----
@@ -534,7 +562,8 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
       const place = extractPlace(lastText) ?? (prevText && isWeatherQuestion(prevText) ? extractPlace(prevText) : null);
       weatherReq = { place, hint, focusDay: focusDayOf(`${lastText}`) };
     }
-    const web = weatherReq ? { need: false, query: "" } : needsWeb(lastText, prevText);
+    // Bau-Aufträge („Spiel mit einer Figur“) nur dann nachschlagen, wenn ausdrücklich danach gefragt wird.
+    const web = weatherReq || isAutoMessage(lastText) || (need === "hard" && !wantsWebExplicitly(lastText)) ? { need: false, query: "" } : needsWeb(lastText, prevText);
     let webContext = "";
     let searchQuery = "";
     if (web.need && resolved.web !== false) {
@@ -548,7 +577,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     if (Array.isArray(messages) && messages.length > histLimit) {
       system += longMemoryBlock(messages.slice(0, -histLimit), lastText, voiceMode ? 800 : memoryBudget(resolved.effortLabel));
     }
-    const outMessages: any[] = [{ role: "system", content: system }, ...trimmed];
+    const outMessages: any[] = [{ role: "system", content: system }, ...(short ? shortHints(trimmed as any[]) : trimmed)];
     const hasVideo = outMessages.some((m: any) => Array.isArray(m?.content) && m.content.some((p: any) => p?.type === "video_url"));
 
     const isOpenAI = String(chatModel).startsWith("openai/");
@@ -560,6 +589,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     if (resolved.reasoning) body.reasoning_effort = resolved.reasoning;
     // Dateien/Code/gründliche Stufen: ohne Gateway an das stärkste verfügbare Modell (siehe _shared/ai.ts).
     if (resolved.depth) body.mythos_tier = "strong";
+    else if (quick || resolved.lean) body.mythos_tier = "fast";
     if (resolved.fast && isOpenAI) body.service_tier = "priority";
     if (resolved.maxOut) {
       if (isOpenAI) body.max_completion_tokens = resolved.maxOut;

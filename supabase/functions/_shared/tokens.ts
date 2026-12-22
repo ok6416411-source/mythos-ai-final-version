@@ -22,8 +22,9 @@ const TASK_MAX_MS = 12 * 3600_000;     // so lange darf eine einzelne Aufgabe in
 
 export type Admission = { allowed: boolean; continued?: boolean; reason?: string; usage?: Record<string, number>; limits?: Record<string, number | null>; tier: string; taskId: string };
 
-export async function admitTask(db: any, userId: string, taskId: string, source: string): Promise<Admission> {
-  const tier = await tierOf(db, userId);
+export async function admitTask(db: any, userId: string, taskId: string, source: string, knownTier?: string): Promise<Admission> {
+  // Tarif schon bekannt? Dann nicht noch einmal nachsehen (spart eine Runde vor jeder Antwort).
+  const tier = knownTier ?? await tierOf(db, userId);
   // Abgelaufene Aufgabe? Dann unter neuer Kennung prüfen (das Limit gilt wieder).
   try {
     const { data: t } = await db.from("mythos_tasks").select("user_id,created_at,last_seen_at").eq("id", taskId).maybeSingle();

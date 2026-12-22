@@ -1,7 +1,8 @@
 import { versionReply } from "../_shared/versionReply.ts";
 import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
 import { resolveModelId, familyLabel, modelCatalogPrompt, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
-import { aiChat } from "../_shared/ai.ts";
+import { aiChat, warmKeys } from "../_shared/ai.ts";
+import { needOf } from "../_shared/need.ts";
 import { buildSystemMessages } from "../_shared/identity.ts";
 import { MYTHOS_CATALOG } from "../_shared/catalog.ts";
 import { admitTask, recordUsage, validTaskId, limitInfo } from "../_shared/tokens.ts";
@@ -114,14 +115,16 @@ Deno.serve(async (req) => {
   if (!apiKey || !apiKey.startsWith("sk-ant-mythos-")) return err("authentication_error", "Invalid API key", 401);
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  warmKeys();
   const key_hash = await sha256(apiKey);
   const { data: keyRow } = await supabase.from("api_keys").select("*").eq("key_hash", key_hash).maybeSingle();
   if (!keyRow) return err("authentication_error", "API key not found", 401);
   if (keyRow.revoked) return err("authentication_error", "API key revoked", 401);
 
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { count } = await supabase.from("api_usage").select("*", { count: "exact", head: true }).eq("api_key_id", keyRow.id).gte("created_at", since);
-  const [{ data: subRow }, { data: roleRows }] = await Promise.all([
+  // Alles auf einmal nachsehen statt nacheinander: Bei Aufträgen mit vielen Schritten kommt das jedes Mal dazu.
+  const [{ count }, { data: subRow }, { data: roleRows }] = await Promise.all([
+    supabase.from("api_usage").select("*", { count: "exact", head: true }).eq("api_key_id", keyRow.id).gte("created_at", since),
     supabase.from("subscriptions").select("tier,expires_at").eq("user_id", keyRow.user_id).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", keyRow.user_id),
   ]);
@@ -142,7 +145,8 @@ Deno.serve(async (req) => {
   const effort = ["low", "normal", "high", "max"].includes(body.effort) ? body.effort as string : "";
   if (!Array.isArray(messages) || messages.length === 0) return err("invalid_request_error", "messages required", 400);
   let admission;
-  try { admission = await admitTask(supabase, keyRow.user_id, validTaskId(body.task_id) ?? crypto.randomUUID(), "code"); }
+  try { admission = await admitTask(supabase, keyRow.user_id, validTaskId(body.task_id) ?? crypto.randomUUID(), "code",
+    roleRows?.some((r: any) => r.role === "admin") ? "admin" : subRow?.tier && (!subRow.expires_at || new Date(subRow.expires_at) > new Date()) ? String(subRow.tier) : "free"); }
   catch { return err("api_error", "Verbrauchsprüfung derzeit nicht erreichbar", 503); }
   const taskId = admission.taskId;
   // „Limit erreicht“ ist kein kurzer Aussetzer: eigener Typ, damit App und CLI nicht endlos neu versuchen.
@@ -171,6 +175,8 @@ Deno.serve(async (req) => {
   // Die langen Vorlagen nur in den ersten Schritten nach der Bitte mitschicken (spart Tokens), danach nur die Regeln.
   // Wetterdaten für die Karte in der Code-App (nur dieser Client kennt das Zusatz-Ereignis).
   let weatherForCard: unknown = null;
+  // Kurzes Plaudern („Hallo“, „Danke“) am Anfang: sofort antworten, kein starkes Modell abwarten.
+  let quick = false;
   try {
     const AUTO = /^(?:Werkzeug-Ergebnis|ARBEITSWEISE|Es sind noch|Bevor du fertig|ZWISCHENNACHRICHT|Du hast eine Anleitung|Die Tests|Das war viel zu wenig|Ein Coding-Agent steckt fest|\()/;
     const textOf = (m: any) => typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((p: any) => p?.text || "").join(" ") : "";
@@ -178,6 +184,7 @@ Deno.serve(async (req) => {
     for (let i = conv.length - 1; i >= 0; i--) { const m = conv[i]; if (m?.role === "user" && textOf(m).trim() && !AUTO.test(textOf(m).trim())) { askAt = i; break; } }
     if (askAt >= 0) {
       const ask = textOf(conv[askAt]).slice(0, 4000);
+      quick = askAt === conv.length - 1 && ask.length < 60 && needOf(ask) === "simple" && !/projekt|datei|ordner|repo|code|hier|diese|warum|weiter|fehler/i.test(ask);
       // Live-Wetter (auch für Discord- und Handy-Aufgaben der Code-App): nur einmal, direkt nach der Bitte.
       const lastUser = conv.map((m: any, i: number) => (m?.role === "user" ? i : -1)).filter((i: number) => i >= 0).pop();
       if (lastUser === askAt && ask.length < 400 && isWeatherQuestion(ask)) {
@@ -210,6 +217,7 @@ Deno.serve(async (req) => {
     // Für die Ausweich-Anbieter (ohne Gateway): Ausgabelänge und ggf. „zweite Meinung“ von einem anderen Modell.
     b.mythos_max_tokens = Math.max(Number(max_tokens) || 0, 8000);
     if (body.route === "alt") b.mythos_route = "alt";
+    if (quick) b.mythos_tier = "fast";
     // Sichtbare Gedanken: bei unterstützten Modellen kurz mitdenken lassen und live mitschicken.
     if (a.model.startsWith("openai/")) {
       const tuned = pickModel(model).effort.tune.reasoning;

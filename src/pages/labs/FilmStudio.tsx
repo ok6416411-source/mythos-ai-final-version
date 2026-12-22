@@ -420,7 +420,7 @@ export default function FilmStudio() {
             const active = !done && steps.findIndex((x) => x.done < x.total) === steps.indexOf(s);
             return (
               <div key={s.label} className="flex items-center gap-2 text-sm">
-                {done ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : active || s.done > 0 ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
+                {done ? <CheckCircle2 className="h-4 w-4 text-primary" /> : active || s.done > 0 ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <Circle className="h-4 w-4 text-muted-foreground" />}
                 <span className={done ? "" : "text-muted-foreground"}>{s.label}</span>
                 {s.total > 1 && <span className="text-xs text-muted-foreground">{s.done} von {s.total}</span>}
               </div>
@@ -493,12 +493,12 @@ export default function FilmStudio() {
                 <div className="relative mt-1 h-4 rounded bg-white/5" title="Sprecher">
                   <Mic className="absolute left-1 top-0.5 h-3 w-3 text-muted-foreground" />
                   {liveTl?.slots.filter((s) => s.voiceDur).map((s) => (
-                    <div key={s.scene.id} className="absolute top-0.5 h-3 rounded bg-sky-400/60" style={{ left: pct(s.voiceStart), width: pct(s.voiceDur) }} />
+                    <div key={s.scene.id} className="absolute top-0.5 h-3 rounded bg-primary/60" style={{ left: pct(s.voiceStart), width: pct(s.voiceDur) }} />
                   ))}
                 </div>
                 <div className="relative mt-1 h-4 rounded bg-white/5" title="Musik">
                   <Music className="absolute left-1 top-0.5 h-3 w-3 text-muted-foreground" />
-                  {film.musicVolume > 0 && <div className="absolute left-5 right-0 top-0.5 h-3 rounded bg-gradient-to-r from-emerald-400/20 via-emerald-400/50 to-emerald-400/10" />}
+                  {film.musicVolume > 0 && <div className="absolute left-5 right-0 top-0.5 h-3 rounded bg-gradient-to-r from-primary/20 via-primary/50 to-primary/10" />}
                 </div>
               </div>
             </div>

@@ -35,11 +35,11 @@ const Analytics = () => {
   }, [user]);
 
   const cards = [
-    { icon: MessageSquare, label: "Chats", value: stats.convs, color: "from-cyan-500 to-blue-500" },
-    { icon: BarChart3, label: "Nachrichten", value: stats.messages, color: "from-purple-500 to-pink-500" },
-    { icon: Brain, label: "Memories", value: stats.memories, color: "from-emerald-500 to-teal-500" },
-    { icon: Drama, label: "Personas", value: stats.personas, color: "from-amber-500 to-orange-500" },
-    { icon: Bot, label: "Auto-Agents", value: stats.agents, color: "from-rose-500 to-red-500" },
+    { icon: MessageSquare, label: "Chats", value: stats.convs, color: "from-primary to-primary-glow" },
+    { icon: BarChart3, label: "Nachrichten", value: stats.messages, color: "from-primary to-primary-glow" },
+    { icon: Brain, label: "Memories", value: stats.memories, color: "from-primary to-primary-glow" },
+    { icon: Drama, label: "Personas", value: stats.personas, color: "from-primary to-primary-glow" },
+    { icon: Bot, label: "Auto-Agents", value: stats.agents, color: "from-primary to-primary-glow" },
   ];
 
   return (

@@ -83,7 +83,7 @@ export function UsageView({ active = true, onTier }: { active?: boolean; onTier?
         const used = Number(data!.usage?.[r.key] || 0);
         const limit = data!.limits?.[r.key];
         const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
-        const color = pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-foreground";
+        const color = pct >= 90 ? "bg-red-500" : pct >= 70 ? "bg-amber-500" : "bg-primary";
         return (
           <div key={r.key}>
             <div className="mb-1.5 flex items-baseline justify-between gap-3">
