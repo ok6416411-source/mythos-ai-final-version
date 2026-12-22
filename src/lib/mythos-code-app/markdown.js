@@ -19,9 +19,10 @@
         const a = mk("a", "", label); a.href = "#"; a.title = url;
         a.onclick = (e) => { e.preventDefault(); if (/^https?:\/\//i.test(url)) openLink(url); };
         parent.appendChild(a);
-        // Audiodatei (z. B. von Fish Audio): Player direkt darunter, geladen wird erst beim Abspielen.
+        // Audiodatei (z. B. von Fish Audio): Player direkt darunter. Vorab lädt nur die Länge; ist die Datei weg, steht das da.
         if (/^https:\/\/[^?#]+\.(mp3|wav|m4a|aac|ogg|opus|flac)(?:[?#]|$)/i.test(url)) {
-          const player = mk("audio"); player.controls = true; player.preload = "none"; player.src = url;
+          const player = mk("audio"); player.controls = true; player.preload = "metadata"; player.src = url;
+          player.onerror = () => player.replaceWith(mk("span", "audiofail", "Diese Aufnahme lässt sich nicht mehr laden."));
           player.style.cssText = "display:block;width:100%;max-width:420px;margin:6px 0";
           parent.appendChild(player);
         }

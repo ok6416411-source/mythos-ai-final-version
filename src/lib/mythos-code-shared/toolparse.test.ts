@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import TOOL_PARSE from "./toolparse.js?raw";
 
 // toolparse.js wird roh in CLI und App eingefügt – hier genauso auswerten.
-const lib = new Function(TOOL_PARSE + "; return { looksLikeServer, verifyTracker, toolProblem, looksLikeTutorial, compactCodingHistory };")();
+const lib = new Function(TOOL_PARSE + "; return { looksLikeServer, verifyTracker, toolProblem, looksLikeTutorial, compactCodingHistory, FERTIG_RE };")();
 
 describe("looksLikeServer", () => {
   it("erkennt Befehle, die nicht von selbst enden", () => {
@@ -26,6 +26,18 @@ describe("verifyTracker", () => {
     expect(t.nudge()).toMatch(/check/);
     t.note({ name: "check" }, "ERGEBNIS: ✓ Seite lädt ohne Fehler und zeigt Inhalt.");
     expect(t.nudge()).toBe("");
+  });
+  it("prüft reine Textdateien nicht wie Code", () => {
+    const t = lib.verifyTracker();
+    t.note({ name: "write", path: "witz.md" }, "OK geschrieben: witz.md");
+    expect(t.pending()).toBe(false); expect(t.nudge("Fertig", "Sprachnachricht")).toBe("");
+    t.note({ name: "write", path: "app.py" }, "OK geschrieben: app.py");
+    t.note({ name: "write", path: "README.md" }, "OK geschrieben: README.md");
+    expect(t.pending()).toBe(true);
+  });
+  it("erkennt die Bestätigung [FERTIG], aber keine echte Antwort", () => {
+    for (const x of ["[FERTIG]", "FERTIG.", " **[Fertig]** ✓"]) expect(lib.FERTIG_RE.test(x), x).toBe(true);
+    for (const x of ["", "Fertig: Das Spiel läuft.", "Noch nicht fertig"]) expect(lib.FERTIG_RE.test(x), x).toBe(false);
   });
   it("ist zufrieden, wenn geprüft wurde", () => {
     const t = lib.verifyTracker();

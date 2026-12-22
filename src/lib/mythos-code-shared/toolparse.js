@@ -122,6 +122,10 @@ function looksLikeTutorial(text) {
 }
 // Gegen oberflächliche Arbeit: Hat Mythos nach seinen Änderungen wirklich geprüft?
 const WEB_FILE_RE = /\.(?:html?|css|s[ac]ss|jsx?|tsx?|mjs|vue|svelte)$/i;
+// Reine Textdateien (Notizen, Listen) lassen sich nicht bauen oder testen und brauchen keine Selbstprüfung.
+const DOC_FILE_RE = /\.(?:md|markdown|txt|csv|rtf|srt|vtt)$/i;
+const FERTIG_RE = /^[\s[(*]*fertig[\s\])*.!✓]*$/i;
+const FERTIG_HINWEIS = "\nIst schon alles erledigt und hast du seitdem nichts geändert, antworte NUR mit [FERTIG]: Deine letzte Antwort steht schon im Chat, wiederhole sie nicht.";
 function verifyTracker() {
   const st = { changed: false, web: false, verified: false, checked: false, nudges: 0, acted: false, tutorNudged: false, edits: new Map(), tweaks: new Map(), lastPath: "" };
   // Nur Zahlen geändert? (z. B. Kamera 8 → 12 → 6 …) – Zeichen für Raten statt Rechnen.
@@ -153,7 +157,7 @@ function verifyTracker() {
       const failed = /(?:^|\n)(?:FEHLER|BLOCKIERT|Vom Nutzer|Exit: [1-9])|ERGEBNIS: ✗|⚠ SYNTAXFEHLER/.test(report);
       const ok = !!report.trim() && !failed;
       if ((t.name === "write" || t.name === "edit") && ok) {
-        st.changed = true; st.verified = false; if (WEB_FILE_RE.test(String(t.path || ""))) { st.web = true; st.checked = false; }
+        if (!DOC_FILE_RE.test(String(t.path || ""))) { st.changed = true; st.verified = false; } if (WEB_FILE_RE.test(String(t.path || ""))) { st.web = true; st.checked = false; }
         const p = String(t.path || ""); st.lastPath = p;
         st.edits.set(p, (st.edits.get(p) || 0) + 1);
         const pairs = t.name === "edit" ? editPairs(t) : [];

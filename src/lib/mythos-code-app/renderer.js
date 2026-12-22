@@ -298,12 +298,12 @@ function renderChat() { follow = true;
 
 // Laufende Aufgabe im Chat darstellen: gestreamte Antwort, Live-Ausgabe, Timer.
 function paintRun(run) {
-  if (chat !== run.chat) return;
+  if (chat !== run.chat || runs.get(run.chat.id) !== run) return; // ein verspätetes Neuzeichnen darf eine fertige Aufgabe nicht wiederbeleben
   const root = $("col"), e = run.els, stick = nearBottom();
   if (!e.box || !e.box.isConnected) { e.box = el("div", "runbox"); }
   if (root.lastElementChild !== e.box) root.appendChild(e.box);
   const col = { appendChild(x) { const kids = e.box.children; if (kids[col.i] !== x) e.box.insertBefore(x, kids[col.i] || null); col.i++; }, i: 0 };
-  const vis = visibleText(run.stream).trim();
+  const vis = visibleText(run.stream).trim().replace(/^\[(?:F(?:E(?:R(?:T(?:I(?:G\]?)?)?)?)?)?)?$/i, "");
   if (!run.mode && run.stream) run.mode = modusOf(run.stream);
   if (vis) {
     if (!e.stream || !e.stream.isConnected) { e.stream = el("div", "m a streaming"); const img = el("img"); img.src = "icon.png"; e.body = el("div", "body"); e.stream.append(img, e.body); e.drawn = null; }
@@ -378,7 +378,7 @@ const modusOf = (t) => { const m = MODUS_RE.exec(String(t || "")); return m ? (/
 const ANFORDERUNGS_CHECK = "Bevor du fertig bist: Geh den ursprünglichen Auftrag Punkt für Punkt durch (jede einzelne Anforderung) und prüfe mit read im Code, ob sie vollständig und funktionierend umgesetzt ist – nicht nur angedeutet. " +
   "Fehlt etwas, setze es jetzt um und prüfe erneut. Entferne Code, der eine Prüfung nur vortäuscht (z. B. console.log(\"erfolgreich\")), und unpassende Inhalte (z. B. Emojis in Level-Karten oder Daten). " +
   "Bei Spielen und Apps zusätzlich: mit check und \"steps\" wirklich durchspielen bzw. durchklicken (Start, Spiel selbst, Steuerung, Gegner/Treffer, Game Over) und JEDEN Screenshot ansehen – ein Startbildschirm oder ein schwarzes Spielbild ist NICHT fertig. " +
-  "Erst danach die Abschlussantwort mit einer kurzen Liste: Anforderung → wo/wie umgesetzt.";
+  "Hast du dabei noch etwas geändert, schreib danach die Abschlussantwort mit einer kurzen Liste: Anforderung → wo/wie umgesetzt." + FERTIG_HINWEIS;
 
 // Mythos soll seine eigenen Befehle kennen und sie dem Nutzer empfehlen können (statt zu raten).
 function appCommandsPrompt() {
@@ -689,7 +689,7 @@ const autoTestOn = (folder) => !!(folder && cfg.autoTest && cfg.autoTest[folder]
 
 /** Zusatz zur Selbstprüfung: welcher Ordner, und was ein ✓ wirklich bedeutet. */
 const PRUEF_HINWEIS = (tracker) => (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") +
-  "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“. Ob es GUT aussieht und funktioniert, siehst du am Screenshot und am Tastatur-Test – beschreibe ehrlich, was du siehst. Schreib danach KEINEN neuen langen Abschlussbericht, sondern nur, was sich geändert hat (1–3 Sätze).";
+  "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“. Ob es GUT aussieht und funktioniert, siehst du am Screenshot und am Tastatur-Test – beschreibe ehrlich, was du siehst. Schreib danach KEINEN neuen langen Abschlussbericht, sondern nur, was sich geändert hat (1–3 Sätze)." + FERTIG_HINWEIS;
 async function runAgent(c, opts) {
   if (runs.has(c.id)) return;
   const run = { id: "run-" + c.id + "-" + Date.now(), chat: c, stopped: false, ctl: null, t0: Date.now(), stream: "", out: null, els: {}, phase: "", activity: [], tok0: chatTokens(c),
@@ -703,7 +703,7 @@ async function runAgent(c, opts) {
   const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
   let pushOn = 0, autoNext = 0, reqChecked = false;
-  let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0;
+  let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0, parked = null;
   const tracker = verifyTracker();
   const question = String((c.history.filter((m) => m.role === "user").pop() || {}).content || "");
   const openTodos = () => { const it = run.todoItem; return it && it.items ? it.items.filter((x) => !x.done) : []; };
@@ -752,11 +752,13 @@ async function runAgent(c, opts) {
       const out = res.text, think = res.think;
       c.history.push({ role: "assistant", content: out });
       if (!run.mode) run.mode = modusOf(out) || (pb0(out) ? "gross" : "kurz");
-      const pb = parseToolBlock(out), text = stripModus(window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text);
+      const pb = parseToolBlock(out), said = stripModus(window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text);
+      // „[FERTIG]“ nach einer Selbstprüfung: die letzte Antwort gilt, nichts doppelt zeigen.
+      const confirmed = !pb.tool && !pb.error && !!parked && FERTIG_RE.test(said), text = confirmed ? "" : said;
       // Text mit Werkzeug = Zwischenstand (normal zeigen). Text OHNE Werkzeug ist eine mögliche Schlussantwort:
-      // erst zeigen, wenn klar ist, dass Mythos wirklich fertig ist – sonst als kleiner Zwischenstand,
+      // bei einer Selbstprüfung bleibt sie als normaler Text stehen, und Mythos bestätigt sie mit [FERTIG],
       // damit nicht drei „Abschlussberichte“ hintereinander im Chat stehen.
-      const interim = () => { if (text) addTo(c, "interim", text); };
+      const interim = () => { if (text) { addTo(c, "interim", text); parked = c.view[c.view.length - 1]; } };
       if (text && (pb.tool || pb.error)) addTo(c, "a", text);
       if (!pb.tool && !pb.error) {
         if (takeInject()) { interim(); continue; }
@@ -828,6 +830,10 @@ async function runAgent(c, opts) {
           }
         }
         if (text) addTo(c, "a", text);
+        else if (confirmed) {
+          // Die geparkte Antwort ist die Schlussantwort (auch für Handy, Discord und den Verlauf).
+          parked.cls = "a"; c.history[c.history.length - 1].content = parked.text; if (c === chat) renderChat();
+        }
         finished = true; reached = !!goal; break;
       }
       nudges = 0;
@@ -857,7 +863,7 @@ async function runAgent(c, opts) {
         if (t.name === "start" || t.name === "serve") { const u = (String(r.result || "").match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?[^\s"')<>]*/) || [])[0]; if (u) addTo(c, "link", u.replace("0.0.0.0", "localhost")); }
         if (t.name === "check") showCheck(c, r);
         if (r.bg && r.bg.url) noteTo(c, "▶ Läuft im Hintergrund: " + r.bg.url + " (" + t.cmd + ")");
-        if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: t.path, d: r.diff }); changed = true; }
+        if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: t.path, d: r.diff }); if (!DOC_FILE_RE.test(String(t.path || ""))) changed = true; }
       }
       run.tool = null;
       let loopHint = tracker.note(t, r.result) || "";
@@ -886,7 +892,7 @@ async function runAgent(c, opts) {
     }
   } catch (e) { if (!run.stopped) addTo(c, "a", "⚠ " + e.message); }
   run.tool = null; if (c === chat) document.querySelectorAll("#col > .sgroup.now").forEach((g) => paintGroup(g));
-  runs.delete(c.id); Object.values(run.els).forEach((x) => { if (x && x.remove) x.remove(); });
+  runs.delete(c.id); clearRunEls(run);
   const took = fmt(Date.now() - run.t0); c.lastTook = took;
   if (run.stopped && c.history[c.history.length - 1].role === "user") c.history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" });
   if (reached) { noteTo(c, "🎯 Ziel erreicht nach " + (c.goalStep || 1) + " Schritten: " + goal); c.goal = ""; c.goalStep = 0; }

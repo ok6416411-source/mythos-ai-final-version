@@ -231,6 +231,12 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
 
 export const stripEmoji = (s: string) => String(s || "").replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
 
+function AudioPlayer({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span className="block text-sm text-muted-foreground">Diese Aufnahme lässt sich nicht mehr laden.</span>;
+  return <audio controls preload="metadata" src={src} onError={() => setFailed(true)} className="w-full" />;
+}
+
 export default function MarkdownMessage({ content: raw, live = false }: { content: string; live?: boolean }) {
   const content = useMemo(() => stripEmoji(raw), [raw]);
   const split = useMemo(() => splitFiles(content, !live), [content, live]);
@@ -274,12 +280,12 @@ export default function MarkdownMessage({ content: raw, live = false }: { conten
           // Externe Links öffnen in neuem Tab, damit der Chat offen bleibt.
           a: ({ href, children }) => {
             const external = !!href && /^https?:\/\//i.test(href) && !href.startsWith(window.location.origin);
-            // Geladen wird erst beim Abspielen.
+            // Vorab lädt nur die Länge; ist die Datei weg, steht das da.
             if (isAudioUrl(href)) {
               return (
                 <span className="not-prose my-2 block max-w-md">
                   <a href={href} target="_blank" rel="noopener noreferrer" className="mb-1 block truncate text-sm">{children}</a>
-                  <audio controls preload="none" src={href} className="w-full" />
+                  <AudioPlayer src={href!} />
                 </span>
               );
             }
