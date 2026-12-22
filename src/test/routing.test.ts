@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wantsStrong } from "../../supabase/functions/_shared/ai.ts";
+import { wantsStrong } from "../../supabase/functions/_shared/strength.ts";
 
 const msg = [{ role: "user", content: "x" }];
 describe("Vorrang für starke Modelle", () => {

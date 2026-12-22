@@ -77,14 +77,41 @@ final class ChatStore: ObservableObject {
 
     func loadConversations() async {
         if Demo.on { conversations = Demo.conversations; if pinned.isEmpty { pinned = ["demo-1"] }; return }
+        // Liste vom letzten Mal sofort zeigen, frische Liste kommt gleich danach.
+        if conversations.isEmpty, let data = ChatCache.list, let saved = try? JSONDecoder().decode([Conversation].self, from: data) { conversations = saved }
         loadingList = conversations.isEmpty
         defer { loadingList = false }
         do {
             let data = try await backend.rest("conversations?select=id,title,updated_at&order=updated_at.desc&limit=300")
             conversations = try JSONDecoder().decode([Conversation].self, from: data)
             pinned = pinned.filter { id in conversations.contains { $0.id == id } }
+            ChatCache.saveList(data)
+            prefetch()
         } catch {
             if conversations.isEmpty, !error.isCancellation { self.error = error.localizedDescription }
+        }
+    }
+
+    private static func messagesPath(_ id: String) -> String {
+        "messages?select=id,role,content,metadata,created_at&conversation_id=eq.\(id)&order=created_at.asc"
+    }
+
+    private var prefetching: Task<Void, Never>?
+    /// Die neuesten Chats im Hintergrund vorladen, damit sie beim Antippen ohne Warten aufgehen.
+    private func prefetch() {
+        guard prefetching == nil else { return }
+        let due = conversations.prefix(8).filter { c in
+            guard c.id != currentId else { return false }
+            guard let saved = ChatCache.savedAt(c.id) else { return true }
+            return (c.updatedDate ?? .distantPast) > saved
+        }.map(\.id)
+        guard !due.isEmpty else { return }
+        prefetching = Task(priority: .utility) { [weak self] in
+            for id in due {
+                guard let self, !Task.isCancelled else { break }
+                if let data = try? await self.backend.rest(Self.messagesPath(id)) { ChatCache.saveMessages(data, id) }
+            }
+            self?.prefetching = nil
         }
     }
 
@@ -132,7 +159,9 @@ final class ChatStore: ObservableObject {
         goal = nil
         repo = repoBindings[id]
         if Demo.on { messages = Demo.messages; return }
-        loadingChat = true
+        // Gespeicherter Verlauf steht sofort da; das Neueste kommt still dazu.
+        if let data = ChatCache.messages(id), let rows = try? JSONDecoder().decode([MessageRow].self, from: data) { messages = rows.compactMap { message(from: $0) } }
+        loadingChat = messages.isEmpty
         defer { if epoch == openEpoch { loadingChat = false } }
         await reload(id: id, epoch: epoch)
     }
@@ -145,22 +174,11 @@ final class ChatStore: ObservableObject {
 
     private func reload(id: String, epoch: Int, watch: Bool = true) async {
         do {
-            let data = try await backend.rest("messages?select=id,role,content,metadata,created_at&conversation_id=eq.\(id)&order=created_at.asc")
+            let data = try await backend.rest(Self.messagesPath(id))
             let rows = try JSONDecoder().decode([MessageRow].self, from: data)
+            ChatCache.saveMessages(data, id)
             guard epoch == openEpoch, currentId == id, !busy else { return }
-            messages = rows.compactMap { row in
-                guard let role = ChatMessage.Role(rawValue: row.role) else { return nil }
-                var m = ChatMessage(id: row.id, role: role, content: role == .tool ? (row.content ?? "") : cleanAnswer(row.content ?? ""),
-                                    weather: row.metadata?.weather, steps: row.metadata?.steps ?? [],
-                                    imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
-                                    toolName: row.metadata?.tool)
-                m.serverId = row.id
-                m.thought = row.metadata?.thought
-                m.toolSeconds = row.metadata?.seconds
-                m.toolArgs = row.metadata?.args
-                if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
-                return m
-            }
+            messages = rows.compactMap { message(from: $0) }
             // Antwort fehlt noch (App war im falschen Moment zu): Der Server schreibt sie fertig und speichert sie.
             // Statt einer leeren Stelle „schreibt noch“ zeigen und automatisch nachladen.
             if let last = rows.last, last.role == "user", let at = last.createdDate {
@@ -177,8 +195,23 @@ final class ChatStore: ObservableObject {
                 }
             }
         } catch {
-            if epoch == openEpoch, !error.isCancellation { self.error = error.localizedDescription }
+            // Ohne Netz bleibt der gespeicherte Verlauf lesbar; nur ein leerer Chat meldet den Fehler.
+            if epoch == openEpoch, !error.isCancellation, messages.isEmpty { self.error = error.localizedDescription }
         }
+    }
+
+    private func message(from row: MessageRow) -> ChatMessage? {
+        guard let role = ChatMessage.Role(rawValue: row.role) else { return nil }
+        var m = ChatMessage(id: row.id, role: role, content: role == .tool ? (row.content ?? "") : cleanAnswer(row.content ?? ""),
+                            weather: row.metadata?.weather, steps: row.metadata?.steps ?? [],
+                            imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
+                            toolName: row.metadata?.tool)
+        m.serverId = row.id
+        m.thought = row.metadata?.thought
+        m.toolSeconds = row.metadata?.seconds
+        m.toolArgs = row.metadata?.args
+        if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
+        return m
     }
 
     private var serverWait: Task<Void, Never>?
@@ -261,6 +294,7 @@ final class ChatStore: ObservableObject {
         conversations.removeAll { $0.id == conversation.id }
         pinned.removeAll { $0 == conversation.id }
         if currentId == conversation.id { newChat() }
+        ChatCache.remove(conversation.id)
         do { _ = try await backend.rest("conversations?id=eq.\(conversation.id)", method: "DELETE") }
         catch {
             conversations = before
@@ -470,8 +504,13 @@ final class ChatStore: ObservableObject {
             if !attachments.isEmpty {
                 row["metadata"] = ["attachments": attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] }]
             }
-            let saved = await insert(row)
-            if let i = messages.lastIndex(where: { $0.role == .user }) { messages[i].serverId = saved }
+            // Speichern läuft nebenher – Mythos fängt sofort an zu antworten. Alles, was danach gespeichert wird,
+            // wartet auf diese Zeile (insert), damit die Reihenfolge im Chat stimmt.
+            let localId = messages.last(where: { $0.role == .user })?.id
+            questionSave = Task { [weak self] in
+                let saved = await self?.store(row)
+                if let self, let i = self.messages.firstIndex(where: { $0.id == localId }) { self.messages[i].serverId = saved }
+            }
         }
 
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
@@ -908,7 +947,14 @@ final class ChatStore: ObservableObject {
     }
 
     /// Nachricht speichern und ihre Server-ID zurückgeben.
+    private var questionSave: Task<Void, Never>?
     private func insert(_ row: [String: Any]) async -> String? {
+        await questionSave?.value
+        questionSave = nil
+        return await store(row)
+    }
+
+    private func store(_ row: [String: Any]) async -> String? {
         guard let data = try? await backend.rest("messages?select=id", method: "POST", json: row, prefer: "return=representation"),
               let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
         return rows.first?["id"] as? String
@@ -921,6 +967,10 @@ final class ChatStore: ObservableObject {
             var c = conversations.remove(at: i)
             c.updated_at = now
             conversations.insert(c, at: 0)
+        }
+        // Frisch beantworteten Chat gleich für das nächste Öffnen merken.
+        Task(priority: .utility) { [weak self] in
+            if let data = try? await self?.backend.rest(Self.messagesPath(convId)) { ChatCache.saveMessages(data, convId) }
         }
     }
 

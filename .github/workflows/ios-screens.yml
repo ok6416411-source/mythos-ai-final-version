@@ -68,6 +68,15 @@ jobs:
               sleep 6
               xcrun simctl io "$DEV" screenshot "shots/$mode-$screen.png"
             done
+            # Farbe überall: zwei Bildschirme in anderen Akzentfarben
+            for color in blue violet; do
+              for screen in chat drawer; do
+                xcrun simctl terminate "$DEV" com.mythoscraft.mythos || true
+                xcrun simctl launch "$DEV" com.mythoscraft.mythos -MythosDemo -MythosScreen $screen -mythos.accent $color
+                sleep 5
+                xcrun simctl io "$DEV" screenshot "shots/$mode-$screen-$color.png"
+              done
+            done
           done
       - uses: actions/upload-artifact@v4
         with:

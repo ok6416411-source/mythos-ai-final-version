@@ -44,14 +44,25 @@ enum Theme {
         let olive = (UserDefaults.standard.string(forKey: AccentChoice.key) ?? "olive") == "olive"
         return olive && trait.userInterfaceStyle == .dark ? UIColor(rgb: 0x10120C) : .white
     })
-    static let background = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0B0B0A) : UIColor(rgb: 0xFBFAF7) })
-    static let drawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x161514) : UIColor(rgb: 0xF2F0EA) })
-    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1C1B19) : .white })
-    static let bubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x262522) : UIColor(rgb: 0xEEEBE4) })
-    static let codeBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x151413) : UIColor(rgb: 0xF3F1EC) })
+    // Jede Fläche bekommt einen Hauch der gewählten Farbe und wechselt live mit. Helligkeit bleibt fast gleich – Text ist überall gut lesbar.
+    static var background: Color { tinted(baseBackground, 0.035) }
+    static var drawer: Color { tinted(baseDrawer, 0.06) }
+    static var surface: Color { tinted(baseSurface, 0.05) }
+    static var bubble: Color { tinted(baseBubble, 0.08) }
+    static var userBubble: Color { tinted(baseBubble, 0.2) }
+    static var codeBackground: Color { tinted(baseCode, 0.05) }
+    static var selected: Color { Color.accentColor.opacity(0.18) }
+    private static func tinted(_ base: Color, _ amount: Double) -> Color {
+        if #available(iOS 18.0, *) { return base.mix(with: .accentColor, by: amount) }
+        return base
+    }
+    private static let baseBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0B0B0B) : UIColor(rgb: 0xFBFBFB) })
+    private static let baseDrawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x141414) : UIColor(rgb: 0xF3F3F3) })
+    private static let baseSurface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1A1A1A) : .white })
+    private static let baseBubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x232323) : UIColor(rgb: 0xEEEEEE) })
+    private static let baseCode = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x131313) : UIColor(rgb: 0xF4F4F4) })
     static let border = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.09) : UIColor(white: 0, alpha: 0.08) })
     static let glassEdge = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.14) : UIColor(white: 1, alpha: 0.7) })
-    static let selected = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.08) : UIColor(white: 0, alpha: 0.06) })
 }
 
 extension UIColor {

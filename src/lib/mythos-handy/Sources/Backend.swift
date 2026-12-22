@@ -79,6 +79,7 @@ final class Backend: ObservableObject {
 
     private func store(_ value: AuthSession?) {
         session = value
+        if value == nil { ChatCache.clear() }
         Keychain.set(value.flatMap { try? JSONEncoder().encode($0) }, for: keychainKey)
     }
 

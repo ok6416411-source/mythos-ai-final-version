@@ -7,7 +7,8 @@ struct ChatView: View {
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var backend: Backend
     @EnvironmentObject private var remote: RemoteStore
-    @AppStorage("mythos.chatDraft") private var draft = ""
+    /// Wird pro Chat gemerkt (Drafts), auch wenn die App geschlossen wird.
+    @State private var draft = ""
     @State private var pending: [PendingAttachment] = []
     @State private var atBottom = true
     @State private var jumpRequest = 0
@@ -85,7 +86,9 @@ struct ChatView: View {
                 guard follow else { return }
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            .onChange(of: chat.currentId) { _, _ in
+            .onChange(of: chat.currentId) { old, new in
+                // Entwurf gehört zum Chat. Wird gerade aus der ersten Nachricht ein Chat, bleibt das Getippte stehen.
+                if chat.busy { Drafts.save("", for: old); Drafts.save(draft, for: new) } else { draft = Drafts.text(for: new) }
                 follow = true
                 DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -110,7 +113,9 @@ struct ChatView: View {
                 .animation(.snappy, value: atBottom)
         }
         .background(Theme.background.ignoresSafeArea())
+        .onChange(of: draft) { _, text in Drafts.save(text, for: chat.currentId) }
         .onAppear {
+            if draft.isEmpty && !Demo.on { draft = Drafts.text(for: chat.currentId) }
             // Nur Vorschau-Modus: Anhang im Eingabefeld zeigen.
             if Demo.on && Demo.screen == "slash" { draft = "/" }
             if Demo.on && Demo.screen == "attach" && pending.isEmpty {
@@ -510,7 +515,7 @@ struct MessageRowView: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
-                        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 }
             }
         }

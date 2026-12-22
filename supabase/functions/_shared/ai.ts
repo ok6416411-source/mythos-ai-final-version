@@ -12,6 +12,8 @@ import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadM
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 import { rankedRace, strongWindow, type Runner } from "./race.ts";
+import { tierOf, wantsStrong } from "./strength.ts";
+export { tierOf };
 
 const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const GOOGLE_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -154,14 +156,6 @@ async function googleFetch(model: string, stream: boolean, payload: any, key: st
   return r;
 }
 
-/** Wie stark muss das Modell sein? Aus dem gewünschten Modellnamen abgeleitet. */
-export function tierOf(model: unknown): Tier {
-  const m = String(model || "").toLowerCase();
-  if (/lite|nano|luna|[-_]mini|terra/.test(m)) return "fast";
-  if (/pro|ultra|sol|opus|gpt-5\.5|gpt-5\.4|gpt-6/.test(m)) return "strong";
-  return "mid";
-}
-
 /** Wartet bei einem Stream, bis wirklich Text (oder ein Werkzeug-Aufruf) kommt – erst dann zählt der Anbieter
  *  als „hat geantwortet“. Leere Streams zählen als gescheitert. Gibt einen Stream mit allem Gelesenen zurück. */
 async function firstContent(r: Response, signal: AbortSignal): Promise<Response | null> {
@@ -265,11 +259,6 @@ export function warmKeys(): void {
   for (const p of [offloadKey(), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
 }
 
-/** Schwere Aufgabe (Code, Dateien, gründliche Stufen)? „fast“ schaltet den Vorrang für starke Modelle ausdrücklich ab. */
-export function wantsStrong(body: Record<string, any>): boolean {
-  if (body.stream !== true || body.mythos_tier === "fast" || body.mythos_variant === true) return false;
-  return body.mythos_tier === "strong" || tierOf(body.model) === "strong";
-}
 /** So lange wartet eine schnelle Antwort, ob ein stärkeres Modell noch zu schreiben anfängt. */
 const outerWindow = strongWindow(6_000), innerWindow = strongWindow(5_000);
 /** Bei schweren Aufgaben starten die starken Anbieter kurz nach Offload mit. */
