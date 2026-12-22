@@ -108,6 +108,57 @@ workflows:
       - build/arcade/ChaosArcade-*.ipa
       - build/arcade/build.log
 
+  zapper-ios:
+    name: Zapper iPhone (IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: neu
+        - pattern: 'claude/*'
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - 'apps/zapper-ios/**'
+    scripts:
+      - name: Quellen vorbereiten
+        script: |
+          set -euo pipefail
+          mkdir -p build && cp -R apps/zapper-ios build/zapper
+          V=$(tr -d ' \n' < apps/zapper-ios/VERSION)
+          grep -rl "__APP_VERSION__" build/zapper | xargs sed -i '' "s/__APP_VERSION__/$V/g"
+          echo "VERSION=$V" >> "$CM_ENV"
+      - name: XcodeGen
+        script: command -v xcodegen || brew install xcodegen
+      - name: Kompilieren
+        working_directory: build/zapper
+        script: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project Zapper.xcodeproj -scheme Zapper -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+      - name: IPA packen
+        working_directory: build/zapper
+        script: |
+          set -euo pipefail
+          APP=output/Build/Products/Release-iphoneos/Zapper.app
+          test -d "$APP/Metadata.appintents"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          codesign --force --sign - --timestamp=none ipa/Payload/Zapper.app
+          cd ipa && zip -qr "../Zapper-$VERSION.ipa" Payload
+          cd .. && mkdir -p dl && cp "Zapper-$VERSION.ipa" dl/ && (cd dl && zip -q "../Zapper-$VERSION-ipa.zip" "Zapper-$VERSION.ipa")
+    artifacts:
+      - build/zapper/Zapper-*-ipa.zip
+      - build/zapper/Zapper-*.ipa
+      - build/zapper/build.log
+
   mythos-ios:
     name: Mythos AI iPhone (IPA)
     instance_type: mac_mini_m2

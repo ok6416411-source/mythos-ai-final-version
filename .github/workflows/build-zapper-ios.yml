@@ -1,0 +1,97 @@
+name: Build Zapper iPhone
+
+# TV-Fernbedienung „Zapper“ (eigene App, Ordner apps/zapper-ios): unsignierte IPA für AltStore,
+# danach auf demselben Mac Bildschirmfotos im Simulator (Vorschau-Modus ohne Fernseher).
+on:
+  push:
+    branches: [neu]
+    paths:
+      - 'apps/zapper-ios/**'
+      - 'scripts/zapper-assets.py'
+      - '.github/workflows/build-zapper-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zapper-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quellen vorbereiten
+        run: |
+          set -euo pipefail
+          mkdir -p build && cp -R apps/zapper-ios build/zapper
+          V=$(tr -d ' \n' < apps/zapper-ios/VERSION)
+          grep -rl "__APP_VERSION__" build/zapper | xargs sed -i '' "s/__APP_VERSION__/$V/g"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+      - name: Neuestes Xcode wählen
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Kompilieren
+        working-directory: build/zapper
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project Zapper.xcodeproj -scheme Zapper -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath output \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+      - name: IPA packen
+        working-directory: build/zapper
+        run: |
+          set -euo pipefail
+          APP=output/Build/Products/Release-iphoneos/Zapper.app
+          test -f "$APP/Assets.car"
+          mkdir -p ipa/Payload && cp -R "$APP" ipa/Payload/
+          test -d "$APP/Metadata.appintents"
+          codesign --force --sign - --timestamp=none ipa/Payload/Zapper.app
+          cd ipa && zip -qr "../Zapper-$VERSION.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zapper-ipa
+          path: build/zapper/Zapper-*.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Für den Simulator bauen
+        working-directory: build/zapper
+        run: |
+          set -euo pipefail
+          xcodebuild -project Zapper.xcodeproj -scheme Zapper -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -5
+      - name: Screenshots
+        working-directory: build/zapper
+        run: |
+          set -euo pipefail
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone') and 'Pro' in x['name'] and 'Max' not in x['name']]; print(c[-1]['udid'])")
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+          xcrun simctl install "$DEV" sim/Build/Products/Debug-iphonesimulator/Zapper.app
+          mkdir -p shots
+          for mode in dark light; do
+            xcrun simctl ui "$DEV" appearance $mode
+            for screen in remote touchpad add pair settings shortcuts numbers keyboard empty; do
+              xcrun simctl terminate "$DEV" com.mythoscraft.zapper || true
+              xcrun simctl launch "$DEV" com.mythoscraft.zapper -ZapDemo -ZapScreen $screen
+              sleep 4
+              xcrun simctl io "$DEV" screenshot "shots/$mode-$screen.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zapper-screens
+          path: build/zapper/shots
+          if-no-files-found: ignore
