@@ -672,13 +672,15 @@ struct RemoteSteps: View {
 
     private var working: Bool { task.status == .pending || task.status == .running }
     private var count: Int { task.stepTotal ?? task.steps?.count ?? 0 }
+    /// Kopfzeile: was gerade passiert, in verständlichen Worten.
+    private var headline: String { (task.now ?? task.steps?.last).map { StepInfo.describe($0).title } ?? "Arbeitet …" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.snappy) { open.toggle() } } label: {
                 HStack(spacing: 8) {
-                    if working { ProgressView().controlSize(.small) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    Text(working ? (task.now ?? task.steps?.last ?? "Arbeitet …") : "\(count) Schritte erledigt")
+                    if working { MythosMark(active: true) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Text(working ? headline : "\(count) \(count == 1 ? "Schritt" : "Schritte") erledigt")
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
                         .foregroundStyle(.primary)
@@ -700,16 +702,7 @@ struct RemoteSteps: View {
                     if count > steps.count {
                         Text("… \(count - steps.count) frühere Schritte").font(.caption).foregroundStyle(.tertiary)
                     }
-                    ForEach(Array(steps.enumerated()), id: \.offset) { k, step in
-                        let current = working && k == steps.count - 1
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(current ? Theme.accent : Color.secondary.opacity(0.5)).frame(width: 5, height: 5)
-                            Text(step)
-                                .font(.footnote)
-                                .foregroundStyle(current ? .primary : .secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                    StepList(steps: steps, live: working)
                 }
                 .padding(.horizontal, 14).padding(.bottom, 12)
                 .transition(.opacity)

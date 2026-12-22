@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 node scripts/build-desktop.mjs "$OUT"
-for f in main renderer preload markdown mcp connsync voice smartui; do node --check "$OUT/app/$f.js"; done
+for f in main renderer preload markdown mcp connsync voice smartui steps; do node --check "$OUT/app/$f.js"; done
 cp "$OUT/cli/bin/mythos.js" "$OUT/cli.mjs" && node --check "$OUT/cli.mjs"
 for f in mcp connsync; do node --check "$OUT/cli/bin/$f.cjs"; done
 if grep -nE '@@[A-Z_]+@@' "$OUT"/app/{main,renderer}.js "$OUT/cli.mjs"; then echo "Offener Platzhalter"; exit 1; fi

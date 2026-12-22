@@ -4,6 +4,7 @@ import CLI_JS from "./mythos-code-cli/mythos.js?raw";
 import SHARED_TOOLS_RAW from "./mythos-code-shared/tools.js?raw";
 import TOOL_PARSE from "./mythos-code-shared/toolparse.js?raw";
 import SMART_UI from "./mythos-code-shared/smartui.js?raw";
+import STEPS from "./mythos-code-shared/steps.js?raw";
 import FX_ENGINE from "./mythos-code-shared/fxengine.js?raw";
 import VIDEO_RENDER from "./mythos-code-shared/videorender.js?raw";
 import { MODEL_FAMILIES, EFFORTS } from "../../supabase/functions/_shared/modelCatalog";
@@ -189,7 +190,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "smartui.js", "markdown.js", "mcp.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "smartui.js", "steps.js", "markdown.js", "mcp.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -244,6 +245,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("preload.js", fill(APP_PRELOAD));
   root.file("index.html", fill(APP_HTML));
   root.file("smartui.js", fill(SMART_UI));
+  root.file("steps.js", STEPS);
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
   root.file("connsync.js", fill(APP_CONNSYNC));
@@ -276,7 +278,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "3.13.1";
+export const HANDY_VERSION = "3.13.2";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {

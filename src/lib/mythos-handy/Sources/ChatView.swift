@@ -621,7 +621,7 @@ struct MessageRowView: View {
     }
 }
 
-/// Nachdenk-Anzeige wie bei Claude: animiertes Mythos-Zeichen, schimmernder Status, Laufzeit und die
+/// Nachdenk-Anzeige wie bei Claude: animiertes Mythos-Logo, schimmernder Status, Laufzeit und die
 /// Arbeitsschritte live. Sobald die Antwort kommt, wird sie zu „Nachgedacht 6 s · 2 Schritte ›“ (aufklappbar).
 /// Zeigt nur sichere Arbeitsschritte, nie Rohgedanken des Modells.
 struct ThinkingPanel: View {
@@ -644,7 +644,7 @@ struct ThinkingPanel: View {
                 withAnimation(.snappy) { open.toggle() }
             } label: {
                 HStack(spacing: 9) {
-                    MythosSpark(active: thinking)
+                    MythosMark(active: thinking)
                     if thinking {
                         TimelineView(.periodic(from: message.startedAt ?? .now, by: 1)) { ctx in
                             let secs = max(0, Int(ctx.date.timeIntervalSince(message.startedAt ?? ctx.date)))
@@ -677,25 +677,7 @@ struct ThinkingPanel: View {
             .accessibilityLabel(thinking ? (message.status ?? "Denkt nach") : summary)
 
             if (thinking || open), !visibleSteps.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(Array(visibleSteps.enumerated()), id: \.offset) { _, step in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(Theme.accent.opacity(0.8))
-                                .font(.caption)
-                                .frame(width: 14)
-                            Text(step)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                }
-                .padding(.leading, 4)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(Theme.border).frame(width: 1).offset(x: -4)
-                }
+                StepList(steps: visibleSteps)
                 .animation(.snappy, value: message.steps.count)
             }
         }
@@ -749,29 +731,10 @@ struct WritingLine: View {
     var body: some View {
         if let text {
             HStack(spacing: 8) {
-                MythosSpark(active: true).scaleEffect(0.8)
+                MythosMark(active: true).scaleEffect(0.8)
                 Text(text).font(.footnote.weight(.medium)).foregroundStyle(.secondary).shimmer()
             }
         }
-    }
-}
-
-/// Mythos-Zeichen: dreht und pulsiert sanft, solange gearbeitet wird; danach ruhig.
-struct MythosSpark: View {
-    let active: Bool
-    @State private var spin = false
-
-    var body: some View {
-        Image(systemName: "sparkle")
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Theme.accent)
-            .rotationEffect(.degrees(active && spin ? 360 : 0))
-            .scaleEffect(active && spin ? 1.08 : 1)
-            .animation(active ? .linear(duration: 2.4).repeatForever(autoreverses: false) : .default, value: spin)
-            .symbolEffect(.pulse, options: .repeating, isActive: active)
-            .onAppear { spin = true }
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
     }
 }
 

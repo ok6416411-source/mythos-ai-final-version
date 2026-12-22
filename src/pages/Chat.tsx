@@ -38,7 +38,7 @@ import {
   Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Gift, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
-import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, TimelineRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
+import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, ThinkingLine, TimelineRow, ToolRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
 import { useSubscription } from "@/hooks/useSubscription";
 import Paywall from "@/components/Paywall";
 import { toast } from "sonner";
@@ -85,7 +85,7 @@ import {
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
-type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; created_at?: string };
+type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
 type AgentStatus = { i: number; title: string; status: "läuft" | "fertig" | "fehler"; phase?: string };
 
@@ -1248,10 +1248,14 @@ const Chat = () => {
         continue;
       }
       if (call && entry) {
+        // Während der Connector arbeitet, sagt die Statuszeile, worauf gewartet wird.
+        const setStatus = (status?: string) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status }]);
+        setStatus(`Wartet auf ${entry.server.name} …`);
         let result: string;
         try {
           result = await callTool(entry.server, entry.tool.name, call.arguments);
         } catch (e) { result = "FEHLER: " + ((e as Error)?.message || "unbekannt"); }
+        setStatus();
         result = result.slice(0, 12000) || "(leer)";
         const meta = { tool: call.name, args: call.arguments as any };
         setMessages(prev => [...prev, { role: "tool", content: result, metadata: meta }, { role: "assistant", content: "" }]);
@@ -1929,10 +1933,10 @@ const Chat = () => {
                       </div>
                     ) : m.role === "tool" ? (
                       <div className="not-prose">
-                        <TimelineRow label="Werkzeug benutzt" detail={m.metadata?.tool}>
+                        <ToolRow toolKey={m.metadata?.tool}>
                           {m.metadata?.args && <pre className="mb-2 whitespace-pre-wrap break-all text-muted-foreground">{JSON.stringify(m.metadata.args, null, 2)}</pre>}
                           <div className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-foreground/80">{m.content}</div>
-                        </TimelineRow>
+                        </ToolRow>
                       </div>
                     ) : m.role === "user" ? (
                       <div className="flex flex-col items-end gap-1.5">
@@ -1970,8 +1974,8 @@ const Chat = () => {
                                 ))}
                               </div>
                             )}
-                            {m.thinking && (
-                              <ThinkingBlock ms={m.thinkingMs} live={!m.content && sending && i === messages.length - 1} />
+                            {m.thinking && m.content && (
+                              <ThinkingBlock ms={m.thinkingMs} />
                             )}
                             {m.steps && m.steps.length > 0 && <StepsTimeline steps={m.steps} live={sending && i === messages.length - 1} ms={m.metadata?.workMs} />}
                             {m.videoNotes?.map((v, k) => (
@@ -1997,18 +2001,10 @@ const Chat = () => {
                                 )}
                               </>
                             ) : !m.image && !m.imagePending && !m.music && !m.song && !m.video && !m.agent && !m.ext ? (
-                              <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                {m.search ? (
-                                  <span className="flex items-center gap-1.5">
-                                    <Globe className="h-3.5 w-3.5 animate-pulse" />
-                                    Suche im Internet nach <span className="text-foreground/80">„{m.search}"</span>…
-                                  </span>
-                                ) : (
-                                  <span className="mythos-shimmer">Denkt nach…</span>
-                                )}
-                              </div>
+                              // Laufende Schritte zeigen den Status schon selbst.
+                              m.steps?.length ? null : <ThinkingLine label={m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
                             ) : null}
+                            {m.status && m.content && <ThinkingLine label={m.status} />}
                             {(m.image || m.imagePending) && <ImageGeneration image={m.image} pending={m.imagePending} />}
                             {m.music && <FunkPlayer pattern={m.music} />}
                             {m.song && <SongPlayer request={m.song} />}

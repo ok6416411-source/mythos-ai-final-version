@@ -65,7 +65,7 @@ const runOf = (c) => (c ? runs.get(c.id) : null);
 // ---------- Chat-Ansicht ----------
 function diffBox(it) {
   const d = el("details", "diff"); d.open = it.d.lines.length <= 40;
-  const s = el("summary"); s.append(el("span", "", "✎ " + it.path + "  "), el("span", "plus", "+" + it.d.added), el("span", "minus", " −" + it.d.removed));
+  const s = el("summary"); s.append(tile("pencil", "amber"), el("span", "dpath", it.path), el("span", "plus", "+" + it.d.added), el("span", "minus", " −" + it.d.removed));
   const pre = el("pre");
   it.d.lines.forEach(([op, l]) => pre.appendChild(el("span", op === "+" ? "ln add" : op === "-" ? "ln del" : op === "@" ? "ln gap" : "ln", (op === "@" ? "" : op + " ") + l)));
   d.append(s, pre); return d;
@@ -76,7 +76,28 @@ function thinkBox(think) {
   const b = el("div", "body"); b.style.whiteSpace = "pre-wrap"; b.textContent = think;
   d.append(sm, b); return d;
 }
-function activityPush(run, icon, text) { icon = "•"; text = noEmoji(text); if (!run || !text) return; const last = run.activity && run.activity[run.activity.length - 1]; if (last && last.text === text) return; (run.activity = run.activity || []).push({ icon, text, at: Date.now() }); run.activity = run.activity.slice(-80); schedulePaint(run); }
+function activityPush(run, icon, text, tool) { icon = "•"; text = noEmoji(text); if (!run || !text) return; const last = run.activity && run.activity[run.activity.length - 1]; if (last && last.text === text) return; (run.activity = run.activity || []).push({ icon, text, at: Date.now(), tool: !!tool }); run.activity = run.activity.slice(-80); schedulePaint(run); }
+// ---------- Arbeitsschritte: Symbol-Kachel, Satz, Detail (Texte und Symbole aus steps.js) ----------
+const stepEls = new WeakMap();
+function tile(icon, tone) { const x = el("span", "sic" + (tone ? " k-" + tone : "")); x.innerHTML = window.MythosSteps.iconSvg(icon); return x; }
+function markEl(live) { const x = el("span", "mlogo" + (live ? " live" : "")); x.innerHTML = window.MythosSteps.LOGO; return x; }
+function stepRow(text) {
+  const s = window.MythosSteps.describe(text), d = el("div", "t tool st");
+  let ic = null;
+  if (s.server) {
+    const st = mcpStatus.find((m) => m.name === s.server), entry = (st && connEntryFor(st.url)) || CONNECTORS.find((c) => c.name.toLowerCase() === s.server.toLowerCase());
+    if (entry) { ic = connLogo(entry, true); ic.classList.add("sic", "logo"); }
+  }
+  d.append(ic || tile(s.icon, s.tone), el("span", "stt", s.title));
+  if (s.detail) { const t = el("code", "std", s.detail); t.title = s.detail; d.appendChild(t); }
+  return d;
+}
+/** Text weich wechseln, statt ihn springen zu lassen. */
+function swapText(node, text) {
+  if (node.textContent === text) return;
+  node.textContent = text;
+  if (node.animate && !matchMedia("(prefers-reduced-motion:reduce)").matches) node.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
 function draw(it, i) {
   let d;
   if (it.cls === "sum") {
@@ -122,7 +143,7 @@ function draw(it, i) {
   else if (it.cls === "check") {
     // Seitenprüfung: Ergebnis + Screenshot, den Mythos gesehen hat.
     d = el("details", "out check"); d.open = !it.ok;
-    d.appendChild(el("summary", "", (it.ok ? "✅ Seite geprüft: " : "⚠ Seitenprüfung: ") + (it.url || "")));
+    const sm = el("summary"); sm.append(tile("eye", it.ok ? "green" : "amber"), el("span", "", it.ok ? "Seite geprüft" : "Seite hat Probleme")); if (it.url) sm.appendChild(el("code", "std", it.url)); d.appendChild(sm);
     const b = el("div", "checkbody");
     if (it.src) { const im = el("img"); im.src = it.src; im.alt = "Screenshot"; b.appendChild(im); }
     b.appendChild(el("pre", "", it.text));
@@ -135,9 +156,21 @@ function draw(it, i) {
     d.append(el("summary", "", "Zwischenstand · " + (first.length > 110 ? first.slice(0, 110) + "…" : first)));
     const b = el("div", "body"); md(b, it.text); d.appendChild(b);
   }
-  else if (it.cls === "out") { d = el("details", "out"); d.append(el("summary", "", "▸ Ausgabe von " + (it.cmd || "Befehl")), el("pre", "", it.text)); }
+  else if (it.cls === "out") { d = el("details", "out"); const sm = el("summary"); sm.append(tile("terminal", ""), el("span", "", "Ausgabe"), el("code", "std", it.cmd || "Befehl")); d.append(sm, el("pre", "", it.text)); }
+  else if (it.cls === "tool") {
+    // Gleicher Schritt direkt hintereinander: ein Eintrag mit Zähler statt lauter gleicher Zeilen.
+    const col = $("col"), run = col.querySelector(":scope > .runbox"), prev = run ? run.previousElementSibling : col.lastElementChild;
+    if (prev && prev.classList.contains("tool") && prev.dataset.k === it.text) {
+      const n = (+prev.dataset.n || 1) + 1; prev.dataset.n = n;
+      let b = prev.querySelector(".stn"); if (!b) prev.appendChild(b = el("span", "stn")); b.textContent = n + "×";
+      prev.classList.toggle("bad", !!it.bad); stepEls.set(it, prev); return prev;
+    }
+    d = stepRow(it.text); d.dataset.k = it.text; if (it.bad) d.classList.add("bad"); stepEls.set(it, d);
+  }
+  else if (it.cls === "note") { d = el("div", "t note st"); d.append(tile("info", ""), el("span", "stt wrap", it.text.replace(/^[^\p{L}\p{N}„"(]+/u, ""))); }
   else if (it.cls === "done") {
-    d = el("div", "t done", it.text);
+    const halt = /^\W*Gestoppt/.test(it.text); d = el("div", "t done st");
+    d.append(halt ? tile("stop", "red") : markEl(false), el("span", "stt", it.text.replace(/^[^\p{L}\p{N}]+/u, "") + (it.n ? " · " + it.n + (it.n === 1 ? " Schritt" : " Schritte") : "")));
     const rg = el("button", "regen", "↻"); rg.title = "Antwort neu generieren"; rg.onclick = () => regenerate(i); d.appendChild(rg);
   }
   else d = el("div", "t " + it.cls, it.text);
@@ -245,15 +278,7 @@ function paintRun(run) {
   if (root.lastElementChild !== e.box) root.appendChild(e.box);
   const col = { appendChild(x) { const kids = e.box.children; if (kids[col.i] !== x) e.box.insertBefore(x, kids[col.i] || null); col.i++; }, i: 0 };
   const vis = visibleText(run.stream).trim();
-  if (!e.activity || !e.activity.isConnected) { e.activity = el("details", "activity"); e.activity.open = true; e.actSum = el("summary"); e.actSpin = el("span", "dots"); for (let k = 0; k < 4; k++) e.actSpin.appendChild(el("i")); e.actTitle = el("span", "", "Denkt nach …"); e.actTime = el("span", "elapsed"); e.actChev = el("span", "chev", "›"); e.actSteps = el("div", "steps"); e.actSafe = el("div", "safe", "Live-Aktivitäten zeigen sichere Arbeitsschritte, keine privaten internen Gedanken."); e.actSum.append(e.actSpin, e.actTitle, e.actTime, e.actChev); e.activity.append(e.actSum, e.actSteps, e.actSafe); }
   if (!run.mode && run.stream) run.mode = modusOf(run.stream);
-  const liveAct = run.asking && run.out == null ? streamActivity(stripModus(run.stream)) : "";
-  e.actTime.textContent = fmtLong(Date.now() - run.t0); const lastAct = (run.activity || [])[(run.activity || []).length - 1];
-  e.actTitle.textContent = run.phase || (liveAct && liveAct !== "denkt nach…" ? liveAct : "") || (lastAct ? lastAct.text : run.mode === "gross" ? "Plant die Aufgabe …" : "Denkt nach …");
-  const acts = run.activity || []; e.activity.classList.toggle("empty", !acts.length); if (e.activityCount !== acts.length) { e.actSteps.textContent = ""; acts.forEach((a, k) => { const row = el("div", "step" + (k === acts.length - 1 ? " now" : "")); const ic = el("span", "ic", a.icon || "•"); const tx = el("span", "txt", a.text); tx.title = a.text; const tm = el("time", "", a.at ? new Date(a.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : ""); row.append(ic, tx, tm); e.actSteps.appendChild(row); }); e.actSteps.scrollTop = 1e9; e.activityCount = acts.length; }
-  // Kurze Anfrage ohne Werkzeuge: nur die Antwort, kein Arbeitsprotokoll.
-  const quiet = run.mode === "kurz" && !acts.length;
-  if (quiet && vis) e.activity.remove(); else col.appendChild(e.activity);
   if (vis) {
     if (!e.stream || !e.stream.isConnected) { e.stream = el("div", "m a streaming"); const img = el("img"); img.src = "icon.png"; e.body = el("div", "body"); e.stream.append(img, e.body); e.drawn = null; }
     if (e.drawn !== vis) { e.body.textContent = ""; md(e.body, vis); e.drawn = vis; }
@@ -264,12 +289,34 @@ function paintRun(run) {
     if (e.out.textContent !== run.out) { e.out.textContent = run.out; e.out.scrollTop = 1e9; }
     col.appendChild(e.out);
   } else if (e.out) e.out.remove();
-  if (!e.live || !e.live.isConnected) e.live = el("div", "t live");
-  const act = run.phase || (run.out == null && run.asking ? streamActivity(run.stream) : "");
-  // Das Arbeits-Protokoll zeigt Schritt und Zeit schon – die Extra-Zeile nur, solange es noch keine Schritte gibt.
-  e.live.textContent = "Denkt nach … " + fmtLong(Date.now() - run.t0) + (act ? " · " + act : "");
-  if (acts.length || !act) e.live.remove(); else col.appendChild(e.live);
+  // Eine einzige Statuszeile, immer ganz unten: Logo, was gerade passiert, Laufzeit.
+  if (!e.live || !e.live.isConnected) { e.live = el("div", "liveline"); e.liveText = el("span", "lt"); e.liveTime = el("span", "ltime"); const box = el("span", "lbox"); box.appendChild(e.liveText); e.live.append(markEl(true), box, e.liveTime); }
+  // Kurze Anfrage, Antwort läuft schon: der Text selbst zeigt, dass etwas passiert.
+  if (run.mode === "kurz" && vis && !(run.activity || []).length) e.live.remove();
+  else {
+    const ms = Date.now() - run.t0;
+    swapText(e.liveText, liveStatus(run, vis)); e.liveTime.textContent = ms < 2000 ? "" : fmtLong(ms);
+    col.appendChild(e.live);
+  }
+  const steps = root.querySelectorAll(":scope > .tool"), last = steps[steps.length - 1];
+  steps.forEach((x) => x.classList.toggle("now", x === last && !!run.tool));
   if (stick) scrollDown();
+}
+/** Was gerade wirklich passiert – nur sichere Arbeitsschritte, nie private Gedanken. */
+function liveStatus(run, vis) {
+  if (run.phase) return run.phase;
+  if (run.tool) {
+    const n = run.tool.name;
+    return n === "mcp" ? "Wartet auf " + run.tool.server + " …" : n === "run" || n === "start" ? "Befehl läuft …" : n === "verify" || n === "check" ? "Prüft das Ergebnis …" : n === "websearch" || n === "fetch" ? "Liest im Internet …" : n === "team" ? "Helfer arbeiten …" : "Arbeitet …";
+  }
+  const act = run.asking && run.out == null ? streamActivity(stripModus(run.stream)) : "";
+  if (act) return act;
+  if (vis) return "Schreibt die Antwort …";
+  const last = (run.activity || [])[(run.activity || []).length - 1], ms = Date.now() - (last ? last.at : run.t0);
+  if (last && !last.tool && ms < 8000) return last.text;
+  if (ms >= 40000) return "Arbeitet an einer langen Antwort …";
+  if (ms >= 15000) return "Denkt gründlich nach …";
+  return last ? "Überlegt den nächsten Schritt …" : run.mode === "gross" ? "Plant die Aufgabe …" : "Denkt nach …";
 }
 function fmtLong(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + " Sek." : Math.floor(s / 60) + " Min. " + (s % 60) + " Sek."; }
 function schedulePaint(run) { if (!run.paintTimer) run.paintTimer = setTimeout(() => { run.paintTimer = 0; paintRun(run); }, 60); }
@@ -478,17 +525,17 @@ function visibleText(full) {
   const p = full.match(/<(?:t(?:o(?:o(?:l(?:_(?:c(?:a(?:l(?:l)?)?)?|u(?:s(?:e)?)?)?)?)?)?)?)?$/i);
   return p ? full.slice(0, p.index) : full;
 }
-// Live-Status aus der Antwort, z. B. „✍ schreibt src/main.js · 12 KB“ (wie streamActivity in tools.js).
+// Live-Status aus der Antwort, z. B. „Schreibt src/main.js · 12 KB“ (wie streamActivity in tools.js).
 function streamActivity(full) {
-  if (!full) return "denkt nach…";
+  if (!full) return "";
   const open = [...full.matchAll(/<(tool(?:_call|_use)?)>/gi)].pop();
   if (!open || full.indexOf("</" + open[1] + ">", open.index) >= 0) return "";
   const t = full.slice(open.index + open[0].length), kb = (t.length / 1024).toFixed(1).replace(".", ",") + " KB";
   const f = (key) => { const m = t.match(new RegExp('"' + key + '"\\s*:\\s*"([^"\\\\]{0,120})')); return m ? m[1] : ""; };
   const name = f("name"), path = f("path");
-  if (name === "write" || name === "edit") return "✍ " + (name === "write" ? "schreibt " : "ändert ") + (path || "eine Datei") + " · " + kb;
-  if (name === "run") return "⚙ bereitet Befehl vor: " + f("cmd").slice(0, 60);
-  return "🔧 bereitet " + (name || "Werkzeug") + " vor…";
+  if (name === "write" || name === "edit") return (name === "write" ? "Schreibt " : "Ändert ") + (path || "eine Datei") + " · " + kb;
+  if (name === "run") return "Bereitet Befehl vor: " + f("cmd").slice(0, 60);
+  return "Bereitet " + (name || "Werkzeug") + " vor …";
 }
 
 // ---------- Senden, Warteschlange & Stoppen ----------
@@ -768,7 +815,8 @@ async function runAgent(c, opts) {
       // Server & Watcher enden nie → im Hintergrund starten, damit Mythos fertig wird.
       if (t.name === "run" && looksLikeServer(t.cmd)) t = { name: "start", cmd: t.cmd };
       if (t.name !== "todo") addTo(c, "tool", toolLabel(t));
-      activityPush(run, t.name === "run" ? "⌘" : t.name === "mcp" ? "🔌" : t.name === "browser" ? "◎" : (t.name === "edit" || t.name === "write") ? "✎" : "•", toolLabel(t));
+      const stepItem = t.name !== "todo" ? c.view[c.view.length - 1] : null; run.tool = t;
+      activityPush(run, t.name === "run" ? "⌘" : t.name === "mcp" ? "🔌" : t.name === "browser" ? "◎" : (t.name === "edit" || t.name === "write") ? "✎" : "•", toolLabel(t), true);
       let r;
       if (t.name === "todo") r = updateTodos(run, c, t);
       else if (t.name === "team") r = await teamTool(run, c, t);
@@ -786,6 +834,7 @@ async function runAgent(c, opts) {
         if (r.bg && r.bg.url) noteTo(c, "▶ Läuft im Hintergrund: " + r.bg.url + " (" + t.cmd + ")");
         if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: t.path, d: r.diff }); changed = true; }
       }
+      run.tool = null;
       let loopHint = tracker.note(t, r.result) || "";
       // Dreht sich Mythos im Kreis (z. B. Kamera 20-mal verstellt)? Dann ehrlich anhalten und dich fragen.
       const stuckWhy = goal ? "" : tracker.stuck();
@@ -797,6 +846,7 @@ async function runAgent(c, opts) {
       }
       if (/Fehlschläge in Folge/.test(loopHint) && !run.stopped) loopHint += await secondOpinion(run, c.history.concat([{ role: "user", content: String(r.result || "").slice(-3000) }]));
       const failed = /^(FEHLER|Exit: [1-9])|\nExit: [1-9]|ERGEBNIS: ✗/.test(String(r.result || ""));
+      if (failed && stepItem) { stepItem.bad = true; const x = stepEls.get(stepItem); if (x) x.classList.add("bad"); }
       pushResult(c.history, r, (failed ? "\n\n(Das ist fehlgeschlagen. Lies die Fehlermeldung genau, finde die Ursache und behebe sie gezielt – nicht raten, nicht aufgeben.)" : "") + loopHint);
       saveChat(c);
     }
@@ -810,14 +860,13 @@ async function runAgent(c, opts) {
       addTo(c, "sum", summary, run.activity && run.activity.length ? { think: run.activity.map((a) => (a.icon || "•") + " " + a.text).join("\n") } : undefined);
     }
   } catch (e) { if (!run.stopped) addTo(c, "a", "⚠ " + e.message); }
-  if (run.els.activity) { run.els.activity.classList.add("done"); run.els.actTitle.textContent = run.stopped ? "Gestoppt" : (run.activity || []).length + " Schritte erledigt"; run.els.actTime.textContent = fmtLong(Date.now() - run.t0); run.els.activity.open = false; }
-  if (run.els.activity && run.els.box && run.els.box.isConnected) run.els.box.parentNode.insertBefore(run.els.activity, run.els.box);
-  runs.delete(c.id); Object.values(run.els).forEach((x) => { if (x && x !== run.els.activity && x.remove) x.remove(); });
+  run.tool = null; document.querySelectorAll("#col > .tool.now").forEach((x) => x.classList.remove("now"));
+  runs.delete(c.id); Object.values(run.els).forEach((x) => { if (x && x.remove) x.remove(); });
   const took = fmt(Date.now() - run.t0); c.lastTook = took;
   if (run.stopped && c.history[c.history.length - 1].role === "user") c.history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" });
   if (reached) { noteTo(c, "🎯 Ziel erreicht nach " + (c.goalStep || 1) + " Schritten: " + goal); c.goal = ""; c.goalStep = 0; }
   if (c === chat) renderGoal();
-  addTo(c, "done", run.stopped ? "■ Gestoppt nach " + took : "✓ Mythos hat " + took + " gearbeitet");
+  addTo(c, "done", run.stopped ? "■ Gestoppt nach " + took : "✓ Mythos hat " + took + " gearbeitet", { n: (run.activity || []).filter((a) => a.tool).length });
   if (!run.stopped && adDue(window.__adTier || "free")) pickAd().then((md) => { addTo(c, "a", md); saveChat(c); });
   c.unfinished = !finished;
   window.mythos.working(runs.size > 0);
