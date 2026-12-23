@@ -24,7 +24,25 @@ let autoYes = process.argv.includes("--yes");
 let goal = "";
 
 const SYSTEM = () => "Du bist Mythos Code, ein autonomer Coding-Agent im Terminal des Nutzers (OS: " + process.platform + ", Projektordner: " + ROOT + ").\n" +
-  TOOL_PROMPT + (cfg.instructions ? "\n\n## Anweisungen des Nutzers\n" + cfg.instructions : "") + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + (cfg.key ? mcpPrompt(mcp.status(), "mit /connectoren") : "") + goalPrompt(goal);
+  TOOL_PROMPT + (cfg.instructions ? "\n\n## Anweisungen des Nutzers\n" + cfg.instructions : "") + projectOverview(ROOT) + memoryPrompt(readMemory(ROOT)) + (cfg.key ? mcpPrompt(mcp.status(), "mit /connectoren") : "") + goalPrompt(goal) + skillsPrompt(skillList, skillsOn, { craft: skillsLive, late: skillSteps > 8 });
+
+// ---------- Skills: Fachwissen nur bei Bedarf laden ----------
+let skillList = [], skillsOn = [], skillsLive = false, skillSteps = 0;
+/** Kennt der Server Skills? Dann schickt er das Fachwissen nicht noch einmal selbst mit. */
+const skillsProbe = () => fetch(API + "?version").then((r) => (r.ok ? r.json() : null)).then((j) => { skillsLive = !!(j && j.version); }).catch(() => {});
+function autoSkills(text) {
+  if (!skillsLive) skillsProbe();
+  skillList = loadSkills(ROOT); skillSteps = 0;
+  const { list, added } = addSkills(skillsOn, matchSkills(skillList, text, 3).filter((s) => skillText(s, false, skillsLive)), false);
+  skillsOn = list; added.forEach((s) => say(C.y + "📘 Skill gelesen: " + s.name + C.x));
+}
+function skillTool(t) {
+  const s = findSkill(skillList, t.id || t.skill);
+  if (!s) return skillMissing(skillList, t.id || t.skill);
+  skillsOn = addSkills(skillsOn, [s], true).list;
+  say(C.y + "📘 Skill gelesen: " + s.name + C.x);
+  return "✓ Skill „" + s.name + "“ geladen – er steht jetzt unter GELADENE SKILLS. Mach mit der Aufgabe weiter.";
+}
 
 // ---------- Connectoren (MCP) am Konto: dieselben wie auf Website, iPhone und in Mythos Code ----------
 const nodeRequire = createRequire(import.meta.url);
@@ -339,7 +357,7 @@ async function once(messages, onText, onThink) {
     const r = await fetch(API, {
       method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" },
-      body: JSON.stringify({ model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages, stream: true }),
+      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages, stream: true }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", out = "", think = "", measured = null;
@@ -463,6 +481,7 @@ async function runTool(t) {
     say(C.c + C.b + "📋 Aufgabenliste " + done + "/" + items.length + C.x + "\n" + items.map((x) => (x.done ? C.g + "  ☑ " + C.d : "  ☐ ") + x.text + C.x).join("\n"));
     return todoSummary(items);
   }
+  if (t.name === "skill") return skillTool(t);
   // Server & Watcher enden nie → automatisch im Hintergrund starten, statt die Aufgabe zu blockieren.
   if (t.name === "run" && looksLikeServer(t.cmd)) { say(C.d + "↪ " + t.cmd + " läuft dauerhaft – wird im Hintergrund gestartet" + C.x); t = { name: "start", cmd: t.cmd }; }
   const label = t.name === "run" ? "run " + t.cmd
@@ -531,7 +550,9 @@ async function turnInner(history) {
   let nudges = 0;
   const tracker = verifyTracker();
   const question = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
+  if (!/^(?:Werkzeug-Ergebnis|Bevor du fertig)/.test(question)) autoSkills(question);
   for (let i = 0; i < max && !stopped; i++) {
+    skillSteps = i;
     const pr = streamPrinter();
     let think = null;
     activity = "denkt nach…";
@@ -686,6 +707,8 @@ const HELP = [
   ["/kompakt", "Langen Chat zusammenfassen und Tokens sparen"],
   ["@pfad/datei", "Datei in der Nachricht erwähnen – ihr Inhalt geht mit"],
   ["/befehle", "Eigene Befehle (.mythos/commands/*.md) anzeigen"],
+  ["/skills", "Skills anzeigen: Fachanleitungen, die Mythos bei Bedarf lädt"],
+  ["/skill-neu <name>", "Eigenen Skill anlegen (.mythos/skills)"],
   ["/hilfe", "Alle Befehle anzeigen"],
   ["/exit", "Beenden"],
 ];
@@ -797,7 +820,7 @@ async function command(q, history) {
   const page = { "/einladen": "/settings/einladen", "/rückblick": "/wrapped", "/rueckblick": "/wrapped", "/einstellungen": "/settings" }[cmd];
   if (page) { openBrowser(SITE + page); return console.log("Im Browser geöffnet: " + SITE + page + "\n"); }
   if (cmd === "/connectoren" || cmd === "/connectors" || cmd === "/mcp") return connectorCommand(arg);
-  if (cmd === "/clear" || cmd === "/neu") { history.length = 0; goal = ""; return console.log("Verlauf geleert.\n"); }
+  if (cmd === "/clear" || cmd === "/neu") { history.length = 0; goal = ""; skillsOn = []; return console.log("Verlauf geleert.\n"); }
   if (cmd === "/goal" || cmd === "/ziel") {
     if (!arg) return console.log(goal ? "🎯 Aktuelles Ziel: " + goal : "So geht's: /goal <was Mythos erreichen soll>");
     if (/^(stop|aus|ende|beenden)$/i.test(arg)) { goal = ""; return console.log("🎯 Ziel beendet.\n"); }
@@ -881,6 +904,18 @@ async function command(q, history) {
     fs.writeFileSync(file, chatToMarkdown("Mythos-Chat – " + path.basename(ROOT), msgs));
     return console.log(C.g + "✓ Gespeichert: " + file + C.x + "\n");
   }
+  if (cmd === "/skills") {
+    const on = new Set(skillsOn.map((x) => x.id));
+    console.log(C.d + "Mythos lädt sie von selbst, wenn eine Aufgabe sie braucht (● = gerade geladen)." + C.x);
+    return console.log(loadSkills(ROOT).map((s) => "  " + (on.has(s.id) ? "● " : "○ ") + C.c + s.name.padEnd(20) + C.x + s.when + (s.source ? C.d + " (" + s.source + ")" + C.x : "")).join("\n") + "\n");
+  }
+  if (cmd === "/skill-neu") {
+    if (!arg) return console.log("So geht's: /skill-neu <name>, z. B. /skill-neu Referate\n");
+    const safe = arg.toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").replace(/^-+|-+$/g, "") || "mein-skill", dir = path.join(ROOT, ".mythos", "skills", safe), file = path.join(dir, "SKILL.md");
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, SKILL_TEMPLATE(arg.trim().slice(0, 60)));
+    return console.log(C.g + "✓ Skill angelegt: " + file + C.x + "\n");
+  }
   if (cmd === "/befehle") {
     const list = loadCommands(COMMAND_DIRS);
     return console.log(list.length ? list.map((c) => "  " + C.c + c.name.padEnd(20) + C.x + c.desc).join("\n") + "\n" : "Noch keine eigenen Befehle. Leg eine Markdown-Datei in .mythos/commands/ an, z. B. tests.md → /tests.\nErste Zeile = Beschreibung, Rest = Anweisung an Mythos, $ARGUMENTS = was du dahinter schreibst.\n");
@@ -891,6 +926,7 @@ async function command(q, history) {
 }
 
 async function main() {
+  skillsProbe();
   const args = process.argv.slice(2).filter((a) => a !== "--yes" && a !== "--key" && a !== "--no-update");
   if (args[0] === "login" || !cfg.key) await login();
   if (args[0] === "login") process.exit(0);

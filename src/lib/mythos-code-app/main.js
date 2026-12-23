@@ -270,6 +270,15 @@ const FILES_PROMPT = "\n\nDateien schicken: Will der Nutzer eine Datei BEKOMMEN 
 ipcMain.handle("bg:list", () => [...BG.values()].filter((j) => j.code == null).map((j) => ({ id: j.id, cmd: j.cmd, url: j.url, cwd: j.cwd })));
 ipcMain.handle("bg:stop", (_e, id) => bgStop(id));
 ipcMain.handle("prompt:system", (_e, folder, goal) => (browserBridge.paired ? "WICHTIG – LIVE-STATUS: Das Mythos-Browser-Plugin ist JETZT VERBUNDEN. Zusätzliches Werkzeug: browser. Auf „bist du mit dem Browser verbunden?“ antwortest du mit JA.\n\n" : "") + TOOL_PROMPT + FILES_PROMPT + projectOverview(folder) + mcpPrompt(mcp.status(), "unter 🔌") + browserPrompt() + memoryPrompt(folder ? readMemory(folder) : "") + goalPrompt(goal));
+ipcMain.handle("skills:list", (_e, folder) => loadSkills(folder));
+ipcMain.handle("skills:create", (_e, folder, name) => {
+  const title = String(name || "Mein Skill").trim().slice(0, 60), safe = title.toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").replace(/^-+|-+$/g, "") || "mein-skill";
+  const dir = path.join(folder || require("os").homedir(), ".mythos", "skills", safe), file = path.join(dir, "SKILL.md");
+  fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(file)) fs.writeFileSync(file, SKILL_TEMPLATE(title));
+  shell.openPath(file);
+  return { id: safe, file };
+});
 ipcMain.handle("prompts", () => ({ nudge: GOAL_NUDGE, summary: SUMMARY_PROMPT, review: REVIEW_PROMPT, memoryFile: MEMORY_FILE, models: MODELS, catalog: MODEL_CATALOG }));
 
 // Laufende Prozesse je Kennung – mehrere Aufgaben (und das Terminal) laufen parallel.

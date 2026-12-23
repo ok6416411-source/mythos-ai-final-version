@@ -82,7 +82,8 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
       s.phase = toolLabel(t); update();
       if (t.name !== "todo") addTo(c, "tool", tag + toolLabel(t));
       let r;
-      if (t.name === "todo") r = updateTodos(s, c, t, s.name || "Agent " + (s.i + 1));
+      if (t.name === "skill") r = skillTool(run, c, t, true);
+      else if (t.name === "todo") r = updateTodos(s, c, t, s.name || "Agent " + (s.i + 1));
       else if ((r = await safetyGate(c, t, "Agent " + (s.i + 1)))) { /* Sicherheitsnetz */ }
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Agent " + (s.i + 1) + " möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
       else {

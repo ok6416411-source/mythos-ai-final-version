@@ -4,7 +4,7 @@
 // {"name":…,"arguments":{…}} statt flacher Felder, echte Zeilenumbrüche in Strings oder abgeschnittenes JSON.
 // Nichts davon darf als Rohtext im Chat landen.
 
-const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video"];
+const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video", "skill"];
 const TOOL_OPEN_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>/i;
 // Ein ganzer Block – auch nicht geschlossen (dann bis zum Textende).
 const TOOL_BLOCK_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi;

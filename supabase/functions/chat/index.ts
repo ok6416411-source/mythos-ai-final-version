@@ -9,7 +9,8 @@ import { explainErrors, generateImage, PROVIDER_LABEL } from "../_shared/image.t
 import { classifyImageRequest, isImageRequest, maybeImageRequest, resolveImagePrompt } from "../_shared/imageIntent.ts";
 import { mythosIdentity, mythosIdentityReminder } from "../_shared/identity.ts";
 import { MYTHOS_CATALOG, MYTHOS_FILES } from "../_shared/catalog.ts";
-import { CRAFT_CATEGORY_PREFIX, abilities, learnedRules, relevantCraftKnowledge, workRules, type CraftOverrides } from "../_shared/craftKnowledge.ts";
+import { CRAFT_CATEGORY_PREFIX, abilities, learnedRules, relevantCraftKnowledge, relevantPacks, workRules, type CraftOverrides } from "../_shared/craftKnowledge.ts";
+import { skillName } from "../_shared/skills.ts";
 import { PLUGIN_CATEGORY_PREFIX, formatServerArticles, isServerQuestion, relevantServerArticles, serverKnowledgeText } from "../_shared/serverKnowledge.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { tierOf as planTierOf, admitTask, recordUsage, validTaskId, limitInfo, LIMIT_HEADERS } from "../_shared/tokens.ts";
@@ -528,7 +529,10 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     // Wer ausdrücklich High/Ultra wählt, bekommt auch bei kurzen Fragen das gründliche Modell.
     const quick = need === "simple" && ["Instant", "Low", "Normal"].includes(resolved.effortLabel);
     if (quick) { resolved.depth = false; if (resolved.reasoning && resolved.reasoning !== "none") resolved.reasoning = "low"; }
-    const craft = voiceMode ? "" : relevantCraftKnowledge(recentUser, resolved.lean ? 1 : 3, overrides);
+    // Skills: Fachwissen nur laden, wenn die Nachricht es braucht – kurze Fragen bleiben schnell.
+    const maxSkills = voiceMode || short ? 0 : resolved.lean ? 1 : 3;
+    const craft = maxSkills ? relevantCraftKnowledge(recentUser, maxSkills, overrides) : "";
+    const skillSteps = maxSkills && need === "hard" && !isAutoMessage(lastText) ? relevantPacks(recentUser, maxSkills).map((p) => skillName(p.id, p.title)) : [];
     const learned = learnedRules(overrides);
     if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean || short)}${resolved.lean || short ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
     // Code/Dateien brauchen Platz: sonst wird z. B. eine .bbmodel oder ein Spiel mittendrin abgeschnitten.
@@ -614,6 +618,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     /** Live-Daten (Wetter, Websuche, Videos) holen, bevor das Modell startet – Fortschritt erscheint als Arbeitsschritte. */
     const enrich = async (c: ReadableStreamDefaultController<Uint8Array>) => {
       const extra: string[] = [];
+      for (const name of skillSteps) c.enqueue(sse({ tool: `Skill ${name}` }));
       if (weatherReq) {
         const { place, hint, focusDay } = weatherReq;
         const label = place || hint.place || (hint.lat !== undefined ? "deinen Standort" : placeFromMemories(memoryRows) || "");

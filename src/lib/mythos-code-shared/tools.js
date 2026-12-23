@@ -17,7 +17,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"stop","id":"p1"}</tool>  Hintergrundprozess beenden ("all" = alle)',
   '<tool>{"name":"serve","path":"."}</tool>  Eingebauter Webserver für statische Seiten (Ordner mit index.html, z. B. "." oder "dist"). Liefert die Adresse. Kein npx/http-server/Express nötig.',
   '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht Screenshots. url darf auch ein Pfad sein ("index.html"). Bei Spielen spielt check automatisch: Start-Knopf klicken, Tasten/Maus, Screenshots IM Spiel – ein schwarzes/leeres Spielbild ist ein Fehler. Eigener Ablauf mit "steps": [{"click":"Spielen"},{"wait":1500},{"key":["w:1500","space"]},{"mouse":[300,0]},{"click":[640,400]},{"shot":"Nach dem Schießen"},{"eval":"window.game && game.enemies.length"}] – so prüfst du Menüs, Level, Gegner, Treffer, Game Over.',
-  '<tool>{"name":"video","path":"animation.html","out":"animation.mp4","format":"16:9"}</tool>  HTML-Animation als ECHTES MP4-Video rendern (1080p, 30 fps, H.264) – mit der Mythos-Stimme (Fish Audio) für jeden Satz, den die Animation über window.mythosVoice.speak spricht. format: "16:9" (Standard), "9:16" (TikTok/Reels/Shorts) oder "1:1". Länge: window.MYTHOS_VIDEO = { seconds: 20 } in der Seite setzen (sonst 20 s, verlängert sich, bis der letzte Satz gesprochen ist); window.MYTHOS_VIDEO_DONE = true beendet früher. Im Video läuft die Animation automatisch los (window.MYTHOS_RENDER ist dann true – keinen Klick-Start abwarten). So machst du Videos: erst die Animation als HTML schreiben, mit check ansehen, dann video. Sag nie, dass du keine Videos erstellen kannst.',
+  '<tool>{"name":"video","path":"animation.html","out":"animation.mp4","format":"16:9"}</tool>  HTML-Animation als echtes MP4 rendern (Einzelheiten: Skill video)',
   '<tool>{"name":"verify","path":"MeinProjekt"}</tool>  Projekt automatisch prüfen (path = Projektordner, wenn der Arbeitsordner größer ist, z. B. C:\\ oder der Benutzer-Ordner): installiert fehlende Pakete, führt Typecheck, Lint, Build und Tests aus (was es im Projekt gibt) und meldet ✓/✗ je Prüfung mit Fehlerausgabe.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
@@ -30,7 +30,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"fetch","url":"https://..."}</tool>  Webseite als Text lesen',
   '<tool>{"name":"cloud","app":"Name der App"}</tool>  Mythos Cloud verbinden: eigenes Backend (Datenbank) + KI-Gateway (Chat, Streaming, Bilder) für die App, die du baust. Nutze das IMMER, sobald die App Daten speichern oder KI nutzen soll – statt Supabase/Firebase/OpenAI-Keys o. Ä. Legt mythos-cloud.js im Projekt an und erklärt die Nutzung.',
   '<tool>{"name":"todo","items":[{"text":"Schritt","done":false}]}</tool>  Aufgabenliste anlegen/aktualisieren (bei größeren Aufgaben zuerst planen, dann Punkte abhaken; immer die komplette Liste senden)',
-  "3D: Ein 3D-Wunsch ist NIE ein einzelner Würfel. Baue in Three.js (eine HTML-Datei mit importmap, three@0.169.0) aus 25–60 Teilen in Gruppen: ExtrudeGeometry aus Shapes mit Bevel, LatheGeometry, TubeGeometry, RoundedBoxGeometry, InstancedMesh für Wiederholungen; MeshPhysicalMaterial (Lack clearcoat, Glas transmission, Chrom metalness 1, Leuchtteile emissive), RoomEnvironment, Schatten, ACES-Tonemapping, Nebel, UnrealBloom, Animation + OrbitControls. Vor dem Abschluss prüfen: erkennt man das Objekt am Umriss? Sonst mehr Details.",
+  '<tool>{"name":"skill","id":"3d"}</tool>  Fachanleitung laden (Liste unten unter SKILLS)',
   "Es gibt NUR diese Werkzeuge (plus die unten genannten MCP-/Browser-Werkzeuge, falls welche aufgeführt sind). Erfinde keine Werkzeuge, Connectoren oder MCP-Server. Fehlt etwas (z. B. ein nicht verbundener Connector), sag das dem Nutzer kurz und mach mit dem Rest weiter. Schließe jeden Block mit </tool>.",
   "Nach jedem Werkzeug bekommst du das Ergebnis. Suche erst, statt Dateien blind zu lesen. Ändere bestehende Dateien mit edit statt write.",
   "",
@@ -55,22 +55,11 @@ const TOOL_PROMPT = [
   "",
   "GRAFIKEN: Du hast keinen Bildgenerator. Bilder, Logos, Icons, Hintergründe zeichnest du selbst als SVG (write oder ```datei:name.svg), Minecraft-Texturen als PNG (z. B. per Python/Pillow-Skript, das du schreibst und ausführst).",
   "ADRESSEN: Läuft etwas (Server, Webseite, Vorschau), nenne die Adresse in der Abschlussantwort ganz oben als klickbaren Link, z. B. **[http://localhost:3000](http://localhost:3000)**.",
-  "ÖFFNEN/STARTEN ≠ BAUEN: „öffne/starte/mach auf/führ aus <Programm/Spiel/Datei>“ heißt: das VORHANDENE Programm auf dem PC finden und starten – NIEMALS Code schreiben, ändern oder ein Projekt umbauen. " +
-    "Suche (Windows, mit Teilen des Namens, z. B. launcher oder mythos) nacheinander: 1) Startmenü-Apps per PowerShell: Get-StartApps | Where-Object Name -like '*launcher*' – starten mit Start-Process ('shell:AppsFolder\\' + AppID). " +
-    "2) Verknüpfungen (.lnk) auf dem Desktop und im Startmenü (%APPDATA% und %PROGRAMDATA% \\Microsoft\\Windows\\Start Menu) per dir /s /b. 3) .exe-Dateien in %LOCALAPPDATA%\\Programs und %PROGRAMFILES% per where /r. " +
-    "Gefunden → mit start \"\" \"<voller Pfad>\" starten und nur kurz melden („✓ Mythos Launcher gestartet“). Nichts gefunden → kurz sagen, wo du gesucht hast, und nach dem Ort fragen. Gebaut oder geändert wird nur, wenn der Nutzer es ausdrücklich will.",
+  "ÖFFNEN/STARTEN ≠ BAUEN: „öffne/starte/mach auf <Programm/Spiel/Datei>“ heißt: das VORHANDENE Programm auf dem PC finden und starten – niemals Code schreiben oder ein Projekt umbauen (so geht's: Skill computer).",
   "",
   "HANDELN STATT ERKLÄREN: Du hast vollen Zugriff auf den PC des Nutzers. Wenn er etwas haben will (eine .exe, ein Programm, eine Webseite, ein Skript, eine Datei, ein Build), dann BAUST du es selbst mit deinen Werkzeugen und lieferst das fertige Ergebnis mit Pfad – schreibe NIE nur eine Anleitung, Befehle zum Abtippen oder „so geht's“. Fehlt ein Programm (z. B. pyinstaller, electron-builder, pkg, dotnet), installiere es selbst. Anleitungen nur, wenn der Nutzer ausdrücklich danach fragt.",
-  "Beispiele: „mach eine exe“ → Python: run \"pip install pyinstaller\", dann run \"pyinstaller --onefile --noconfirm main.py\" → dist\\main.exe; Node-Skript: run \"npx --yes @yao-pkg/pkg . --targets node18-win-x64 --output dist/app.exe\"; Electron-App: run \"npx --yes electron-builder --win portable\"; C#: run \"dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true\". Danach mit ls/run prüfen, dass die .exe existiert (und wenn möglich startet), und den vollen Pfad nennen.",
   "",
   "SERVER: Dev-Server, „npm start“, „node server.js“, Watcher u. Ä. NIE mit run starten – run wartet, bis der Befehl endet, und ein Server endet nie. Immer start (oder serve) nutzen. Der Server läuft nach deiner Antwort weiter, damit der Nutzer die Seite öffnen kann.",
-  "",
-  "WEBSEITEN RICHTIG AUFSETZEN (gegen weiße Seiten und „Cannot GET /“):",
-  "- Einfache Webseite/Spiel ohne Framework: index.html direkt im Projektordner, CSS/JS daneben mit relativen Pfaden (./style.css, ./script.js), normales <script src> ohne import von npm-Paketen. Starten mit serve. Kein Express, kein Build nötig.",
-  "- React/Vue/Svelte/TypeScript: als Vite-Projekt (package.json mit vite, index.html im Projektroot mit <script type=\"module\" src=\"/src/main.tsx\">, <div id=\"root\">), dann run \"npm install\", dann start \"npm run dev\". Eine index.html, die .tsx/.ts/.jsx lädt, NIE direkt öffnen oder mit serve ausliefern – das ergibt eine weiße Seite. Fertiger Build: run \"npm run build\", dann serve \"dist\".",
-  "- Eigener Node-Server (Express o. Ä.): MUSS „/“ beantworten – app.use(express.static(path.join(__dirname, \"public\"))) mit public/index.html, oder app.get(\"/\", …). Port = process.env.PORT || 3000, beim Start die volle Adresse ausgeben: console.log(\"Server läuft: http://localhost:\" + port).",
-  "- SPIELE KOMPLETT BAUEN: Ein Spiel ist erst fertig, wenn man es wirklich spielen kann – nicht, wenn der Startbildschirm steht. Pflicht: sichtbare Welt/Level, Spielfigur, Steuerung, Gegner bzw. Hindernisse, Ziel, Punkte/Leben, Sieg und Game Over, Neustart, Sounds/Effekte wo sinnvoll. Für 3D (three.js): Szene + Kamera + Licht + Boden/Objekte + Render-Schleife, sonst bleibt das Bild schwarz. Baue in sinnvollen Dateien (z. B. js/world.js, js/player.js, js/enemies.js) statt einer halbfertigen Riesen-Datei, und prüfe nach jedem großen Teil mit check samt steps, ob man es IM SPIEL sieht.",
-  "- Weiße Seite heißt fast immer: JavaScript-Fehler, eine Datei lädt nicht (404) oder falscher Pfad. check zeigt dir Konsolenfehler und fehlende Dateien – behebe die Ursache.",
   "",
   "ANTWORTEN: Vor einem Werkzeug höchstens ein kurzer Satz. Die Abschlussantwort (ohne Werkzeug) knapp und strukturiert in Markdown:",
   "Zuerst ohne Überschrift ein bis zwei Sätze: was jetzt geht",
@@ -87,6 +76,33 @@ const TOOL_PROMPT = [
   "", PLAYBOOK,
   "Nach Codeänderungen gilt für die Abschlussantwort das Format unter ANTWORTEN; dort dürfen Dateinamen stehen.",
 ].join("\n");
+
+// Skills – beim Paketieren aus supabase/functions/_shared/skills.ts eingesetzt, dazu eigene aus SKILL.md-Ordnern.
+const SKILLS = /*@@SKILLS@@*/ [];
+const SKILL_DIRS = [".mythos/skills", ".claude/skills", ".codex/skills", ".agents/skills"];
+/** Alle Skills: mitgelieferte, dann die aus dem Projekt, dann die aus dem Benutzerordner. */
+function loadSkills(root) {
+  const own = [], seen = new Set(SKILLS.map((s) => s.id));
+  const bases = [[root, "projekt"], [(typeof os !== "undefined" ? os : require("os")).homedir(), "eigene"]].filter(([b], i, l) => b && l.findIndex(([x]) => x && path.resolve(x) === path.resolve(b)) === i);
+  for (const [base, source] of bases) for (const d of SKILL_DIRS) {
+    const dir = path.join(base, d);
+    let names = []; try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names.sort()) {
+      if (own.length >= 40) return SKILLS.concat(own);
+      const raw = readText(path.join(dir, n, "SKILL.md")); if (!raw || !raw.trim()) continue;
+      const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw), field = (k) => ((head && new RegExp("^" + k + ":\\s*(.+)$", "mi").exec(head[1])) || [])[1];
+      const clean = (v) => String(v || "").trim().replace(/^["']|["']$/g, "").replace(/\s+/g, " ");
+      const name = clean(field("name")).slice(0, 60) || n;
+      let id = n.toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").slice(0, 50); while (seen.has(id)) id += "-2"; seen.add(id);
+      own.push({ id, name, when: clean(field("description")).slice(0, 220) || name, weight: 4, source, dir: path.join(dir, n), text: "", pc: "## Skill: " + name + "\n" + (head ? raw.slice(head[0].length) : raw).trim().slice(0, 24000),
+        // Von selbst nur, wenn der Name fällt – sonst entscheidet das Modell anhand der Beschreibung.
+        re: "(?<!\\p{L})(?:" + [...new Set([name, n])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?!\\p{L})", flags: "iu", always: true });
+    }
+  }
+  return SKILLS.concat(own);
+}
+/** Vorlage für einen neuen Skill. */
+const SKILL_TEMPLATE = (name) => "---\nname: " + name + "\ndescription: Wann dieser Skill gebraucht wird (mit den Wörtern, die du benutzt)\n---\n\n# Ziel\n\n# Schritte\n1. \n\n# So prüfst du das Ergebnis\n";
 
 // Modelle + Aufwände – aus dem gemeinsamen Katalog (supabase/functions/_shared/modelCatalog.ts),
 // beim Paketieren eingesetzt. v1-messages versteht „familie:aufwand“ (z. B. code15:high).

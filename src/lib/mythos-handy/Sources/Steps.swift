@@ -118,6 +118,7 @@ struct StepInfo {
         ("^Aufgabenliste\\s*(.*)$", "checklist", .secondary, "Aufgabenliste aktualisiert"),
         ("^Mythos Cloud verbinden:\\s*(.*)$", "cloud", .teal, "Mythos Cloud verbunden"),
         ("^rendert Video:\\s*(.*)$", "film", .pink, "Video gerendert"),
+        ("^Skill\\s+(.+)$", "book.closed", .purple, "Skill gelesen"),
     ]
     /// Freie Texte vom Server: der Text bleibt, nur das Symbol wird passend gewählt.
     private static let guesses: [(String, String, Color)] = [

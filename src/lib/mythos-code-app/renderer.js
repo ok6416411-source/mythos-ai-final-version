@@ -360,9 +360,46 @@ const estTokens = (system, msgs) => {
 async function systemPrompt(run) {
   return "Du bist Mythos Code, ein autonomer Coding-Agent als Desktop-App (Windows). Arbeitsordner: " + (run.folder || "(keiner)") +
     (run.git ? " · Git-Branch: " + run.git.branch : "") + ". Pfade relativ zum Arbeitsordner.\n" + await window.mythos.systemPrompt(run.folder, run.chat.goal || "") + ownInstructions() +
-    "\n\n" + appCommandsPrompt() + (window.MythosSmartUI ? "\n\n" + window.MythosSmartUI.PROMPT : "") +
-    "\n\n" + MODUS_PROMPT + "\n\n" + TEAM_PROMPT +
-    (window.MythosWork ? "\n\n" + window.MythosWork.PROMPT + "\nIn Mythos Code gilt zusätzlich: Solange du Werkzeuge benutzt, arbeitest du ohnehin automatisch weiter. Den Marker brauchst du nur, wenn eine Antwort ohne Werkzeug noch nicht das Ende ist." : "");
+    "\n\n" + UI_CORE + "\n\n" + MODUS_PROMPT +
+    (window.MythosWork ? "\n\n" + window.MythosWork.PROMPT + "\nIn Mythos Code gilt zusätzlich: Solange du Werkzeuge benutzt, arbeitest du ohnehin automatisch weiter. Den Marker brauchst du nur, wenn eine Antwort ohne Werkzeug noch nicht das Ende ist." : "") +
+    skillsPrompt(run.skillList, run.chat.skills, { craft: skillsLive, late: (run.steps || 0) > 8 });
+}
+// ---------- Skills: kurze Grundanleitung, Fachwissen nur bei Bedarf ----------
+// Kurzfassung der Oberfläche; die ganze Anleitung mit allen Bausteinen ist der Skill „interaktiv“.
+const UI_CORE = "BAUSTEINE IM CHAT: Wenn es wirklich hilft, setzt du nach dem Text einen Codeblock mit der Sprache mythos-ui und gültigem JSON: " +
+  '{"type":"question","question":"…","options":["…","…"]} (Rückfrage zum Anklicken) · {"type":"image","image":"Wikipedia-Titel","caption":"…"} (echtes Foto) · {"type":"table","columns":["…"],"rows":[["…"]]}. ' +
+  "Vergleiche, Rechner mit Reglern, Diagramme, Karten, Zeitpläne, Quiz und Partyspiele: Skill interaktiv. Deine App-Befehle (/goal, /später, /vorschau …): Skill befehle – erfinde keine.";
+/** Skills, deren Text im Fenster steckt. */
+const localSkills = () => [
+  { id: "interaktiv", name: "Interaktiv", when: "Vergleich, Rechner, Diagramm, Karte, Zeitplan, Quiz, Partyspiel im Chat", weight: 2, always: true, text: "", pc: window.MythosSmartUI ? window.MythosSmartUI.PROMPT : "",
+    re: "vergleich|sparrechner|(?<!\\p{L})rechner mit|diagramm|statistik|quiz|lernplan|tagesplan|zeitplan|reiseplan|ausflug|route|imposter|wer bin ich|(?:spiel|zock).{0,12} (?:mit mir|wir)|wie sieht .{1,60} aus|zeig mir .{0,20}(?:bild|foto)", flags: "iu" },
+  { id: "team", name: "Team", when: "mehrere Agenten gleichzeitig arbeiten lassen", weight: 3, always: true, text: "", pc: TEAM_PROMPT, re: "agenten|(?<!\\p{L})team(?!\\p{L})|helfer|parallel", flags: "iu" },
+  { id: "befehle", name: "App-Befehle", when: "was Mythos Code kann, /Befehle, Einstellungen der App", weight: 2, always: true, text: "", pc: appCommandsPrompt(),
+    re: "befehle|slash|was kannst du|in mythos code|mythos.{0,20}(?:einstell|funktion)|einstellungen der app", flags: "iu" },
+];
+// Kennt der Server Skills? Dann schickt er das Fachwissen nicht noch einmal selbst mit (sonst käme es doppelt).
+let skillsLive = false, knownSkills = [];
+const skillsProbe = () => fetch(CFG.fn + "/v1-messages?version").then((r) => (r.ok ? r.json() : null)).then((j) => { skillsLive = !!(j && j.version); }).catch(() => {});
+setTimeout(skillsProbe, 1500);
+async function loadRunSkills(run) {
+  if (!skillsLive) skillsProbe();
+  const list = await window.mythos.skills.list(run.folder || null).catch(() => null);
+  knownSkills = run.skillList = (Array.isArray(list) ? list : []).concat(localSkills());
+}
+const skillStep = (c, s) => addTo(c, "tool", "📘 Skill " + s.name);
+/** Passende Skills sofort laden – ohne dass das Modell erst danach fragen muss. */
+function autoSkills(run, c, text) {
+  const picked = matchSkills(run.skillList, text, 3).filter((s) => skillText(s, false, skillsLive));
+  const { list, added } = addSkills(c.skills, picked, false);
+  c.skills = list; added.forEach((s) => skillStep(c, s));
+}
+/** Werkzeug skill: Der Text steht danach in der Anleitung; Helfer (inline) bekommen ihn direkt als Ergebnis. */
+function skillTool(run, c, t, inline) {
+  const s = findSkill(run.skillList, t.id || t.skill);
+  if (!s) return { result: skillMissing(run.skillList, t.id || t.skill) };
+  if (inline) return { result: skillText(s, true, true) };
+  c.skills = addSkills(c.skills, [s], true).list;
+  return { result: "✓ Skill „" + s.name + "“ geladen – er steht jetzt unter GELADENE SKILLS. Mach mit der Aufgabe weiter." };
 }
 // Unsichtbare Einordnung jeder neuen Anfrage: kurz (direkt antworten) oder groß (Plan + jeder Schritt sichtbar).
 const MODUS_PROMPT = "MODUS (unsichtbar, die App blendet den Tag aus): Beginne deine ERSTE Antwort auf jede neue Nachricht des Nutzers mit genau einem Tag – " +
@@ -411,7 +448,7 @@ async function once(run, messages, system, onText, onThink) {
   try {
     const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, effort: wireEffort(), task_id: run.taskId, max_tokens: wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
+      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: wireEffort(), task_id: run.taskId, max_tokens: wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", think = "", measured = null;
     for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
@@ -646,6 +683,7 @@ function toolLabel(t) {
   if (t.name === "mcp") return "🔌 " + t.server + " / " + t.tool;
   if (t.name === "todo") return "📋 Aufgabenliste";
   if (t.name === "cloud") return "☁ Mythos Cloud verbinden: " + (t.app || "App");
+  if (t.name === "skill") return "📘 Skill " + ((findSkill(knownSkills, t.id || t.skill) || {}).name || t.id || "");
   if (t.name === "video") return "🎬 rendert Video: " + (t.path || "") + " → MP4";
   return "⚙ " + t.name + " " + (t.path || "");
 }
@@ -690,6 +728,8 @@ const autoTestOn = (folder) => !!(folder && cfg.autoTest && cfg.autoTest[folder]
 /** Zusatz zur Selbstprüfung: welcher Ordner, und was ein ✓ wirklich bedeutet. */
 const PRUEF_HINWEIS = (tracker) => (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") +
   "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“. Ob es GUT aussieht und funktioniert, siehst du am Screenshot und am Tastatur-Test – beschreibe ehrlich, was du siehst. Schreib danach KEINEN neuen langen Abschlussbericht, sondern nur, was sich geändert hat (1–3 Sätze)." + FERTIG_HINWEIS;
+/** Die letzte echte Bitte des Nutzers (ohne Werkzeug-Ergebnisse und automatische Hinweise). */
+const question0 = (c) => String(((c.history || []).filter((m) => m.role === "user" && !/^(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Es sind noch|Noch nicht fertig|Die Tests|Weiter: |Zusammenfassung des bisherigen)/.test(String(m.content || ""))).pop() || {}).content || "");
 async function runAgent(c, opts) {
   if (runs.has(c.id)) return;
   const run = { id: "run-" + c.id + "-" + Date.now(), chat: c, stopped: false, ctl: null, t0: Date.now(), stream: "", out: null, els: {}, phase: "", activity: [], tok0: chatTokens(c),
@@ -699,6 +739,8 @@ async function runAgent(c, opts) {
   if (c === chat) setBusyUI();
   renderSide(); saveChat(c);
   run.git = run.folder ? await window.mythos.git.info(run.folder).catch(() => null) : null;
+  await loadRunSkills(run);
+  if (question0(c)) autoSkills(run, c, question0(c));
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
   const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
@@ -718,6 +760,7 @@ async function runAgent(c, opts) {
       activityPush(run, "💬", waiting.length === 1 ? "Deine Nachricht gelesen" : waiting.length + " Nachrichten gelesen");
     }
     const inj = run.inject || []; run.inject = [];
+    if (inj.length) autoSkills(run, c, inj.map((it) => it.q || "").join("\n"));
     inj.forEach((it) => { const files = (it.att || []).filter((f) => !f.image);
       c.history.push({ role: "user", content: "ZWISCHENNACHRICHT DES NUTZERS (hat Vorrang): Beginne deine nächste Antwort mit einer direkten Antwort darauf – beantworte die Frage bzw. sag in 1–2 Sätzen, was du jetzt änderst. Erst danach weiterarbeiten (mit angepasstem Plan). Nicht stillschweigend übergehen.\n\nNachricht: " + it.q + (files.length ? "\n\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : "") }); });
     return inj.length; };
@@ -732,6 +775,7 @@ async function runAgent(c, opts) {
     if (opts && opts.fresh && cfg.multi && await multiAgentPhase(run, c)) changed = true;
     if (opts && opts.fresh) c.history.push({ role: "user", content: "ARBEITSWEISE (nur wenn es eine große Aufgabe ist, <modus>gross</modus> – bei <modus>kurz</modus> einfach direkt antworten): Lege zuerst mit dem todo-Werkzeug einen Plan an. Untersuche das Projekt (ls/search/read), bevor du änderst. Ändere gezielt und vollständig. Wenn ein Befehl oder Werkzeug fehlschlägt: Ursache lesen, anderen Weg probieren – nie aufgeben. Prüfe am Ende wirklich: verify (Build/Typecheck/Tests) und bei Webseiten serve/start + check. Server immer mit start, nie mit run. Höre erst auf, wenn ALLES erledigt und geprüft ist, und antworte dann im Antwortformat." });
     for (; steps < max && !run.stopped; steps++) {
+      run.steps = steps;
       if (goal) { c.goalStep = (c.goalStep || 0) + 1; if (c === chat) renderGoal(); }
       // Lange Arbeit (mit oder ohne /goal): Verlauf rechtzeitig zusammenfassen, damit Mythos den Faden nicht verliert.
       await goalCompact(run, c, goal || question); if (run.stopped) break;
@@ -850,6 +894,7 @@ async function runAgent(c, opts) {
       activityPush(run, t.name === "run" ? "⌘" : t.name === "mcp" ? "🔌" : t.name === "browser" ? "◎" : (t.name === "edit" || t.name === "write") ? "✎" : "•", toolLabel(t), true);
       let r;
       if (t.name === "todo") r = updateTodos(run, c, t);
+      else if (t.name === "skill") r = skillTool(run, c, t);
       else if (t.name === "team") r = await teamTool(run, c, t);
       else if ((r = await safetyGate(c, t))) { /* Sicherheitsnetz */ }
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Mythos möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
@@ -1337,6 +1382,8 @@ const COMMANDS = [
   ["/export", "", "Chat als Markdown-Datei speichern"],
   ["/befehle", "", "Eigene Befehle anzeigen (.mythos/commands)"],
   ["/befehl-neu", "<name>", "Eigenen Befehl anlegen"],
+  ["/skills", "", "Skills anzeigen: Fachanleitungen, die Mythos bei Bedarf lädt"],
+  ["/skill-neu", "<name>", "Eigenen Skill anlegen (.mythos/skills)"],
   ["/tasten", "", "Tastenkürzel anzeigen"],
   ["/update", "", "Nach einer neuen Version von Mythos Code suchen"],
   ["/image", "<motiv> [hd]", "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern"],
@@ -1707,6 +1754,14 @@ async function command(q) {
   if (cmd === "/tasten") return note("⌨ Tastenkürzel:\n" + SHORTCUTS.map((s) => s[0] + " – " + s[1]).join("\n"));
   if (cmd === "/befehle") { await loadCustomCommands(); return note(customCommands.length ? "🧩 Eigene Befehle:\n" + customCommands.map((c) => c.name + " – " + c.desc).join("\n") + "\n\nNeuer Befehl: /befehl-neu <name>" : "🧩 Noch keine eigenen Befehle.\nLeg einen an mit /befehl-neu <name> – das ist eine Markdown-Datei in .mythos/commands/. Die erste Zeile ist die Beschreibung, der Rest die Anweisung an Mythos; $ARGUMENTS wird durch das ersetzt, was du hinter den Befehl schreibst."); }
   if (cmd === "/befehl-neu") { if (!arg) return note("So geht's: /befehl-neu <name>, z. B. /befehl-neu tests"); const r = await window.mythos.commands.create(cfg.folder || null, arg); await loadCustomCommands(); return note("🧩 Befehl " + r.name + " angelegt und geöffnet: " + r.file + "\nNach dem Speichern steht er sofort im Befehlsmenü."); }
+  if (cmd === "/skills") {
+    const r = { folder: cfg.folder || "", chat }; await loadRunSkills(r);
+    const on = new Set((chat.skills || []).map((x) => x.id)), line = (s) => (on.has(s.id) ? "● " : "○ ") + s.name + " – " + s.when;
+    const own = r.skillList.filter((s) => s.source), std = r.skillList.filter((s) => !s.source);
+    return note("📘 Skills lädt Mythos von selbst, wenn eine Aufgabe sie braucht (● = in diesem Chat geladen).\n\n" + std.map(line).join("\n") +
+      "\n\nDeine eigenen:\n" + (own.length ? own.map(line).join("\n") : "noch keine") + "\n\nNeuer Skill: /skill-neu <name> – oder schreib „Mach daraus einen Skill“.");
+  }
+  if (cmd === "/skill-neu") { if (!arg) return note("So geht's: /skill-neu <name>, z. B. /skill-neu Referate"); const r = await window.mythos.skills.create(cfg.folder || null, arg); return note("📘 Skill angelegt und geöffnet: " + r.file + "\nNach dem Speichern kennt Mythos ihn ab der nächsten Nachricht."); }
   if (cmd === "/weiter") return chat.history.length ? continueChat() : note("Hier gibt es noch nichts zum Weitermachen.");
   if (cmd === "/neu") return newChat();
   if (cmd === "/projekt") return pickProject();

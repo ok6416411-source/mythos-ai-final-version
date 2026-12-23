@@ -1,0 +1,162 @@
+// Skills: Fachanleitungen, die Mythos nur lädt, wenn eine Aufgabe sie braucht. So bleibt die Grundanleitung kurz
+// und jeder Schritt schneller. Eine Quelle für alle Clients:
+// - Mythos Code und CLI bekommen die Liste beim Paketieren (tools.js, Platzhalter SKILLS) und laden sie lokal.
+// - Website und iPhone: die Server-Funktion chat wählt passende Pakete aus craftKnowledge.ts und meldet sie als Schritt.
+// Neuer Skill: hier (Arbeiten am PC) oder als Paket in craftKnowledge.ts (Fachwissen für alle) ergänzen.
+import { CRAFT_PACKS } from "./craftKnowledge.ts";
+
+export type Skill = {
+  id: string; name: string;
+  /** Ein Halbsatz für die Liste, die das Modell immer sieht. */
+  when: string;
+  test: RegExp;
+  /** Gewicht beim automatischen Auswählen: speziell hoch, allgemein niedrig. */
+  weight: number;
+  /** Fachwissen, das auch der Server kennt. */
+  text: string;
+  /** Zusatz nur für Mythos Code und CLI (Werkzeuge am PC). */
+  pc?: string;
+};
+
+const COMPUTER = `## Skill: Computer bedienen (Programme öffnen, Dateien finden)
+ÖFFNEN/STARTEN ≠ BAUEN: „öffne/starte/mach auf <Programm/Spiel/Datei>“ heißt: das VORHANDENE Programm finden und starten – nie Code schreiben oder ein Projekt umbauen.
+Programm finden (Windows, mit einem Teil des Namens, in dieser Reihenfolge, beim ersten Treffer aufhören):
+1. Startmenü-Apps: powershell -NoProfile -Command "Get-StartApps | Where-Object Name -like '*name*'" – starten mit Start-Process ('shell:AppsFolder\\' + AppID).
+2. Verknüpfungen: dir /s /b "%APPDATA%\\Microsoft\\Windows\\Start Menu\\*name*.lnk", dann "%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu", dann Desktop.
+3. Programme: where /r "%LOCALAPPDATA%\\Programs" *name*.exe, dann "%PROGRAMFILES%".
+Starten mit start "" "<voller Pfad>" und kurz melden („✓ Mythos Launcher gestartet“). Nichts gefunden: sagen, wo du gesucht hast, und nach dem Ort fragen.
+Dateien auf dem PC finden, ohne minutenlang zu warten:
+- Vom Wahrscheinlichen zum Seltenen: Desktop, Downloads, Dokumente, Bilder, OneDrive – erst danach weitere Ordner. Nie zuerst das ganze Laufwerk C:\\ rekursiv.
+- Schneller Überblick: powershell -NoProfile -Command "Get-ChildItem -LiteralPath 'C:\\' -Directory -Force | Select-Object Name,LastWriteTime".
+- Suche mit Muster und Grenze: Get-ChildItem -Path $HOME -Filter '*rechnung*.pdf' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 20 FullName,LastWriteTime,Length.
+- AppData, node_modules, Windows und Program Files auslassen, außer es geht genau darum.
+- Speicherfresser: Größen je Unterordner summieren und die größten 15 zeigen.
+Aufräumen, Verschieben, Umbenennen: erst die Liste zeigen, was passieren soll. Löschen nur auf ausdrücklichen Wunsch und dann in den Papierkorb.`;
+
+const WEBSITES = `## Skill: Webseiten starten (gegen weiße Seiten und „Cannot GET /“)
+- Ohne Framework: index.html direkt im Projektordner, CSS/JS daneben mit relativen Pfaden (./style.css, ./script.js), normales <script src> ohne import von npm-Paketen. Starten mit serve. Kein Express, kein Build.
+- React/Vue/Svelte/TypeScript: als Vite-Projekt (package.json mit vite, index.html im Projektroot mit <script type="module" src="/src/main.tsx">, <div id="root">), dann run "npm install", dann start "npm run dev". Eine index.html, die .tsx/.ts/.jsx lädt, NIE direkt öffnen oder mit serve ausliefern – das ergibt eine weiße Seite. Fertiger Build: run "npm run build", dann serve "dist".
+- Eigener Node-Server (Express o. Ä.): MUSS „/“ beantworten – app.use(express.static(path.join(__dirname, "public"))) mit public/index.html, oder app.get("/", …). Port = process.env.PORT || 3000, beim Start die volle Adresse ausgeben.
+- Weiße Seite heißt fast immer: JavaScript-Fehler, eine Datei lädt nicht (404) oder falscher Pfad. check zeigt Konsolenfehler und fehlende Dateien – behebe die Ursache.`;
+
+const EXE = `## Skill: EXE und Installer bauen
+Du baust die Datei selbst und lieferst sie mit vollem Pfad – keine Anleitung. Fehlt ein Programm, installiere es.
+- Python: run "pip install pyinstaller", dann run "pyinstaller --onefile --noconfirm main.py" → dist\\main.exe. Mit Fenster zusätzlich --windowed, mit Symbol --icon icon.ico, Dateien mit --add-data "ordner;ordner".
+- Node-Skript: run "npx --yes @yao-pkg/pkg . --targets node18-win-x64 --output dist/app.exe".
+- Electron: run "npx --yes electron-builder --win portable" (Installer: --win nsis).
+- C#: run "dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true".
+Danach prüfen: Die Datei existiert (ls), startet und zeigt keine Fehlermeldung. Hinweis für den Nutzer: Windows warnt bei unsignierten EXE-Dateien („Weitere Informationen“ → „Trotzdem ausführen“).`;
+
+const VIDEO = `## Skill: Video rendern (MP4)
+Werkzeug: <tool>{"name":"video","path":"animation.html","out":"animation.mp4","format":"16:9"}</tool> rendert eine HTML-Animation als echtes MP4 (1080p, 30 fps, H.264).
+- format: "16:9" (Standard), "9:16" (TikTok/Reels/Shorts) oder "1:1".
+- Länge: window.MYTHOS_VIDEO = { seconds: 20 } in der Seite setzen (sonst 20 s).
+- Stimme: Jeder Satz über window.mythosVoice.speak(text) wird mit der Mythos-Stimme (Fish Audio) vertont. Vorher einmal await mythosVoice.prepare(zeilen).
+- Bei window.MYTHOS_RENDER ohne Klick sofort starten, EIN Durchlauf, dann window.MYTHOS_VIDEO_DONE = true.
+- Reihenfolge: Animation bauen → check mit Screenshot ansehen → video → Ergebnisdatei nennen. Sag nie, dass du keine Videos erstellen kannst.`;
+
+const PUBLISH = `## Skill: Online stellen
+Werkzeug: <tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool> bündelt den Ordner (index.html + CSS/JS/Bilder) und veröffentlicht ihn unter <Website>/build/<slug>.
+- „Veröffentlichen/publishen/online stellen“ heißt immer dieses Werkzeug, nie nur eine ZIP-Datei. Gleicher slug = Update.
+- Vorher: check „ERGEBNIS: ✓“, alle Pfade relativ. Vite-Projekte erst bauen und den Ordner dist veröffentlichen.
+- Speichert die App Daten oder nutzt sie KI, vorher das Werkzeug cloud verbinden.
+- Der echte Link steht im Ergebnis. Ohne Link ist nichts online – dann ehrlich sagen, woran es liegt.`;
+
+const GIT = `## Skill: Git und GitHub
+- Erst ansehen: git status, git diff --stat, git log --oneline -5. Fremde, nicht gespeicherte Änderungen nie überschreiben (kein reset --hard, clean -fd oder push --force ohne ausdrücklichen Wunsch).
+- Commit: nur zusammengehörige Dateien, Nachricht im Stil des Projekts (was und warum). Keine Schlüssel, .env oder node_modules.
+- Branch: auf main/master erst einen Branch anlegen, außer der Nutzer will direkt darauf arbeiten.
+- Konflikte: beide Seiten lesen und verstehen, zusammenführen, danach Build und Tests.
+- Pull Request: mit gh pr create, falls gh da ist, sonst den Link aus der push-Ausgabe nennen.
+- Push abgelehnt: git fetch, die fremden Commits ansehen, dann zusammenführen – nicht erzwingen.`;
+
+const DEBUG = `## Skill: Fehler finden
+1. Nachstellen: genau den Befehl oder Klick ausführen, der den Fehler zeigt, und die vollständige Meldung lesen (Datei + Zeile).
+2. Eingrenzen: Stelle mit read ansehen, Aufrufer mit search finden, letzte Änderungen mit git diff/log. Halbieren statt raten.
+3. EINE Vermutung aufschreiben und mit einem kleinen Versuch prüfen (Ausgabe, Mini-Skript, Test).
+4. Ursache beheben, nicht das Symptom. Kein leeres catch, keine abgeschwächten Tests.
+5. Denselben Befehl erneut ausführen, dann verwandte Fälle prüfen. Hilfsausgaben wieder entfernen.
+Zweimal derselbe Ansatz ohne Erfolg: Annahme verwerfen, Fehlermeldung per websearch suchen, anderen Weg nehmen.
+Dem Nutzer in 2 Sätzen sagen: Was war die Ursache, was ist jetzt anders.`;
+
+const INSTALL = `## Skill: Programme und Werkzeuge installieren
+- Erst prüfen, ob es da ist: where <name>, <name> --version.
+- Windows: winget install --id <Id> -e --accept-package-agreements --accept-source-agreements (Id mit winget search). Pakete: npm install, pip install (besser: python -m venv .venv).
+- Neuer Pfad gilt erst in neuen Fenstern: danach mit vollem Pfad aufrufen, z. B. "%PROGRAMFILES%\\nodejs\\node.exe".
+- Nur offizielle Quellen (winget, npm, PyPI, Herstellerseite). Braucht die Installation Administratorrechte, vorher sagen, dass gleich eine Windows-Abfrage kommt.
+- Zum Schluss mit --version oder einem Start beweisen, dass es läuft.`;
+
+const DOCS = `## Skill: Word, Excel, PowerPoint und PDF
+Erzeuge echte Dateien mit Python und prüfe sie, statt nur Text zu liefern.
+- Word (.docx): python-docx – Formatvorlagen (Heading 1/2, List Bullet) statt fetter Absätze, Ränder 2,5 cm, eine Schrift, Seitenzahlen, Tabellen mit Kopfzeile.
+- Excel (.xlsx): openpyxl – echte Formeln (=SUMME als =SUM), Zahlen- und Datumsformate, fixierte Kopfzeile, Spaltenbreiten, bei Bedarf Diagramm. Bestehende Dateien laden und ändern, nicht neu bauen.
+- PowerPoint (.pptx): python-pptx, 16:9 – eine Aussage je Folie als Titel, höchstens 4 Punkte, große Schrift, Bilder oder Diagramme statt Textwänden, Quellen am Ende.
+- PDF: aus HTML mit Chrome/Edge (msedge --headless --print-to-pdf=datei.pdf seite.html) oder reportlab. Lesen mit pypdf, Zusammenfügen und Teilen ebenso.
+- Schulreferat: Titel, Gliederung, 5–8 Inhaltsfolien, Fazit, Quellen; dazu Stichpunkte zum Vortragen. Fakten vorher mit websearch prüfen.
+Prüfen: Datei wieder öffnen, Absätze/Folien/Blätter zählen, nichts abgeschnitten. Vollen Pfad nennen.`;
+
+const MAKE_SKILL = `## Skill: Eigene Skills anlegen
+Ein Skill ist ein Ordner mit SKILL.md: im Projekt .mythos/skills/<name>/SKILL.md, für alle Projekte im Benutzerordner unter .mythos/skills/<name>/SKILL.md. Skills aus .claude/skills, .codex/skills und .agents/skills werden auch gelesen.
+Aufbau:
+---
+name: Kurzer Name
+description: Wann dieser Skill gebraucht wird – mit den Wörtern, die der Nutzer benutzt.
+---
+Danach die Anleitung: Ziel, Schritte mit genauen Befehlen und Pfaden, Regeln, wie man das Ergebnis prüft. Höchstens etwa 150 Zeilen; Vorlagen als eigene Dateien daneben und im Text nennen.
+Schreib nur hinein, was sich in der Arbeit bewährt hat, keine Passwörter oder Schlüssel. Der Skill ist ab der nächsten Nachricht da (/skills zeigt alle).`;
+
+const GAME_PC = `SPIELE KOMPLETT BAUEN: Fertig ist ein Spiel erst, wenn man es wirklich spielen kann – nicht, wenn der Startbildschirm steht. Pflicht: sichtbare Welt/Level, Spielfigur, Steuerung, Gegner bzw. Hindernisse, Ziel, Punkte/Leben, Sieg und Game Over, Neustart, Töne/Effekte wo sinnvoll. Für 3D: Szene + Kamera + Licht + Boden/Objekte + Render-Schleife, sonst bleibt das Bild schwarz.
+Baue in sinnvollen Dateien (z. B. js/world.js, js/player.js, js/enemies.js) statt einer halbfertigen Riesen-Datei und prüfe nach jedem großen Teil mit check samt "steps", ob man es IM SPIEL sieht.`;
+
+const THREE_PC = `3D: Ein 3D-Wunsch ist NIE ein einzelner Würfel. Three.js mit importmap (three@0.169.0), 25–60 Teile in Gruppen, passende Materialien, Umgebungslicht, Schatten, Nebel und Bewegung. Danach mit check ansehen.`;
+
+/** Angaben zu den Wissenspaketen aus craftKnowledge.ts: wann, wie wichtig, Zusatz für den PC. */
+const CRAFT_META: Record<string, { name: string; when: string; weight: number; pc?: string }> = {
+  saas: { name: "SaaS-Animationen", when: "Werbe-, Produkt- und TikTok-Animationen", weight: 3 },
+  game2d: { name: "2D-Spiele", when: "Jump’n’Run, Plattformer, Arcade", weight: 3, pc: GAME_PC },
+  game: { name: "Spiele", when: "jedes Spiel: Steuerung, Level, Game Feel", weight: 2.5, pc: GAME_PC },
+  design: { name: "Design", when: "Oberflächen, die nicht nach KI aussehen", weight: 1.2 },
+  "3d": { name: "3D", when: "Three.js, 3D-Szenen, Fahrzeuge, Welten", weight: 2, pc: THREE_PC },
+  bbmodel: { name: "Blockbench", when: ".bbmodel, Minecraft-3D-Modelle", weight: 3 },
+  skin: { name: "Minecraft-Skins", when: "Skins und Figuren-Animationen", weight: 2 },
+  graphics: { name: "Grafiken", when: "Logos, Icons, SVG, Texturen", weight: 1.2 },
+  web: { name: "Webseiten bauen", when: "HTML/CSS/JS-Seiten", weight: 0.6 },
+  packs: { name: "Resource Packs", when: "Datapacks, Texturen, Shader", weight: 3 },
+  app: { name: "Apps", when: "kleine Web-Apps: Rechner, Planer, Quiz", weight: 1 },
+  plugin: { name: "Minecraft-Plugins", when: "Paper/Spigot-Plugins, Fabric/Forge-Mods", weight: 2 },
+  fullstack: { name: "Backend", when: "Server, Datenbank, Login, APIs", weight: 1.2 },
+  pydata: { name: "Python und Daten", when: "Skripte, CSV/Excel-Auswertung, Automatisierung", weight: 1.2 },
+  clitool: { name: "Bots", when: "Discord-/Telegram-Bots, CLI-Tools, Webhooks", weight: 1.5 },
+  code: { name: "Programmieren", when: "sauberer Code in jeder Sprache", weight: 0.5 },
+};
+
+/** Skills für Arbeiten am PC (nur Mythos Code und CLI). */
+const PC_SKILLS: Skill[] = [
+  { id: "computer", name: "Computer", when: "Programme öffnen, Dateien auf dem PC finden, aufräumen", weight: 3, text: "", pc: COMPUTER,
+    test: /(?<!\p{L})(?:öffne|starte|mach (?:mal )?.{0,40} auf(?!\p{L})|führ .{0,40} aus(?!\p{L}))|wo (?:ist|liegt|finde ich)|festplatte|laufwerk|speicherplatz|(?<!\p{L})(?:c|d):\\|downloads|papierkorb|aufräum|desktop|auf meinem (?:pc|rechner|computer)/iu },
+  { id: "webstart", name: "Webseiten starten", when: "Seite lokal starten, weiße Seite, „Cannot GET /“, Vite", weight: 1.5, text: "", pc: WEBSITES,
+    test: /webseite|website|homepage|landing|html|vite|react|vue|svelte|express|weiße seite|cannot get|localhost|dev-?server|web-?app|browser-?spiel/iu },
+  { id: "exe", name: "EXE bauen", when: "Programm, EXE oder Installer ausliefern", weight: 3, text: "", pc: EXE,
+    test: /(?<!\p{L})\.?exe(?!\p{L})|installer|pyinstaller|electron|setup-?datei|ausführbar|desktop-?(?:app|programm)/iu },
+  { id: "video", name: "Video", when: "MP4 rendern, mit Stimme", weight: 3, text: "", pc: VIDEO, test: /video|mp4|(?<!\p{L})clip|tiktok|reel|shorts|trailer|(?<!\p{L})intro(?!\p{L})/iu },
+  { id: "veroeffentlichen", name: "Online stellen", when: "Projekt veröffentlichen, Link bekommen", weight: 3, text: "", pc: PUBLISH,
+    test: /veröffentlich|publish|online stell|stell .{0,40} online|deploy|hosten|ins internet|link zum teilen/iu },
+  { id: "git", name: "Git", when: "Commit, Branch, Konflikte, Pull Request", weight: 2.5, text: "", pc: GIT, test: /(?<!\p{L})git(?:hub)?(?!\p{L})|commit|branch|pull ?request|(?<!\p{L})pr(?!\p{L})|merge|(?<!\p{L})push/iu },
+  { id: "fehler", name: "Fehler finden", when: "Fehlermeldung, Absturz, „geht nicht“", weight: 2, text: "", pc: DEBUG,
+    test: /fehler|bug|(?<!\p{L})error|exception|traceback|absturz|stürzt|crash|geht nicht|klappt nicht|funktioniert nicht|kaputt|behebe?|reparier|debug/iu },
+  { id: "installieren", name: "Installieren", when: "Programme und Pakete einrichten", weight: 2.5, text: "", pc: INSTALL, test: /installier|einricht|winget|(?<!\p{L})setup(?!\p{L})|treiber/iu },
+  { id: "dokumente", name: "Dokumente", when: "Word, Excel, PowerPoint, PDF, Referat", weight: 3, text: "", pc: DOCS,
+    test: /(?<!\p{L})word(?!\p{L})|docx|excel|xlsx|powerpoint|pptx|präsentation|(?<!\p{L})pdf|referat|bewerbung|lebenslauf|handout/iu },
+  { id: "skill-bauen", name: "Skills anlegen", when: "eigenen Skill schreiben oder ändern", weight: 3, text: "", pc: MAKE_SKILL, test: /(?<!\p{L})skills?(?!\p{L})/iu },
+];
+
+export const SKILLS: Skill[] = [
+  ...PC_SKILLS,
+  ...CRAFT_PACKS.map((p) => ({ id: p.id, test: p.test, text: p.text, ...(CRAFT_META[p.id] ?? { name: p.title, when: p.title, weight: 1 }) })),
+];
+
+/** Als JSON für Mythos Code und CLI (RegExp als Text). */
+export const skillsJson = () => JSON.stringify(SKILLS.map(({ test, ...s }) => ({ ...s, re: test.source, flags: test.flags })));
+
+/** Kurzer Name eines Wissenspakets für die Schritt-Anzeige („Skill gelesen: 3D“). */
+export const skillName = (id: string, title: string) => CRAFT_META[id]?.name ?? title;

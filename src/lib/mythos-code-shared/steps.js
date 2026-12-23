@@ -10,6 +10,7 @@
     flask: '<path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>',
     folder: '<path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"/><path d="m21 21-1.9-1.9"/><circle cx="17" cy="17" r="3"/>',
     file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -26,7 +27,7 @@
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   };
   // Farbton je Art: Lesen blau, Schreiben gelb, Befehle grün, Prüfen violett, Netz türkis, Medien rosa.
-  const TONE = { terminal: "green", play: "green", stop: "red", globe: "teal", link: "teal", cloud: "teal", rocket: "teal", sun: "amber", eye: "violet", flask: "violet", folder: "blue", file: "blue", search: "blue", pencil: "amber", film: "rose", image: "rose", music: "rose" };
+  const TONE = { terminal: "green", play: "green", stop: "red", globe: "teal", link: "teal", cloud: "teal", rocket: "teal", sun: "amber", eye: "violet", flask: "violet", folder: "blue", file: "blue", book: "violet", search: "blue", pencil: "amber", film: "rose", image: "rose", music: "rose" };
   const VERBS = {
     search: "gesucht", find: "gesucht", query: "abgefragt", fetch: "gelesen", get: "gelesen", read: "gelesen", retrieve: "gelesen", view: "angesehen", list: "aufgelistet",
     create: "erstellt", generate: "erstellt", new: "erstellt", design: "gestaltet", add: "hinzugefügt", insert: "eingefügt", update: "geändert", edit: "bearbeitet", patch: "geändert", set: "gesetzt",
@@ -64,6 +65,7 @@
     [/^Aufgabenliste\s*(.*)$/, "list", "Aufgabenliste aktualisiert"],
     [/^Mythos Cloud verbinden:\s*(.*)$/, "cloud", "Mythos Cloud verbunden"],
     [/^rendert Video:\s*(.*)$/, "film", "Video gerendert"],
+    [/^Skill\s+(.+)$/, "book", "Skill gelesen"],
   ];
   // Freie Schritt-Texte (Server der Website): nur das passende Symbol, der Text bleibt.
   const GUESS = [
@@ -86,7 +88,7 @@
   // Mehrere Schritte als ein Satz („7 Dateien bearbeitet, 4 Befehle ausgeführt“): [Einzahl, Mehrzahl, läuft gerade].
   const COUNT = {
     pencil: ["Datei bearbeitet", "Dateien bearbeitet", "Bearbeitet"], file: ["Datei gelesen", "Dateien gelesen", "Liest"],
-    terminal: ["Befehl ausgeführt", "Befehle ausgeführt", "Führt aus:"],
+    terminal: ["Befehl ausgeführt", "Befehle ausgeführt", "Führt aus:"], book: ["Skill gelesen", "Skills gelesen", "Liest Skill:"],
   };
   const NOW = {
     play: "Startet im Hintergrund:", stop: "Stoppt", globe: "Sucht im Internet:", link: "Liest", eye: "Sieht sich die Seite an:", flask: "Prüft das Projekt", folder: "Sucht Dateien:",

@@ -10,4 +10,5 @@ cp "$OUT/cli/bin/mythos.js" "$OUT/cli.mjs" && node --check "$OUT/cli.mjs"
 for f in mcp connsync; do node --check "$OUT/cli/bin/$f.cjs"; done
 if grep -nE '@@[A-Z_]+@@' "$OUT"/app/{main,renderer}.js "$OUT/cli.mjs"; then echo "Offener Platzhalter"; exit 1; fi
 grep -q "So gehst du vor" "$OUT/app/main.js" && grep -q "So gehst du vor" "$OUT/cli.mjs"
+grep -q "Skill: Computer bedienen" "$OUT/app/main.js" && grep -q "Skill: Computer bedienen" "$OUT/cli.mjs"
 echo "Mythos Code und CLI: in Ordnung"

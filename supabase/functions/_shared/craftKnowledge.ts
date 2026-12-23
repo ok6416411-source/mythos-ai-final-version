@@ -5,7 +5,7 @@
 // - MYTHOS_ABILITIES: was Mythos alles kann – damit es seine Funktionen kennt und aktiv nutzt.
 // - Themen-Pakete (relevantCraftKnowledge): werden nur bei passenden Fragen mitgeschickt
 //   (Blockbench/.bbmodel, Minecraft-Skins & Animationen, Web/Three.js, Plugins).
-// Neues Wissen: einfach ein Paket in PACKS ergänzen.
+// Neues Wissen: einfach ein Paket in CRAFT_PACKS ergänzen (Name und Kurzbeschreibung für Mythos Code: skills.ts).
 
 import { MYTHOS_PLAYBOOK, PLAYBOOK_SHORT } from "./playbook.ts";
 
@@ -901,7 +901,7 @@ const SAAS_MOTION = `## SaaS-Animationen & Motion Design (Stripe/Linear/Vercel-N
 - Optionaler Ton nach Nutzer-Tipp: Sprecher über window.mythosVoice (Mythos-Stimme/Fish Audio): await mythosVoice.prepare(zeilen) einmal, dann await mythosVoice.speak(zeile) pro Szene (Timeline wartet aufs Ende); nur ohne window.mythosVoice speechSynthesis als Ersatz. Dazu WebAudio-Whoosh/Pop; ohne Ton fester Takt.
 - MP4-Export: window.MYTHOS_VIDEO = { seconds, format } setzen; bei window.MYTHOS_RENDER sofort mit Ton starten, EIN Durchlauf, dann window.MYTHOS_VIDEO_DONE = true. Der Nutzer speichert die Animation mit „Als Video (MP4)“ als echtes Video mit Stimme.`;
 
-const PACKS: Pack[] = [
+export const CRAFT_PACKS: Pack[] = [
   { id: "saas", title: "SaaS-Animationen & Motion Design", test: /saas|landing\s?-?page[- ]?animation|hero[- ]?animation|produkt[- ]?(animation|intro|demo)|product[- ]?(animation|demo)|motion\s?design|\/animation|stripe[- ]?(style|stil)|linear[- ]?(style|stil)|werbe-?(video|clip|spot|animation)|promo-?video|kinetic|tiktok-?(animation|video|stil|style)|erkl(ä|ae)r-?video/i, text: SAAS_MOTION },
   { id: "game2d", title: "2D-Spiele (Jump'n'Run, Plattformer)", test: /jump.?n.?run|jump.?and.?run|platformer|plattformer|plattform-?spiel|mario|side.?scroller|2d[- ]?(spiel|game|klon|clone)|retro.?spiel|arcade|level.{0,40}gegner|gegner.{0,40}level|sonic|metroidvania/i, text: GAME2D },
   { id: "game", title: "Spiele mit echtem Game Feel", test: /spiel|game|jump.?n.?run|platformer|plattformer|rennspiel|racing|arcade|puzzle|shooter|snake|tetris|pong|breakout|tower ?defense|idle|clicker|roguelike|endless ?runner|flappy|klon|clone|level|highscore/i, text: GAME },
@@ -925,7 +925,7 @@ export const CRAFT_ARTICLES: { title: string; category: string; body: string }[]
   { title: "Vorgehen (immer aktiv, alle Clients)", category: CRAFT_CATEGORY_PREFIX + "vorgehen", body: MYTHOS_PLAYBOOK },
   { title: "Arbeitsweise (immer aktiv)", category: CRAFT_CATEGORY_PREFIX + "regeln", body: MYTHOS_WORK_RULES },
   { title: "Eigene Fähigkeiten (immer aktiv)", category: CRAFT_CATEGORY_PREFIX + "faehigkeiten", body: MYTHOS_ABILITIES },
-  ...PACKS.map((p) => ({ title: p.title, category: CRAFT_CATEGORY_PREFIX + p.id, body: p.text })),
+  ...CRAFT_PACKS.map((p) => ({ title: p.title, category: CRAFT_CATEGORY_PREFIX + p.id, body: p.text })),
 ];
 
 /** Eingespielte/bearbeitete Artikel aus der Datenbank (Kategorie → Text) haben Vorrang vor dem Code. */
@@ -941,18 +941,23 @@ export const abilities = (o?: CraftOverrides) => pick(o, "faehigkeiten", MYTHOS_
 /** Aus Nutzer-Feedback gelernte Regeln (Admin → „Als Regel übernehmen“). */
 export const learnedRules = (o?: CraftOverrides) => pick(o, "gelernt", "");
 
-/** Themen-Pakete, die zur Frage passen (höchstens 3, Reihenfolge wie in PACKS). */
-export function relevantCraftKnowledge(text: string, max = 3, overrides?: CraftOverrides): string {
+/** Themen-Pakete, die zur Frage passen (höchstens max, Reihenfolge wie in CRAFT_PACKS). */
+export function relevantPacks(text: string, max = 3): { id: string; title: string; text: string }[] {
   const t = String(text || "").slice(-4000);
-  let packs = PACKS.filter((p) => p.test.test(t));
+  let packs = CRAFT_PACKS.filter((p) => p.test.test(t));
   // Eine SaaS-Animation ist kein Minecraft-Skin, auch wenn „Animation“ im Text steht.
   if (packs.some((p) => p.id === "saas")) packs = packs.filter((p) => p.id !== "skin");
   // Spiele und Oberflächen: Game Feel und Design-Regeln haben Vorrang vor allgemeineren Paketen.
   const first = packs.filter((p) => p.id === "game" || p.id === "design");
   if (first.length) packs = [...packs.filter((p) => p.id === "saas" || p.id === "game2d"), ...first, ...packs.filter((p) => !first.includes(p) && p.id !== "saas" && p.id !== "game2d")];
-  const hits = packs.slice(0, max).map((p) => pick(overrides, p.id, p.text));
+  return packs.slice(0, max);
+}
+
+/** Texte dieser Pakete plus Profi-Regeln – so kommt das Fachwissen in den Prompt. */
+export function relevantCraftKnowledge(text: string, max = 3, overrides?: CraftOverrides): string {
+  const hits = relevantPacks(text, max).map((p) => pick(overrides, p.id, p.text));
   // Bei jeder Coding-/Bau-Anfrage zusätzlich die allgemeinen Profi-Regeln (nicht nur bei Spielen).
-  if (hits.length || wantsLongOutput(t)) hits.push(pick(overrides, "engineering", ENGINEERING));
+  if (hits.length || wantsLongOutput(String(text || "").slice(-4000))) hits.push(pick(overrides, "engineering", ENGINEERING));
   return hits.join("\n\n");
 }
 

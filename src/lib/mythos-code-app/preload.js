@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("mythos", {
   memory: { get: inv("memory:get"), add: inv("memory:add") },
   git: { info: inv("git:info"), diff: inv("git:diff"), commit: inv("git:commit"), push: inv("git:push"), pr: inv("git:pr") },
   commands: { list: inv("commands:list"), create: inv("commands:create") },
+  skills: { list: inv("skills:list"), create: inv("skills:create") },
   stats: inv("project:stats"), exportChat: inv("chats:export"),
   safety: { check: inv("safety:check"), status: inv("safety:status"), project: inv("project:config") },
   tests: { detect: inv("tests:detect"), run: inv("tests:run") },
