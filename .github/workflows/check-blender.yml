@@ -1,0 +1,29 @@
+name: Blender-Connector prüfen
+on:
+  workflow_dispatch:
+  push:
+    paths: ["src/lib/mythos-code-app/blender.js", "scripts/check-blender.cjs", ".github/workflows/check-blender.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Blender installieren
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          Invoke-WebRequest https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip -OutFile b.zip
+          New-Item -ItemType Directory -Force "C:\Program Files\Blender Foundation" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf b.zip -C "C:\Program Files\Blender Foundation"
+          Get-ChildItem "C:\Program Files\Blender Foundation"
+      - name: Einrichten wie in Mythos Code (Benutzerordner mit Leerzeichen)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "C:\Users\Max Muster" | Out-Null
+          $env:USERPROFILE = "C:\Users\Max Muster"
+          node scripts/check-blender.cjs

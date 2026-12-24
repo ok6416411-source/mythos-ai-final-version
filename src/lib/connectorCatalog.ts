@@ -4,8 +4,8 @@
 
 export type ConnectorCategory = "Entwicklung" | "Design" | "Produktivität" | "Wissen & Suche" | "Zahlungen" | "Daten & KI";
 
-/** oauth = ein Klick, Anmeldung per OAuth · open = ohne Konto nutzbar · token = Zugangs-Token einfügen · manual = braucht eigenen OAuth-Client (Prüfen-Dialog). */
-export type ConnectorMode = "oauth" | "open" | "token" | "manual";
+/** oauth = ein Klick, Anmeldung per OAuth · open = ohne Konto nutzbar · token = Zugangs-Token einfügen · manual = braucht eigenen OAuth-Client (Prüfen-Dialog) · local = Programm auf dem PC, richtet Mythos Code ein (url „local:<id>“). */
+export type ConnectorMode = "oauth" | "open" | "token" | "manual" | "local";
 
 export type ConnectorIcon =
   | "github" | "figma" | "palette" | "notion" | "linear" | "stripe" | "paypal" | "sentry" | "vercel" | "supabase" | "mail" | "calendar" | "drive" | "intercom" | "airtable" | "hf"
@@ -88,6 +88,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   { id: "prisma", name: "Prisma Postgres", desc: "Datenbanken verwalten und Migrationen ausführen.", url: "https://mcp.prisma.io/mcp", category: "Daten & KI", mode: "oauth", from: "#0c344b", to: "#5a67d8", icon: "db" },
   { id: "posthog", name: "PostHog", desc: "Produkt-Analysen, Feature-Flags und Fehler abfragen.", url: "https://mcp.posthog.com/mcp", category: "Daten & KI", mode: "oauth", from: "#1d4aff", to: "#f9bd2b", icon: "chart" },
   { id: "fishaudio", name: "Fish Audio", desc: "Stimmen finden und klonen, Texte vertonen, Audio abschreiben, Bilder und Videos erzeugen.", url: "https://api.fish.audio/mcp", category: "Daten & KI", mode: "oauth", from: "#111827", to: "#6b7280", icon: "chat" },
+  { id: "blender", name: "Blender", desc: "3D-Modelle, Szenen und Animationen direkt in deinem Blender bauen (BlenderMCP). Blender muss nur laufen.", url: "local:blender", category: "Design", mode: "local", from: "#e87d0d", to: "#ffb35c", icon: "box", featured: true },
   { id: "runway", name: "Runway", desc: "KI-Videos und Bilder in hoher Qualität erzeugen.", url: "https://mcp.runwayml.com/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#6b7280", icon: "palette" },
   { id: "heygen", name: "HeyGen", desc: "Videos mit sprechenden Avataren erstellen und übersetzen.", url: "https://mcp.heygen.com/mcp", category: "Design", mode: "oauth", from: "#7559ff", to: "#00c2ff", icon: "users" },
   { id: "higgsfield", name: "Higgsfield", desc: "Bilder und Videos mit vielen KI-Modellen erzeugen und bearbeiten.", url: "https://mcp.higgsfield.ai/mcp", category: "Design", mode: "oauth", from: "#111111", to: "#c8ff00", icon: "palette" },

@@ -14,6 +14,7 @@ const MODE_LABEL: Record<ConnectorMode, string> = {
   oauth: "Anmeldung im Browser",
   open: "Ohne Konto nutzbar",
   token: "Mit Token",
+  local: "Läuft auf deinem PC",
   manual: "Eigener OAuth-Client nötig",
 };
 
@@ -72,7 +73,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass-strong max-w-3xl max-h-[88vh] overflow-y-auto">
         <DialogHeader><DialogTitle className="text-xl">Connector-Verzeichnis</DialogTitle></DialogHeader>
-        <p className="-mt-2 text-sm text-muted-foreground">Verbinde Mythos mit deinen Apps. Danach kann die KI sie im Chat selbst benutzen. {CONNECTOR_CATALOG.length} offizielle Connectoren, Wetter und Websuche sind schon eingebaut.</p>
+        <p className="-mt-2 text-sm text-muted-foreground">Verbinde Mythos mit deinen Apps. Danach kann die KI sie im Chat selbst benutzen. {CONNECTOR_CATALOG.length} Connectoren, Wetter und Websuche sind schon eingebaut.</p>
 
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -122,7 +123,9 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
                   <span className="text-[11px] text-muted-foreground">
                     {viaApp(c) ? "Anmeldung im Browser" : MODE_LABEL[c.mode]}
                   </span>
-                  {on ? (
+                  {c.mode === "local" ? (
+                    <Button asChild size="sm" variant="secondary" className="h-8 rounded-full px-4 text-xs"><a href="/downloads">In Mythos Code verbinden</a></Button>
+                  ) : on ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary"><Check className="h-3.5 w-3.5" /> Verbunden</span>
                   ) : (
                     <Button size="sm" className="h-8 rounded-full px-4 text-xs" onClick={() => connect(c)}>

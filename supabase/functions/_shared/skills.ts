@@ -131,7 +131,25 @@ const CRAFT_META: Record<string, { name: string; when: string; weight: number; p
 };
 
 /** Skills für Arbeiten am PC (nur Mythos Code und CLI). */
+const BLENDER = `## Skill: Blender (Connector „Blender“)
+Steht „Blender“ unter DEINE CONNECTOREN als verbunden, arbeitest du LIVE im offenen Blender des Nutzers – keine .py-Datei schreiben, die er selbst ausführen soll. Ist Blender zu, öffnet Mythos es beim ersten Werkzeug von selbst.
+Nicht verbunden? Sag genau: Unter „+“ → „Connector hinzufügen“ → Blender → „Verbinden“ (Kommandozeile: /connectoren blender). Mythos richtet alles ein, danach muss Blender nur laufen.
+Ablauf:
+1. get_scene_info – was ist schon da? Fremde Objekte nie löschen, ohne zu fragen; der Standard-Würfel darf weg, wenn nur Würfel, Kamera und Licht da sind.
+2. execute_blender_code mit bpy, in kleinen Schritten: ein Bauteil pro Aufruf, jedes Objekt sinnvoll benannt, am Ende print() mit dem Ergebnis. So bleibt ein Fehler klein.
+3. look nach jedem größeren Schritt: args {"mode":"angles","shading":"material"} zeigt mehrere Seiten; {"mode":"camera"} zeigt das fertige Bild. Sieh das Bild wirklich an: Schwebt etwas? Fehlt etwas? Stimmen die Größen? Dann beheben.
+4. Fertig heißt: Materialien, Licht, Kamera, saubere Proportionen in echten Metern, weiche Kanten (Bevel-Modifier + weiches Schattieren). Nicht nur graue Grundformen.
+Sicherheitsmodus: Skripte dürfen nur bpy, bmesh, mathutils und reine Python-Module (math, random …) nutzen. Verboten sind os, subprocess, open(), Internet, lambda, class, dir(), Treiber und Handler. Eigene Funktionen mit def sind erlaubt, aber nie eine Funktion als Parameter, in einer Variablen oder einem Dict weitergeben: bpy.ops.… immer direkt aufrufen. Meldet das Werkzeug „Rejected by safe mode“, wurde NICHTS ausgeführt – Skript umschreiben und neu senden. Speichern, Rendern und Export über bpy.ops gehen (bpy.ops.wm.save_as_mainfile, export_scene.gltf, render.render mit write_still=True), immer mit vollem Pfad.
+Vor großen Umbauten einer bestehenden Datei: zuerst unter neuem Namen speichern.
+search_assets/import_asset holen fertige Modelle und Texturen (polyhaven ist frei). generate_3d, generate_image, generate_video und render_cloud können Geld kosten: nur nutzen, wenn der Nutzer es ausdrücklich will.
+Damit Skripte auf jedem Blender laufen (auch auf Deutsch):
+- Nodes nach type suchen, nie nach Namen – die sind übersetzt: next(n for n in nodes if n.type == "BSDF_PRINCIPLED").
+- Eevee heißt BLENDER_EEVEE, nur in 4.2 bis 4.x BLENDER_EEVEE_NEXT. Bei Principled BSDF: „Emission Color“, „Specular IOR Level“, „Transmission Weight“.
+- Lieber bpy.data und Objekt-Eigenschaften als bpy.ops; Animationen mit obj.keyframe_insert. Nach Edit-Modus immer zurück in OBJECT.
+- Bei einem Attribut-Fehler die echten Namen ausgeben lassen, statt zu raten: print([p.identifier for p in obj.bl_rna.properties]), bei Nodes print([s.name for s in n.inputs]).`;
+
 const PC_SKILLS: Skill[] = [
+  { id: "blender", name: "Blender", when: "3D direkt im offenen Blender bauen, rendern, exportieren", weight: 4, text: "", pc: BLENDER, test: /blender|(?<!\p{L})bpy(?!\p{L})/iu },
   { id: "computer", name: "Computer", when: "Programme öffnen, Dateien auf dem PC finden, aufräumen", weight: 3, text: "", pc: COMPUTER,
     test: /(?<!\p{L})(?:öffne|starte|mach (?:mal )?.{0,40} auf(?!\p{L})|führ .{0,40} aus(?!\p{L}))|wo (?:ist|liegt|finde ich)|festplatte|laufwerk|speicherplatz|(?<!\p{L})(?:c|d):\\|downloads|papierkorb|aufräum|desktop|auf meinem (?:pc|rechner|computer)/iu },
   { id: "webstart", name: "Webseiten starten", when: "Seite lokal starten, weiße Seite, „Cannot GET /“, Vite", weight: 1.5, text: "", pc: WEBSITES,

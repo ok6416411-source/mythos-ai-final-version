@@ -52,7 +52,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: "Ist Mythos wirklich kostenlos?", a: `Ja. Mit Free hast du ${TIER_LIMITS.free.chatsPerDay} Chats am Tag mit Pebble, Spark und Bolt – inklusive Websuche, Wetter, Grafiken und Code. Light und Pro schalten mehr Chats, stärkere Modelle, Musik, Video und Anrufe frei.` },
   { q: "Brauche ich eine Kreditkarte?", a: "Nein. Für Free reicht ein Konto. Light und Pro bezahlst du bequem über PayPal." },
   { q: "Was passiert mit meinen Daten?", a: "Kein Tracking und keine Werbe-Cookies. Was sich Mythos über dich merkt, siehst du jederzeit unter „Erinnerungen“ und kannst es dort löschen." },
-  { q: "Welche Apps kann ich verbinden?", a: `Aktuell ${CONNECTOR_CATALOG.length} offizielle Connectoren, z. B. Notion, GitHub, Canva, Jira, Linear, Stripe und Supabase. Eigene MCP-Server lassen sich ebenfalls hinzufügen.` },
+  { q: "Welche Apps kann ich verbinden?", a: `Aktuell ${CONNECTOR_CATALOG.length} Connectoren, z. B. Notion, GitHub, Canva, Jira, Linear, Stripe und Supabase. Eigene MCP-Server lassen sich ebenfalls hinzufügen.` },
   { q: "Gibt es Mythos auch als App?", a: "Ja: Mythos Code für Windows und als CLI, eine iPhone-App und eine Browser-Erweiterung. Alles findest du unter Downloads." },
   { q: "Was hat Mythos mit Minecraft zu tun?", a: "Mythos kommt vom Team hinter dem Minecraft-Server mythoscraft.online. Mythos beantwortet Server-Fragen, baut Plugins, Modelle und Texturen." },
 ];

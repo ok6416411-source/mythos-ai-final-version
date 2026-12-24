@@ -33,7 +33,7 @@ def connector_catalog() -> list:
         entry = {}
         for key, value in re.findall(r'(\w+):\s*("(?:[^"\\]|\\.)*"|true|false)', block):
             entry[key] = json.loads(value)
-        if entry.get("id") and entry.get("url"):
+        if entry.get("id") and entry.get("url") and entry.get("mode") != "local":  # lokale Programme gibt es nur am PC
             entries.append(entry)
     if len(entries) < 20:
         raise ValueError(f"Connector catalog looks broken ({len(entries)} entries)")

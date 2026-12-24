@@ -183,7 +183,9 @@ class StdioTransport {
     const win = process.platform === "win32";
     // Mit shell:true (nötig für npx.cmd & Co.) müssen Argumente mit Leerzeichen selbst gequotet werden.
     const args = (cfg.args || []).map((a) => (win && /[\s"&|<>^]/.test(a) ? `"${String(a).replace(/"/g, '\\"')}"` : a));
-    this.proc = spawn(cfg.command, args, {
+    // Auch der Programmpfad selbst kann Leerzeichen haben (C:\Users\Max Muster\…).
+    const command = win && /[\s&^]/.test(cfg.command) && !/^"/.test(cfg.command) ? `"${cfg.command}"` : cfg.command;
+    this.proc = spawn(command, args, {
       cwd: cwd || undefined, env: { ...process.env, ...(cfg.env || {}) }, shell: win, windowsHide: true,
     });
     this.stderr = "";
@@ -338,13 +340,17 @@ class McpClient {
     if (this.status !== "connected") throw new Error(`MCP-Server "${this.name}" ist nicht verbunden (${this.error || this.status})`);
     const r = await this.request("tools/call", { name: tool, arguments: args || {} }, 300000);
     const text = contentToText(r);
-    return { output: (r && r.isError ? "FEHLER: " : "") + (text || "(leeres Ergebnis)"), error: !!(r && r.isError) };
+    // Bilder (z. B. die Blender-Ansicht): im Chat zeigen und dem Modell mitschicken.
+    const images = ((r && r.content) || []).filter((c) => c.type === "image" && /^image\/(?:png|jpe?g|webp|gif)$/.test(c.mimeType || "") && c.data && c.data.length < 6e6).slice(0, 4).map((c) => ({ media_type: c.mimeType, data: c.data }));
+    // BlenderMCP meldet abgelehnte und abgestürzte Skripte als normalen Text – für Mythos sind das Fehler.
+    const bad = !!(r && r.isError) || /^(?:Rejected by safe mode|Error executing code)/.test(text);
+    return { output: (bad ? "FEHLER: " : "") + (text || "(leeres Ergebnis)"), error: bad, images };
   }
   stop() { this.status = "stopped"; try { this.transport && this.transport.close(); } catch { /* egal */ } }
 }
 
 class McpManager {
-  constructor({ onChange, store, openExternal }) { this.onChange = onChange; this.store = store; this.openExternal = openExternal; this.clients = new Map(); this.defs = new Map(); }
+  constructor({ onChange, store, openExternal, before }) { this.before = before; this.onChange = onChange; this.store = store; this.openExternal = openExternal; this.clients = new Map(); this.defs = new Map(); }
   configure(globalServers, project) {
     const next = new Map();
     for (const [n, c] of Object.entries(globalServers || {})) if (!c.disabled) next.set(n, { cfg: c, scope: "global", cwd: project && project.cwd });
@@ -380,7 +386,7 @@ class McpManager {
   }
   status() {
     return [...this.clients.values()].map((c) => ({
-      name: c.name, scope: c.scope, status: c.status, error: c.error, url: c.cfg.url || null,
+      name: c.name, scope: c.scope, status: c.status, error: c.error, url: c.cfg.url || null, local: c.cfg.catalog ? "local:" + c.cfg.catalog : null,
       oauth: !!(c.cfg.url && this.store && this.store.get(expandEnv(c.cfg).url)),
       tools: c.tools.map((t) => ({ name: t.name, description: (t.description || "").slice(0, 300), inputSchema: t.inputSchema })),
     }));
@@ -388,7 +394,12 @@ class McpManager {
   async call(server, tool, args) {
     const cl = this.clients.get(server);
     if (!cl) return { output: `FEHLER: MCP-Server "${server}" ist nicht konfiguriert`, error: true };
-    try { return await cl.call(tool, args); } catch (e) { return { output: "FEHLER: " + e.message, error: true }; }
+    try {
+      // Lokale Programme (Blender) müssen laufen, bevor ein Werkzeug sie erreicht.
+      const stop = this.before ? await this.before(cl.cfg, tool) : "";
+      if (stop) return { output: "FEHLER: " + stop, error: true };
+      return await cl.call(tool, args);
+    } catch (e) { return { output: "FEHLER: " + e.message, error: true }; }
   }
   stopAll() { for (const c of this.clients.values()) c.stop(); }
 }

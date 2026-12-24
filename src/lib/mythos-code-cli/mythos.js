@@ -48,6 +48,7 @@ function skillTool(t) {
 const nodeRequire = createRequire(import.meta.url);
 const { McpManager, mcpPrompt, setAppAccount } = nodeRequire("./mcp.cjs");
 const { createConnSync, connKey } = nodeRequire("./connsync.cjs");
+const blender = nodeRequire("./blender.cjs");
 const CONNECTORS = /*@@CLI_CONNECTORS@@*/[];
 const connFile = (n) => path.join(os.homedir(), ".mythos-code-" + n + ".json");
 const conn = createConnSync({
@@ -55,7 +56,7 @@ const conn = createConnSync({
   readTokens: () => { try { return JSON.parse(fs.readFileSync(connFile("mcp-oauth"), "utf8")); } catch { return {}; } },
   writeTokens: (all) => { fs.writeFileSync(connFile("mcp-oauth"), JSON.stringify(all), { mode: 0o600 }); },
 });
-const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
+const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : ""), openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
 const mcpExtra = () => ({ mcp: mcp.status().filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })) });
 let connError = null, connAt = 0;
 /** Mit dem Konto abgleichen und verbinden. Ohne erreichbares Konto gelten die Connectoren von diesem Gerät. */
@@ -520,7 +521,7 @@ async function runTool(t) {
   if (t.name === "mcp") {
     const r = await mcp.call(t.server, t.tool, t.args || {});
     say((r.error ? C.r : C.d) + "   " + r.output.replace(/\s+/g, " ").slice(0, 160) + C.x);
-    return r.output.slice(0, 30000);
+    return r.images && r.images.length ? { text: r.output.slice(0, 30000), image: r.images[0], images: r.images, shotNote: true } : r.output.slice(0, 30000);
   }
   if (t.name === "cloud") return cloudConnect(t);
   if (t.name === "publish") {
@@ -590,7 +591,7 @@ async function turnInner(history) {
     if (/Fehlschläge in Folge/.test(loopHint) && !stopped) loopHint += await secondOpinion(history, resText);
     // Screenshot nur in der neuesten Prüfung mitschicken (spart Tokens).
     if (res.image) history.forEach((m) => { if (m.shot) { delete m.images; delete m.shot; } });
-    history.push(res.image ? { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)", images: res.images || [res.image], shot: true } : { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + loopHint });
+    history.push(res.image ? { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + (res.shotNote ? "\n\n(Bild anbei – sieh es dir genau an: Passt es zu dem, was der Nutzer will? Sonst verbessern.)" : "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)"), images: res.images || [res.image], shot: true } : { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + loopHint });
   }
   if (!stopped) say(C.y + "Schrittlimit (" + max + ") erreicht – mit /weiter macht Mythos weiter." + C.x);
   return stopped ? "stopped" : "limit";
@@ -782,11 +783,16 @@ async function connectorCommand(arg) {
     return console.log(hint + (lines.length ? lines.join("\n") : "Noch keine Connectoren verbunden.") + "\n\n" + C.d + "Verbinden: /connectoren <name oder https-Adresse> · Auswahl: /connectoren verzeichnis · /connectoren an|aus|entfernen <name>" + C.x + "\n");
   }
   // Verbinden: Name aus dem Verzeichnis, schon vorhandener Connector oder eigene Adresse.
-  const low = arg.toLowerCase(), entry = CONNECTORS.find((c) => c.id === low || c.name.toLowerCase() === low) || CONNECTORS.find((c) => c.name.toLowerCase().startsWith(low) || connKey(c.url) === connKey(arg));
+  const low = arg.toLowerCase().replace(/^blender ?mcp$/, "blender"), entry = CONNECTORS.find((c) => c.id === low || c.name.toLowerCase() === low) || CONNECTORS.find((c) => c.name.toLowerCase().startsWith(low) || connKey(c.url) === connKey(arg));
   const url = entry ? entry.url : /^https:\/\//i.test(arg) ? arg : null;
   let name = find(arg) || (url && Object.keys(servers).find((n) => servers[n].url && connKey(servers[n].url) === connKey(url)));
   if (!name) {
     if (!url) return console.log("Nicht gefunden: " + arg + ". Die Auswahl zeigt /connectoren verzeichnis.\n");
+    if (entry && entry.mode === "local") {
+      const r = await blender.setup((m) => console.log(C.d + "  " + m + C.x));
+      if (r.ok) { conn.add(entry.name, r.entry); mcp.configure(conn.servers()); }
+      return console.log((r.ok ? C.g + "✓ " : C.y) + r.message.replace("auf „Verbinden“", "/connectoren blender eingeben") + (r.url ? " " + r.url : "") + C.x + "\n");
+    }
     if (entry && entry.mode === "manual") { openBrowser(SITE + "/app"); return console.log(entry.name + " verbindest du auf der Website unter Connectoren, danach ist es auch hier da.\n"); }
     const def = { type: "http", url };
     if (entry && entry.mode === "token") {

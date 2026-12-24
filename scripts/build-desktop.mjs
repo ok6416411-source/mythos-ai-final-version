@@ -87,14 +87,14 @@ write(app, "package.json", JSON.stringify({
     productName: "Mythos Code",
     // Update-Quelle für electron-updater: das Release "code-latest" (latest.yml + versionierte Setup-EXE).
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "smartui.js", "steps.js", "markdown.js", "mcp.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
 }, null, 2));
 fs.copyFileSync(path.join(root, "public/icon.png"), path.join(app, "icon.png"));
 write(app, "main.js", fill(lib("mythos-code-app/main.js"), { "// @@SHARED_TOOLS@@": SHARED_TOOLS }));
-for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "connsync.js", "voice.js"]) write(app, f, fill(lib(`mythos-code-app/${f}`)));
+for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js"]) write(app, f, fill(lib(`mythos-code-app/${f}`)));
 write(app, "smartui.js", fill(lib("mythos-code-shared/smartui.js")));
 write(app, "steps.js", lib("mythos-code-shared/steps.js"));
 write(app, "tts-worker.js", gunzipB64(lib("mythos-code-app/tts-worker.js.gz.b64")));
@@ -119,6 +119,7 @@ write(cli, "README.md", `# Mythos Code\n\nKI-Coding-Agent im Terminal – by Myt
 write(cli, "bin/mythos.js", fill(lib("mythos-code-cli/mythos.js"), { "// @@SHARED_TOOLS@@": SHARED_TOOLS, "__API__": API, "__SITE__": SITE, "__CLI_VERSION__": CLI_VERSION, "__CLI_PKG__": CLI_PKG, "/*@@CLI_CONNECTORS@@*/[]": CLI_CONNECTORS }), 0o755);
 // Connectoren: dieselben Module wie in der Desktop-App (CommonJS, deshalb .cjs).
 write(cli, "bin/mcp.cjs", fill(lib("mythos-code-app/mcp.js")));
+write(cli, "bin/blender.cjs", fill(lib("mythos-code-app/blender.js")));
 write(cli, "bin/connsync.cjs", fill(lib("mythos-code-app/connsync.js")));
 
 const summary = { appVersion: APP_VERSION, cliVersion: CLI_VERSION, cliPackage: CLI_PKG, out };

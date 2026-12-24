@@ -23,6 +23,7 @@ import APP_TEAM from "./mythos-code-app/team.js?raw";
 import APP_ACCOUNT from "./mythos-code-app/account.js?raw";
 import APP_MARKDOWN from "./mythos-code-app/markdown.js?raw";
 import APP_MCP from "./mythos-code-app/mcp.js?raw";
+import APP_BLENDER from "./mythos-code-app/blender.js?raw";
 import APP_CONNSYNC from "./mythos-code-app/connsync.js?raw";
 import APP_VOICE from "./mythos-code-app/voice.js?raw";
 // Gebündelte Sprach-Worker (npm run build:app-voice): Piper (Stimme) und Whisper (Erkennung), gzip + base64.
@@ -52,7 +53,7 @@ const TOOL_PARSE = TOOL_PARSE_RAW + "\n" + SKILLS_JS;
 const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "/*@@SKILLS@@*/ []": skillsJson(), "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": VIDEO_RENDER, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK) });
 
 export const CLI_PKG = "mythos-code";
-export const CLI_VERSION = "1.17.0"; // in GitHub Actions automatisch 1.17.<Build-Nummer>
+export const CLI_VERSION = "1.18.0"; // in GitHub Actions automatisch 1.18.<Build-Nummer>
 /** Version für die ZIP von der Website (zum selbst `npm publish`en): jede ZIP bekommt eine neue,
  *  höhere Nummer (Minuten seit 2026), damit npm nie „Version existiert schon“ meldet und alle Nutzer
  *  beim nächsten Start automatisch updaten. */
@@ -93,6 +94,7 @@ export async function buildCliZip(site: string): Promise<Blob> {
   root.folder("bin")!.file("mythos.js", fill(CLI_JS, { "// @@SHARED_TOOLS@@": SHARED_TOOLS, "__API__": API, "__SITE__": site, "__CLI_VERSION__": ver, "__CLI_PKG__": CLI_PKG, "/*@@CLI_CONNECTORS@@*/[]": cliConnectors() }), { unixPermissions: "755" });
   // Connectoren: dieselben Module wie in der Desktop-App (CommonJS, deshalb .cjs).
   root.folder("bin")!.file("mcp.cjs", fill(APP_MCP));
+  root.folder("bin")!.file("blender.cjs", fill(APP_BLENDER));
   root.folder("bin")!.file("connsync.cjs", fill(APP_CONNSYNC));
   return zip.generateAsync({ type: "blob", platform: "UNIX" });
 }
@@ -146,7 +148,7 @@ Voraussetzung: [Node.js](https://nodejs.org) ab Version 18.
 export const APP_PKG = "mythos-code-app";
 export const APP_DOWNLOAD_SETTING = "codeprogram_download_url";
 export const APP_UPDATE_SETTING = "codeprogram_update";
-export const APP_VERSION = "2.25.0"; // in GitHub Actions automatisch 2.25.<Build-Nummer>
+export const APP_VERSION = "2.26.0"; // in GitHub Actions automatisch 2.26.<Build-Nummer>
 
 /** Google-Drive-Freigabelink -> direkter Download-Link (andere https-Links bleiben unverändert). */
 export function toDirectDownloadUrl(input: string): string | null {
@@ -193,7 +195,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "smartui.js", "steps.js", "markdown.js", "mcp.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -251,6 +253,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("steps.js", STEPS);
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
+  root.file("blender.js", fill(APP_BLENDER));
   root.file("connsync.js", fill(APP_CONNSYNC));
   root.file("voice.js", fill(APP_VOICE));
   root.file("tts-worker.js", await gunzipB64(APP_TTS_WORKER_GZ));
@@ -353,7 +356,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
     root.folder(folder)!.file(name, fill(text, backend));
   }
   root.folder("Resources")!.file("smartui.js", SMART_UI);
-  root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG));
+  root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG.filter((c) => c.mode !== "local"))); // lokale Programme gibt es nur am PC
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);
   assets.folder("AccentColor.colorset")!.file("Contents.json", HANDY_ACCENT_CONTENTS);

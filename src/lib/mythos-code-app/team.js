@@ -108,7 +108,7 @@ const TEAM_ROLES = {
   code: { icon: "💻", hint: "Du bist Programmierer. Schreibe vollständigen, lauffähigen Code für DEINE Dateien – keine Platzhalter. Halte dich exakt an die gemeinsame Schnittstellen-Beschreibung." },
   review: { icon: "🔍", hint: "Du bist Prüfer. Lies den Code der anderen gründlich, führe verify/check/Tests aus, spiele bzw. klicke es wirklich durch. Behebe kleine, eindeutige Fehler direkt (nur in Dateien ohne festen Besitzer oder mit edit an genau der Fehlerstelle) und berichte alles Größere konkret mit Datei und Zeile." },
   research: { icon: "🌐", hint: "Du bist Rechercheur. Suche mit websearch und fetch nach dem besten, aktuellen Weg (offizielle Doku, SDKs, Beispiele). Schreibe das Ergebnis als konkrete Anleitung mit Code-Beispielen in deine Notiz-Datei, damit die Programmierer es direkt umsetzen können." },
-  model: { icon: "🧊", hint: "Du baust 3D-Modelle/Assets (z. B. per Blender-Python-Skript: bpy, dann mit run \"blender -b -P skript.py\" ausführen; ist Blender nicht installiert, installiere es per winget oder liefere das fertige Skript plus Anleitung). Exportiere in das vereinbarte Format und lege die Dateien dort ab, wo die Schnittstellen-Beschreibung es sagt." },
+  model: { icon: "🧊", hint: "Du baust 3D-Modelle/Assets (z. B. per Blender-Python-Skript: bpy, am besten über den verbundenen Connector Blender, sonst mit run \"blender -b -P skript.py\" ausführen; ist Blender nicht installiert, installiere es per winget oder liefere das fertige Skript plus Anleitung). Exportiere in das vereinbarte Format und lege die Dateien dort ab, wo die Schnittstellen-Beschreibung es sagt." },
   design: { icon: "🎨", hint: "Du gestaltest Oberfläche, Grafiken und Texte im vereinbarten Stil." },
   other: { icon: "🤖", hint: "" },
 };

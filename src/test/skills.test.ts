@@ -26,6 +26,7 @@ describe("Skills", () => {
     ["Mach mir daraus eine exe", "exe"], ["Render das als Video für TikTok", "video"], ["Stell die Seite online", "veroeffentlichen"], ["Mach eine PowerPoint über den Mond", "dokumente"],
     ["Beim Starten kommt ein Fehler: Cannot GET /", "fehler"], ["Schreib ein Paper Plugin mit /heal", "plugin"], ["Bau ein Jump'n'Run wie Mario", "game2d"], ["Commit das und push es auf GitHub", "git"],
     ["Mach daraus einen Skill", "skill-bauen"], ["Erstelle eine Datei hut.bbmodel für Blockbench", "bbmodel"],
+    ["Bau mir in Blender eine Insel mit Palme", "blender"],
   ])("„%s“ lädt %s", (text, id) => expect(ids(text)).toContain(id));
   it.each(["Hallo", "Danke dir", "Was ist 3D?", "Wie spät ist es in Tokio?", "Wer war Goethe"])("„%s“ lädt nichts", (text) => expect(ids(text)).toEqual([]));
   it("nie mehr als drei und nie zu viel Text auf einmal", () => {
