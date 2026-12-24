@@ -8,6 +8,10 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        user: ["", "C:\\Users\\Max Muster"] # normaler Benutzer und einer mit Leerzeichen im Pfad
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,9 +25,15 @@ jobs:
           New-Item -ItemType Directory -Force "C:\Program Files\Blender Foundation" | Out-Null
           & "$env:SystemRoot\System32\tar.exe" -xf b.zip -C "C:\Program Files\Blender Foundation"
           Get-ChildItem "C:\Program Files\Blender Foundation"
-      - name: Einrichten wie in Mythos Code (Benutzerordner mit Leerzeichen)
+      - name: Einrichten wie in Mythos Code
         shell: pwsh
+        env:
+          NEW_HOME: ${{ matrix.user }}
         run: |
-          New-Item -ItemType Directory -Force "C:\Users\Max Muster" | Out-Null
-          $env:USERPROFILE = "C:\Users\Max Muster"
+          if ($env:NEW_HOME) {
+            $env:USERPROFILE = $env:NEW_HOME
+            $env:APPDATA = "$env:NEW_HOME\AppData\Roaming"
+            $env:LOCALAPPDATA = "$env:NEW_HOME\AppData\Local"
+            New-Item -ItemType Directory -Force $env:APPDATA, $env:LOCALAPPDATA | Out-Null
+          }
           node scripts/check-blender.cjs

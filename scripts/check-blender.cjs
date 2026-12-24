@@ -10,7 +10,7 @@ const fail = (m) => { console.error("✗ " + m); process.exit(1); };
     // Warum lädt Blender das Add-on nicht? Den echten Python-Fehler zeigen.
     const exe = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".mythos", "blender", "state.json"), "utf8")).exe;
     if (exe) for (const factory of [false, true]) {
-      const x = spawnSync(exe, [...(factory ? ["--factory-startup"] : []), "--background", "--python-expr", "import addon_utils, traceback, sys\nprint(sys.version)\ntry:\n    import blender_mcp; print('import ok')\nexcept BaseException: traceback.print_exc()\nprint('enable', addon_utils.enable('blender_mcp'))"], { encoding: "utf8", timeout: 90000 });
+      const x = spawnSync(exe, [...(factory ? ["--factory-startup"] : []), "--background", "--python-expr", "import addon_utils, traceback, sys\nimport bpy; print('Ordner:', bpy.utils.user_resource('SCRIPTS'))\ntry:\n    import blender_mcp; print('import ok')\nexcept BaseException: traceback.print_exc()\nprint('enable', addon_utils.enable('blender_mcp'))"], { encoding: "utf8", timeout: 90000 });
       console.log("--- Diagnose", factory ? "ohne Einstellungen" : "", x.status, "\n" + (x.stdout + x.stderr).slice(-5000));
     }
     fail("Einrichtung");
