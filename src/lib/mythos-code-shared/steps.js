@@ -64,13 +64,12 @@
     [/^team\s*(.*)$/, "users", "Helfer gestartet"],
     [/^Aufgabenliste\s*(.*)$/, "list", "Aufgabenliste aktualisiert"],
     [/^Mythos Cloud verbinden:\s*(.*)$/, "cloud", "Mythos Cloud verbunden"],
-    [/^rendert Video:\s*(.*)$/, "film", "Video gerendert"],
     [/^Bild:\s*([\s\S]*)$/, "image", "Bild erstellt"],
     [/^Skill\s+(.+)$/, "book", "Skill gelesen"],
   ];
   // Freie Schritt-Texte (Server der Website): nur das passende Symbol, der Text bleibt.
   const GUESS = [
-    [/wetter|regen|temperatur/i, "sun"], [/video|film|animation/i, "film"], [/bild|foto|grafik|image/i, "image"], [/musik|song|audio|stimme/i, "music"],
+    [/wetter|regen|temperatur/i, "sun"], [/video|film/i, "film"], [/bild|foto|grafik|image/i, "image"], [/musik|song|audio|stimme/i, "music"],
     [/agent|helfer|team/i, "users"], [/prüf|test|kontroll/i, "flask"], [/internet|web|aktuell|news/i, "globe"], [/such|find/i, "search"],
     [/lies|lese|datei|dokument|zusammen/i, "file"], [/schreib|ändert|bearbeit/i, "pencil"], [/befehl|terminal|code/i, "terminal"], [/plan|aufgabe|schritt|anforderung/i, "list"], [/cloud|server/i, "cloud"],
   ];
@@ -93,7 +92,7 @@
   };
   const NOW = {
     play: "Startet im Hintergrund:", stop: "Stoppt", globe: "Sucht im Internet:", link: "Liest", eye: "Sieht sich die Seite an:", flask: "Prüft das Projekt", folder: "Sucht Dateien:",
-    search: "Sucht im Code:", users: "Helfer arbeiten", list: "Aktualisiert die Aufgabenliste", cloud: "Verbindet Mythos Cloud", film: "Rendert das Video", image: "Erstellt ein Bild:", rocket: "Veröffentlicht",
+    search: "Sucht im Code:", users: "Helfer arbeiten", list: "Aktualisiert die Aufgabenliste", cloud: "Verbindet Mythos Cloud", image: "Erstellt ein Bild:", rocket: "Veröffentlicht",
   };
   /** Zusammenfassung mehrerer Schritte in der Reihenfolge ihres ersten Auftretens. */
   function summarize(texts) {

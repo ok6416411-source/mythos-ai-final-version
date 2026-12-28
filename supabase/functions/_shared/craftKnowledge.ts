@@ -130,7 +130,6 @@ Für „Animation von einem Skin“ (z. B. „lauf-Animation von MinePro641“) 
 <div class="ui">
   <input id="name" value="MinePro641" spellcheck="false" aria-label="Minecraft-Name">
   <button id="load">Skin laden</button>
-  <button id="rec">5 s als Video speichern</button>
   <span id="status"></span>
 </div>
 <script type="module">
@@ -271,15 +270,6 @@ function animate() {
 }
 animate();
 
-// ---- 5 Sekunden als WebM speichern ----
-document.getElementById("rec").onclick = () => {
-  const rec = new MediaRecorder(renderer.domElement.captureStream(60), { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm" });
-  const chunks = [];
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  rec.onstop = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(chunks, { type: "video/webm" })); a.download = "laufanimation.webm"; a.click(); status.textContent = "Video gespeichert"; };
-  rec.start(); status.textContent = "Nehme auf…";
-  setTimeout(() => rec.stop(), 5000);
-};
 document.getElementById("load").onclick = () => loadSkin(document.getElementById("name").value.trim() || "MinePro641");
 addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 loadSkin("MinePro641");
@@ -287,8 +277,7 @@ loadSkin("MinePro641");
 </body>
 </html>
 
-\`\`\`
-Video gewünscht? Die Vorlage hat schon „5 s als Video speichern“ (WebM über MediaRecorder).`;
+\`\`\``;
 
 const THREE_D = `## 3D-Szenen & 3D-Objekte (Three.js) – NIE nur ein Würfel
 Ein einzelner Würfel/Quader ist IMMER falsch. Ein 3D-Wunsch (Auto, Haus, Raumschiff, Planet, Stadt, Figur, Szene) wird so gebaut:
@@ -569,8 +558,7 @@ const SAAS_MOTION = `## SaaS-Animationen & Motion Design (Stripe/Linear/Vercel-N
 - Timeline in JS steuern (async/await mit Web Animations API, element.animate(...).finished), Fortschrittsleiste, Pause/Weiter, Neu starten; prefers-reduced-motion beachten.
 - Keine externen Bibliotheken, Bilder oder Schriften; Icons als Inline-SVG; Texte kurz und produktspezifisch.
 - Werbespot-/TikTok-Stil (Kinetic Typography): pro Szene eigene Farbwelt (radial-gradient-Glow), riesige fette Leuchtwörter (font-weight 900, text-shadow 0 0 20px/60px/120px in Szenenfarbe) mit Einschlag (scale 1.4→1, blur→0, kurzer Shake), Untertitel Wort für Wort (spans, opacity .3→1 im Sprechtakt), CSS-Maskottchen (abgerundeter Bildschirm, Augen als weiße Pillen: blinzeln per scaleY, schauen per translateX, Lächeln als Bogen), UI-Requisiten (Sprachleiste mit tippendem Text, Toggle, Glühbirne mit Lichtkegel, Audiowellen), harte Schnitte, Logo-Reveal mit Badge am Ende. Hochformat 9:16 bei TikTok/Reels.
-- Optionaler Ton nach Nutzer-Tipp: Sprecher über window.mythosVoice (Mythos-Stimme/Fish Audio): await mythosVoice.prepare(zeilen) einmal, dann await mythosVoice.speak(zeile) pro Szene (Timeline wartet aufs Ende); nur ohne window.mythosVoice speechSynthesis als Ersatz. Dazu WebAudio-Whoosh/Pop; ohne Ton fester Takt.
-- MP4-Export: window.MYTHOS_VIDEO = { seconds, format } setzen; bei window.MYTHOS_RENDER sofort mit Ton starten, EIN Durchlauf, dann window.MYTHOS_VIDEO_DONE = true. Der Nutzer speichert die Animation mit „Als Video (MP4)“ als echtes Video mit Stimme.`;
+- Optionaler Ton nach Nutzer-Tipp: Sprecher über window.mythosVoice (Mythos-Stimme/Fish Audio): await mythosVoice.prepare(zeilen) einmal, dann await mythosVoice.speak(zeile) pro Szene (Timeline wartet aufs Ende); nur ohne window.mythosVoice speechSynthesis als Ersatz. Dazu WebAudio-Whoosh/Pop; ohne Ton fester Takt.`;
 
 export const CRAFT_PACKS: Pack[] = [
   { id: "saas", title: "SaaS-Animationen & Motion Design", test: /saas|landing\s?-?page[- ]?animation|hero[- ]?animation|produkt[- ]?(animation|intro|demo)|product[- ]?(animation|demo)|motion\s?design|\/animation|stripe[- ]?(style|stil)|linear[- ]?(style|stil)|werbe-?(video|clip|spot|animation)|promo-?video|kinetic|tiktok-?(animation|video|stil|style)|erkl(ä|ae)r-?video/i, text: SAAS_MOTION },

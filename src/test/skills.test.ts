@@ -23,7 +23,7 @@ describe("Skills", () => {
   });
   it.each([
     ["Öffne den Mythos Launcher", "computer"], ["Wo liegt meine Rechnung vom Mai auf dem Rechner?", "computer"], ["Bau mir einen Fortnite Klon als 3D Spiel in HTML", "game"],
-    ["Mach mir daraus eine exe", "exe"], ["Render das als Video für TikTok", "video"], ["Stell die Seite online", "veroeffentlichen"], ["Mach eine PowerPoint über den Mond", "dokumente"],
+    ["Mach mir daraus eine exe", "exe"], ["Stell die Seite online", "veroeffentlichen"], ["Mach eine PowerPoint über den Mond", "dokumente"],
     ["Beim Starten kommt ein Fehler: Cannot GET /", "fehler"], ["Schreib ein Paper Plugin mit /heal", "plugin"], ["Bau ein Jump'n'Run wie Mario", "game2d"], ["Commit das und push es auf GitHub", "git"],
     ["Mach daraus einen Skill", "skill-bauen"], ["Erstelle eine Datei hut.bbmodel für Blockbench", "bbmodel"],
     ["Bau mir in Blender eine Insel mit Palme", "blender"],
@@ -47,8 +47,8 @@ describe("Skills", () => {
     const pick = (...n: string[]) => n.map((x) => lib.findSkill(all, x)!);
     const a = lib.addSkills(undefined, pick("design", "3d"), false);
     expect(a.added.map((s) => s.id)).toEqual(["design", "3d"]);
-    const b = lib.addSkills(a.list, pick("video", "3d"), false);
-    expect(b.added.map((s) => s.id)).toEqual(["video"]); expect(b.list.map((x) => x.id)).toEqual(["video", "3d", "design"]);
+    const b = lib.addSkills(a.list, pick("dokumente", "3d"), false);
+    expect(b.added.map((s) => s.id)).toEqual(["dokumente"]); expect(b.list.map((x) => x.id)).toEqual(["dokumente", "3d", "design"]);
     expect(lib.addSkills(b.list, pick("git", "exe", "computer"), false).list).toHaveLength(5);
   });
   it("Werkzeug skill ist erlaubt und beide Paketierer setzen die Skills ein", () => {

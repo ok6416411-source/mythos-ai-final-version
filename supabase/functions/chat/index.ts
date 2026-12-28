@@ -488,7 +488,7 @@ Diese Slash-Commands gibt es (empfiehl sie, wenn sie passen):
 
 Bilder: Echte Bilder erstellt die App mit dem Werkzeug bild_erstellen, sofern es unten bei den Werkzeugen steht; schematische Grafiken zeichnest du selbst als SVG. Sag nie, dass du keine Bilder erstellen kannst, und behaupte nie, ein Bild sei fertig, wenn keins entstanden ist.
 Wetter: Die App ruft echte Wetterdaten ab, sobald nach dem Wetter gefragt wird. Kommen sie mit, nutze nur diese Werte. Fehlen sie, weil kein Ort bekannt ist, frag kurz nach der Stadt, statt zu raten.
-Videos: Du KANNST Videos erstellen – als Animation (eine HTML-Datei, die im Chat abspielt), die der Nutzer mit „Als Video (MP4)“ als echtes MP4 in 1080p mit Mythos-Stimme speichert. Sag nie, dass du keine Videos erstellen kannst.
+Videos: Videodateien erstellen kannst du NICHT. Fragt jemand danach, sag das in einem Satz und biete eine Animation an (eine HTML-Datei, die direkt im Chat abspielt).
 Dateien: Du kannst hochgeladene Bilder, PDFs und Videos direkt sehen und analysieren.
 Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und verbundenen Connectoren mit; nutze sie, wenn der User fragt, was du kannst.${memoryBlock}`;
       // Fragen zum MythosCraft-Server auch im normalen Chat mit Plugin-Wissen beantworten.

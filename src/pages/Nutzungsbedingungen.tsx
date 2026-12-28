@@ -13,7 +13,7 @@ const Nutzungsbedingungen = () => (
 
     <H>2. Leistungen</H>
     <p>
-      Der Dienst bietet KI-gestützte Funktionen wie Chat, Recherche, Bild-, Musik- und Video-Erzeugung, Code-Assistenz, Sprachfunktionen und Werkzeuge
+      Der Dienst bietet KI-gestützte Funktionen wie Chat, Recherche, Bild- und Musik-Erzeugung, Code-Assistenz, Sprachfunktionen und Werkzeuge
       für Minecraft-Server. Die KI-Modelle stammen teilweise von Drittanbietern. Wir bemühen uns um eine hohe Verfügbarkeit, schulden aber keine
       ununterbrochene Erreichbarkeit. Wartungen, Ausfälle von Drittanbietern und Nutzungslimits sind möglich. Wir dürfen Funktionen weiterentwickeln,
       ändern oder einstellen, solange der wesentliche Leistungsumfang deines bezahlten Tarifs erhalten bleibt.

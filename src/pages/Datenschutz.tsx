@@ -25,7 +25,7 @@ const Datenschutz = () => (
         Google, Apple oder Microsoft erhalten wir von dort Name, E-Mail und Profilbild. Zweck: Vertragserfüllung (Art. 6 Abs. 1 lit. b DSGVO).
       </li>
       <li>
-        <strong>Chats und erzeugte Inhalte:</strong> Deine Nachrichten, hochgeladene Dateien und Bilder, erzeugte Bilder, Songs und Videos sowie gespeicherte
+        <strong>Chats und erzeugte Inhalte:</strong> Deine Nachrichten, hochgeladene Dateien und Bilder, erzeugte Bilder und Songs sowie gespeicherte
         Erinnerungen und Personas. Wir brauchen sie, um dir Antworten zu liefern und deinen Verlauf anzuzeigen (Art. 6 Abs. 1 lit. b DSGVO).
         Wir verwenden deine Chats <strong>nicht</strong>, um eigene KI-Modelle zu trainieren.
       </li>
@@ -47,7 +47,7 @@ const Datenschutz = () => (
 
     <H>3. Künstliche Intelligenz</H>
     <p>
-      Antworten, Bilder, Songs und Videos werden von KI-Modellen erzeugt. Dafür wird dein Eingabetext (und gegebenenfalls angehängte Bilder) an den jeweiligen
+      Antworten und Bilder werden von KI-Modellen erzeugt, Songs berechnet dein Gerät selbst. Dafür wird dein Eingabetext (und gegebenenfalls angehängte Bilder) an den jeweiligen
       KI-Anbieter übermittelt, der das Ergebnis berechnet. Es gibt keine automatisierte Entscheidung mit rechtlicher Wirkung im Sinne von Art. 22 DSGVO.
       Gib bitte keine sensiblen Daten (Gesundheit, Passwörter, Bankdaten) oder Daten anderer Personen ohne deren Erlaubnis ein.
     </p>

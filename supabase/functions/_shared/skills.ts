@@ -47,14 +47,6 @@ Du baust die Datei selbst und lieferst sie mit vollem Pfad – keine Anleitung. 
 - C#: run "dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true".
 Danach prüfen: Die Datei existiert (ls), startet und zeigt keine Fehlermeldung. Hinweis für den Nutzer: Windows warnt bei unsignierten EXE-Dateien („Weitere Informationen“ → „Trotzdem ausführen“).`;
 
-const VIDEO = `## Skill: Video rendern (MP4)
-Werkzeug: <tool>{"name":"video","path":"animation.html","out":"animation.mp4","format":"16:9"}</tool> rendert eine HTML-Animation als echtes MP4 (1080p, 30 fps, H.264).
-- format: "16:9" (Standard), "9:16" (TikTok/Reels/Shorts) oder "1:1".
-- Länge: window.MYTHOS_VIDEO = { seconds: 20 } in der Seite setzen (sonst 20 s).
-- Stimme: Jeder Satz über window.mythosVoice.speak(text) wird mit der Mythos-Stimme (Fish Audio) vertont. Vorher einmal await mythosVoice.prepare(zeilen).
-- Bei window.MYTHOS_RENDER ohne Klick sofort starten, EIN Durchlauf, dann window.MYTHOS_VIDEO_DONE = true.
-- Reihenfolge: Animation bauen → check mit Screenshot ansehen → video → Ergebnisdatei nennen. Sag nie, dass du keine Videos erstellen kannst.`;
-
 const PUBLISH = `## Skill: Online stellen
 Werkzeug: <tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool> bündelt den Ordner (index.html + CSS/JS/Bilder) und veröffentlicht ihn unter <Website>/build/<slug>.
 - „Veröffentlichen/publishen/online stellen“ heißt immer dieses Werkzeug, nie nur eine ZIP-Datei. Gleicher slug = Update.
@@ -155,7 +147,6 @@ const PC_SKILLS: Skill[] = [
     test: /webseite|website|homepage|landing|html|vite|react|vue|svelte|express|weiße seite|cannot get|localhost|dev-?server|web-?app|browser-?spiel/iu },
   { id: "exe", name: "EXE bauen", when: "Programm, EXE oder Installer ausliefern", weight: 3, text: "", pc: EXE,
     test: /(?<!\p{L})\.?exe(?!\p{L})|installer|pyinstaller|electron|setup-?datei|ausführbar|desktop-?(?:app|programm)/iu },
-  { id: "video", name: "Video", when: "MP4 rendern, mit Stimme", weight: 3, text: "", pc: VIDEO, test: /video|mp4|(?<!\p{L})clip|tiktok|reel|shorts|trailer|(?<!\p{L})intro(?!\p{L})/iu },
   { id: "veroeffentlichen", name: "Online stellen", when: "Projekt veröffentlichen, Link bekommen", weight: 3, text: "", pc: PUBLISH,
     test: /veröffentlich|publish|online stell|stell .{0,40} online|deploy|hosten|ins internet|link zum teilen/iu },
   { id: "git", name: "Git", when: "Commit, Branch, Konflikte, Pull Request", weight: 2.5, text: "", pc: GIT, test: /(?<!\p{L})git(?:hub)?(?!\p{L})|commit|branch|pull ?request|(?<!\p{L})pr(?!\p{L})|merge|(?<!\p{L})push/iu },

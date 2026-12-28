@@ -30,7 +30,7 @@ const FEATURES: Feature[] = [
   { icon: CloudSun, title: "Echtes Wetter", text: "Frag einfach „Regnet es morgen in Köln?“ und bekomm eine Karte mit 7-Tage-Vorhersage." },
   { icon: Code2, title: "Code & Apps", text: "Komplette Webseiten, Spiele und Apps – mit Live-Vorschau, als ZIP oder direkt veröffentlicht." },
   { icon: Palette, title: "Grafiken & 3D", text: "Logos, Poster, Texturen und 3D-Szenen, direkt im Chat gezeichnet. Dazu Minecraft-Modelle." },
-  { icon: Music, title: "Musik & Film", text: "Songs mit Gesang, kurze Videos und ganze Kurzfilme mit Sprecher aus einer einzigen Idee." },
+  { icon: Music, title: "Musik", text: "Fertige Tracks in deinem Stil, von Lofi bis Techno – sofort komponiert, zum Anhören und Speichern." },
   { icon: Mic, title: "Anrufen", text: "Sprich mit Mythos wie am Telefon, mit natürlicher Stimme. Dazwischenreden ausdrücklich erlaubt." },
   { icon: Plug, title: `${CONNECTOR_CATALOG.length} Connectoren`, text: "Notion, GitHub, Canva, Jira, Slack und viele mehr: Mythos arbeitet direkt in deinen Apps." },
   { icon: Gamepad2, title: "Spiele & Räume", text: "Quiz, Imposter oder 20-€-Draft mit Mythos als Spielleiter – allein oder mit Freunden." },
@@ -45,7 +45,7 @@ const STEPS = [
 const PLAN_FEATURES: Record<Tier, string[]> = {
   free: ["20 Chats pro Tag", "Pebble, Spark und Bolt", "Websuche und Live-Wetter", "Grafiken, Code und Connectoren"],
   light: ["150 Chats pro Tag", "Ultra-Aufwand bei Spark und Bolt", "Bilder", "Alles aus Free"],
-  pro: ["Unbegrenzt chatten", "Amber und Atlas, die stärksten Modelle", "Musik, Video und Live-Anruf", "Mythos Code als App und CLI"],
+  pro: ["Unbegrenzt chatten", "Amber und Atlas, die stärksten Modelle", "Musik und Live-Anruf", "Mythos Code als App und CLI"],
 };
 
 const FAQ: { q: string; a: string }[] = [
@@ -137,7 +137,7 @@ const Landing = () => {
             Bau alles, was du <em className="italic text-primary">dir vorstellst</em>
           </h1>
           <p className="mb-10 max-w-xl text-base leading-relaxed text-foreground/70">
-            Code, Grafiken, Musik, Videos und Antworten mit Live-Daten – eine deutsche KI, die dranbleibt, bis es fertig ist.
+            Code, Grafiken, Musik und Antworten mit Live-Daten – eine deutsche KI, die dranbleibt, bis es fertig ist.
           </p>
           <form className="w-full max-w-xl" onSubmit={(e) => { e.preventDefault(); start(); }}>
             <div className="liquid-glass flex items-center gap-3 rounded-full py-1.5 pl-6 pr-1.5 focus-within:ring-2 focus-within:ring-primary/50">

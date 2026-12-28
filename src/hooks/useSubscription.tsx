@@ -8,14 +8,13 @@ export const TIER_LIMITS: Record<Tier, {
   chatsPerDay: number;
   imageGen: boolean;
   musicGen: boolean;
-  videoGen: boolean;
   voice: boolean;
   label: string;
   priceLabel: string;
 }> = {
-  free:  { chatsPerDay: 20,       imageGen: false, musicGen: false, videoGen: false, voice: false, label: "Free",  priceLabel: "0 €" },
-  light: { chatsPerDay: 150,      imageGen: true,  musicGen: false, videoGen: false, voice: false, label: "Light", priceLabel: "2,99 €/Monat" },
-  pro:   { chatsPerDay: Infinity, imageGen: true,  musicGen: true,  videoGen: true,  voice: true,  label: "Pro",   priceLabel: "6,99 €/Monat" },
+  free:  { chatsPerDay: 20,       imageGen: false, musicGen: false, voice: false, label: "Free",  priceLabel: "0 €" },
+  light: { chatsPerDay: 150,      imageGen: true,  musicGen: false, voice: false, label: "Light", priceLabel: "2,99 €/Monat" },
+  pro:   { chatsPerDay: Infinity, imageGen: true,  musicGen: true,   voice: true,  label: "Pro",   priceLabel: "6,99 €/Monat" },
 };
 
 export function useSubscription() {
@@ -72,7 +71,6 @@ export function useSubscription() {
     canUseVoice: limits.voice,
     canGenerateImage: limits.imageGen,
     canGenerateMusic: limits.musicGen,
-    canGenerateVideo: limits.videoGen,
     remainingChats: limits.chatsPerDay === Infinity ? Infinity : Math.max(0, limits.chatsPerDay - chatsToday),
     refresh,
   };

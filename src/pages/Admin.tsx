@@ -16,7 +16,6 @@ import ConnectorAppsAdmin from "@/components/ConnectorAppsAdmin";
 import SystemStatusAdmin from "@/components/SystemStatusAdmin";
 import ErrorReportsAdmin from "@/components/ErrorReportsAdmin";
 import VoiceAdmin from "@/components/VoiceAdmin";
-import VideoAdmin from "@/components/VideoAdmin";
 import TokenLimitsAdmin, { MediaKeyAdmin } from "@/components/TokenLimitsAdmin";
 import { SERVER_KNOWLEDGE, SERVER_KNOWLEDGE_VERSION } from "../../supabase/functions/_shared/serverKnowledge.ts";
 import { CRAFT_ARTICLES, CRAFT_KNOWLEDGE_VERSION } from "../../supabase/functions/_shared/craftKnowledge.ts";
@@ -31,7 +30,6 @@ const SECTIONS: ShellSection[] = [
   { id: "offload", label: "Offload Cloud", icon: Cloud, group: "KI & Backend" },
   { id: "connectoren", label: "Connector-Apps", icon: Plug, group: "KI & Backend" },
   { id: "stimme", label: "Mythos-Stimme", icon: AudioLines, group: "KI & Backend" },
-  { id: "video", label: "Video-Export", icon: Clapperboard, group: "KI & Backend" },
   { id: "limits", label: "Limits & Medien-Keys", icon: Gauge, group: "KI & Backend" },
   { id: "wissen", label: "Wissensdatenbank", icon: BookOpen, group: "KI & Backend" },
   { id: "einstellungen", label: "Meine Einstellungen", icon: Settings2, group: "Konto", href: "/settings" },
@@ -132,7 +130,6 @@ const Admin = () => {
           {section === "status" && <><SectionHeader title="Systemstatus" description="Was auf dem Server wirklich läuft." /><SystemStatusAdmin /></>}
           {section === "fehler" && <><SectionHeader title="Fehlerberichte" description="Abstürze aus Website, iPhone-App und Mythos Code. Ohne Chat-Inhalte." /><ErrorReportsAdmin /></>}
           {section === "stimme" && <><SectionHeader title="Mythos-Stimme" description="Fish Audio für Vorlesen und Sprachmodus." /><VoiceAdmin /></>}
-          {section === "video" && <><SectionHeader title="Video-Export" description="Animationen als MP4 über GitHub Actions." /><VideoAdmin /></>}
           {section === "connectoren" && <><SectionHeader title="Connector-Apps" description="Slack, Google, GitHub & Co. für alle Nutzer mit einem Klick." /><ConnectorAppsAdmin /></>}
           {section === "offload" && <><SectionHeader title="Offload Cloud" description="Zentraler KI-Anbieter für alle Clients." /><OffloadAdmin /></>}
           {section === "posteingang" && <><SectionHeader title="Telefon-Posteingang" /><PhoneInbox /></>}
@@ -213,7 +210,7 @@ const Admin = () => {
             </div>
           </>}
 
-          {section === "limits" && <><SectionHeader title="Limits & Medien-Keys" description="Token-Limits je Tarif und Schlüssel für Bild-, Video- und Audio-Anbieter." /><TokenLimitsAdmin /><MediaKeyAdmin /></>}
+          {section === "limits" && <><SectionHeader title="Limits & Medien-Keys" description="Token-Limits je Tarif und Schlüssel für Bild- und Audio-Anbieter." /><TokenLimitsAdmin /><MediaKeyAdmin /></>}
           {section === "abos" && <><SectionHeader title="Abos & Boost-Codes" /><RewardsAdmin /></>}
     </SettingsShell>
   );

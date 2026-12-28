@@ -62,7 +62,7 @@ export default function Rueckblick() {
   };
 
   return (
-    <LabsShell icon={CalendarHeart} title="Tagesrückblick" subtitle="Die KI macht aus deinem Tag automatisch einen kurzen Comic oder ein Video.">
+    <LabsShell icon={CalendarHeart} title="Tagesrückblick" subtitle="Die KI macht aus deinem Tag automatisch einen kurzen Comic oder eine Diashow.">
       <section className="glass-strong rounded-2xl p-4 md:p-5 space-y-3">
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1500} className="min-h-[100px] text-base"
           placeholder="Was war heute los? (optional, z. B. „Schule, danach Minecraft mit Ben, Pizza zum Abendessen“)" />
@@ -90,7 +90,7 @@ export default function Rueckblick() {
             ))}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <Button className="h-11" onClick={() => setVideo(true)}><Film className="h-4 w-4 mr-2" />Als Video abspielen</Button>
+            <Button className="h-11" onClick={() => setVideo(true)}><Film className="h-4 w-4 mr-2" />Als Diashow abspielen</Button>
             <Button className="h-11" variant="outline" onClick={share}><Share2 className="h-4 w-4 mr-2" />Teilen</Button>
           </div>
         </section>
@@ -118,7 +118,7 @@ function RecapVideo({ recap, open, onClose }: { recap: Recap; open: boolean; onC
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="p-0 gap-0 overflow-hidden bg-black border-0 w-screen max-w-none h-[100dvh] rounded-none sm:w-[90vw] sm:max-w-xl sm:h-auto sm:aspect-[9/14] sm:rounded-2xl flex flex-col">
         <DialogTitle className="sr-only">{recap.title}</DialogTitle>
-        <DialogDescription className="sr-only">Tagesrückblick als Video</DialogDescription>
+        <DialogDescription className="sr-only">Tagesrückblick als Diashow</DialogDescription>
         <div className="flex gap-1 p-3 pr-12 pt-[max(env(safe-area-inset-top),0.75rem)]">
           {recap.panels.map((_, k) => (
             <span key={k} className="h-1 flex-1 rounded-full bg-white/25 overflow-hidden">

@@ -426,7 +426,7 @@ const ANFORDERUNGS_CHECK = "Bevor du fertig bist: Geh den ursprünglichen Auftra
 function appCommandsPrompt() {
   return "DEINE APP-BEFEHLE (der Nutzer tippt sie in die Eingabe; du kannst sie selbst nicht ausführen, aber empfehlen, wenn sie passen. " +
     "Erfinde keine anderen Befehle):\n" + COMMANDS.map((c) => c[0] + (c[1] ? " " + c[1] : "") + " – " + c[2]).join("\n") +
-    "\nAuf der Website (" + CFG.site + ") gibt es außerdem den Chat mit Bildern, Musik, Live-Anruf (/voice), Filmstudio, Cloud-PC, Räume und Downloads.";
+    "\nAuf der Website (" + CFG.site + ") gibt es außerdem den Chat mit Bildern, Musik, Live-Anruf (/voice), Cloud-PC, Räume und Downloads.";
 }
 const shorten = (s, max) => s.length <= max ? s : s.slice(0, Math.floor(max * 0.7)) + "\n…[gekürzt]…\n" + s.slice(s.length - Math.floor(max * 0.3));
 const withImages = (m, content) => m.images && m.images.length
@@ -715,7 +715,6 @@ function toolLabel(t) {
   if (t.name === "cloud") return "☁ Mythos Cloud verbinden: " + (t.app || "App");
   if (t.name === "skill") return "📘 Skill " + ((findSkill(knownSkills, t.id || t.skill) || {}).name || t.id || "");
   if (t.name === "image") return "Bild: " + String(t.prompt || t.path || "").slice(0, 160);
-  if (t.name === "video") return "🎬 rendert Video: " + (t.path || "") + " → MP4";
   return "⚙ " + t.name + " " + (t.path || "");
 }
 const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name) || (t.name === "image" && !!t.path);
@@ -1464,7 +1463,6 @@ const COMMANDS = [
   ["/neu", "", "Neuen Chat starten (auch während ein anderer arbeitet)"],
   ["/projekt", "", "Projektordner wählen"],
   ["/raum", "[einladungslink]", "Gemeinsame Räume: mit anderen im selben Chat mit Mythos arbeiten (Live-Cursor, Notiz, Dateien)"],
-  ["/film", "[idee]", "Mythos Filmstudio: aus einer Idee einen Kurzfilm mit Sprecher, Musik und Schnitt drehen"],
   ["/rückblick", "", "Dein Mythos-Jahresrückblick: dein Jahr mit Mythos in Zahlen, Themen und Rekorden"],
   ["/einladen", "", "Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich"],
   ["/anpassen", "[text]", "Eigene Anweisungen für Mythos – gelten auf Website, iPhone und hier"],
@@ -1832,7 +1830,6 @@ async function command(q) {
   if (cmd === "/neu") return newChat();
   if (cmd === "/projekt") return pickProject();
   if (cmd === "/raum" || cmd === "/raeume" || cmd === "/räume") return openRaeume(arg);
-  if (cmd === "/film" || cmd === "/filmstudio" || cmd === "/kurzfilm") return openFilmStudio(arg);
   if (cmd === "/rückblick" || cmd === "/rueckblick" || cmd === "/wrapped" || cmd === "/jahresrückblick") return openWrapped();
   if (cmd === "/einladen" || cmd === "/invite") return openInvite();
   if (cmd === "/cloudpc" || cmd === "/cloud-pc" || cmd === "/pc" || cmd === "/computer") return openCloudPc(arg);
@@ -2426,7 +2423,7 @@ async function login() {
   $("btnLogin").disabled = true; setStatus("Anmeldung wird geöffnet …");
   let s; try { s = await (await post("cli-auth", { action: "start", client: "app" })).json(); } catch (e) { s = null; }
   if (!s || !s.code) { setStatus("Anmeldung gerade nicht möglich – bitte nochmal versuchen."); $("btnLogin").disabled = false; return; }
-  // Anmeldung direkt in der App, in derselben Sitzung wie Räume, Cloud-PC und Filmstudio:
+  // Anmeldung direkt in der App, in derselben Sitzung wie Räume und Cloud-PC:
   // so ist man dort danach schon angemeldet und muss es nicht nochmal tun.
   const authUrl = s.url || (CFG.site + "/cli-auth?code=" + s.code);
   const lw = $("lweb"); lw.textContent = "";
@@ -2571,9 +2568,9 @@ $("mcp").onclick = () => command("/mcp");
 $("modelBtn").onclick = (e) => { e.stopPropagation(); toggleModelMenu(); };
 document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".mpick")) $("modelMenu").style.display = "none"; });
 $("navProj").onclick = (e) => { if (e.target.id !== "btnAddProj") pickProject(); };
-// ---------- Seiten in der App: Cloud-PC, Filmstudio, Räume und Vorschau als Tabs statt eigener Fenster ----------
+// ---------- Seiten in der App: Cloud-PC, Räume und Vorschau als Tabs statt eigener Fenster ----------
 const itabs = new Map(); let iActive = null;
-const NAV_OF = { cloudpc: "navPc", film: "navFilm", raeume: "navRaum" };
+const NAV_OF = { cloudpc: "navPc", raeume: "navRaum" };
 function inappShow(key) {
   iActive = key; document.body.classList.add("inapp-open");
   itabs.forEach((t, k) => { t.wv.classList.toggle("on", k === key); t.tab.classList.toggle("on", k === key); });
@@ -2621,10 +2618,6 @@ function openCloudPc(task) {
   inappOpen("cloudpc", "🖥 Cloud-PC", siteUrl("/cloud-pc" + (task ? "?task=" + encodeURIComponent(task) : "")), !!task);
 }
 $("navPc").onclick = () => openCloudPc("");
-function openFilmStudio(idea) {
-  inappOpen("film", "🎬 Filmstudio", siteUrl("/filmstudio" + (idea ? "?idee=" + encodeURIComponent(idea) : "")), !!idea);
-}
-$("navFilm").onclick = () => openFilmStudio("");
 // Jahresrückblick („Dein Mythos 2026“) – dieselbe Seite wie auf der Website, angemeldet im App-Fenster.
 function openWrapped() { inappOpen("wrapped", "Dein Mythos " + new Date().getFullYear(), siteUrl("/wrapped"), true); }
 { const nw = $("navWrapped"); if (nw) nw.onclick = () => openWrapped(); }

@@ -66,7 +66,7 @@ const { MYTHOS_PLAYBOOK } = await tsModule("supabase/functions/_shared/playbook.
 // Skills (Fachanleitungen): skills.ts samt craftKnowledge.ts bündeln, weil die Datei eigene Importe hat.
 const skillsSrc = buildSync({ entryPoints: [path.join(root, "supabase/functions/_shared/skills.ts")], bundle: true, format: "esm", write: false, charset: "utf8" }).outputFiles[0].text;
 const { skillsJson } = await import("data:text/javascript;base64," + Buffer.from(skillsSrc).toString("base64"));
-const SHARED_TOOLS = fill(lib("mythos-code-shared/tools.js"), { "/*@@SKILLS@@*/ []": skillsJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK), "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": lib("mythos-code-shared/videorender.js"), "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": MODEL_CATALOG_JSON });
+const SHARED_TOOLS = fill(lib("mythos-code-shared/tools.js"), { "/*@@SKILLS@@*/ []": skillsJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": MODEL_CATALOG_JSON });
 fs.rmSync(out, { recursive: true, force: true });
 
 // ---- Desktop-App ----

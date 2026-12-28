@@ -94,9 +94,6 @@ verify_jwt = false
 [functions.voice-config]
 verify_jwt = false
 
-[functions.render-video]
-verify_jwt = false
-
 [functions.connector-app]
 verify_jwt = false
 

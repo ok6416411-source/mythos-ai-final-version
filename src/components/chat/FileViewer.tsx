@@ -6,7 +6,6 @@ import { copyText } from "@/lib/copyText";
 import { withVoiceBridge } from "@/lib/voiceBridge";
 import { useAppBridge, withAppRuntime } from "@/lib/appRuntime";
 import { supabase } from "@/integrations/supabase/client";
-import { exportVideo } from "@/lib/videoExport";
 import { extOf, fmtSize, isImageName, openBlob, saveBlob } from "@/lib/chatFiles";
 import { fmtTime } from "@/lib/videoFrames";
 
@@ -103,9 +102,6 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
               {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />} Veröffentlichen
             </button>
           ))}
-          {file && !file.base64 && !file.url && /^html?$/.test(e) && (
-            <button type="button" onClick={() => void exportVideo(file.content, name.replace(/\.[^.]+$/, ""))} title="Als Video (MP4, 1080p, mit Stimme)" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Clapperboard className="h-4 w-4" /></button>
-          )}
           {file?.blob && /^(html?|pdf|svg)$/.test(e) && (
             <button type="button" onClick={() => openBlob(file.blob!)} title="In neuem Tab öffnen" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="h-4 w-4" /></button>
           )}

@@ -25,7 +25,7 @@ function loadUsage(): { day: string; used: number } {
 
 const LOCKED = [
   "Chat-Verlauf & Gedächtnis",
-  "Bilder, Musik & Video generieren",
+  "Bilder & Musik erstellen",
   "Live-Sprachchat",
   "Browser-Agent & Web-Recherche",
   "Personas, Gruppen & Minecraft-Link",

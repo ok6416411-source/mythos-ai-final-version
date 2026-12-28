@@ -1,4 +1,4 @@
-// Gemeinsame Grafik-Erzeugung für Chat, image-gen (Filmstudio, Code-App /bild), Labs.
+// Gemeinsame Grafik-Erzeugung für Chat, image-gen (Code-App /bild), Labs.
 // Seit 2026-11: Grafiken werden als SVG gezeichnet (keine Bild-KI mehr) – siehe generateImage unten.
 // Reihenfolge: Nano Banana über das Lovable-Gateway (mit Google-Fallback aus ai.ts) -> FLUX.1 über NVIDIA.
 // Nur hochwertige Modelle: Pollinations und AI Horde sind bewusst raus (sahen zu schlecht aus).
@@ -124,7 +124,7 @@ export function explainErrors(error: string | undefined): string[] {
 
 /** Erzeugt ein Bild und liefert eine anzeigbare URL (möglichst https aus dem Storage). */
 // Keine Bild-KI mehr: Mythos ZEICHNET Grafiken selbst als SVG (wie Claude) – scharf in jeder Größe,
-// bearbeitbar, ohne Bildgenerator. Alle Stellen, die bisher Bilder erzeugt haben (Chat, Filmstudio,
+// bearbeitbar, ohne Bildgenerator. Alle Stellen, die bisher Bilder erzeugt haben (Chat,
 // Code-App, Labs), bekommen über diese Funktion automatisch eine SVG-Grafik.
 const SVG_PROMPT = (prompt: string) =>
   "Zeichne diese Grafik als EIN vollständiges, eigenständiges SVG (viewBox=\"0 0 1024 1024\" oder passendes Seitenverhältnis, z. B. 1920x1080 für Szenen).\n" +

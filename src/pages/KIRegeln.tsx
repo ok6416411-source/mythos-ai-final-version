@@ -5,7 +5,7 @@ const KIRegeln = () => (
   <LegalPage title="KI-Regeln und Transparenz">
     <H>Du sprichst mit einer KI</H>
     <p>
-      <V k="produkt" /> ist ein KI-System. Antworten, Bilder, Songs, Videos und Code werden von KI-Modellen erzeugt und nicht von Menschen geprüft.
+      <V k="produkt" /> ist ein KI-System. Antworten, Bilder, Songs und Code werden von KI erzeugt und nicht von Menschen geprüft.
       Sie können falsch sein. Prüfe wichtige Informationen selbst. Erzeugte Bilder tragen im Chat den Hinweis „KI-generiert“.
     </p>
 

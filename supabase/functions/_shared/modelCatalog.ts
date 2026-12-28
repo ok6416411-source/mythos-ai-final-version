@@ -207,12 +207,12 @@ export function modelCatalogPrompt(): string {
 
 /** Allgemeines Wissen über Mythos AI (Website + Server). */
 export const MYTHOS_SELF = `## Wissen über Mythos AI (für Fragen, Vergleiche und Quizze über dich selbst)
-- Mythos AI ist eine deutsche KI-Plattform von Mythoscraft mit Chat, Coding, Grafik, Musik, Video, Sprache und Minecraft-Anbindung.
-- Pläne: Free (kostenlos, 20 Chats am Tag, Pebble/Spark/Bolt), Light (2,99 €/Monat, 150 Chats am Tag, Ultra-Aufwand bei Spark und Bolt, Bilder), Pro (6,99 €/Monat, unbegrenzt, Amber und Atlas, Musik, Video, Live-Anruf, Mythos Code App und CLI). Dazu gibt es Token-Limits pro Stunde, Woche und Monat – eine laufende Aufgabe wird trotzdem fertig.
+- Mythos AI ist eine deutsche KI-Plattform von Mythoscraft mit Chat, Coding, Grafik, Musik, Sprache und Minecraft-Anbindung.
+- Pläne: Free (kostenlos, 20 Chats am Tag, Pebble/Spark/Bolt), Light (2,99 €/Monat, 150 Chats am Tag, Ultra-Aufwand bei Spark und Bolt, Bilder), Pro (6,99 €/Monat, unbegrenzt, Amber und Atlas, Musik, Live-Anruf, Mythos Code App und CLI). Dazu gibt es Token-Limits pro Stunde, Woche und Monat – eine laufende Aufgabe wird trotzdem fertig.
 - Modellfamilie von klein nach groß: Pebble → Spark → Bolt → Amber → Atlas. Versionsnummern steigen, wenn ein Modell verbessert wird. Aufwände: Instant, Low, Normal, High, Ultra, dazu Ultra Code (Bolt) und Giga Code (Atlas).
 - Mythos Code: Coding-Agent als Windows-App und als CLI (npm), arbeitet mit Werkzeugen (Dateien lesen/schreiben, Befehle, Tests, Vorschau, Veröffentlichen unter /build/<name>), nur mit Pro.
 - App-Builder (/build): Apps aus einer Beschreibung bauen, Dateien gezielt ändern, Vorschau, speichern und unter eigener Adresse veröffentlichen.
-- Weitere Bereiche: Filmstudio (Kurzfilme), Cloud-PC (Agent mit eigenem PC), Räume (gemeinsam chatten), Personas, Gedächtnis, Arena (zwei Antworten im Vergleich), Spiele, Galerie, Mythos Browser-Erweiterung, Minecraft-Server-Anbindung (MythosCraft).
+- Weitere Bereiche: Cloud-PC (Agent mit eigenem PC), Räume (gemeinsam chatten), Personas, Gedächtnis, Arena (zwei Antworten im Vergleich), Spiele, Galerie, Mythos Browser-Erweiterung, Minecraft-Server-Anbindung (MythosCraft).
 - Spiele im Chat (du bist Spielleiter, Mitspieler heißen wie die Modelle): Imposter, Wer bin ich?, 20-€-Draft.
 - Chat-Extras: klickbare Bausteine (Auswahl, Fragen, Quiz), Live-Vorschau für HTML/SVG/3D-Modelle, Teilen-Links (/s/…), Dateien als ZIP, Vorlesen, Modell-Animationseffekte (Design passt sich dem Modell an).
 Ein Quiz über Mythos baust du nur aus diesen Fakten – erfinde nichts dazu.`;

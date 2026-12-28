@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import TopNav from "@/components/TopNav";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Code2, Film, Image as ImageIcon, Music, Sparkles, type LucideIcon } from "lucide-react";
+import { Code2, Image as ImageIcon, Music, Sparkles, type LucideIcon } from "lucide-react";
 
 type Kind = {
   id: string;
@@ -15,7 +15,7 @@ type Kind = {
   examples: string[];
 };
 
-// Jede Kachel nutzt den passenden Befehl im Chat (/image, /music, /video, /code).
+// Jede Kachel nutzt den passenden Befehl im Chat (/image, /music, /code).
 const KINDS: Kind[] = [
   {
     id: "image", label: "Bild", desc: "KI-Bild aus deiner Beschreibung", icon: ImageIcon, cmd: "/image",
@@ -26,11 +26,6 @@ const KINDS: Kind[] = [
     id: "music", label: "Musik", desc: "Eigener KI-Song nach Stil oder Stimmung", icon: Music, cmd: "/music",
     placeholder: "z. B. Chillige Lo-Fi-Beats zum Lernen",
     examples: ["Epische Orchestermusik", "Fröhlicher 8-Bit-Gamesound", "Entspannter Lo-Fi-Hip-Hop"],
-  },
-  {
-    id: "video", label: "Video", desc: "Kurzes KI-Video zu einer Szene", icon: Film, cmd: "/video",
-    placeholder: "z. B. Wellen am Strand bei Sonnenaufgang",
-    examples: ["Rakete startet ins All", "Regen in einer Neonstadt", "Wald im Herbstwind"],
   },
   {
     id: "code", label: "Code", desc: "Programme, Skripte und Webseiten schreiben", icon: Code2, cmd: "/code",

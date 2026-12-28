@@ -15,7 +15,6 @@ const QUICK: { icon: typeof Box; label: string; prefix?: string; send?: string }
   { icon: CloudSun, label: "Wetter heute", send: "Wie wird das Wetter heute?" },
   { icon: ImageIcon, label: "Grafik zeichnen", prefix: "Zeichne als Grafik (SVG): " },
   { icon: Music, label: "Musik machen", prefix: "/music " },
-  { icon: Film, label: "Video erstellen", prefix: "/video " },
   { icon: Code2, label: "Code schreiben", prefix: "Schreib mir Code für " },
   { icon: Box, label: "3D-Szene", prefix: "Bau mir eine detaillierte 3D-Szene (Three.js): " },
 ];

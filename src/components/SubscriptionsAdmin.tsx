@@ -91,7 +91,7 @@ export default function SubscriptionsAdmin() {
                   <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="light">Light – Bilder + 150 Chats/Tag</SelectItem>
-                    <SelectItem value="pro">Pro – Alles inkl. Voice/Musik/Video</SelectItem>
+                    <SelectItem value="pro">Pro – Alles inkl. Voice/Musik</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

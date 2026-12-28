@@ -83,7 +83,7 @@ export const APP_RULES = `Erzeuge EIN vollständiges, sofort lauffähiges HTML-D
 - KEINE Platzhalter, KEINE TODOs, alles muss funktionieren.
 Antworte NUR mit dem HTML.`;
 
-/** Bild für Tagesrückblick, Filmstudio usw.: über den Server (Nano Banana, sonst FLUX). */
+/** Bild für Tagesrückblick usw.: über den Server (Nano Banana, sonst FLUX). */
 export async function makeImage(prompt: string, _size = { width: 768, height: 768 }): Promise<string> {
   try {
     return (await labs<{ url: string }>({ kind: "image", prompt })).url;

@@ -10,7 +10,6 @@ import AGENT_KIT from "./mythos-code-shared/agentkit.js?raw";
 import GAME_KIT from "./mythos-code-shared/gamekit.js?raw";
 import KIT_NODE from "./mythos-code-shared/kitnode.js?raw";
 import FX_ENGINE from "./mythos-code-shared/fxengine.js?raw";
-import VIDEO_RENDER from "./mythos-code-shared/videorender.js?raw";
 import { MODEL_FAMILIES, EFFORTS } from "../../supabase/functions/_shared/modelCatalog";
 import { MYTHOS_PLAYBOOK } from "../../supabase/functions/_shared/playbook";
 import { skillsJson } from "../../supabase/functions/_shared/skills";
@@ -54,7 +53,7 @@ const fill = (src: string, vars: Record<string, string> = {}) =>
 
 // Werkzeug-Parser steckt in tools.js (CLI, App-Hauptprozess) und wird zusätzlich in renderer.js eingefügt.
 const TOOL_PARSE = TOOL_PARSE_RAW + "\n" + SKILLS_JS;
-const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "/*@@SKILLS@@*/ []": skillsJson(), "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": VIDEO_RENDER, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK) });
+const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "/*@@SKILLS@@*/ []": skillsJson(), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK) });
 
 export const CLI_PKG = "mythos-code";
 export const CLI_VERSION = "1.21.0"; // in GitHub Actions automatisch 1.21.<Build-Nummer>

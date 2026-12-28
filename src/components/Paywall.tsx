@@ -22,7 +22,7 @@ const TIER_CARDS = [
     name: "Pro",
     price: TIER_LIMITS.pro.priceLabel,
     tag: "Beliebt",
-    features: ["Unbegrenzte Chats", "Live-Sprachchat", "Bilder · Musik · Video", "Mythos Code App & CLI", "Priorität bei Updates"],
+    features: ["Unbegrenzte Chats", "Live-Sprachchat", "Bilder · Musik", "Mythos Code App & CLI", "Priorität bei Updates"],
     accent: "from-primary to-accent",
     highlight: true,
   },

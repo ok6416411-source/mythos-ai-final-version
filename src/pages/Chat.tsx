@@ -51,7 +51,6 @@ import { toast } from "sonner";
 import { useVoiceMode } from "@/hooks/useVoiceMode";
 import FunkPlayer, { type FunkPattern } from "@/components/FunkPlayer";
 import SongPlayer, { type SongRequest, songSeconds } from "@/components/SongPlayer";
-import VideoPlayer, { type VideoRequest } from "@/components/VideoPlayer";
 import AgentBrowser from "@/components/AgentBrowser";
 import BrowserExtensionPanel from "@/components/BrowserExtensionPanel";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -91,7 +90,7 @@ import {
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean; /** 0–1 */ progress?: number; /** Standbilder eines Videos */ stills?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
-type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
+type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
 type AgentStatus = { i: number; title: string; status: "läuft" | "fertig" | "fehler"; phase?: string };
 
@@ -425,7 +424,6 @@ const Chat = () => {
         music: m.metadata?.music,
         weather: m.metadata?.weather,
         song: m.metadata?.song,
-        video: m.metadata?.video,
         offline: m.metadata?.offline,
         attachments: m.metadata?.attachments,
         ext: m.metadata?.ext,
@@ -551,17 +549,9 @@ const Chat = () => {
     if (!reel && attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
     // Auto-detect generation commands
     const lowerText = text.toLowerCase();
-    // „Dreh mir einen Kurzfilm über …“ → Filmstudio
     // Alle Befehle auch in normaler Sprache („Erstelle mir ein Pixelbild von …“, „Koppel dich mit meinem PC“ …).
     if (!attachments.length) { const cmd = detectClientCommand(text); if (cmd) text = cmd; }
-    const filmAsk = text.match(/^(?:bitte\s+)?(?:dreh|drehe|mach|mache|erstell|erstelle|produzier|produziere)\s+(?:mir\s+|uns\s+)?(?:einen|ein)\s+(?:kurzfilm|film)\s+(?:über|ueber|von|zu|mit)\s+([\s\S]+)$/i);
-    if (filmAsk) text = `/film ${filmAsk[1].trim()}`;
-    if (lowerText.includes("generiere mir ein video von")) {
-      const match = lowerText.match(/generiere mir ein video von (.+)/i);
-      if (match && match[1]) {
-        text = `/video ${match[1].trim()}`;
-      }
-    } else if (lowerText.includes("generiere mir musik von")) {
+    if (lowerText.includes("generiere mir musik von")) {
       const match = lowerText.match(/generiere mir musik von (.+)/i);
       if (match && match[1]) {
         text = `/music ${match[1].trim()}`;
@@ -761,14 +751,6 @@ const Chat = () => {
       nav("/wrapped");
       return;
     }
-    // /film — Mythos Filmstudio öffnen, optional direkt mit Idee
-    const filmMatch = text.match(/^\/(?:film|filmstudio|kurzfilm)\b\s*([\s\S]*)$/i);
-    if (filmMatch) {
-      if (!override) setInput("");
-      const t = filmMatch[1].trim();
-      nav(t ? `/filmstudio?idee=${encodeURIComponent(t)}` : "/filmstudio");
-      return;
-    }
     // /cloudpc — Mythos Cloud-PC öffnen, optional direkt mit Aufgabe
     const pcMatch = text.match(/^\/(?:cloudpc|cloud-pc|pc|computer)\b\s*([\s\S]*)$/i);
     if (pcMatch) {
@@ -879,24 +861,6 @@ const Chat = () => {
       setSending(false); loadConvs(); return;
     }
 
-    const videoMatch = text.match(/^\/video\s+(.+)$/i);
-    if (videoMatch) {
-      const prompt = videoMatch[1].trim();
-      const video: VideoRequest = { prompt, title: prompt.slice(0, 60), duration: 8, motion: "kenburns" };
-      const userMsg: Msg = { role: "user", content: text };
-      const aiMsg: Msg = {
-        role: "assistant",
-        content: `**AI-Video wird vorbereitet:** _${prompt}_\n\nKlick „Generieren" — die KI erstellt ein Schlüsselbild und animiert es zu einem kurzen Clip. Komplett im Browser, kostenlos.`,
-        video,
-      };
-      setMessages(prev => [...prev, aiMsg]);
-      await supabase.from("messages").insert([
-        { conversation_id: convId, role: "user", content: text },
-        { conversation_id: convId, role: "assistant", content: aiMsg.content, metadata: { video } },
-      ]);
-      await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
-      setSending(false); loadConvs(); return;
-    }
 
     // /code command – Meta Llama coding assistance
     const codeMatch = text.match(/^\/code\s+(.+)$/i);
@@ -1694,7 +1658,6 @@ const Chat = () => {
             <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
             <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
             <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} />
-            <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} />
             <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
             <NavItem icon={Compass} label="Entdecken" onClick={() => nav("/entdecken")} />
             <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} />
@@ -2127,7 +2090,7 @@ const Chat = () => {
                                   </div>
                                 )}
                               </>
-                            ) : !m.image && !m.imagePending && !m.music && !m.song && !m.video && !m.agent && !m.ext ? (
+                            ) : !m.image && !m.imagePending && !m.music && !m.song && !m.agent && !m.ext ? (
                               // Der laufende Schritt steht schon in der Zeile darüber, dann reichen Logo und Zeit.
                               <ThinkingLine since={sendStart} label={m.steps?.length ? null : m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
                             ) : null}
@@ -2137,7 +2100,6 @@ const Chat = () => {
                             {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? (kit.editStarts(m.content) ? `Ändert Stelle ${kit.editStarts(m.content)} …` : "Schreibt …")} />}
                             {m.music && <FunkPlayer pattern={m.music} />}
                             {m.song && <SongPlayer request={m.song} />}
-                            {m.video && <VideoPlayer request={m.video} />}
                             {m.ext && <BrowserExtensionPanel initialTask={m.ext.task || undefined} />}
                             {m.agent && (
                               <AgentBrowser

@@ -9,7 +9,7 @@ const TITLES: [string, string][] = [
   ["/personas", "Personas"], ["/agents", "Auto-Agents"], ["/browser", "Browser-Agent"], ["/raeume", "Räume"], ["/groups", "Räume"],
   ["/twin", "AI Twin"], ["/games", "Game Coder"], ["/analytics", "Analytics"], ["/entdecken", "Entdecken"], ["/arena", "Live-Arena"],
   ["/welt", "Welt-Modus"], ["/foto-app", "Foto zu App"], ["/ki-team", "KI-Team"], ["/rueckblick", "Tagesrückblick"],
-  ["/marktplatz", "Marktplatz"], ["/galerie", "Galerie"], ["/cloud-pc", "Cloud-PC"], ["/filmstudio", "Filmstudio"],
+  ["/marktplatz", "Marktplatz"], ["/galerie", "Galerie"], ["/cloud-pc", "Cloud-PC"],
   ["/mc-servers", "Minecraft-Server"], ["/redeem", "Code einlösen"], ["/impressum", "Impressum"], ["/datenschutz", "Datenschutz"],
   ["/nutzungsbedingungen", "Nutzungsbedingungen"], ["/cookie", "Cookies"], ["/ki-regeln", "KI-Regeln"], ["/onboarding", "Willkommen"],
   ["/settings", "Einstellungen"], ["/admin", "Admin"], ["/werbung", "Werbung"],
@@ -17,7 +17,7 @@ const TITLES: [string, string][] = [
 ];
 
 // Beschreibungen für Suchmaschinen und Link-Vorschauen der öffentlichen Seiten.
-const DEFAULT_DESC = "Mythos AI ist dein KI-Assistent auf Deutsch: chatten, programmieren, Apps bauen, Grafiken, Musik und Videos erstellen, live im Web suchen und das Wetter abfragen. Kostenlos starten.";
+const DEFAULT_DESC = "Mythos AI ist dein KI-Assistent auf Deutsch: chatten, programmieren, Apps bauen, Bilder und Musik erstellen, live im Web suchen und das Wetter abfragen. Kostenlos starten.";
 const DESCRIPTIONS: Record<string, string> = {
   "/try": "Teste Mythos AI direkt im Browser, ganz ohne Konto: Fragen stellen, Texte schreiben, Wetter abfragen.",
   "/downloads": "Mythos AI für Desktop, iPhone, Kommandozeile und Browser-Erweiterung herunterladen.",

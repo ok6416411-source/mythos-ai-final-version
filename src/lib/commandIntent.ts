@@ -26,9 +26,7 @@ export function detectClientCommand(text: string): string | null {
   if (re(String.raw`(?:wo\s+kann\s+ich\s+|ich\s+will\s+|lade\s+|download\w*\s+)?(?:mythos\s+code|die\s+code-?app|die\s+windows-?app|das\s+code-?programm)\s+(?:herunter-?laden|runterladen|downloaden|installieren|haben)\s*[?.!]?$`).test(t)) return "/codeprogramm";
   if (re(String.raw`(?:wo\s+kann\s+ich\s+|ich\s+will\s+)?(?:die\s+)?(?:iphone|handy|ios)-?app\s+(?:herunter-?laden|runterladen|downloaden|installieren|haben)\s*[?.!]?$`).test(t)) return "/handyapp";
 
-  // Video, Musik
-  m = t.match(re(String.raw`(?:erstell\w*|generier\w*|mach\w*|produzier\w*)\s+(?:mir\s+)?(?:ein\s+)?(?:kurzes\s+)?(?:ki-?)?video\s+(?:von|über|ueber|mit|zu|:)\s*([\s\S]{3,})$`));
-  if (m) return `/video ${clean(m[1])}`;
+  // Musik
   m = t.match(re(String.raw`(?:erstell\w*|generier\w*|mach\w*|komponier\w*|produzier\w*|schreib\w*\s+und\s+sing\w*)\s+(?:mir\s+)?(?:einen\s+|ein\s+)?(?:song|lied|track|beat|musikstück)\s+(?:über|ueber|zu|im\s+stil\s+(?:von)?|mit|für|fuer|:)\s*([\s\S]{3,})$`));
   if (m) return `/music ${clean(m[1])}`;
 

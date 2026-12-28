@@ -4,7 +4,7 @@ import ModelFxLayer from "@/components/ModelFxLayer";
 import EmbeddedBrowser from "@/components/EmbeddedBrowser";
 import { lazy, Suspense, type ComponentType } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -79,7 +79,6 @@ const KiTeam = lazyPage(() => import("./pages/labs/KiTeam"));
 const Rueckblick = lazyPage(() => import("./pages/labs/Rueckblick"));
 const Marktplatz = lazyPage(() => import("./pages/labs/Marktplatz"));
 const CloudPc = lazyPage(() => import("./pages/labs/CloudPc"));
-const FilmStudio = lazyPage(() => import("./pages/labs/FilmStudio"));
 const Wrapped = lazyPage(() => import("./pages/Wrapped"));
 
 const queryClient = new QueryClient();
@@ -153,7 +152,7 @@ const App = () => (
             <Route path="/rueckblick" element={<RequireAuth><Rueckblick /></RequireAuth>} />
             <Route path="/marktplatz" element={<RequireAuth><Marktplatz /></RequireAuth>} />
             <Route path="/cloud-pc" element={<RequireAuth><CloudPc /></RequireAuth>} />
-            <Route path="/filmstudio" element={<RequireAuth><FilmStudio /></RequireAuth>} />
+            <Route path="/filmstudio" element={<Navigate to="/chat" replace />} />
             <Route path="/wrapped" element={<RequireAuth><Wrapped /></RequireAuth>} />
             <Route path="/build" element={<RequireAuth><Build /></RequireAuth>} />
             <Route path="/build/:slug" element={<PublishedApp />} />

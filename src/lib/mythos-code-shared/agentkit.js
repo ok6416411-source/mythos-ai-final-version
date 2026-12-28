@@ -75,8 +75,11 @@
   const THINK = /(?:der nutzer (?:sagt|will|möchte|fragt|hat)|the user (?:says|wants|asks|is asking)|in meiner letzten antwort|ich (?:muss|sollte) (?:jetzt|den|das|also)|i (?:should|need to) (?:now|respond|answer))/i;
   const CODEISH = /[{};=<>]|^\s*(?:def|class|import|const|let|function|#include)\b/m;
   /** Antwort für die Anzeige: ohne Werkzeug-Aufrufe, Denk-Tags und Selbstgespräche. */
+  // Ältere Server nennen noch alte Nummern („Mythos Spark 1“). Angezeigt wird immer die aktuelle; der Test vergleicht mit dem Katalog.
+  const VERSIONS = { pebble: "3.5", spark: "4", bolt: "4", amber: "4", atlas: "5.8" };
+  const modelNames = (text) => str(text).split(/(```[\s\S]*?(?:```|$)|`[^`\n]+`)/).map((p, i) => i % 2 ? p : p.replace(/(Mythos(?:AI)?[ \u00a0-]?)(Pebble|Spark|Bolt|Amber|Atlas)([ \u00a0])v?\d(?:\.\d)?(?![\d.]*\d)/gi, (m, a, f, sp) => a + f + sp + VERSIONS[f.toLowerCase()])).join("");
   function cleanReply(text, names) {
-    let s = str(text).replace(/<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, "");
+    let s = modelNames(text).replace(/<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, "");
     for (let i = 0; i < 8; i++) { const c = findCall(s, names); if (!c || c.end <= c.start) break; s = s.slice(0, c.start) + s.slice(c.end); }
     s = s.replace(/```(?:text|txt|plaintext|thinking|thought)?[ \t]*\n([\s\S]*?)(?:```|$)/gi, (all, body) => (THINK.test(body) && !CODEISH.test(body) ? "" : all));
     return s.replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(/\n{3,}/g, "\n\n").trimEnd();
@@ -367,10 +370,13 @@
   const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
     "|snake|tetris|pong|flappy|breakout|pac-?man|space ?invaders|asteroids|tower ?defen[cs]e|jump.{0,3}n.{0,3}run|platt?former|endless ?runner|roguelike|battle ?royale|ego-?shooter|\\bshooter|fortnite|mario|doom|geometry ?dash|subway ?surfer|crossy ?road|tycoon|idle ?game|clicker|minesweeper|memory|sudoku|2048|schach|rennspiel|autorennen|vampire ?survivors)");
   const GAME_DO = rx(L + "(?:bau|mach|erstell|programmier|entwickl|schreib|cod|generier|zauber|build|make|create|write|will|möchte|brauch|gib|hätte|klon|clone|kopier|nachbau|wie|cool|geil)");
+  /** „Spiel mal einen Piraten“ ist eine Rolle, kein Auftrag für ein Spiel (und kein Lied). */
+  const ROLE = /^\s*(?:hey |bitte |kannst du |könntest du |ok(?:ay)?,? )*spiel(?:e|st du)?\s+(?:mir |mal |bitte |jetzt |doch |kurz )*(?:einen|eine|ein|den|die|das|meinen|meine)\s+(?!(?:\S+\s+){0,2}\S*(?:lied|song|musik|spiel|game|runde|video|playlist|track|partie|level))/i;
   /** Will jemand ein Spiel gebaut haben? Fragen über Spiele („Wie spielt man Schach?“) zählen nicht. */
   function gameWish(text) {
     const t = str(text).slice(0, 4000);
     if (!t.trim() || GAME_NOT.test(t)) return false;
+    if (ROLE.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60);
   }
@@ -777,10 +783,21 @@ MythosGame({
     return "";
   }
   const langNote = (lang) => (!lang || lang === "Deutsch" ? "" : "(Answer in " + lang + ", the language of my message – including headings, buttons and every text inside files or games. Do not answer in German.)");
+  // Gedankenspiel („Wenn du ein Mensch wärst …“) oder Rolle: mitspielen statt erklären, dass man eine KI ist.
+  const WHAT_IF = rx(L + "(?:wenn|falls|angenommen|stell dir vor|nehmen wir an|was wäre|wärst du|hättest du|würdest du)" + R + "[^.!?\\n]{0,120}?" + L + "(?:wärst|wärest|wäre|hättest|hätte|könntest|würdest|müsstest|dürftest)" + R);
+  const WHAT_IF_YOU = rx(L + "(?:du|dir|dich|dein\\p{L}*)" + R);
+  const PRETEND = rx(L + "(?:tu (?:mal )?so,? als|schlüpf\\p{L}* in die rolle|rollenspiel|als (?:ein )?mensch|if you were|imagine you|pretend|role-?play|what would you do if you)");
+  const PLAY_NOTE = "(Das ist ein lustiges Gedankenspiel oder eine Rolle. Spiel mit und erzähl in der Ich-Form, als wäre es wirklich so: locker, konkret, mit eigenen Vorlieben und einer Prise Humor. Beginne direkt mit der Geschichte oder Antwort, ohne Vorbemerkung über dich als KI.)";
+  function playNote(messages) {
+    const m = (messages || []).filter((x) => x && x.role === "user").pop(); if (!m) return "";
+    const t = typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n");
+    if (!t || t.length > 1500 || AUTO_TURN.test(t) || gameWish(t)) return "";
+    return PRETEND.test(t) || ROLE.test(t) || (WHAT_IF.test(t) && WHAT_IF_YOU.test(t) && !/\b(?:code|datei|programm|website|app|bug|fehler|funktion)\b/i.test(t)) ? PLAY_NOTE + (chatLang(messages) === "Deutsch" ? " (Antworte auf Deutsch.)" : "") : "";
+  }
   /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
   function lastTurn(messages, opts) {
     const change = opts && opts.edits ? editNote(messages) : "";
-    const note = [change, langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const note = [change, playNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -1065,7 +1082,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

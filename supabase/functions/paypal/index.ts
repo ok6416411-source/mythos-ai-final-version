@@ -23,7 +23,7 @@ const json = (body: unknown, status = 200) =>
 type Tier = "light" | "pro";
 const PLANS: Record<Tier, { name: string; price: string; description: string }> = {
   light: { name: "Mythos AI Light", price: "2.99", description: "150 Chats pro Tag, Bilder, keine Werbung" },
-  pro: { name: "Mythos AI Pro", price: "6.99", description: "Unbegrenzte Chats, Bilder, Musik, Video, Sprache, Mythos Code" },
+  pro: { name: "Mythos AI Pro", price: "6.99", description: "Unbegrenzte Chats, Bilder, Musik, Sprache, Mythos Code" },
 };
 const PRODUCT_NAME = "Mythos AI";
 
