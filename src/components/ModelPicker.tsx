@@ -5,6 +5,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { BarChart3, Check, ChevronDown, Crown, Gauge, Lock } from "lucide-react";
+import ModelLogo from "@/components/ModelLogo";
 import ModelCompare from "@/components/ModelCompare";
 import {
   DEFAULT_MYTHOS_ID, MYTHOS_FAMILIES, isAllowed, parseMythosId, tierAllows, type Tier,
@@ -49,6 +50,7 @@ export default function ModelPicker({ value, tier, onChange, onLocked }: Props) 
           variant="ghost"
           className="h-9 px-2.5 gap-1.5 text-sm font-medium hover:bg-white/5 max-w-[62vw] sm:max-w-none"
         >
+          <ModelLogo id={current.family.id} size={22} className="text-primary" />
           <span className="truncate">{current.family.label}</span>
           <span className="text-muted-foreground font-normal truncate hidden sm:inline">{current.effort.label}</span>
           <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
@@ -64,6 +66,7 @@ export default function ModelPicker({ value, tier, onChange, onLocked }: Props) 
               onSelect={(e) => { e.preventDefault(); pickFamily(f.id); }}
               className={`flex items-start gap-2 rounded-lg px-2 py-2 ${!ok ? "opacity-60" : ""}`}
             >
+              <ModelLogo id={f.id} size={24} className={`mt-0.5 ${active ? "text-primary" : "text-foreground/70"}`} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 text-sm font-medium">
                   {f.label}

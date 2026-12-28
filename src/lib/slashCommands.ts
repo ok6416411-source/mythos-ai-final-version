@@ -1,16 +1,18 @@
 // Befehle im Chat der Website. Alltagsbefehle heißen auf iPhone, in Mythos Code und im CLI gleich (Test: clients.test.ts).
-import { Bot, Brain, CalendarHeart, Clapperboard, CloudSun, Code2, Download, FileText, Film, FolderOpen, Gift, Globe, HelpCircle, Image as ImageIcon, Languages, Monitor, Music, Plug, Puzzle, Search, Settings2, Shield, SlidersHorizontal, Smile, SquarePen, Target, UserCog, WifiOff } from "lucide-react";
+import { BookOpen, Bot, Brain, CalendarHeart, Clapperboard, CloudSun, Code2, Download, FileText, Film, FolderOpen, Gift, Globe, HelpCircle, Image as ImageIcon, Languages, Monitor, Music, Plug, Puzzle, Search, Settings2, Shield, SlidersHorizontal, Smile, SquarePen, Target, UserCog, WifiOff } from "lucide-react";
 
 export const SLASH_COMMANDS = [
   { cmd: "/neu",       args: "",                icon: SquarePen, desc: "Neuen Chat beginnen" },
   { cmd: "/suche",     args: "",                icon: Search,    desc: "Alte Chats durchsuchen" },
   { cmd: "/projekte",  args: "",                icon: FolderOpen, desc: "Chats bündeln, mit eigenen Anweisungen je Projekt" },
   { cmd: "/connectoren", args: "",              icon: Plug,      desc: "Connectoren verwalten und hinzufügen" },
+  { cmd: "/skills",    args: "",                icon: BookOpen,  desc: "Eigene Skills schreiben oder aus GitHub laden" },
   { cmd: "/erinnerungen", args: "",             icon: Brain,     desc: "Was Mythos sich über dich merkt" },
   { cmd: "/anpassen",  args: "",                icon: SlidersHorizontal, desc: "Eigene Anweisungen für Mythos – gelten auf allen Geräten" },
   { cmd: "/einstellungen", args: "",            icon: Settings2, desc: "Einstellungen öffnen" },
   { cmd: "/hilfe",     args: "",                icon: HelpCircle, desc: "Alle Befehle anzeigen" },
-  { cmd: "/image",     args: "<motiv> [hd]",    icon: ImageIcon, desc: "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern" },
+  { cmd: "/image",     args: "<motiv>",         icon: ImageIcon, desc: "KI-Bild erstellen – mit angehängtem Foto wird das Foto bearbeitet" },
+  { cmd: "/pixelbild", args: "<motiv> [hd]",    icon: ImageIcon, desc: "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern" },
   { cmd: "/grafik",    args: "<motiv>",         icon: ImageIcon, desc: "Grafik zeichnen lassen (Logo, Poster, Szene, Icon …) – erscheint direkt als Bild" },
   { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
   { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },

@@ -18,12 +18,13 @@ import {
 import { listTools } from "@/lib/mcpClient";
 import { login, openLoginPopup } from "@/lib/mcpOauth";
 import McpConnectorDialog from "@/components/chat/McpConnectorDialog";
+import SkillsPanel from "@/components/chat/SkillsPanel";
 import ConnectorStore from "@/components/chat/ConnectorStore";
 
-type Props = { open: boolean; onOpenChange: (o: boolean) => void; /** Beim Öffnen gleich das Connector-Verzeichnis zeigen. */ openStore?: boolean };
+type Props = { open: boolean; onOpenChange: (o: boolean) => void; /** Beim Öffnen gleich das Connector-Verzeichnis zeigen. */ openStore?: boolean; /** Reiter, mit dem der Dialog aufgeht. */ tab?: "connectors" | "skills" };
 
 /** "Anpassungen" wie bei Claude: Connectoren (MCP), eigene Anweisungen, Personas & Erinnerungen. */
-export default function CustomizeDialog({ open, onOpenChange, openStore }: Props) {
+export default function CustomizeDialog({ open, onOpenChange, openStore, tab = "connectors" }: Props) {
   const nav = useNavigate();
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<Record<string, string[] | "err" | "auth" | "load">>({});
@@ -92,9 +93,10 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="glass-strong w-[calc(100vw-1.5rem)] max-w-xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader><DialogTitle>Anpassungen</DialogTitle></DialogHeader>
-        <Tabs defaultValue="connectors" className="min-w-0">
-          <TabsList className="grid grid-cols-3 w-full">
+        <Tabs key={tab} defaultValue={tab} className="min-w-0">
+          <TabsList className="grid grid-cols-4 w-full">
             <TabsTrigger value="connectors">Connectoren</TabsTrigger>
+            <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="instructions">Anweisungen</TabsTrigger>
             <TabsTrigger value="more">Mehr</TabsTrigger>
           </TabsList>
@@ -157,6 +159,8 @@ export default function CustomizeDialog({ open, onOpenChange, openStore }: Props
               <Button size="sm" variant="secondary" className="w-full" onClick={() => { setPrefill(null); setAdding(true); }}><Plus className="h-4 w-4 mr-1" /> Eigenen hinzufügen</Button>
             </div>
           </TabsContent>
+
+          <TabsContent value="skills" className="min-w-0 pt-2"><SkillsPanel /></TabsContent>
 
           <TabsContent value="instructions" className="space-y-3 pt-2">
             <p className="text-xs text-muted-foreground">Was soll Mythos in jedem Chat über dich wissen oder beachten?</p>

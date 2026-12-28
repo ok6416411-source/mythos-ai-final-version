@@ -13,7 +13,7 @@ type PixelApi = {
 };
 const pixel = () => (globalThis as unknown as { MythosPixel: PixelApi }).MythosPixel;
 
-/** `/image …` bzw. `/bild …`: Auftrag für ein Pixelbild (1024×1024, „hd“ 1920×1080) – sonst null. */
+/** `/pixelbild …`: Auftrag für ein Pixelbild (1024×1024, „hd“ 1920×1080) – sonst null. */
 export function pixelImagePrompt(text: string): string | null {
   const c = pixel().command(text);
   return c && c.motif ? pixel().prompt(c.motif, c.w, c.h) : null;
@@ -47,7 +47,8 @@ export function grafikRequest(text: string, hasAttachments: boolean): string | n
   if (m) return m[1].trim() || null;
   if (hasAttachments || t.startsWith("/") || t.length > 500) return null;
   if (NOT_DRAW.test(t)) return null;
-  if (isImageRequest(t) || DRAW.test(t)) return t;
+  // Echte Bilder („Mach mir ein Bild von …“) laufen über AI Create (aiImage.ts); hier bleibt, was als Vektor besser ist.
+  if (/\b(?:grafik|icon|diagramm|schaubild|emblem|wappen|skizz\w*|svg|vektor\w*)\b/i.test(t) && (isImageRequest(t) || DRAW.test(t))) return t;
   return null;
 }
 

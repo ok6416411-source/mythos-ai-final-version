@@ -8,6 +8,7 @@ import { COLOR_THEMES, applyColorTheme, getColorTheme, type ColorThemeId } from 
 import { TEXT_SIZES, getTextSize, setTextSize, type TextSize } from "@/lib/appearance";
 import { VOICES, getVoice, setVoice } from "@/lib/mythosVoice";
 import { getInstructions, getProjects, setInstructions, setProjects } from "@/lib/chatPrefs";
+import { getSkills, mergeSkills, onSkillsChange, packSkills, parseSkills, setSkills } from "@/lib/userSkills";
 import { mergeInstructions, mergeProjects, outgoing, packProjects, parseProjects, takeRemote, type Entry } from "@/lib/accountPrefs";
 
 const SEEN = "mythos.sync.seen", USER = "mythos.sync.user";
@@ -26,13 +27,13 @@ export default function AccountSync() {
       try {
         // Anderes Konto in diesem Browser: persönliche Texte des vorigen Kontos nicht übernehmen.
         const uid = s.session.user.id, before = localStorage.getItem(USER);
-        if (before && before !== uid) { writeSeen({}); setInstructions(""); setProjects([]); }
+        if (before && before !== uid) { writeSeen({}); setInstructions(""); setProjects([]); setSkills([]); }
         localStorage.setItem(USER, uid);
 
-        const own = getInstructions(), proj = packProjects(getProjects());
+        const own = getInstructions(), proj = packProjects(getProjects()), skills = packSkills(getSkills());
         const local: Record<string, unknown> = {
           theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), textSize: getTextSize(), voice: getVoice(),
-          instructions: own, chatProjects: proj,
+          instructions: own, chatProjects: proj, skills,
         };
         const seen = readSeen(), out = outgoing(local, seen, Date.now());
         const { data, error } = await supabase.functions.invoke("remote", { body: { kind: "state_put", settings: out } });
@@ -55,11 +56,18 @@ export default function AccountSync() {
             // In unserer Schreibweise merken, sonst gälte dieselbe Liste vom iPhone jede Runde als Änderung.
             next[k] = { value: packProjects(list), at: r.at };
             continue;
+          } else if (k === "skills") {
+            const list = parseSkills(r.value);
+            if (!list) continue;
+            if (packSkills(getSkills()) !== skills) { delete next[k]; if (seen[k]) next[k] = seen[k]; continue; }
+            setSkills(seen[k] ? list : mergeSkills(list, getSkills()));
+            next[k] = { value: packSkills(list), at: r.at };
+            continue;
           } else continue;
           next[k] = r;
         }
         // Noch nie abgeglichen und im Konto nichts da: als bekannt merken, damit spätere Änderungen zählen.
-        for (const k of ["instructions", "chatProjects"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
+        for (const k of ["instructions", "chatProjects", "skills"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
         writeSeen(next);
         window.dispatchEvent(new Event("mythos-synced"));
       } catch { /* nächstes Mal */ } finally { busy = false; }
@@ -70,7 +78,8 @@ export default function AccountSync() {
     const onPrefs = () => { clearTimeout(soon); soon = window.setTimeout(run, 3000); };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("mythos-prefs", onPrefs);
-    return () => { off = true; clearTimeout(first); clearTimeout(soon); clearInterval(t); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("mythos-prefs", onPrefs); };
+    const offSkills = onSkillsChange(onPrefs);
+    return () => { off = true; offSkills(); clearTimeout(first); clearTimeout(soon); clearInterval(t); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("mythos-prefs", onPrefs); };
   }, [theme, setTheme]);
   return null;
 }

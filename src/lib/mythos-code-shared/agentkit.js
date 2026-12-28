@@ -63,7 +63,7 @@
     for (let h; (h = re.exec(s));) {
       const e = jsonEnd(s, h.index); if (e < 0) continue;
       const c = readCall(s.slice(h.index, e));
-      if (!c || !(names ? knows(names, c.name) : /^[a-z0-9-]+__[\w-]+$/i.test(c.name))) continue;
+      if (!c || !(names ? knows(names, c.name) : /^(?:[a-z0-9-]+__[\w-]+|bild_erstellen|skill_laden)$/i.test(c.name))) continue;
       let start = h.index, end = e;
       const extra = /^\s*[}\]]+/.exec(s.slice(end)); if (extra) end += extra[0].length;
       const fence = /```[a-z_-]*[ \t]*\n?\s*$/i.exec(s.slice(0, start)); if (fence) { start = fence.index; const f = /^\s*```/.exec(s.slice(end)); if (f) end += f[0].length; }
@@ -96,10 +96,17 @@
   const NOT_PIC = rx("^\\s*(?:wie|warum|wieso|weshalb|was ist|how|why|what)" + R + "|(?:was ist auf|was siehst du|beschreib|analysier|erkenn)|" + L +
     "(?:code|komponente|html|css|svg|website|webseite|landingpage|app|spiel|game|pixelbild|diagramm|tabelle|grafik|kurve|skizze zu|blender|canva|figma|word|excel|powerpoint|pdf|text|liste|plan|python|sql)" + R);
   const CHANGE = rx(L + "(?:mach|änder|aender|füg|fueg|entfern|ersetz|tausch|färb|faerb|verwandel|bearbeit|verbesser|dreh|setz|gib|lass|leg|stell|zieh|mal|zeichne|make|change|remove|replace|turn|add|edit)");
+  // Bei einem angehängten Foto muss klar sein, dass das Bild selbst gemeint ist („Mach das so“ + Screenshot ist kein Bildauftrag).
+  const IN_PHOTO = rx(PIC + R + "|" + L + "(?:hintergrund|himmel|vordergrund|aquarell|ölgemälde|gemälde|anime|manga|cartoon|comic|karikatur|skizze|bleistift|stil|look|filter|schwarz-?wei(?:ß|ss)|sepia|farbig|bunt(?:er)?|heller|dunkler|schärfer|unscharf|schnee|regen|nacht|sonnenuntergang|winter|sommer|herbst|frühling|brille|hut|mütze|haare?|bart|kleid(?:ung)?|jacke|shirt|freistell\\p{L}*|retusch\\p{L}*|3d-?stil|watercolor|background|sky)" + R);
   const QUESTION = rx("\\?\\s*$|^\\s*(?:was|wer|wie|wo|warum|wieso|wann|welche|ist|sind|erklär|beschreib|lies|übersetz|fass|löse|rechne|hilf)" + R);
-  const size = (t) => /16\s*[:x]\s*9|querformat|breit|wallpaper|desktop|landscape|thumbnail|banner/i.test(t) ? [1344, 768]
+  const size = (t) => {
+    const m = /(?<!\d)(\d{3,4})\s*[x×]\s*(\d{3,4})(?!\d)/.exec(t);
+    // Größer als der Dienst kann? Seitenverhältnis behalten.
+    if (m) { const k = Math.min(1, 1536 / Math.max(+m[1], +m[2])); return [Math.round(+m[1] * k), Math.round(+m[2] * k)]; }
+    return /16\s*[:x]\s*9|querformat|breit|wallpaper|desktop|landscape|thumbnail|banner/i.test(t) ? [1344, 768]
     : /9\s*[:x]\s*16|hochformat|handy-?hintergrund|portrait|story/i.test(t) ? [768, 1344]
     : /4\s*[:x]\s*5|poster|cover|buchcover/i.test(t) ? [1024, 1280] : [1024, 1024];
+  };
   /** Will jemand ein Bild? `photo` = ein Foto hängt an, `last` = die letzte Antwort war ein erzeugtes Bild.
    *  → { mode: "create"|"edit"|"sticker", prompt, width, height } oder null */
   function imageWish(text, ctx) {
@@ -110,7 +117,7 @@
     const out = (mode) => { const [width, height] = size(ask); return { mode, prompt: ask, width, height, command: !!cmd }; };
     if (cmd) return !ask && !c.photo ? { mode: "help", prompt: "", width: 1024, height: 1024, command: true } : out(c.photo ? "edit" : /sticker|aufkleber/i.test(ask) ? "sticker" : "create");
     if (QUESTION.test(t) && !rx("^\\s*(?:kannst|könntest|würdest|can|could)" + R).test(t)) return null;
-    if (c.photo) return CHANGE.test(t) && !NOT_PIC.test(t) ? out("edit") : null;
+    if (c.photo) return CHANGE.test(t) && IN_PHOTO.test(t) && !NOT_PIC.test(t) ? out("edit") : null;
     if (!NOT_PIC.test(t) && ASK.some((r) => r.test(t))) return out(/sticker|aufkleber/i.test(t) ? "sticker" : "create");
     // „Mach es bunter“ direkt nach einem erzeugten Bild.
     if (c.last && t.length < 200 && !NOT_PIC.test(t) && rx("^\\s*(?:und\\s+|jetzt\\s+|bitte\\s+|kannst du\\s+)*(?:mach|änder|füg|entfern|ersetz|färb|verwandel|gib|lass|setz|stell)\\p{L}*\\s+(?:\\p{L}+\\s+){0,3}?(?:es|das|den|die|dem|ihn|sie|ihm|bild|hintergrund|himmel|noch|mehr|alles)" + R).test(t)) return out("edit");
@@ -158,9 +165,9 @@
     return { error: "failed", message: text.slice(0, 400) || "Es kam kein Bild zurück." };
   }
   /** Was der Nutzer liest, wenn es nicht geklappt hat. */
-  function imageError(r, mode, prompt) {
+  function imageError(r, mode, prompt, said) {
     const link = "[bei AI Create selbst öffnen](" + imageSite(mode, prompt) + ")";
-    if (r.error === "budget") return "Das kostenlose Tageskontingent für KI-Bilder ist gerade aufgebraucht. Ab 1 Uhr nachts (im Sommer 2 Uhr) geht es hier wieder. Bis dahin kannst du es " + link + ".";
+    if (r.error === "budget") return "Das kostenlose Tageskontingent für KI-Bilder ist gerade aufgebraucht. Ab 1 Uhr nachts (im Sommer 2 Uhr) geht es hier wieder. Bis dahin kannst du es " + link + (mode === "edit" ? "." : " oder mir „/pixelbild " + str(said || prompt).slice(0, 60).replace(/[„“"\n]/g, " ").trim() + "“ schreiben, dann zeichne ich es selbst.");
     if (r.error === "busy") return "Der Bilddienst ist gerade voll. Versuch es in ein paar Minuten noch einmal oder lass es " + link + ".";
     if (r.error === "refused") return "Dieses Motiv erstellt der Bilddienst nicht. Beschreib mir gern etwas anderes.";
     return "Das Bild hat gerade nicht geklappt. Versuch es noch einmal oder lass es " + link + ".";
@@ -187,7 +194,7 @@
   /** Kurzer Hinweis fürs Modell; `skills` = Namen der eigenen Skills, die nicht schon im Text stehen. */
   function toolsPrompt(o) {
     const out = [];
-    if (o && o.image) out.push("- " + IMAGE_TOOL + ': erstellt ein echtes Bild und zeigt es dem Nutzer. Parameter: {"prompt": "genaue englische Beschreibung", "width": 1024, "height": 1024}. Nutze es, wenn ein Bild gewünscht ist oder ein Arbeitsschritt eines braucht. Behaupte nie, ein Bild sei fertig, ohne das Werkzeug benutzt zu haben.');
+    if (o && o.image) out.push("- " + IMAGE_TOOL + ': erstellt ein echtes Bild und zeigt es dem Nutzer. Parameter: {"prompt": "genaue englische Beschreibung", "width": 1024, "height": 1024}. Mit "edit": true bearbeitest du das zuletzt gezeigte oder angehängte Bild; prompt sagt dann nur, was sich ändert. Nutze es, wenn ein Bild gewünscht ist oder ein Arbeitsschritt eines braucht. Behaupte nie, ein Bild sei fertig, ohne das Werkzeug benutzt zu haben.');
     if (o && o.skills && o.skills.length) out.push("- " + SKILL_TOOL + ': liest einen Skill des Nutzers, bevor du eine passende Aufgabe machst. Parameter: {"name": "…"}. Vorhanden:\n' + o.skills.map((s) => "  - " + s.name + ": " + s.description).join("\n"));
     if (!out.length) return "";
     return "## Eingebaute Werkzeuge\n" + (o.syntax === false ? "" : 'Aufruf: genau ein Block, danach nichts mehr schreiben:\n<tool_call>{"name": "werkzeug_name", "arguments": { … }}</tool_call>\n') + out.join("\n");
@@ -222,7 +229,7 @@
   function goalCheck(answer, ctx) {
     const c = ctx || {}, s = str(answer), text = plain(s), code = (s.match(/```[\s\S]*?(?:```|$)/g) || []).join("").length;
     const bare = text.replace(/```[\s\S]*?(?:```|$)/g, "").replace(/(?:^|\n)[\s*_>#-]*Als N(?:ä|ae)chstes[^\n]*/gi, "").replace(/(?:^|\n)\s*[-*]\s*\[[ x]\][^\n]*/gi, "").trim();
-    const made = c.image || c.tool || code > 200 || bare.length > 400;
+    const made = c.image || c.tool || code > 200 || bare.length > (/\b(?:werde ich|ich werde|ich beginne|ich starte|gleich mache|könntest du|du könntest)\b/i.test(bare) ? 400 : 150);
     const next = goalNext(s), open = (s.match(/(?:^|\n)\s*[-*]\s*\[ \]/g) || []).length;
     const before = (c.before || []).filter(Boolean);
     let nudge = "";

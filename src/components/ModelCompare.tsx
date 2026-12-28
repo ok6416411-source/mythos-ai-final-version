@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import ModelLogo from "@/components/ModelLogo";
 import { MYTHOS_FAMILIES } from "@/lib/mythosModels";
 
 const ROWS: [keyof (typeof MYTHOS_FAMILIES)[number]["scores"], string][] = [
@@ -17,7 +18,7 @@ export default function ModelCompare({ open, onOpenChange }: { open: boolean; on
           {MYTHOS_FAMILIES.map((f) => (
             <div key={f.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded-[4px]" style={{ background: `linear-gradient(135deg, ${f.theme.a}, ${f.theme.b})` }} />
+                <ModelLogo id={f.id} size={20} color={f.theme.a} />
                 <span className="font-medium">{f.label}</span>
                 <span className="ml-auto rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-muted-foreground">{PLAN[f.minTier]}</span>
               </div>

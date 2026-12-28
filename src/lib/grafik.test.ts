@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { kit } from "./mythosKit";
 import { grafikPrompt, grafikRequest } from "./grafik";
 
 describe("grafik", () => {
   it("erkennt /grafik und Zeichen-Wünsche", () => {
     expect(grafikRequest("/grafik ein Drache über einer Burg", false)).toBe("ein Drache über einer Burg");
-    expect(grafikRequest("Zeichne einen epischen Drachen über den Bergen", false)).toBeTruthy();
-    expect(grafikRequest("mach mir ein Logo für mein Café", false)).toBeTruthy();
+    expect(grafikRequest("Mach mir ein Icon mit einem Blitz", false)).toBeTruthy();
+    // Bilder und Logos macht AI Create, nicht der Zeichen-Auftrag.
+    for (const t of ["Zeichne einen epischen Drachen über den Bergen", "mach mir ein Logo für mein Café", "Mach mir ein Bild von einem Fuchs"]) {
+      expect(kit.imageWish(t), t).toBeTruthy();
+      expect(grafikRequest(t, false), t).toBeNull();
+    }
   });
   it("lässt Apps, Code und 3D in Ruhe", () => {
     expect(grafikRequest("Bau mir eine Website für mein Café", false)).toBeNull();
@@ -42,14 +47,15 @@ describe("Grafik live zeichnen", () => {
 
 import { pixelImagePrompt, pixelSize } from "./grafik";
 
-describe("/image – Pixelbild", () => {
+describe("/pixelbild", () => {
   it("baut einen Auftrag in fester Größe", () => {
-    expect(pixelImagePrompt("/image ein Drache")).toContain('width="1024" height="1024"');
-    expect(pixelImagePrompt("/image hd Sonnenuntergang")).toContain('viewBox="0 0 1920 1080"');
-    expect(pixelImagePrompt("/bild 800x600 Katze")).toContain("800×600");
-    expect(pixelImagePrompt("/image")).toBeNull();
+    expect(pixelImagePrompt("/pixelbild ein Drache")).toContain('width="1024" height="1024"');
+    expect(pixelImagePrompt("/pixelbild hd Sonnenuntergang")).toContain('viewBox="0 0 1920 1080"');
+    expect(pixelImagePrompt("/pixelbild 800x600 Katze")).toContain("800×600");
+    expect(pixelImagePrompt("/pixelbild")).toBeNull();
+    expect(pixelImagePrompt("/image ein Hund")).toBeNull();
     expect(pixelImagePrompt("zeichne einen Hund")).toBeNull();
-    expect(pixelImagePrompt("/image Drache")!.startsWith("/grafik")).toBe(true);
+    expect(pixelImagePrompt("/pixelbild Drache")!.startsWith("/grafik")).toBe(true);
   });
   it("rechnet kleine Grafiken auf mindestens 1024 hoch", () => {
     expect(pixelSize('<svg viewBox="0 0 512 512">')).toEqual({ w: 1024, h: 1024 });

@@ -13,7 +13,7 @@ export function detectClientCommand(text: string): string | null {
 
   // Pixelbild (PNG/P6): „Erstelle mir ein Pixelbild/HD-Bild/4K-Bild von …“
   m = t.match(re(String.raw`(?:erstell\w*|generier\w*|mach\w*|mal\w*|zeichne\w*)\s+(?:mir\s+)?(?:ein\s+|ein\s+echtes\s+)?(pixelbild|png(?:-bild)?|p6(?:-bild)?|hd-?bild|4k-?bild|bild\s+in\s+(?:hd|4k))\s+(?:von|mit|über|ueber|:)?\s*([\s\S]{3,})$`));
-  if (m) return `/image ${/4k/i.test(m[1]) ? "4k " : /hd/i.test(m[1]) ? "hd " : ""}${clean(m[2])}`;
+  if (m) return `/pixelbild ${/4k/i.test(m[1]) ? "4k " : /hd/i.test(m[1]) ? "hd " : ""}${clean(m[2])}`;
 
   // Ziel: „Arbeite selbstständig, bis …“, „Setz dir das Ziel: …“
   m = t.match(re(String.raw`(?:setz\w*\s+(?:dir\s+)?(?:das\s+|als\s+)?ziel|arbeite\s+(?:selbstständig|selbststaendig|eigenständig|autonom)\s+(?:daran\s+)?(?:bis|an|weiter\s+bis))\s*[:,]?\s*([\s\S]{5,})$`));

@@ -1697,11 +1697,11 @@ body.light .msui-num{background:#fff}
   W.MythosSmartUI = { render, parse, repair, PROMPT, LANG: "mythos-ui" };
 })();
 
-// ---------- /image: Pixelbilder (PNG oder P6/PPM) aus Mythos' Zeichen-Code ----------
+// ---------- /pixelbild: Pixelbilder (PNG oder P6/PPM) aus Mythos' Zeichen-Code ----------
 // Eine Text-KI kann ein 1024×1024-Bild nicht Pixel für Pixel ausgeben (≈ 3 Mio. Zahlen, weit über jedem
 // Antwort-Limit). Deshalb schreibt Mythos das Bild als kompakten SVG-Code, und das Gerät rechnet daraus das
 // echte Pixelbild in voller Größe. Gemeinsam genutzt von Website, Mythos Code und iPhone-App.
-//   MythosPixel.command("/image hd Drache") → { motif, w, h } | null
+//   MythosPixel.command("/pixelbild hd Drache") → { motif, w, h } | null
 //   MythosPixel.prompt(motif, w, h)          → Auftrag an das Modell
 //   MythosPixel.size(svg, minSide)           → { w, h } Pixelgröße
 //   MythosPixel.rasterize(svg)               → Promise<Canvas> (nur im Browser)
@@ -1716,7 +1716,7 @@ body.light .msui-num{background:#fff}
   ];
 
   function command(text) {
-    const m = /^\s*\/(image|bild|img)\b\s*([\s\S]*)$/i.exec(String(text || ""));
+    const m = /^\s*\/(pixelbild|pixel|p6)\b\s*([\s\S]*)$/i.exec(String(text || ""));
     if (!m) return null;
     let motif = m[2].trim(), w = 1024, h = 1024;
     const exact = /\b(\d{3,4})\s*[x×]\s*(\d{3,4})\b/.exec(motif);

@@ -1,4 +1,4 @@
-import { Settings2, ArrowDown, Keyboard } from "lucide-react";
+import { BookOpen, Settings2, ArrowDown, Keyboard } from "lucide-react";
 import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
@@ -9,7 +9,11 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGeneration";
 import WeatherCard, { type WeatherData } from "@/components/chat/WeatherCard";
 import { isWeatherQuestion, rememberWeatherPlace, requestWeatherLocation, weatherHint } from "@/lib/weatherHint";
-import { isImageRequest } from "@/lib/imageIntent";
+import { kit, type ImageWish } from "@/lib/mythosKit";
+import { makeImage, writeImagePrompt } from "@/lib/aiImage";
+import { getSkills } from "@/lib/userSkills";
+import ConnectorLogo from "@/components/chat/ConnectorLogo";
+import { catalogIdFor } from "@/lib/connectorCatalog";
 import { grafikPrompt, grafikRequest, pixelImagePrompt } from "@/lib/grafik";
 import { draftDeckPrompt, draftTheme } from "@/lib/draft";
 import { supabase } from "@/integrations/supabase/client";
@@ -61,7 +65,7 @@ import StarterPrompts from "@/components/chat/StarterPrompts";
 import { SLASH_COMMANDS } from "@/lib/slashCommands";
 import { getInstructions, getMcpServers, getProjects, projectOfChat, setMcpServers, setProjects, type McpServer, type Project } from "@/lib/chatPrefs";
 import { Switch } from "@/components/ui/switch";
-import { callTool, collectTools, connectorStates } from "@/lib/mcpClient";
+import { callTool, collectTools, connectorStates, knownTools } from "@/lib/mcpClient";
 import { FILE_PROMPT } from "@/lib/chatFiles";
 import { defaultChatMode } from "@/lib/entry";
 import { SMART_UI_PROMPT, SMART_UI_SEND, stripSmartUI, smartUIOptions, work } from "@/components/chat/SmartUI";
@@ -132,14 +136,15 @@ const GOAL_MAX_STEPS = 40;
 const MAX_TURNS = 60;
 const GOAL_DONE = /\[ZIEL ERREICHT\]/i;
 // Werkzeug-Aufruf: <tool_call>…</tool_call>, aber auch <tool>/<tool_use> und ohne End-Tag (Modelle sind da nicht sauber).
-const TOOL_OPEN = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>/i;
 const TOOL_BLOCK = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi;
 // So oft darf das Modell hintereinander ein Werkzeug erfinden, bevor wir abbrechen.
 const MAX_BAD_TOOLS = 2;
+// Bilder je Auftrag (AI Create ist kostenlos und für alle da).
+const MAX_PICTURES = 6;
 
 type ApiMsg = { role: string; content: any };
 // auto: Mythos hat selbst entschieden, dass die Aufgabe mehrere Schritte braucht ([WEITER: …] am Ende der Antwort).
-type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean };
+type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean; weak?: boolean };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
 type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
 
@@ -147,7 +152,7 @@ type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern;
 const toApi = (m: Msg): ApiMsg =>
   m.role === "tool"
     ? { role: "user", content: `Ergebnis von Werkzeug ${m.metadata?.tool || ""}:\n${m.content}` }
-    : { role: m.role, content: m.role === "user" ? expandPastes(m.content, m.attachments) : m.content };
+    : { role: m.role, content: m.role === "user" ? expandPastes(m.content, m.attachments) : m.content || (m.image ? `[Bild erstellt und gezeigt: ${m.image.prompt}] ${m.image.url}` : "") };
 
 /** Eingefügte lange Texte stehen als „[Eingefügt #1]“ in der Nachricht und als Anhang daneben (wie bei Claude).
  *  Für die KI wird der Text genau an dieser Stelle eingesetzt; nicht mehr im Text markierte kommen ans Ende. */
@@ -166,26 +171,9 @@ function expandPastes(text: string, atts?: Attachment[]): string {
   return out;
 }
 
-function parseToolCall(text: string): { name: string; arguments: unknown } | null {
-  const m = TOOL_OPEN.exec(text);
-  if (!m) return null;
-  let body = text.slice(m.index + m[0].length);
-  const end = body.search(/<\/(?:tool_call|tool_use|tool)\s*>/i);
-  if (end >= 0) body = body.slice(0, end);
-  body = body.replace(/```[a-z]*\s*/gi, "").trim();
-  const a = body.indexOf("{"), b = body.lastIndexOf("}");
-  if (a < 0 || b < a) return { name: "", arguments: {} };
-  try {
-    const j = JSON.parse(body.slice(a, b + 1));
-    if (typeof j?.name !== "string") return { name: "", arguments: {} };
-    const { name, arguments: args1, args, input, ...rest } = j;
-    return { name, arguments: args1 ?? args ?? input ?? rest };
-  } catch { return { name: "", arguments: {} }; }
-}
-
 /** Technische Markierungen aus einer Antwort entfernen, bevor sie angezeigt wird. */
 const forDisplay = (text: string) =>
-  renameLegacyModels(text).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").replace(/\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi, "").trimEnd();
+  kit.hideOpenCall(kit.cleanReply(renameLegacyModels(text))).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").replace(/\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi, "").trimEnd();
 
 const Chat = () => {
   const { user, session, profile, isAdmin, signOut } = useAuth();
@@ -307,6 +295,8 @@ const Chat = () => {
   // Seitenleiste wie bei Claude
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projects, setProjectsState] = useState<Project[]>(() => getProjects());
+  const skillRef = useRef<string | null>(null);
+  const [customizeTab, setCustomizeTab] = useState<"connectors" | "skills">("connectors");
   const [dialog, setDialog] = useState<null | "projects" | "artifacts" | "customize">(null);
   const [customizeStore, setCustomizeStore] = useState(false);
   const [mcpList, setMcpList] = useState<McpServer[]>(() => getMcpServers());
@@ -534,6 +524,19 @@ const Chat = () => {
     if (data?.length) setConvs(prev => prev.map(c => c.id === convId ? { ...c, title } : c));
   };
 
+  // „/“-Menü: feste Befehle, dann verbundene Connectoren (und ihre Werkzeuge), dann eigene Skills.
+  type SlashItem = { cmd: string; args: string; desc: string; icon?: typeof Globe; logo?: { id?: string; name: string } };
+  const connectorCmds = () => kit.connectorCommands(knownTools(getMcpServers()), SLASH_COMMANDS.map(c => c.cmd));
+  const slashItems = (q: string): SlashItem[] => {
+    const base: SlashItem[] = SLASH_COMMANDS.filter(c => !("admin" in c) || isAdmin).map(c => ({ cmd: c.cmd, args: c.args, desc: c.desc, icon: c.icon }));
+    const servers = getMcpServers();
+    const conn: SlashItem[] = connectorCmds()
+      .filter(c => c.kind === "connector" || (q && c.cmd.slice(1).startsWith(q)))
+      .map(c => ({ cmd: c.cmd, args: "<auftrag>", desc: c.desc, logo: { id: catalogIdFor(servers.find(s => s.name === c.server)?.url || ""), name: c.server } }));
+    const skills: SlashItem[] = getSkills().filter(s => s.on !== false && !base.some(b => b.cmd === `/${s.id}`)).map(s => ({ cmd: `/${s.id}`, args: "<auftrag>", desc: s.description, icon: BookOpen }));
+    return [...base, ...conn, ...skills].filter(c => c.cmd.slice(1).startsWith(q)).slice(0, 80);
+  };
+
   const send = async (override?: string) => {
     let text = (override ?? input).trim();
     if (!text || sending || sendingRef.current || !user) return;
@@ -558,7 +561,13 @@ const Chat = () => {
     // Bild-Wünsche in normaler Sprache ("generiere mir das als Bild") erkennt der Server selbst
     // und löst "das" über den Chatverlauf auf. Hier nur für Paywall und Routing.
     // Bilder zeichnet Mythos jetzt selbst als Grafik (SVG) im normalen Chat – kein Bild-Pfad mehr.
-    const wantsImage = false && !attachments.length && isImageRequest(text);
+    // Echte Bilder: /image, „Mach mir ein Bild von …“, ein Foto bearbeiten oder das letzte Bild ändern (AI Create).
+    const lastPicture = [...messages].reverse().find(m => m.role === "assistant" && (m.image || m.content))?.image;
+    const photoAtt = attachments.find(a => a.mime.startsWith("image/"));
+    const wish = kit.imageWish(text, { photo: !!photoAtt, last: !!lastPicture });
+    // Eigene Befehle: verbundene Connectoren („/canva …“) und eigene Skills („/referate …“).
+    const ownSkill = kit.skillCommand(text, getSkills());
+    const viaConnector = ownSkill ? null : kit.connectorTask(text, connectorCmds());
     const localReply = (content: string) => setMessages(prev => [...prev, { role: "user", content: text }, { role: "assistant", content }]);
     const downloadBlob = (blob: Blob, name: string) => {
       const a = document.createElement("a");
@@ -725,8 +734,9 @@ const Chat = () => {
     // Alltagsbefehle: öffnen direkt den passenden Bereich (gleiche Namen wie in den Apps).
     const open = {
       "/neu": () => { setProjectId(null); newChat(); }, "/suche": () => { setSidebarCollapsed(false); setMobileSidebar(true); setTimeout(() => searchRef.current?.focus(), 80); },
-      "/projekte": () => setDialog("projects"), "/connectoren": () => { setCustomizeStore(true); setDialog("customize"); },
-      "/anpassen": () => { setCustomizeStore(false); setDialog("customize"); }, "/erinnerungen": () => nav("/memories"), "/einstellungen": () => nav("/settings"),
+      "/projekte": () => setDialog("projects"), "/connectoren": () => { setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); },
+      "/skills": () => { setCustomizeTab("skills"); setCustomizeStore(false); setDialog("customize"); },
+      "/anpassen": () => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }, "/erinnerungen": () => nav("/memories"), "/einstellungen": () => nav("/settings"),
       "/hilfe": () => { localReply(SLASH_COMMANDS.filter(c => !("admin" in c)).map(c => `- **${c.cmd}** ${c.args ? `\`${c.args}\` ` : ""}– ${c.desc}`).join("\n") + "\n\nDu musst nichts davon tippen: Normale Sätze wie „Zeichne mir ein Logo“ funktionieren genauso."); },
     }[text.trim().toLowerCase()];
     if (open) { if (!override) setInput(""); open(); return; }
@@ -758,8 +768,8 @@ const Chat = () => {
       nav(t ? `/cloud-pc?task=${encodeURIComponent(t)}` : "/cloud-pc");
       return;
     }
+    if (wish?.mode === "help") { if (!override) setInput(""); localReply("Beschreib dein Bild, z. B. `/image ein Fuchs im Schnee bei Sonnenaufgang`. Hängst du ein Foto an, bearbeite ich es: `/image mach den Himmel dramatisch`."); return; }
     if (sub.chatLimitReached) { setPaywall({ open: true, reason: `Du hast dein tägliches Free-Limit (${20} Chats) erreicht.` }); return; }
-    if (wantsImage && !sub.canGenerateImage) { setPaywall({ open: true, reason: "Bilder generieren ist eine Pro-Funktion." }); return; }
     if (/^\/music\b/i.test(text) && !sub.canGenerateMusic) { setPaywall({ open: true, reason: "Musik generieren ist eine Pro-Funktion." }); return; }
     if (/^\/agent\b/i.test(text) && !sub.isPro) { setPaywall({ open: true, reason: "Der Browser-Agent ist eine Pro-Funktion." }); return; }
     if (/^\/browser\b/i.test(text) && !sub.isPro) { setPaywall({ open: true, reason: "Browser-Steuerung ist eine Pro-Funktion." }); return; }
@@ -893,11 +903,11 @@ const Chat = () => {
       return parts;
     };
     // Grafik-Wunsch (/grafik oder „zeichne …“, „mach ein Logo …“): als SVG-Auftrag an die KI.
-    // /image bzw. /bild: Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080), als PNG oder P6 speicherbar.
+    // /pixelbild: Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080), als PNG oder P6 speicherbar.
     const pixelPrompt = pixelImagePrompt(text);
-    const grafikMotif = pixelPrompt ? null : grafikRequest(text, attachments.length > 0);
+    const grafikMotif = pixelPrompt || wish || ownSkill || viaConnector ? null : grafikRequest(text, attachments.length > 0);
     const draftT = draftTheme(text);
-    const userContentForAI = buildContent(pixelPrompt ?? (draftT ? draftDeckPrompt(draftT) : grafikMotif ? grafikPrompt(grafikMotif) : text));
+    const userContentForAI = buildContent(ownSkill ? ownSkill.task || `Hilf mir mit dem Skill „${ownSkill.skill.name}“. Sag kurz, was du dafür von mir brauchst.` : viaConnector ? viaConnector.prompt : pixelPrompt ?? (draftT ? draftDeckPrompt(draftT) : grafikMotif ? grafikPrompt(grafikMotif) : text));
     setMessages(prev => [...prev, { role: "assistant", content: "" }]);
     // Nicht auf das Speichern warten: die KI-Anfrage startet sofort (spart eine Server-Runde).
     supabase.from("messages").insert({
@@ -910,7 +920,9 @@ const Chat = () => {
     else setGoal(null);
     const history: ApiMsg[] = messages.filter(m => !(m as any).ad).map(toApi);
     history.push({ role: "user", content: userContentForAI });
-      if (convId) await runAgent(convId, history, text, goalText);
+    skillRef.current = ownSkill?.skill.name ?? null;
+    if (wish && convId && !goalText) { await runImage(convId, wish, wish.mode === "edit" ? photoAtt?.url || lastPicture?.url : undefined); return; }
+      if (convId) await runAgent(convId, history, ownSkill || viaConnector ? String(ownSkill?.task || viaConnector?.prompt || "Los geht's") : text, goalText);
     } catch (e) {
       console.error(e);
       toast.error("Verbindungsfehler");
@@ -919,6 +931,22 @@ const Chat = () => {
       sendingRef.current = false;
       setSending(false);
     }
+  };
+
+  /** Bild-Wunsch direkt ausführen: Prompt ausarbeiten, erstellen lassen, speichern. Zeigt alles in der letzten Nachricht. */
+  const runImage = async (convId: string, wish: ImageWish, photoUrl?: string) => {
+    const ctrl = new AbortController(); abortRef.current = ctrl; stopRef.current = false;
+    const patch = (p: Partial<Msg>) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], role: "assistant", ...p }]);
+    patch({ imagePending: { prompt: wish.prompt || "Bild bearbeiten" } });
+    const recent = messages.slice(-6).map(m => `${m.role === "user" ? "Nutzer" : "Mythos"}: ${m.image ? `[Bild: ${m.image.prompt}] ` : ""}${forDisplay(m.content).slice(0, 400)}`).join("\n");
+    const prompt = await writeImagePrompt(wish, recent);
+    const r = ctrl.signal.aborted ? { error: "Abgebrochen." } : await makeImage({ ...wish, prompt, photoUrl, label: wish.prompt || prompt }, user!.id, ctrl.signal);
+    const image = "url" in r ? r : undefined, content = "error" in r ? r.error : "";
+    patch({ image, imagePending: undefined, content });
+    await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content, metadata: image ? { image } : null });
+    await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+    loadConvs();
+    autoTitle(convId, wish.prompt || "Bild bearbeiten", prompt).catch(() => {});
   };
 
   /** Ein Modell-Aufruf mit Streaming in die letzte (leere) Assistent-Nachricht. null = fehlgeschlagen. */
@@ -1156,6 +1184,12 @@ const Chat = () => {
     if (own) parts.push(`## Anweisungen des Nutzers\n${own}`);
     const proj = projectOfChat(convId);
     if (proj?.instructions) parts.push(`## Projekt „${proj.name}"\n${proj.instructions}`);
+    // Eigene Skills: der passende ganz, die übrigen nur als Zeile – Mythos lädt sie bei Bedarf nach.
+    const skills = getSkills(), forced = skills.filter(s => s.name === skillRef.current);
+    const own2 = kit.skillHints(lastUserTextRef.current, skills);
+    const used = forced.length ? forced : skills.filter(s => own2.used.includes(s.name));
+    for (const s of used) parts.push(`## Skill des Nutzers: ${s.name}\n${s.text}`);
+    parts.push(kit.toolsPrompt({ image: true, skills: skills.filter(s => s.on !== false && !used.includes(s)).slice(0, 40).map(s => ({ name: s.name, description: s.description.slice(0, 160) })) }));
     if (tools.length) {
       parts.push(
         "## Werkzeuge (Connectoren)\n" +
@@ -1164,13 +1198,10 @@ const Chat = () => {
         "und hörst danach sofort auf zu schreiben. Du bekommst dann das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort. " +
         "Erfinde keine Ergebnisse.\n\n" +
         tools.map(t => `- ${t.key}: ${(t.tool.description || "").slice(0, 300)}\n  Parameter: ${JSON.stringify(t.tool.inputSchema ?? {}).slice(0, 600)}`).join("\n") +
-        "\n\nEs gibt NUR diese Werkzeuge. Erfinde keine anderen (z. B. todo, run, write) – fehlt etwas, sag es dem Nutzer.",
+        "\n\nEs gibt NUR diese und die eingebauten Werkzeuge. Erfinde keine anderen (z. B. todo, run, write) – fehlt etwas, sag es dem Nutzer.",
       );
     }
     parts.push(connectorsHint());
-    if (!tools.length) {
-      parts.push("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool>- oder <tool_call>-Blöcke, sondern antworte direkt als normaler Text.");
-    }
     parts.push(FILE_PROMPT);
     parts.push(SMART_UI_PROMPT);
     parts.push(work.PROMPT);
@@ -1180,18 +1211,7 @@ const Chat = () => {
     // Modell-/Mythos-Wissen nur mitschicken, wenn es um Mythos selbst geht – hält die Anfrage klein.
     const lastAsk = lastUserTextRef.current.toLowerCase();
     if (/modell|model|mythos|wer bist du|was bist du|wie heißt du|welche ki|amber|spark|bolt|atlas|pebble|aufwand|abo|pro\b|light\b|preis|kostet|kannst du|funktion/.test(lastAsk)) parts.push(identityPrompt(mythosRef.current));
-    if (goalNow) {
-      parts.push(
-        `## /goal-Modus – Schritt ${goalNow.step} von höchstens ${GOAL_MAX_STEPS}\n` +
-        `Ziel: ${goalNow.text}\n\n` +
-        "Du arbeitest selbstständig wie ein Agent, bis das Ziel vollständig erreicht ist. Regeln:\n" +
-        (goalNow.step === 1 ? "- Beginne mit einem kurzen Plan als Checkliste (- [ ] …) und erledige dann direkt den ersten Punkt.\n" : "- Mach mit dem nächsten offenen Punkt deines Plans weiter. Wiederhole nichts, was schon erledigt ist.\n") +
-        "- Jede Antwort ist ein echter Arbeitsschritt mit konkretem Ergebnis (Text, Code, Recherche, Werkzeug-Aufruf), nicht nur Ankündigungen.\n" +
-        "- Frag nicht nach Erlaubnis und warte nicht auf den Nutzer. Triff sinnvolle Annahmen und nenne sie kurz.\n" +
-        "- Ist noch etwas offen, beende die Antwort mit einer Zeile „Als Nächstes: …\".\n" +
-        "- Erst wenn das Ziel komplett erreicht ist: kurze Zusammenfassung des Ergebnisses und als allerletzte Zeile genau [ZIEL ERREICHT]",
-      );
-    }
+    if (goalNow) parts.push(kit.goalPrompt(goalNow.text, goalNow.step, GOAL_MAX_STEPS));
     return parts.join("\n\n");
   };
 
@@ -1206,6 +1226,15 @@ const Chat = () => {
     let final = "";
     let badTools = 0;
     let repairs = 0;
+    // Ziel-Modus: frühere Schritte merken, damit Wiederholungen und leere Ankündigungen auffallen.
+    const stepsDone: string[] = [];
+    let pictures = 0;
+    const lastImg = (m: ApiMsg) => Array.isArray(m.content) ? (m.content as { type?: string; image_url?: { url?: string } }[]).find(p => p.type === "image_url")?.image_url?.url : undefined;
+    let lastPicture = lastImg(history[history.length - 1]) || [...messages].reverse().find(m => m.image)?.image?.url || [...history].reverse().map(lastImg).find(Boolean);
+    let stepImage = false, stepTool = false, weak = 0;
+    // Ziele brauchen Platz zum Arbeiten: statt Instant/Low läuft derselbe Modelltyp auf Normal.
+    const goalModel = goalText && /:(?:instant|low)$/.test(mythosId) ? mythosId.replace(/:.*/, ":normal") : undefined;
+    const names = [kit.IMAGE_TOOL, kit.SKILL_TOOL, ...tools.map(t => t.key)];
     // Selbstständige Schritte ohne /goal: nur wenn Mythos am Ende „[WEITER: …]“ schreibt.
     let auto = 0;
     const stopped = () => { if (goalText || auto) setGoal(g => g && { ...g, status: "gestoppt" }); };
@@ -1215,7 +1244,7 @@ const Chat = () => {
       const apiMessages = hints && !/^\//.test(userText)
         ? [...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]]
         : history;
-      let res = await streamOnce(apiMessages, convId);
+      let res = await streamOnce(apiMessages, convId, "", goalModel);
       // Server meldet „Antwort fehlgeschlagen“ (Modell gerade überlastet o. Ä.): still nochmal versuchen –
       // erst mit demselben Modell, dann mit einem robusten Ausweichmodell derselben Art.
       const FAILED = /^\s*❌ (Antwort fehlgeschlagen|Verbindung zur KI unterbrochen)/;
@@ -1250,7 +1279,35 @@ const Chat = () => {
       final = res.full;
       if (res.aborted || stopRef.current) { stopped(); break; }
 
-      const call = parseToolCall(res.full);
+      const call = kit.findCall(res.full, names);
+      // Eingebaute Werkzeuge: Skill nachladen oder ein echtes Bild erstellen.
+      if (call && (call.name === kit.SKILL_TOOL || call.name === kit.IMAGE_TOOL)) {
+        const args = (call.arguments || {}) as { name?: string; prompt?: string; width?: number; height?: number; edit?: boolean };
+        let result: string;
+        if (call.name === kit.SKILL_TOOL) {
+          const s = getSkills().find(x => x.name.toLowerCase() === String(args.name || "").toLowerCase() || x.id === String(args.name || "").toLowerCase());
+          result = s ? s.text : "Diesen Skill gibt es nicht.";
+          setMessages(prev => [...prev, { role: "assistant", content: "" }]);
+        } else {
+          const ctrl = new AbortController(); abortRef.current = ctrl;
+          setMessages(prev => [...prev, { role: "assistant", content: "", imagePending: { prompt: String(args.prompt || "") } }]);
+          const r = pictures >= MAX_PICTURES ? { error: "In dieser Aufgabe sind schon genug Bilder entstanden. Mach ohne weiteres Bild weiter." }
+            : await makeImage({ mode: args.edit ? "edit" : "create", prompt: String(args.prompt || userText), width: args.width, height: args.height, photoUrl: lastPicture }, user!.id, ctrl.signal);
+          if ("url" in r) {
+            pictures++; stepImage = true; lastPicture = r.url;
+            const image = { url: r.url, prompt: r.prompt };
+            setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: "", image }, { role: "assistant", content: "" }]);
+            await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content: "", metadata: { image } });
+            result = `Das Bild ist fertig und der Nutzer sieht es schon. Adresse (zum Einbauen in Dateien): ${r.url}\nSchreib das Bild nicht noch einmal hin.`;
+          } else {
+            setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: "" }]);
+            result = `Kein Bild: ${r.error}\nSag das dem Nutzer ehrlich mit dem Link, versuch es nicht noch einmal und mach mit dem Rest weiter.`;
+          }
+        }
+        history.push({ role: "user", content: `Ergebnis von Werkzeug ${call.name}:\n${result}` });
+        if (stopRef.current) { setMessages(prev => prev.slice(0, -1)); stopped(); break; }
+        continue;
+      }
       const entry = call ? tools.find(t => t.key === call.name) : undefined;
       // Erfundenes oder kaputtes Werkzeug: nichts anzeigen, dem Modell still sagen, was es gibt, und neu antworten lassen.
       if (call && !entry) {
@@ -1278,6 +1335,7 @@ const Chat = () => {
         setMessages(prev => [...prev, { role: "tool", content: result, metadata: meta }, { role: "assistant", content: "" }]);
         await supabase.from("messages").insert({ conversation_id: convId, role: "tool", content: result, metadata: meta });
         history.push({ role: "user", content: `Ergebnis von Werkzeug ${call.name}:\n${result}` });
+        stepTool = true;
         if (stopRef.current) { setMessages(prev => prev.slice(0, -1)); break; }
         continue;
       }
@@ -1297,11 +1355,16 @@ const Chat = () => {
       }
 
       if (goalText) {
-        if (GOAL_DONE.test(res.full)) { setGoal(g => g && { ...g, status: "erreicht" }); toast.success("🎯 Ziel erreicht"); break; }
+        const check = kit.goalCheck(res.full, { step, before: stepsDone, image: stepImage, tool: stepTool });
+        stepsDone.push(res.full); stepImage = false; stepTool = false;
+        weak = check.weak ? weak + 1 : 0;
+        // Meldet Mythos dreimal hintereinander „fertig“ oder liefert nichts Neues, endet das Ziel statt Kontingent zu verbrauchen.
+        if (weak >= 3 && !GOAL_DONE.test(res.full)) { setGoal(g => g && { ...g, status: "limit", weak: true }); break; }
+        if (check.done || (weak >= 3 && GOAL_DONE.test(res.full))) { setGoal(g => g && { ...g, status: "erreicht" }); toast.success("🎯 Ziel erreicht"); break; }
         if (step >= GOAL_MAX_STEPS) { setGoal(g => g && { ...g, status: "limit" }); break; }
         step++;
         setGoal(g => g && { ...g, step });
-        const cont = `Weiter mit Schritt ${step}.`;
+        const cont = kit.goalStep(goalText, step, check);
         const meta = { auto: true, step };
         setMessages(prev => [...prev, { role: "user", content: cont, metadata: meta }, { role: "assistant", content: "" }]);
         await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: cont, metadata: meta });
@@ -1578,8 +1641,8 @@ const Chat = () => {
         <NavItem icon={AppWindow} label="App-Builder" onClick={() => nav("/build")} badge="Neu" />
         <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
         <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
-        <NavItem icon={Plug} label="Connectoren" onClick={() => { setCustomizeStore(true); setDialog("customize"); }} />
-        <NavItem icon={Briefcase} label="Anpassungen" onClick={() => { setCustomizeStore(false); setDialog("customize"); }} />
+        <NavItem icon={Plug} label="Connectoren" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }} />
+        <NavItem icon={Briefcase} label="Anpassungen" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }} />
         <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
         <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} badge="Neu" />
         <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} badge="Neu" />
@@ -1715,7 +1778,7 @@ const Chat = () => {
 
   // Befehlsmenü: für Screenreader mit dem Eingabefeld verknüpft (Combobox-Muster).
   const slashQ = input.startsWith("/") ? input.slice(1).split(/\s/)[0].toLowerCase() : null;
-  const slashCount = slashQ === null ? 0 : SLASH_COMMANDS.filter(c => c.cmd.slice(1).startsWith(slashQ) && (!("admin" in c) || isAdmin)).length;
+  const slashCount = slashQ === null ? 0 : slashItems(slashQ).length;
   return (
     <TooltipProvider delayDuration={200}>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
@@ -1886,7 +1949,7 @@ const Chat = () => {
                   {goal.status === "läuft" && <><Loader2 className="h-3 w-3 animate-spin" /> Schritt {goal.step}</>}
                   {goal.status === "erreicht" && <span className="text-primary">✓ {goal.auto ? "Fertig" : "Erreicht"} nach {goal.step} {goal.step === 1 ? "Schritt" : "Schritten"}</span>}
                   {goal.status === "gestoppt" && "Gestoppt"}
-                  {goal.status === "limit" && `Pause nach ${goal.auto ? goal.step : GOAL_MAX_STEPS} Schritten`}
+                  {goal.status === "limit" && (goal.weak ? "Pause: kam nicht weiter" : `Pause nach ${goal.auto ? goal.step : GOAL_MAX_STEPS} Schritten`)}
                 </span>
                 {goal.status === "läuft" ? (
                   <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs border-white/15" onClick={stop}>
@@ -2139,7 +2202,7 @@ const Chat = () => {
 
               {input.startsWith("/") && (() => {
                 const q = input.slice(1).split(/\s/)[0].toLowerCase();
-                const filtered = SLASH_COMMANDS.filter(c => c.cmd.slice(1).startsWith(q) && (!("admin" in c) || isAdmin));
+                const filtered = slashItems(q);
                 if (!filtered.length) return null;
                 const pick = (cmd: string, args: string) => {
                   setInput(args ? `${cmd} ` : cmd + " ");
@@ -2166,7 +2229,7 @@ const Chat = () => {
                           onClick={() => pick(c.cmd, c.args)}
                           className={`w-full flex items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors ${active ? "bg-white/10" : "hover:bg-white/5"}`}
                         >
-                          <Icon className="h-3.5 w-3.5 text-foreground/80 shrink-0" aria-hidden />
+                          {c.logo ? <ConnectorLogo id={c.logo.id} name={c.logo.name} size="xs" /> : Icon && <Icon className="h-3.5 w-3.5 text-foreground/80 shrink-0" aria-hidden />}
                           <span className="font-mono font-semibold">{c.cmd}</span>
                           {c.args && <span className="text-muted-foreground font-mono">{c.args}</span>}
                           <span className="text-muted-foreground truncate ml-auto hidden sm:inline">{c.desc}</span>
@@ -2220,7 +2283,7 @@ const Chat = () => {
                   onKeyDown={(e) => {
                     if (input.startsWith("/")) {
                       const q = input.slice(1).split(/\s/)[0].toLowerCase();
-                      const filtered = SLASH_COMMANDS.filter(c => c.cmd.slice(1).startsWith(q) && (!("admin" in c) || isAdmin));
+                      const filtered = slashItems(q);
                       if (filtered.length && !input.includes(" ")) {
                         if (e.key === "ArrowDown") { e.preventDefault(); setSlashIndex(i => (i + 1) % filtered.length); return; }
                         if (e.key === "ArrowUp")   { e.preventDefault(); setSlashIndex(i => (i - 1 + filtered.length) % filtered.length); return; }
@@ -2277,10 +2340,10 @@ const Chat = () => {
                           <Switch checked={m.enabled} onCheckedChange={(v) => toggleMcp(m.id, v)} aria-label={`${m.name} ein- oder ausschalten`} />
                         </DropdownMenuItem>
                       ))}
-                      <DropdownMenuItem onSelect={() => { setCustomizeStore(true); setDialog("customize"); }}>
+                      <DropdownMenuItem onSelect={() => { setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }}>
                         <Store className="h-4 w-4 mr-2" /> Connectoren hinzufügen
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => { setCustomizeStore(false); setDialog("customize"); }}>
+                      <DropdownMenuItem onSelect={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }}>
                         <Briefcase className="h-4 w-4 mr-2" /> Anpassungen verwalten
                       </DropdownMenuItem>
                     </DropdownMenuContent>
@@ -2394,7 +2457,7 @@ const Chat = () => {
           onOpenProject={(id) => { setProjectId(id); newChat(); }}
         />
         <ArtifactsDialog open={dialog === "artifacts"} onOpenChange={(o) => setDialog(o ? "artifacts" : null)} onOpenChat={openChat} />
-        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => { setDialog(o ? "customize" : null); if (!o) { setCustomizeStore(false); setMcpList(getMcpServers()); } }} openStore={customizeStore} />
+        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => { setDialog(o ? "customize" : null); if (!o) { setCustomizeStore(false); setMcpList(getMcpServers()); } }} openStore={customizeStore} tab={customizeTab} />
         <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>

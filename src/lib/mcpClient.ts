@@ -157,6 +157,10 @@ const lastState = new Map<string, McpState>();
 export const connectorStates = (servers: McpServer[]): McpState[] =>
   servers.map(s => !s.enabled ? { name: s.name, state: "ausgeschaltet", tools: [] } : lastState.get(s.id) || { name: s.name, state: "nicht erreichbar", tools: [] });
 
+/** Eingeschaltete Connectoren mit den zuletzt geladenen Werkzeugen – für die Befehle im „/“-Menü. */
+export const knownTools = (servers: McpServer[]) => servers.filter(s => s.enabled)
+  .map(s => ({ name: s.name, url: s.url, tools: (toolCache.get(s.url)?.tools || []).map(t => ({ name: t.name, description: t.description })) }));
+
 export async function collectTools(servers: McpServer[]) {
   const out: { key: string; server: McpServer; tool: McpTool }[] = [];
   await Promise.all(servers.filter(s => s.enabled).map(async server => {

@@ -22,12 +22,13 @@ export function fallbackTitle(text: string): string {
   return short.charAt(0).toUpperCase() + short.slice(1);
 }
 
-async function viaChatFunction(convo: string): Promise<string> {
+/** Kurze Nebenanfrage an die Chat-Funktion (Titel, Bild-Prompt) – taucht in keinem Chat auf. */
+export async function askChat(system: string, user: string): Promise<string> {
   const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeader()) },
     // Gespräch im System-Teil, damit Bild- oder Befehlserkennung der Chat-Funktion nicht anspringt.
-    body: JSON.stringify({ mythos: "v1:instant", messages: [{ role: "system", content: `${TITLE_SYSTEM}\n\n${convo}` }, { role: "user", content: "Gib nur den Titel aus." }] }),
+    body: JSON.stringify({ mythos: "v1:instant", messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
   });
   if (!resp.ok || !resp.body) return "";
   const reader = resp.body.getReader();
@@ -43,7 +44,7 @@ async function viaChatFunction(convo: string): Promise<string> {
       if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
       try { out += JSON.parse(line.slice(6)).choices?.[0]?.delta?.content || ""; } catch { /* Statuszeilen */ }
     }
-    if (out.length > 200) { reader.cancel().catch(() => {}); break; }
+    if (out.length > 2000) { reader.cancel().catch(() => {}); break; }
   }
   return out;
 }
@@ -57,7 +58,7 @@ export async function generateChatTitle(userText: string, aiText: string): Promi
     if (t) return t;
   } catch { /* weiter */ }
   try {
-    const t = cleanTitle(await viaChatFunction(convo));
+    const t = cleanTitle(await askChat(`${TITLE_SYSTEM}\n\n${convo}`, "Gib nur den Titel aus."));
     if (t) return t;
   } catch { /* weiter */ }
   return fallbackTitle(userText);

@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { Switch } from "@/components/ui/switch";
+import ModelLogo from "@/components/ModelLogo";
 import { MYTHOS_FAMILIES } from "@/lib/mythosModels";
 import { playModelSelect, setFxEnabled, setFxModel, useModelFx } from "@/lib/modelFx";
 
@@ -28,7 +29,7 @@ export default function DesignSettings() {
               onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); playModelSelect(f.theme, { x: r.left + r.width / 2, y: r.top + r.height / 2 }); setFxModel(`${f.id}:${f.efforts.find((x) => x.id === "normal")?.id ?? f.efforts[0].id}`); }}
               className={`mfx-item flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm ${active ? "border-foreground/30 bg-secondary" : "border-border"}`}
             >
-              <span className="mfx-gem !mt-0" />
+              <ModelLogo id={f.id} size={18} color={f.theme.a} />
               <span className="truncate">{f.name} {f.version}</span>
             </button>
           );
