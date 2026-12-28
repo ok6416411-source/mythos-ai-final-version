@@ -1,0 +1,288 @@
+// Gemeinsamer Werkzeugkasten (mythos-code-shared/agentkit.js) in der App: Bild-Wünsche erkennen, Werkzeug-Aufrufe
+// finden, Ziel-Modus, Connector-Befehle, eigene Skills und Modell-Logos – dieselben Regeln wie Website, Mythos Code
+// und Kommandozeile. Reine Textarbeit läuft in JavaScriptCore, alles mit Netz macht die App selbst.
+import Foundation
+import JavaScriptCore
+import SwiftUI
+import UIKit
+
+enum Kit {
+    static let imageTool = "bild_erstellen"
+    static let skillTool = "skill_laden"
+
+    private static let object: JSValue? = {
+        guard !SmartUI.script.isEmpty, let ctx = JSContext() else { return nil }
+        ctx.evaluateScript(SmartUI.script)
+        guard let kit = ctx.objectForKeyedSubscript("MythosKit"), kit.isObject else { return nil }
+        return kit
+    }()
+
+    static func call(_ name: String, _ args: [Any] = []) -> Any? {
+        guard let value = object?.invokeMethod(name, withArguments: args), !value.isUndefined, !value.isNull else { return nil }
+        return value.toObject()
+    }
+
+    private static func dict(_ name: String, _ args: [Any]) -> [String: Any]? { call(name, args) as? [String: Any] }
+    private static func text(_ name: String, _ args: [Any]) -> String { (call(name, args) as? String) ?? "" }
+
+    // MARK: Antworten
+
+    /// Werkzeug-Aufruf in einer Antwort, auch als nacktes JSON. `names` = alle erlaubten Werkzeuge.
+    static func findCall(_ answer: String, names: [String]) -> (name: String, arguments: [String: Any])? {
+        guard let d = dict("findCall", [answer, names]), let name = d["name"] as? String, !name.isEmpty else { return nil }
+        return (name, (d["arguments"] as? [String: Any]) ?? [:])
+    }
+
+    /// Antwort ohne nackte Werkzeug-Aufrufe und Selbstgespräche.
+    static func clean(_ answer: String) -> String {
+        // Der Umweg über JavaScript lohnt nur, wenn überhaupt etwas zu entfernen sein könnte.
+        guard answer.range(of: "\"(?:name|tool)\"\\s*:|```|</?(?:tool|think)", options: .regularExpression) != nil else { return answer }
+        guard let cleaned = call("cleanReply", [answer]) as? String else { return answer }
+        return (call("hideOpenCall", [cleaned]) as? String) ?? cleaned
+    }
+
+    // MARK: Bilder
+
+    struct Wish {
+        let mode: String, prompt: String, width: Int, height: Int
+        var js: [String: Any] { ["mode": mode, "prompt": prompt, "width": width, "height": height] }
+    }
+
+    /// Will jemand ein Bild? `photo`: ein Foto hängt an, `last`: die letzte Antwort war ein Bild.
+    static func imageWish(_ message: String, photo: Bool, last: Bool) -> Wish? {
+        guard let d = dict("imageWish", [message, ["photo": photo, "last": last]]), let mode = d["mode"] as? String else { return nil }
+        return Wish(mode: mode, prompt: (d["prompt"] as? String) ?? "",
+                    width: (d["width"] as? NSNumber)?.intValue ?? 1024, height: (d["height"] as? NSNumber)?.intValue ?? 1024)
+    }
+
+    static func imagePromptAsk(_ wish: Wish, recent: String) -> String { text("imagePromptAsk", [wish.js, recent]) }
+    static func imagePrompt(from answer: String, wish: Wish) -> String { text("imagePromptFrom", [answer, wish.js]) }
+    static func imageRequest(_ o: [String: Any]) -> [String: Any]? { dict("imageRequest", [o]) }
+    static func imageResult(_ body: String) -> [String: Any] {
+        dict("imageResult", [body]) ?? ["error": "failed", "message": "Unerwartete Antwort"]
+    }
+    static func imageError(_ r: [String: Any], mode: String, prompt: String, said: String) -> String {
+        text("imageError", [r, mode, prompt, said])
+    }
+
+    // MARK: Hinweise fürs Modell
+
+    static func toolsPrompt(skills: [[String: Any]]) -> String { text("toolsPrompt", [["image": true, "skills": skills]]) }
+
+    // MARK: Ziel-Modus
+
+    struct GoalCheck {
+        let done: Bool, weak: Bool, js: [String: Any]
+    }
+
+    static func goalPrompt(_ goal: String, step: Int, max: Int) -> String { text("goalPrompt", [goal, step, max]) }
+
+    static func goalCheck(_ answer: String, step: Int, before: [String], image: Bool, tool: Bool) -> GoalCheck {
+        let d = dict("goalCheck", [answer, ["step": step, "before": before, "image": image, "tool": tool] as [String: Any]]) ?? [:]
+        return GoalCheck(done: (d["done"] as? NSNumber)?.boolValue ?? false, weak: (d["weak"] as? NSNumber)?.boolValue ?? false, js: d)
+    }
+
+    static func goalStep(_ goal: String, step: Int, check: GoalCheck) -> String {
+        let t = text("goalStep", [goal, step, check.js])
+        return t.isEmpty ? "Weiter mit Schritt \(step)." : t
+    }
+
+    // MARK: Befehle
+
+    struct Command: Hashable { let cmd: String, desc: String, server: String, tool: String }
+
+    static func connectorCommands(_ servers: [[String: Any]], taken: [String]) -> [Command] {
+        guard !servers.isEmpty, let list = call("connectorCommands", [servers, taken]) as? [[String: Any]] else { return [] }
+        return list.compactMap { d in
+            guard let cmd = d["cmd"] as? String, let server = d["server"] as? String else { return nil }
+            return Command(cmd: cmd, desc: (d["desc"] as? String) ?? "", server: server, tool: (d["tool"] as? String) ?? "")
+        }
+    }
+
+    /// „/notion Hausaufgaben“ → Auftrag für den Connector, sonst nil.
+    static func connectorTask(_ message: String, _ commands: [Command]) -> String? {
+        let list = commands.map { ["cmd": $0.cmd, "server": $0.server, "tool": $0.tool] }
+        return dict("connectorTask", [message, list])?["prompt"] as? String
+    }
+
+    // MARK: Skills
+
+    static func parseSkill(_ markdown: String, fallback: String = "") -> UserSkill? {
+        dict("parseSkill", [markdown, fallback]).flatMap(UserSkill.init(js:))
+    }
+    static func slug(_ name: String) -> String { text("slug", [name]) }
+    static func githubRef(_ input: String) -> [String: Any]? { dict("githubRef", [input]) }
+    static func skillPaths(_ files: [String], under path: String) -> [String] { (call("skillPaths", [files, path]) as? [String]) ?? [] }
+
+    /// Passende Skills zur Nachricht (höchstens zwei).
+    static func matchingSkills(_ message: String, _ skills: [UserSkill]) -> [UserSkill] {
+        guard !skills.isEmpty, let hits = call("matchOwn", [message, skills.map(\.js)]) as? [[String: Any]] else { return [] }
+        let ids = hits.compactMap { $0["id"] as? String }
+        return skills.filter { ids.contains($0.id) }
+    }
+
+    // MARK: Logos
+
+    /// Blätter des Logos einer Modellfamilie: SVG-Pfad und ob es ein blasseres hinteres Blatt ist.
+    static func logo(_ family: String) -> [LogoPart] { logos[family] ?? logos["v2"] ?? [] }
+
+    struct LogoPart { let path: String, back: Bool }
+    private static let logos: [String: [LogoPart]] = {
+        guard let all = object?.objectForKeyedSubscript("LOGOS")?.toObject() as? [String: Any] else { return [:] }
+        return all.mapValues { value in
+            ((value as? [[Any]]) ?? []).compactMap { p in
+                guard let d = p.first as? String else { return nil }
+                return LogoPart(path: d, back: p.count > 1 && ((p[1] as? NSNumber)?.boolValue ?? false))
+            }
+        }
+    }()
+}
+
+// MARK: - Bilder über AI Create (kostenlos, ohne Konto)
+
+enum AIImage {
+    enum Outcome { case image(url: String), failed(String) }
+
+    private static let endpoint = URL(string: "https://aicreate.com/api/mcp")!
+
+    /// Erstellen, Sticker oder Bearbeiten. Das fertige Bild liegt danach bei den Chat-Dateien des Nutzers.
+    static func make(mode: String, prompt: String, width: Int, height: Int, photo: String?, said: String) async -> Outcome {
+        var request: [String: Any] = ["mode": mode, "prompt": prompt, "width": width, "height": height]
+        if mode == "edit" {
+            guard let photo else { return .failed("Zum Bearbeiten brauche ich ein Bild. Häng eins an und schreib dazu, was sich ändern soll.") }
+            guard let ready = await prepared(photo) else { return .failed("Dieses Bild kann ich nicht öffnen. Nimm am besten JPG oder PNG.") }
+            request["photo"] = ready
+        }
+        var r = await ask(request)
+        // Aufträge, die noch rechnen: der Dienst hält die Anfrage selbst offen, danach wird weitergefragt.
+        for _ in 0..<9 where r["image"] == nil && r["error"] == nil {
+            if Task.isCancelled { return .failed("Abgebrochen.") }
+            r = await ask(r)
+        }
+        if Task.isCancelled { return .failed("Abgebrochen.") }
+        guard let image = r["image"] as? [String: Any], let b64 = image["data"] as? String,
+              let data = Data(base64Encoded: b64.replacingOccurrences(of: "^data:[^,]*,", with: "", options: .regularExpression), options: .ignoreUnknownCharacters) else {
+            let why = r["error"] == nil ? ["error": "busy"] : r
+            return .failed(Kit.imageError(why, mode: mode, prompt: prompt, said: said))
+        }
+        let mime = (image["mimeType"] as? String) ?? "image/png"
+        let ext = mime.contains("webp") ? "webp" : mime.contains("jp") ? "jpg" : "png"
+        do { return .image(url: try await Uploader.upload(data, name: "mythos-bild.\(ext)", mime: mime).url) }
+        catch { return .failed("Das Bild ist fertig, konnte aber nicht gespeichert werden. Versuch es bitte noch einmal.") }
+    }
+
+    private static func ask(_ o: [String: Any]) async -> [String: Any] {
+        guard let call = Kit.imageRequest(o), let body = try? JSONSerialization.data(withJSONObject: call) else { return ["error": "failed"] }
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.timeoutInterval = 150
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else { return ["error": "network"] }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let text = String(decoding: data, as: UTF8.self)
+        guard (200..<300).contains(status) || text.contains("\"jsonrpc\"") else { return ["error": status == 429 ? "busy" : "network"] }
+        return Kit.imageResult(text)
+    }
+
+    /// Foto fürs Bearbeiten: JPEG, lange Seite höchstens 1024, Kanten durch 16 teilbar.
+    private static func prepared(_ address: String) async -> [String: Any]? {
+        guard let url = URL(string: address), let (data, _) = try? await URLSession.shared.data(from: url), let image = UIImage(data: data) else { return nil }
+        let k = min(1, 1024 / max(image.size.width, image.size.height))
+        func side(_ v: CGFloat) -> CGFloat { max(256, (v * k / 16).rounded() * 16) }
+        let size = CGSize(width: side(image.size.width), height: side(image.size.height))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard var jpeg = small.jpegData(compressionQuality: 0.92) else { return nil }
+        if jpeg.count > 2_100_000, let less = small.jpegData(compressionQuality: 0.75) { jpeg = less }
+        return ["data": "data:image/jpeg;base64," + jpeg.base64EncodedString(), "width": Int(size.width), "height": Int(size.height)]
+    }
+}
+
+// MARK: - Logo je Modellfamilie
+
+/// Ein Blatt aus einem SVG-Pfad (M, L, C, z mit absoluten Werten, 24er-Raster).
+struct SVGPetal: Shape {
+    let data: String
+
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 24
+        var path = Path(), numbers: [CGFloat] = [], command: Character = "M"
+        func point(_ i: Int) -> CGPoint { CGPoint(x: rect.minX + numbers[i] * k, y: rect.minY + numbers[i + 1] * k) }
+        func flush() {
+            switch command {
+            case "M": if numbers.count >= 2 { path.move(to: point(0)) }
+            case "L": for i in stride(from: 0, to: numbers.count - 1, by: 2) { path.addLine(to: point(i)) }
+            case "C": for i in stride(from: 0, to: numbers.count - 5, by: 6) { path.addCurve(to: point(i + 4), control1: point(i), control2: point(i + 2)) }
+            default: break
+            }
+            numbers = []
+        }
+        var current = ""
+        func number() { if let v = Double(current) { numbers.append(CGFloat(v)) }; current = "" }
+        for ch in data {
+            if ch.isLetter {
+                number(); flush()
+                command = ch
+                if ch == "z" || ch == "Z" { path.closeSubpath() }
+            } else if ch == " " || ch == "," { number()
+            } else if ch == "-" { number(); current = "-"
+            } else { current.append(ch) }
+        }
+        number(); flush()
+        return path
+    }
+}
+
+struct ModelLogo: View {
+    let family: String
+    var size: CGFloat = 20
+
+    var body: some View {
+        let parts = Kit.logo(family)
+        ZStack {
+            ForEach(parts.indices, id: \.self) { i in
+                SVGPetal(data: parts[i].path).fill(Self.color(family)).opacity(parts[i].back ? 0.5 : 1)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    static func color(_ family: String) -> Color { Color(uiColor(family)) }
+
+    private static func uiColor(_ family: String) -> UIColor {
+        switch family {
+        // Dieselben Farben wie im Modell-Katalog (modelCatalog.ts, theme.a).
+        case "pebble": return UIColor(rgb: 0xA8A29E)
+        case "v1": return UIColor(rgb: 0xFACC15)
+        case "code11": return UIColor(rgb: 0x22D3EE)
+        case "v2": return UIColor(rgb: 0xF59E0B)
+        default: return UIColor(rgb: 0x34D399)
+        }
+    }
+
+    /// Menüs zeigen nur echte Bilder, keine SwiftUI-Formen.
+    @MainActor
+    static func image(_ family: String) -> Image {
+        if let done = cache[family] { return Image(uiImage: done) }
+        let size = CGSize(width: 22, height: 22)
+        let drawn = UIGraphicsImageRenderer(size: size).image { _ in
+            for part in Kit.logo(family) {
+                let shape = UIBezierPath(cgPath: SVGPetal(data: part.path).path(in: CGRect(origin: .zero, size: size)).cgPath)
+                uiColor(family).withAlphaComponent(part.back ? 0.5 : 1).setFill()
+                shape.fill()
+            }
+        }.withRenderingMode(.alwaysOriginal)
+        cache[family] = drawn
+        return Image(uiImage: drawn)
+    }
+    @MainActor private static var cache: [String: UIImage] = [:]
+}

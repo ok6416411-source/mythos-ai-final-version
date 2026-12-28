@@ -63,7 +63,7 @@
     for (let h; (h = re.exec(s));) {
       const e = jsonEnd(s, h.index); if (e < 0) continue;
       const c = readCall(s.slice(h.index, e));
-      if (!c || !(names ? knows(names, c.name) : /^(?:[a-z0-9-]+__[\w-]+|bild_erstellen|skill_laden)$/i.test(c.name))) continue;
+      if (!c || !(names ? knows(names, c.name) : /^(?:[\w-]+__[\w-]+|bild_erstellen|skill_laden)$/i.test(c.name))) continue;
       let start = h.index, end = e;
       const extra = /^\s*[}\]]+/.exec(s.slice(end)); if (extra) end += extra[0].length;
       const fence = /```[a-z_-]*[ \t]*\n?\s*$/i.exec(s.slice(0, start)); if (fence) { start = fence.index; const f = /^\s*```/.exec(s.slice(end)); if (f) end += f[0].length; }
@@ -82,7 +82,7 @@
     return s.replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(/\n{3,}/g, "\n\n").trimEnd();
   }
   /** Beginnt am Ende gerade ein nackter Aufruf? Dann zeigt die Live-Ansicht ihn nicht erst als Text. */
-  const hideOpenCall = (text) => str(text).replace(/(?:```(?:json|tool_call)?\s*)?\{\s*"(?:name|tool)"\s*:\s*"[a-z0-9-]*(?:__[\w-]*)?"?[^`]*$/i, (m, i, s) => (/__|bild_|skill_/.test(m) ? "" : m));
+  const hideOpenCall = (text) => str(text).replace(/(?:```(?:json|tool_call)?\s*)?\{\s*"(?:name|tool)"\s*:\s*"[\w-]*"?[^`]*$/i, (m, i, s) => (/__|bild_|skill_/.test(m) ? "" : m));
 
   // ---------- Bilder: AI Create (kostenlos, ohne Konto) ----------
   const IMG_URL = "https://aicreate.com/api/mcp";

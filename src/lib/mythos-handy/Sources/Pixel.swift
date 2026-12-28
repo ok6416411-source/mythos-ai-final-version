@@ -1,4 +1,4 @@
-// /image: echte Pixelbilder (PNG oder P6/.ppm) aus Mythos' Zeichen-Code – wie auf der Website und in Mythos Code.
+// /pixelbild: echte Pixelbilder (PNG oder P6/.ppm) aus Mythos' Zeichen-Code – wie auf der Website und in Mythos Code.
 // Eine Text-KI kann 1024×1024 Pixel nicht Zahl für Zahl ausgeben (≈ 3 Mio. Werte), deshalb schreibt Mythos das Bild
 // als SVG-Code und das iPhone rechnet daraus das Pixelbild in voller Größe. Größe, Auftrag und P6-Format kommen aus
 // derselben smartui.js (MythosPixel) wie im Web, damit überall dasselbe Ergebnis entsteht.
@@ -16,7 +16,7 @@ enum PixelImage {
         return ctx
     }()
 
-    /// `/image …`, `/bild …`: Auftrag für ein Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080) – sonst nil.
+    /// `/pixelbild …`: Auftrag für ein Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080) – sonst nil.
     static func prompt(for text: String) -> String? {
         guard let pixel = context?.objectForKeyedSubscript("MythosPixel"), !pixel.isUndefined,
               let cmd = pixel.invokeMethod("command", withArguments: [text]), cmd.isObject,

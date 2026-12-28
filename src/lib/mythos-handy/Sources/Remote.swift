@@ -119,6 +119,7 @@ final class RemoteStore: ObservableObject {
     /// dadurch finden sich beide ohne Link oder Code.
     /// Projekte und Chats der Mythos-Code-App über das Konto laden.
     func loadProjects() async {
+        if Demo.on { projects = Demo.pcProjects; return }
         guard Backend.shared.session != nil,
               let res = try? await Backend.shared.call("remote", ["kind": "state_get"], timeout: 20) else { return }
         let list = (res["projects"] as? [[String: Any]]) ?? []
@@ -386,8 +387,8 @@ struct RemoteView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
-                        .accessibilityLabel("Seitenleiste")
+                    Button { nav.show(.code) } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Zurück zu Code")
                 }
                 if remote.paired {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -486,9 +487,6 @@ struct RemoteView: View {
             HStack {
                 Text("Projekte" + (remote.projectsDevice.map { " auf \($0)" } ?? "")).font(.subheadline.weight(.semibold))
                 Spacer()
-                if remote.target != nil {
-                    Button("Aktueller Chat am PC") { remote.target = nil }.font(.caption)
-                }
             }
             ForEach(remote.projects) { p in
                 DisclosureGroup {
@@ -570,7 +568,15 @@ struct RemoteView: View {
                         }
                     }
 
-                    if !remote.projects.isEmpty { projectsSection }
+                    if let target = remote.target {
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.fill").foregroundStyle(Theme.accent)
+                            Text(target.label).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button("Ändern") { nav.show(.code) }
+                        }
+                        .font(.footnote.weight(.medium))
+                    } else if !remote.projects.isEmpty { projectsSection }
 
                     if remote.tasks.isEmpty {
                         Text(remote.target.map { "Nachrichten gehen an \($0.label)." } ?? "Schreib Mythos wie in einem Messenger. Ohne Auswahl laufen Aufgaben im gerade auf dem PC geöffneten Chat. Ist der PC aus, kommen sie an, sobald er wieder läuft.")
@@ -632,13 +638,14 @@ struct RemoteView: View {
 struct RemoteComposer: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    var placeholder = "Aufgabe für Mythos Code"
     let onSend: () -> Void
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Aufgabe für Mythos Code", text: $text, axis: .vertical)
+            TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...6)
                 .focused(focused)
                 .padding(.vertical, 13)

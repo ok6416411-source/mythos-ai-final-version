@@ -99,7 +99,7 @@ struct RootView: View {
 final class Navigator: ObservableObject {
     enum Screen: Equatable { case chat, code, remote }
     enum Sheet: String, Identifiable {
-        case settings, connectors, memories, instructions, projects, search, widgets, wrapped, invite
+        case settings, connectors, memories, instructions, projects, skills, search, widgets, wrapped, invite
         var id: String { rawValue }
     }
 
@@ -264,6 +264,12 @@ struct MainView: View {
         case "connectors": nav.sheet = .connectors
         case "projects": nav.sheet = .projects
         case "memories": nav.sheet = .memories
+        case "skills":
+            SkillStore.shared.replace(Demo.skills)
+            nav.sheet = .skills
+        case "image":
+            await chat.open("demo-7")
+            chat.messages = Demo.imageMessages
         case "remote": nav.screen = .remote
         case "code": nav.screen = .code
         case "repo":
@@ -314,6 +320,7 @@ struct MainView: View {
         case .memories: NavigationStack { MemoriesView() }
         case .instructions: NavigationStack { InstructionsView() }
         case .projects: NavigationStack { ProjectsView() }
+        case .skills: NavigationStack { SkillsView(closable: true) }
         case .search: SearchChatsView()
         case .widgets: NavigationStack { WidgetsListView() }
         case .wrapped: WebSheet(page: WebPage(title: "Jahresrückblick", path: "/wrapped"))

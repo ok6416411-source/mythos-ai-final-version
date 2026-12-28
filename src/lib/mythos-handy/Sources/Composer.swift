@@ -7,6 +7,7 @@ struct Composer: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var connectors: ConnectorStore
     @EnvironmentObject private var nav: Navigator
+    @ObservedObject private var skills = SkillStore.shared
     @Binding var text: String
     @Binding var pending: [PendingAttachment]
     var focused: FocusState<Bool>.Binding
@@ -24,12 +25,15 @@ struct Composer: View {
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var uploading: Bool { pending.contains { !$0.ready && $0.failed == nil } }
+    private var slash: [SlashCommand] {
+        SlashCommand.matches(for: text) { SlashCommand.own(skills: skills.active, connectors: chat.connectorCommands()) }
+    }
     private var canSend: Bool { (hasText || pending.contains(where: \.ready)) && !uploading }
 
     var body: some View {
         // Wie bei Claude: Anhänge und Schalter stecken im Eingabefeld selbst, nicht als eigener Block darüber.
         VStack(alignment: .leading, spacing: 0) {
-            let slash = SlashCommand.matches(for: text)
+            let slash = self.slash
             if !slash.isEmpty {
                 SlashListView(items: slash) { c in
                     Haptics.tap()
@@ -84,7 +88,7 @@ struct Composer: View {
         .padding(.bottom, 6)
         .animation(.snappy(duration: 0.22), value: pending.count)
         .animation(.snappy(duration: 0.22), value: chat.webSearch)
-        .animation(.snappy(duration: 0.2), value: SlashCommand.matches(for: text).count)
+        .animation(.snappy(duration: 0.2), value: slash.count)
         .animation(.snappy(duration: 0.2), value: chat.goal)
         .onAppear { if Demo.on && Demo.screen == "add" { showAdd = true } }
         .sheet(isPresented: $showAdd, onDismiss: runAfterAdd) {
@@ -153,7 +157,7 @@ struct Composer: View {
         case .photos: showPhotos = true
         case .files: showFiles = true
         case .grafik:
-            if !text.hasPrefix("/grafik") { text = "/grafik " + text }
+            if !text.hasPrefix("/image") { text = "/image " + text }
             focused.wrappedValue = true
         case .connectors: nav.sheet = .connectors
         }
@@ -168,6 +172,7 @@ struct Composer: View {
             case .limit: return "Pause nach \(goal.step) Schritten – schreib „weiter“"
             }
         }
+        if goal.stuck { return "Pause nach \(goal.step) Schritten: kam nicht mehr voran" }
         return goal.status == .running ? "Schritt \(goal.step) von höchstens \(ChatStore.goalMaxSteps)" : "Ziel \(goal.status.rawValue)"
     }
 
@@ -367,7 +372,7 @@ struct Composer: View {
 enum AddAction { case camera, photos, files, grafik, connectors }
 
 /// Blatt hinter dem „+“ wie bei Claude: Kamera, Fotos, Dateien als große Kacheln, darunter Websuche,
-/// Grafik und die Connectoren mit Logo und Schalter. Der Chat bleibt dahinter sichtbar.
+/// Bilder und die Connectoren mit Logo und Schalter. Der Chat bleibt dahinter sichtbar.
 struct AddSheet: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var connectors: ConnectorStore
@@ -391,7 +396,7 @@ struct AddSheet: View {
                     .padding(.vertical, 10)
                     Divider().padding(.leading, 44)
                     Button { done(.grafik) } label: {
-                        row("Grafik erstellen", "paintpalette", detail: "Mythos zeichnet ein Bild")
+                        row("Bild erstellen", "photo.artframe", detail: "Beschreib es – oder häng ein Foto an, um es zu ändern")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }

@@ -39,6 +39,7 @@ struct DrawerView: View {
                             nav.sheet = .connectors
                         }
                         item("brain.head.profile", "Erinnerungen") { nav.sheet = .memories }
+                        item("book.closed", "Skills") { nav.sheet = .skills }
                         item("slider.horizontal.3", "Anpassen") { nav.sheet = .instructions }
                     }
 

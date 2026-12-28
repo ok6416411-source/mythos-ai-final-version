@@ -135,7 +135,7 @@ enum Demo {
     }
 
     /// Fotos aus dem Internet: Karten mit und ohne Bild-Stichwort, ein großes Bild.
-    /// /image: Pixelbild mit PNG-/P6-Knöpfen.
+    /// /pixelbild: Pixelbild mit PNG-/P6-Knöpfen.
     /// Werkzeuge und Nachdenk-Anzeige mitten in der Arbeit.
     static var workMessages: [ChatMessage] {
         var done = ChatMessage(role: .assistant, content: "Die Woche wird mild: bis 14 °C, ab Donnerstag Regen.",
@@ -200,9 +200,33 @@ enum Demo {
         ]
     }
 
+    static let pcProjects = [
+        RemoteProject(path: "/pixel-quest", name: "Pixel Quest", active: true, chats: [
+            .init(id: "a", title: "Level 3 mit Endgegner", updated: Date().addingTimeInterval(-1500)),
+            .init(id: "b", title: "Töne und Musik", updated: Date().addingTimeInterval(-90_000)),
+        ]),
+        RemoteProject(path: "/webseite", name: "Webseite", active: false, chats: [
+            .init(id: "c", title: "Startseite neu gestalten", updated: Date().addingTimeInterval(-300_000)),
+        ]),
+    ]
+
+    static let skills = [
+        UserSkill(id: "referate", name: "Referate", description: "Wenn ich ein Referat für die Schule brauche", text: "1. Frag nach Thema und Dauer.\n2. Erst eine Gliederung, dann der Text."),
+        UserSkill(id: "pdf", name: "pdf", description: "PDF-Dateien lesen und füllen", text: "# PDF", source: "github.com/anthropics/skills/pdf", on: false),
+    ]
+
+    /// KI-Bild und danach eine Änderung daran.
+    static var imageMessages: [ChatMessage] {
+        let icon = Config.page("/icon-512.png").absoluteString
+        return [
+            ChatMessage(role: .user, content: "Mach mir ein Bild von einer Blüte aus Glas"),
+            ChatMessage(role: .assistant, content: "", imageURL: icon),
+        ]
+    }
+
     static var pixelMessages: [ChatMessage] {
         [
-            ChatMessage(role: .user, content: "/image Leuchtturm bei Sonnenuntergang"),
+            ChatMessage(role: .user, content: "/pixelbild Leuchtturm bei Sonnenuntergang"),
             ChatMessage(role: .assistant, content: #"""
             Hier ist dein Bild:
 

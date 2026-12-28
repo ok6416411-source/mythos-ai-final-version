@@ -31,9 +31,9 @@ enum CommandIntent {
             return "/widget " + clean((m[1] + "Widget " + m[2]).trimmingCharacters(in: .whitespaces))
         }
         // Pixelbild (PNG/P6)
-        if let m = match(t, "(?:erstell\\w*|generier\\w*|mach\\w*|mal\\w*|zeichne\\w*)\\s+(?:mir\\s+)?(?:ein\\s+)?(pixelbild|png(?:-bild)?|p6(?:-bild)?|hd-?bild|4k-?bild|bild\\s+in\\s+(?:hd|4k))\\s+(?:von|mit|über|ueber|:)?\\s*([\\s\\S]{3,})$") {
+        if let m = match(t, "(?:erstell\\w*|generier\\w*|mach\\w*|mal\\w*|zeichne\\w*)\\s+(?:mir\\s+)?(?:ein\\s+)?((?:(?:hd|4k)-?)?pixelbild|p6(?:-bild)?)\\s+(?:von|mit|über|ueber|:)?\\s*([\\s\\S]{3,})$") {
             let size = m[1].lowercased().contains("4k") ? "4k " : m[1].lowercased().contains("hd") ? "hd " : ""
-            return "/image " + size + clean(m[2])
+            return "/pixelbild " + size + clean(m[2])
         }
         // Ziel
         if let m = match(t, "(?:setz\\w*\\s+(?:dir\\s+)?(?:das\\s+|als\\s+)?ziel|arbeite\\s+(?:selbstständig|selbststaendig|eigenständig|autonom)\\s+(?:daran\\s+)?(?:bis|an|weiter\\s+bis))\\s*[:,]?\\s*([\\s\\S]{5,})$") {
@@ -53,6 +53,7 @@ enum CommandIntent {
             ("(?:start\\w*\\s+(?:den\\s+)?sprachmodus|lass\\s+uns\\s+(?:reden|sprechen|telefonieren)|ruf\\s+mich\\s+an|sprachmodus\\s+(?:an|starten))", "/sprache"),
             ("(?:öffne|oeffne|zeig\\w*)\\s+(?:mir\\s+)?(?:meine\\s+|die\\s+)?(?:connectoren|konnektoren|connectors|integrationen)", "/connectoren"),
             ("(?:öffne|oeffne|zeig\\w*)\\s+(?:mir\\s+)?(?:meine\\s+|deine\\s+|die\\s+)?erinnerungen|was\\s+(?:weißt|weisst|merkst)\\s+du\\s+(?:dir\\s+)?(?:alles\\s+)?über\\s+mich", "/erinnerungen"),
+            ("(?:öffne|oeffne|zeig\\w*)\\s+(?:mir\\s+)?(?:meine\\s+|die\\s+)?(?:eigenen\\s+)?skills", "/skills"),
             ("(?:öffne|oeffne|zeig\\w*)\\s+(?:mir\\s+)?(?:meine\\s+|die\\s+)?(?:eigenen\\s+)?anweisungen|(?:pass|passe)\\s+dich\\s+an", "/anpassen"),
             ("(?:durchsuch\\w*|such\\w*\\s+in)\\s+(?:meine[n]?\\s+)?(?:alten\\s+)?chats", "/suche"),
             ("(?:öffne|oeffne|start\\w*|geh\\w*\\s+(?:in|zu))\\s+(?:den\\s+)?code(?:-?bereich|-?modus)?", "/code"),

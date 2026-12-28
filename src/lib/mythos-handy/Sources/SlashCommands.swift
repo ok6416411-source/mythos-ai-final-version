@@ -13,8 +13,9 @@ struct SlashCommand: Identifiable, Hashable {
 
     static let all: [SlashCommand] = [
         // An die KI (wie auf der Website)
-        SlashCommand(cmd: "/image", args: "<motiv> [hd]", icon: "photo.artframe", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
+        SlashCommand(cmd: "/image", args: "<beschreibung>", icon: "photo.artframe", desc: "KI-Bild erstellen – mit angehängtem Foto: das Foto bearbeiten"),
         SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
+        SlashCommand(cmd: "/pixelbild", args: "<motiv> [hd]", icon: "square.grid.3x3.fill", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
         SlashCommand(cmd: "/widget", args: "<wunsch>", icon: "rectangle.3.group", desc: "Eigenes Widget für den Home-Bildschirm entwerfen lassen"),
         SlashCommand(cmd: "/animation", args: "<produkt/idee>", icon: "wand.and.stars", desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat"),
         SlashCommand(cmd: "/goal", args: "<ziel>", icon: "target", desc: "Ziel setzen – Mythos arbeitet Schritt für Schritt selbstständig"),
@@ -32,6 +33,7 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/neu", args: "", icon: "square.and.pencil", desc: "Neuen Chat beginnen"),
         SlashCommand(cmd: "/suche", args: "", icon: "magnifyingglass", desc: "Alte Chats durchsuchen"),
         SlashCommand(cmd: "/connectoren", args: "", icon: "square.stack.3d.up", desc: "Connectoren verwalten und hinzufügen"),
+        SlashCommand(cmd: "/skills", args: "", icon: "book.closed", desc: "Eigene Skills schreiben oder aus GitHub laden"),
         SlashCommand(cmd: "/erinnerungen", args: "", icon: "brain", desc: "Was Mythos sich über dich merkt"),
         SlashCommand(cmd: "/projekte", args: "", icon: "folder", desc: "Chats bündeln, mit eigenen Anweisungen je Projekt"),
         SlashCommand(cmd: "/anpassen", args: "", icon: "slider.horizontal.3", desc: "Eigene Anweisungen für Mythos – gelten auf allen Geräten"),
@@ -44,15 +46,27 @@ struct SlashCommand: Identifiable, Hashable {
     ]
 
     /// Passende Befehle, solange der Nutzer noch den Befehl selbst tippt („/gr“ → /grafik).
-    static func matches(for text: String) -> [SlashCommand] {
+    static func matches(for text: String, own: () -> [SlashCommand] = { [] }) -> [SlashCommand] {
         guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return [] }
         let q = text.lowercased()
-        let list = all.filter { $0.cmd.hasPrefix(q) }
+        let mine = own().filter { $0.cmd.hasPrefix(q) }
+        // Beim bloßen „/“ stehen zuerst die wichtigsten Befehle, dann die eigenen; „/notion“ zeigt auch die Werkzeuge darin.
+        let base = all.filter { $0.cmd.hasPrefix(q) }
+        let list = q == "/" ? Array(base.prefix(5)) + mine.filter { !$0.cmd.contains(":") } + Array(base.dropFirst(5))
+            : base + mine.filter { !$0.cmd.contains(":") || q.contains(":") || mine.count < 80 }
         return list.count == 1 && list[0].cmd == q && list[0].needsArg ? [] : list
     }
 
-    static var helpText: String {
-        "**Befehle in der App**\n\n" + all.map { "- `\($0.cmd)\($0.args.isEmpty ? "" : " " + $0.args)` – \($0.desc)" }.joined(separator: "\n")
+    /// Befehle aus eigenen Skills und verbundenen Connectoren.
+    static func own(skills: [UserSkill], connectors: [Kit.Command]) -> [SlashCommand] {
+        skills.map { SlashCommand(cmd: "/" + $0.id, args: "[aufgabe]", icon: "book.closed", desc: $0.description) }
+            + connectors.map { SlashCommand(cmd: $0.cmd, args: "[aufgabe]", icon: $0.tool.isEmpty ? "square.stack.3d.up" : "wrench.and.screwdriver", desc: $0.desc) }
+    }
+
+    static func helpText(own: [SlashCommand]) -> String {
+        let mine = own.filter { !$0.cmd.contains(":") }
+        return "**Befehle in der App**\n\n" + all.map { "- `\($0.cmd)\($0.args.isEmpty ? "" : " " + $0.args)` – \($0.desc)" }.joined(separator: "\n")
+            + (mine.isEmpty ? "" : "\n\n**Deine Skills und Connectoren**\n\n" + mine.map { "- `\($0.cmd)` – \($0.desc)" }.joined(separator: "\n"))
             + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste. Du musst die Befehle aber nicht tippen: Schreib einfach normal, z. B. „Erstelle mir ein Widget mit …“, „Mach eine SaaS-Animation für meine App“, „Recherchiere gründlich zu …“ oder „Öffne die Einstellungen“ – Mythos erkennt das selbst."
     }
 }

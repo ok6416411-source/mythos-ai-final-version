@@ -170,7 +170,11 @@ struct ChatView: View {
                 Section("Modell") {
                     Picker("Modell", selection: $chat.model) {
                         ForEach(modelOptions) { option in
-                            Label(option.name + (option.pro ? " · Pro" : "") + " – " + option.note, systemImage: option.symbol).tag(option.id)
+                            Label {
+                                Text(option.name + (option.pro ? " · Pro" : ""))
+                                Text(option.note)
+                            } icon: { ModelLogo.image(option.family) }
+                            .tag(option.id)
                         }
                     }
                 }
@@ -185,6 +189,7 @@ struct ChatView: View {
                             Text(repo.name).lineLimit(1)
                             Text("·")
                         }
+                        ModelLogo(family: chat.modelFamily, size: 13)
                         Text(chat.modelName)
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                     }
@@ -282,6 +287,8 @@ struct ChatView: View {
             nav.sheet = .memories
         case "/projekte", "/projekt":
             nav.sheet = .projects
+        case "/skills", "/skill":
+            nav.sheet = .skills
         case "/anpassen", "/anweisungen":
             nav.sheet = .instructions
         case "/einstellungen", "/settings":
@@ -303,7 +310,7 @@ struct ChatView: View {
         case "/einladen", "/invite":
             nav.sheet = .invite
         case "/hilfe", "/help", "/befehle":
-            chat.localReply(SlashCommand.helpText)
+            chat.localReply(SlashCommand.helpText(own: SlashCommand.own(skills: SkillStore.shared.active, connectors: chat.connectorCommands())))
         case "/quiz":
             guard !chat.busy else { return true }
             chat.send("Mach mir ein kurzes interaktives Quiz über \(arg.isEmpty ? "ein spannendes Thema deiner Wahl" : arg).", display: display)
@@ -469,14 +476,14 @@ struct MessageRowView: View {
     private var autoStepRow: some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.turn.down.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
-            Text(message.content.hasPrefix("Weiter: ") ? String(message.content.dropFirst(8)) : message.content)
+            Text(message.stepTitle)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 2)
-        .accessibilityLabel("Nächster Schritt: " + message.content)
+        .accessibilityLabel("Nächster Schritt: " + message.stepTitle)
     }
 
     private var userRow: some View {
@@ -536,12 +543,21 @@ struct MessageRowView: View {
                 WeatherCardView(data: weather)
             }
             if let url = message.imageURL.flatMap(URL.init(string:)) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 16).fill(Theme.bubble).frame(height: 240).overlay(ProgressView())
+                Button {
+                    Haptics.select()
+                    viewer = ChatAttachment(url: url.absoluteString, name: "Bild", mime: "image/png")
+                } label: {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        RoundedRectangle(cornerRadius: 18).fill(Theme.bubble).aspectRatio(1, contentMode: .fit).overlay(ProgressView())
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .buttonStyle(PressStyle())
+                .frame(maxWidth: 420, alignment: .leading)
+                .accessibilityLabel("Bild vergrößern")
             }
             if message.failed {
                 HStack(alignment: .top, spacing: 10) {
@@ -569,6 +585,7 @@ struct MessageRowView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(item: $viewer) { a in AttachmentViewer(attachment: a) }
     }
 
     private var actions: some View {

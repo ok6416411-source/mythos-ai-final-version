@@ -73,6 +73,15 @@ struct ChatMessage: Identifiable, Equatable {
         role == .user && (content.hasPrefix("Weiter: ") || content.hasPrefix("Weiter mit Schritt "))
     }
 
+    /// Was in diesem Schritt dran ist – ohne die Anweisungen, die nur für Mythos sind.
+    var stepTitle: String {
+        if content.hasPrefix("Weiter: ") { return String(content.dropFirst(8)) }
+        let lines = content.components(separatedBy: "\n")
+        let next = lines.first { $0.hasPrefix("Jetzt dran: ") }.map { String($0.dropFirst(12)) }
+        guard let next, !next.hasPrefix("Prüf, was zum Ziel") else { return lines.first ?? content }
+        return next
+    }
+
     let id: String
     let role: Role
     var content: String

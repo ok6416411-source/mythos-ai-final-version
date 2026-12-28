@@ -65,7 +65,7 @@ struct SettingsView: View {
                 Section("KI") {
                     Picker(selection: $chat.model) {
                         ForEach(modelOptions) { option in
-                            Text(option.name + (option.pro ? " (Pro)" : "")).tag(option.id)
+                            Label { Text(option.name + (option.pro ? " (Pro)" : "")) } icon: { ModelLogo.image(option.family) }.tag(option.id)
                         }
                     } label: { SettingLabel("Modell", "cpu") }
                     Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
@@ -83,6 +83,7 @@ struct SettingsView: View {
                         } label: { SettingLabel("Stimme", "waveform") }
                     }
                     NavigationLink { InstructionsView() } label: { SettingLabel("Anpassen", "slider.horizontal.3") }
+                    NavigationLink { SkillsView() } label: { SettingLabel("Skills", "book.closed") }
                     NavigationLink { MemoriesView() } label: { SettingLabel("Erinnerungen", "brain.head.profile") }
                     NavigationLink { ConnectorsView() } label: {
                         LabeledContent {

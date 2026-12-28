@@ -21,6 +21,7 @@ enum SettingsSync {
         if voice != MythosVoice.system { out["voice"] = "cloud:" + voice }
         out["instructions"] = Instructions.text
         out["chatProjects"] = ProjectStore.shared.packed
+        out["skills"] = SkillStore.shared.packed
         return out
     }
 
@@ -35,6 +36,7 @@ enum SettingsSync {
             defaults.removeObject(forKey: seenKey)
             Instructions.text = ""
             ProjectStore.shared.replace([])
+            SkillStore.shared.replace([])
         }
         defaults.set(user, forKey: userKey)
 
@@ -84,11 +86,16 @@ enum SettingsSync {
                 guard ProjectStore.shared.packed == mine[k] else { next[k] = seen[k]; continue }
                 ProjectStore.shared.replace(first ? ProjectStore.merge(account: list, device: ProjectStore.shared.items) : list)
                 applied = ProjectStore.encode(list)
+            case "skills":
+                guard let list = SkillStore.decode(value) else { continue }
+                guard SkillStore.shared.packed == mine[k] else { next[k] = seen[k]; continue }
+                SkillStore.shared.replace(first ? SkillStore.merge(account: list, device: SkillStore.shared.items) : list)
+                applied = SkillStore.encode(list)
             default: continue
             }
             next[k] = ["value": applied, "at": at]
         }
-        for k in ["instructions", "chatProjects"] where next[k] == nil { next[k] = ["value": mine[k] ?? "", "at": 1.0] }
+        for k in ["instructions", "chatProjects", "skills"] where next[k] == nil { next[k] = ["value": mine[k] ?? "", "at": 1.0] }
         defaults.set(next, forKey: seenKey)
     }
 

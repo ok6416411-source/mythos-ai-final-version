@@ -8,15 +8,16 @@ struct ModelOption: Identifiable, Hashable {
     let name: String
     let note: String
     let pro: Bool
-    let symbol: String
+    /// Modellfamilie („v1“, „code15“ …) – bestimmt das Logo.
+    var family: String { id.components(separatedBy: ":").first ?? id }
 }
 
 let modelOptions: [ModelOption] = [
-    ModelOption(id: "v1:normal", name: "Spark", note: "Schnell und ausgewogen", pro: false, symbol: "sparkle"),
-    ModelOption(id: "pebble:normal", name: "Pebble", note: "Sehr schnell, kurze Antworten", pro: false, symbol: "hare"),
-    ModelOption(id: "code11:normal", name: "Bolt", note: "Für Code", pro: false, symbol: "bolt"),
-    ModelOption(id: "v2:normal", name: "Amber", note: "Gründlicher", pro: true, symbol: "brain"),
-    ModelOption(id: "code15:normal", name: "Atlas", note: "Starker Code", pro: true, symbol: "cpu"),
+    ModelOption(id: "pebble:normal", name: "Pebble 3.5", note: "Sehr schnell, kurze Antworten", pro: false),
+    ModelOption(id: "v1:normal", name: "Spark 4", note: "Schnell und ausgewogen", pro: false),
+    ModelOption(id: "code11:normal", name: "Bolt 4", note: "Für Code", pro: false),
+    ModelOption(id: "v2:normal", name: "Amber 4", note: "Gründlicher", pro: true),
+    ModelOption(id: "code15:normal", name: "Atlas 5.8", note: "Ganze Projekte", pro: true),
 ]
 
 @MainActor
@@ -51,6 +52,8 @@ final class ChatStore: ObservableObject {
         var status = Status.running
         /// Von Mythos selbst gestartet („[WEITER: …]“), nicht per /goal.
         var auto = false
+        /// Beendet, weil mehrere Schritte hintereinander nichts Neues gebracht haben.
+        var stuck = false
     }
     static let goalMaxSteps = 40
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
@@ -64,8 +67,17 @@ final class ChatStore: ObservableObject {
     private let backend = Backend.shared
     private var sendTask: Task<Void, Never>?
     private var openEpoch = 0
+    /// Worum es in dieser Aufgabe geht (für passende Skills) und der mit „/name“ gewählte Skill.
+    private var askText = ""
+    private var chosenSkill: UserSkill?
+    /// Was der letzte Durchlauf wirklich gemacht hat – der Ziel-Modus prüft das.
+    private var madeImage = false
+    private var usedTool = false
+    private var picturesMade = 0
+    private static let maxPictures = 6
 
-    var modelName: String { modelOptions.first { $0.id == model }?.name ?? "Spark" }
+    var modelName: String { modelOptions.first { $0.id == model }?.name ?? "Spark 4" }
+    var modelFamily: String { model.components(separatedBy: ":").first ?? model }
     var currentTitle: String {
         guard let id = currentId else { return "Neuer Chat" }
         return conversations.first { $0.id == id }?.displayTitle ?? "Chat"
@@ -346,6 +358,25 @@ final class ChatStore: ObservableObject {
         } else {
             goal = nil
         }
+        // Echte Bilder: /image, „Mach mir ein Bild von …“, ein Foto bearbeiten oder das letzte Bild ändern.
+        let lastPicture = messages.last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
+        let photo = attachments.first(where: \.isImage)?.url
+        let wish = voice || goal != nil || webSearch || (repo != nil && !text.hasPrefix("/")) ? nil : Kit.imageWish(text, photo: photo != nil, last: lastPicture != nil)
+        if let wish, wish.mode == "help" {
+            localReply("Beschreib, was auf dem Bild sein soll:\n```\n/image ein Leuchtturm bei Sonnenuntergang, Ölgemälde\n```\nMit einem angehängten Foto bearbeite ich das Foto: `/image Hintergrund durch einen Strand ersetzen`. Du kannst es auch einfach normal schreiben.")
+            return
+        }
+        // Eigene Befehle: Skills („/referate …“) und verbundene Connectoren („/notion …“).
+        var forModel: String?
+        chosenSkill = nil
+        if let own = SkillStore.shared.command(text) {
+            chosenSkill = own.skill
+            forModel = own.task.isEmpty ? "Hilf mir mit dem Skill „\(own.skill.name)“. Sag kurz, was du dafür von mir brauchst." : own.task
+        } else if text.hasPrefix("/"), let task = Kit.connectorTask(text, connectorCommands()) {
+            forModel = task
+        }
+        askText = goal?.text ?? forModel ?? text
+        picturesMade = 0
         busy = true
         error = nil
         suggestions = []
@@ -354,10 +385,17 @@ final class ChatStore: ObservableObject {
         messages.append(ChatMessage(role: .user, content: visible, attachments: attachments))
         Haptics.tap()
         let search = webSearch
+        if let wish {
+            start { [weak self] in
+                await self?.paint(wish, said: text, photo: photo ?? lastPicture, attachments: attachments, userId: userId, display: visible)
+            }
+            return
+        }
+        let question = forModel ?? shown
         start { [weak self] in
-            await self?.run(text: shown, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true, display: visible)
+            await self?.run(text: question, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true, display: visible)
             await self?.continueGoal(userId: userId)
-            await self?.continueAuto(task: shown, userId: userId)
+            await self?.continueAuto(task: question, userId: userId)
         }
     }
 
@@ -394,18 +432,26 @@ final class ChatStore: ObservableObject {
 
     /// /goal: nach jeder Antwort prüfen, ob das Ziel erreicht ist, sonst den nächsten Schritt anstoßen.
     private func continueGoal(userId: String) async {
+        var before: [String] = [], idle = 0
         while let g = goal, g.status == .running {
             guard !Task.isCancelled else { goal?.status = .stopped; return }
             let last = messages.last(where: { $0.role == .assistant })
             if last == nil || last?.failed == true { goal?.status = .stopped; return }
-            if last?.content.range(of: "[ZIEL ERREICHT]", options: .caseInsensitive) != nil {
+            // Hat der Schritt wirklich etwas gebracht? Leere Ankündigungen und Wiederholungen gehen mit klarer Ansage zurück.
+            let answer = last?.content ?? ""
+            let check = Kit.goalCheck(answer, step: g.step, before: before, image: madeImage, tool: usedTool)
+            before.append(answer)
+            idle = check.weak ? idle + 1 : 0
+            let claimsDone = answer.range(of: "[ZIEL ERREICHT]", options: .caseInsensitive) != nil
+            if check.done || (idle >= 3 && claimsDone) {
                 goal?.status = .done
                 Haptics.success()
                 return
             }
+            if idle >= 3 { goal?.stuck = true; goal?.status = .limit; return }
             if g.step >= Self.goalMaxSteps { goal?.status = .limit; return }
             goal?.step += 1
-            let cont = "Weiter mit Schritt \(g.step + 1)."
+            let cont = Kit.goalStep(g.text, step: g.step + 1, check: check)
             let history = historyForModel()
             messages.append(ChatMessage(role: .user, content: cont))
             await run(text: cont, attachments: [], history: history, userId: userId, voice: false, search: false, saveQuestion: true)
@@ -429,6 +475,15 @@ final class ChatStore: ObservableObject {
             for id in removed.compactMap(\.serverId) {
                 _ = try? await self.backend.rest("messages?id=eq.\(id)", method: "DELETE")
             }
+            let photo = question.attachments.first(where: \.isImage)?.url
+            let before = self.messages.dropLast().last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
+            if self.repo == nil, let wish = Kit.imageWish(question.content, photo: photo != nil, last: before != nil), wish.mode != "help" {
+                await self.paint(wish, said: question.content, photo: photo ?? before, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
+                return
+            }
+            self.askText = question.content
+            self.chosenSkill = nil
+            self.picturesMade = 0
             await self.run(text: question.content, attachments: question.attachments, history: history, userId: userId,
                            voice: false, search: false, saveQuestion: false)
         }
@@ -448,7 +503,7 @@ final class ChatStore: ObservableObject {
         let list = end.map { Array(messages[..<$0]) } ?? messages
         // Der Server fasst Älteres selbst zusammen (longMemory.ts): dafür mehr Verlauf mitschicken,
         // vor den letzten 30 Nachrichten aber nur kurzen Text ohne Anhänge.
-        let recent = list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty) }.suffix(200)
+        let recent = list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty || $0.imageURL != nil) }.suffix(200)
         let fullFrom = recent.count - 30
         return recent.enumerated().compactMap { i, m -> [String: Any]? in
             if i < fullFrom {
@@ -458,7 +513,7 @@ final class ChatStore: ObservableObject {
             switch m.role {
             case .tool: return ["role": "user", "content": Self.toolResult(m.toolName ?? "?", m.content, limit: 6000)]
             case .user: return ["role": "user", "content": Self.content(m.content, m.attachments)]
-            case .assistant: return ["role": "assistant", "content": m.content]
+            case .assistant: return ["role": "assistant", "content": m.content.isEmpty ? "(Das gewünschte Bild wurde erstellt und gezeigt: \(m.imageURL ?? ""))" : m.content]
             }
         }
     }
@@ -474,9 +529,8 @@ final class ChatStore: ObservableObject {
         return parts
     }
 
-    private func run(text: String, attachments: [ChatAttachment], history: [[String: Any]], userId: String,
-                     voice: Bool, search: Bool, saveQuestion: Bool, display: String? = nil) async {
-        // 1. Chat anlegen (falls neu) und die Frage speichern.
+    /// Chat anlegen (falls neu) und die Frage nebenher speichern. nil = Chat konnte nicht angelegt werden.
+    private func prepare(text: String, attachments: [ChatAttachment], userId: String, saveQuestion: Bool) async -> (convId: String, isNew: Bool)? {
         let isNew = currentId == nil
         let convId: String
         do {
@@ -484,7 +538,7 @@ final class ChatStore: ObservableObject {
                 convId = id
             } else {
                 let data = try await backend.rest("conversations", method: "POST",
-                                                  json: ["user_id": userId, "title": fallbackTitle(display ?? text), "mode": "general"],
+                                                  json: ["user_id": userId, "title": fallbackTitle(text), "mode": "general"],
                                                   prefer: "return=representation")
                 guard let created = try JSONDecoder().decode([Conversation].self, from: data).first else { throw APIError(message: "Chat konnte nicht angelegt werden.") }
                 convId = created.id
@@ -497,10 +551,10 @@ final class ChatStore: ObservableObject {
             let reply = ChatMessage(role: .assistant, content: "")
             messages.append(reply)
             fail(reply.id, error.localizedDescription)
-            return
+            return nil
         }
         if saveQuestion {
-            var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": display ?? text]
+            var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": text]
             if !attachments.isEmpty {
                 row["metadata"] = ["attachments": attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] }]
             }
@@ -512,6 +566,131 @@ final class ChatStore: ObservableObject {
                 if let self, let i = self.messages.firstIndex(where: { $0.id == localId }) { self.messages[i].serverId = saved }
             }
         }
+        return (convId, isNew)
+    }
+
+    // MARK: Bilder
+
+    /// Echtes Bild erstellen oder bearbeiten (AI Create) und wie jede andere Antwort speichern.
+    private func paint(_ wish: Kit.Wish, said: String, photo: String?, attachments: [ChatAttachment], userId: String, display: String, saveQuestion: Bool = true) async {
+        let recent = messages.dropLast().suffix(6).filter { $0.role != .tool && !$0.content.isEmpty }
+            .map { ($0.role == .user ? "Nutzer: " : "Mythos: ") + String($0.content.prefix(500)) }.joined(separator: "\n")
+        guard let (convId, isNew) = await prepare(text: display, attachments: attachments, userId: userId, saveQuestion: saveQuestion) else { return }
+        let background = BackgroundWork("Mythos-Bild") {}
+        defer { background.end() }
+        var reply = ChatMessage(role: .assistant, content: "")
+        reply.streaming = true
+        reply.status = wish.mode == "edit" ? "Bearbeitet dein Bild …" : "Erstellt dein Bild …"
+        reply.startedAt = Date()
+        messages.append(reply)
+        let prompt = Kit.imagePrompt(from: await quickAnswer(Kit.imagePromptAsk(wish, recent: recent), "Gib nur den englischen Text aus."), wish: wish)
+        var made = AIImage.Outcome.failed("Abgebrochen.")
+        if !Task.isCancelled {
+            made = await AIImage.make(mode: wish.mode, prompt: prompt.isEmpty ? wish.prompt : prompt, width: wish.width, height: wish.height, photo: photo, said: said)
+        }
+        if Task.isCancelled {
+            messages.removeAll { $0.id == reply.id }
+        } else {
+            await finishPicture(reply.id, made, said: wish.prompt.isEmpty ? said : wish.prompt, convId: convId)
+        }
+        await touch(convId)
+        if isNew { Task { await self.autoTitle(convId, display, "Bild: " + wish.prompt) } }
+    }
+
+    private func finishPicture(_ id: String, _ made: AIImage.Outcome, said: String, convId: String) async {
+        var row: [String: Any] = ["conversation_id": convId, "role": "assistant"]
+        switch made {
+        case .image(let url):
+            Haptics.success()
+            update(id) { $0.imageURL = url; $0.streaming = false; $0.status = nil }
+            row["content"] = ""
+            row["metadata"] = ["client": "ios", "image": ["url": url, "prompt": said]] as [String: Any]
+        case .failed(let why):
+            Haptics.warning()
+            update(id) { $0.content = why; $0.streaming = false; $0.status = nil }
+            row["content"] = why
+            row["metadata"] = ["client": "ios"]
+        }
+        let saved = await insert(row)
+        update(id) { $0.serverId = saved }
+    }
+
+    /// Kurze Nebenfrage ans Modell (Instant-Stufe), ohne sie im Chat zu zeigen. Leer nach 9 Sekunden.
+    private func quickAnswer(_ system: String, _ ask: String) async -> String {
+        let backend = self.backend
+        return await withTaskGroup(of: String.self) { group in
+            group.addTask {
+                guard let (bytes, response) = try? await backend.stream(function: "chat", body: [
+                    "mythos": "v1:instant", "messages": [["role": "system", "content": system], ["role": "user", "content": ask]],
+                ]), response.statusCode == 200 else { return "" }
+                var out = ""
+                do {
+                    for try await line in bytes.lines where line.hasPrefix("data:") {
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                        if payload == "[DONE]" || out.count > 2000 { break }
+                        guard let event = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
+                              let delta = (event["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any] else { continue }
+                        out += (delta["content"] as? String) ?? ""
+                    }
+                } catch { return "" }
+                return out
+            }
+            group.addTask { try? await Task.sleep(nanoseconds: 9_000_000_000); return "" }
+            let first = await group.next() ?? ""
+            group.cancelAll()
+            return first
+        }
+    }
+
+    // MARK: Eigene Befehle und eingebaute Werkzeuge
+
+    /// „/notion“, „/notion:suche“ … aus den verbundenen Connectoren.
+    func connectorCommands() -> [Kit.Command] {
+        let active = connectors?.activeTools ?? []
+        var servers: [(name: String, tools: [[String: Any]])] = []
+        for t in active {
+            let tool: [String: Any] = ["name": t.tool.name, "description": t.tool.description]
+            if let i = servers.firstIndex(where: { $0.name == t.connector.name }) { servers[i].tools.append(tool) } else { servers.append((t.connector.name, [tool])) }
+        }
+        return Kit.connectorCommands(servers.map { ["name": $0.name, "tools": $0.tools] },
+                                     taken: SlashCommand.all.map(\.cmd) + SkillStore.shared.active.map { "/" + $0.id })
+    }
+
+    /// Eingebaute Werkzeuge: Skill nachlesen oder ein echtes Bild erstellen. Gibt das Ergebnis fürs Modell zurück.
+    private func builtIn(_ call: ToolCall, convId: String, asked: String) async -> String {
+        if call.name == Kit.skillTool {
+            let wanted = ((call.arguments["name"] as? String) ?? "").lowercased()
+            return SkillStore.shared.active.first { $0.name.lowercased() == wanted || $0.id == wanted }?.text ?? "Diesen Skill gibt es nicht."
+        }
+        guard picturesMade < Self.maxPictures else { return "In dieser Aufgabe sind schon genug Bilder entstanden. Mach ohne weiteres Bild weiter." }
+        let edit = (call.arguments["edit"] as? NSNumber)?.boolValue ?? false
+        let prompt = (call.arguments["prompt"] as? String) ?? asked
+        let photo = edit ? messages.last(where: { $0.imageURL != nil })?.imageURL ?? messages.last(where: { $0.attachments.contains(where: \.isImage) })?.attachments.first(where: \.isImage)?.url : nil
+        var reply = ChatMessage(role: .assistant, content: "")
+        reply.streaming = true
+        reply.status = edit ? "Bearbeitet das Bild …" : "Erstellt ein Bild …"
+        reply.startedAt = Date()
+        messages.append(reply)
+        func pixels(_ key: String) -> Int { (call.arguments[key] as? NSNumber)?.intValue ?? 1024 }
+        let made = await AIImage.make(mode: edit ? "edit" : "create", prompt: prompt, width: pixels("width"), height: pixels("height"), photo: photo, said: asked)
+        switch made {
+        case .image(let url):
+            picturesMade += 1
+            madeImage = true
+            await finishPicture(reply.id, made, said: prompt, convId: convId)
+            return "Das Bild ist fertig und der Nutzer sieht es schon. Adresse (zum Einbauen in Dateien): \(url)\nSchreib das Bild nicht noch einmal hin."
+        case .failed(let why):
+            messages.removeAll { $0.id == reply.id }
+            return "Kein Bild: \(why)\nSag das dem Nutzer ehrlich mit dem Link, versuch es nicht noch einmal und mach mit dem Rest weiter."
+        }
+    }
+
+    private func run(text: String, attachments: [ChatAttachment], history: [[String: Any]], userId: String,
+                     voice: Bool, search: Bool, saveQuestion: Bool, display: String? = nil) async {
+        madeImage = false
+        usedTool = false
+        // 1. Chat anlegen (falls neu) und die Frage speichern.
+        guard let (convId, isNew) = await prepare(text: display ?? text, attachments: attachments, userId: userId, saveQuestion: saveQuestion) else { return }
 
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
         //    genug für Aufträge, die erst fertig werden müssen, z. B. ein Canva-Bild).
@@ -529,7 +708,7 @@ final class ChatStore: ObservableObject {
             guard let outcome else { break }
             finalAnswer = outcome.text
             // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
-            let brokenCall = outcome.toolCall == nil && (outcome.raw.contains("<tool_call") || outcome.raw.contains("```tool_call"))
+            let brokenCall = outcome.toolCall == nil && (outcome.raw.range(of: "<tool_call|<tool_use|<tool>|```tool_call", options: .regularExpression) != nil)
             if outcome.toolCall == nil, outcome.text.isEmpty || brokenCall, !nudged, round < rounds - 1, !Task.isCancelled {
                 nudged = true
                 if let i = messages.lastIndex(where: { $0.role == .assistant && $0.failed }) { messages.remove(at: i) }
@@ -540,7 +719,17 @@ final class ChatStore: ObservableObject {
                     : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
                 continue
             }
-            guard let call = outcome.toolCall, round < rounds - 1, connectors != nil || repo != nil else { break }
+            guard let call = outcome.toolCall, round < rounds - 1 else { break }
+            if call.name == Kit.imageTool || call.name == Kit.skillTool {
+                let result = await builtIn(call, convId: convId, asked: display ?? text)
+                forModel.append(["role": "user", "content": question])
+                forModel.append(["role": "assistant", "content": outcome.raw])
+                question = Self.toolResult(call.name, result, limit: 24000)
+                    + "\nDas ist nur für dich. Mach jetzt mit der Aufgabe des Nutzers weiter, ohne es wörtlich wiederzugeben."
+                continue
+            }
+            guard connectors != nil || repo != nil else { break }
+            usedTool = true
 
             let toolId = UUID().uuidString
             var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
@@ -712,7 +901,7 @@ final class ChatStore: ObservableObject {
                           let delta = choices.first?["delta"] as? [String: Any],
                           let piece = delta["content"] as? String, !piece.isEmpty {
                     full += piece
-                    if full.contains("</tool_call>") { break } // Werkzeug-Aufruf komplett: nicht weiterlesen
+                    if full.contains("</tool_call>") || full.contains("</tool_use>") { break } // Werkzeug-Aufruf komplett: nicht weiterlesen
                     haptics.begin()
                     haptics.tick()
                     // Höchstens ~20 Mal pro Sekunde neu zeichnen: flüssig und sparsam.
@@ -754,7 +943,7 @@ final class ChatStore: ObservableObject {
 
         // Die Antwort ist hier vollständig angekommen – der Server speichert nichts mehr nach.
         finishedLocally[convId] = Date()
-        let call = Self.parseToolCall(full)
+        let call = Self.parseToolCall(full, names: toolNames())
         let answer = cleanAnswer(full).trimmingCharacters(in: .whitespacesAndNewlines)
         if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
             messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
@@ -792,6 +981,13 @@ final class ChatStore: ObservableObject {
         if let p = ProjectStore.shared.project(of: currentId), !p.instructions.isEmpty {
             parts.append("## Projekt „\(p.name)“\n\(p.instructions)")
         }
+        // Eigene Skills: der passende ganz, die übrigen nur als Zeile – Mythos liest sie bei Bedarf nach.
+        let skills = SkillStore.shared.active
+        let used = chosenSkill.map { [$0] } ?? Kit.matchingSkills(askText, skills)
+        for s in used { parts.append("## Skill des Nutzers: \(s.name)\n\(s.text)") }
+        parts.append(Kit.toolsPrompt(skills: skills.filter { s in !used.contains { $0.id == s.id } }.prefix(40).map {
+            ["name": $0.name, "description": String($0.description.prefix(160))]
+        }))
         let tools = connectors?.activeTools ?? []
         var toolLines = tools.map { t -> String in
             "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
@@ -812,23 +1008,13 @@ final class ChatStore: ObservableObject {
 
             \(list)
 
-            Es gibt NUR diese Werkzeuge. Erfinde keine anderen – fehlt etwas, sag es dem Nutzer.
+            Es gibt NUR diese und die eingebauten Werkzeuge. Erfinde keine anderen – fehlt etwas, sag es dem Nutzer.
             """)
         } else {
-            parts.append("## Werkzeuge\nIn diesem Chat sind keine Werkzeuge verbunden. Schreibe nie <tool_call>-Blöcke, sondern antworte direkt.")
+            parts.append("## Werkzeuge\nIn diesem Chat gibt es nur die eingebauten Werkzeuge. Erfinde keine anderen, sondern antworte sonst direkt.")
         }
         if let g = goal, g.status == .running, !g.auto {
-            parts.append("""
-            ## /goal-Modus – Schritt \(g.step) von höchstens \(Self.goalMaxSteps)
-            Ziel: \(g.text)
-
-            Du arbeitest selbstständig wie ein Agent, bis das Ziel vollständig erreicht ist. Regeln:
-            \(g.step == 1 ? "- Beginne mit einem kurzen Plan als Checkliste (- [ ] …) und erledige dann direkt den ersten Punkt." : "- Mach mit dem nächsten offenen Punkt deines Plans weiter. Wiederhole nichts, was schon erledigt ist.")
-            - Jede Antwort ist ein echter Arbeitsschritt mit konkretem Ergebnis (Text, Code, Recherche, Werkzeug-Aufruf), nicht nur Ankündigungen.
-            - Frag nicht nach Erlaubnis und warte nicht auf den Nutzer. Triff sinnvolle Annahmen und nenne sie kurz.
-            - Ist noch etwas offen, beende die Antwort mit einer Zeile „Als Nächstes: …".
-            - Erst wenn das Ziel komplett erreicht ist: kurze Zusammenfassung des Ergebnisses und als allerletzte Zeile genau [ZIEL ERREICHT]
-            """)
+            parts.append(Kit.goalPrompt(g.text, step: g.step, max: Self.goalMaxSteps))
         }
         parts.append(Self.filePrompt)
         if let ui = SmartUI.prompt { parts.append(ui) }
@@ -851,7 +1037,16 @@ final class ChatStore: ObservableObject {
     - Normale Code-Beispiele zum Erklären bleiben normale Codeblöcke ohne datei:.
     """
 
-    private static func parseToolCall(_ text: String) -> ToolCall? {
+    private func toolNames() -> [String] {
+        [Kit.imageTool, Kit.skillTool] + (connectors?.activeTools.map { $0.key } ?? [])
+            + (repo == nil ? [] : RepoTools.toolLines.compactMap { $0.dropFirst(2).split(separator: ":").first.map(String.init) })
+    }
+
+    private static func parseToolCall(_ text: String, names: [String]) -> ToolCall? {
+        marked(text) ?? Kit.findCall(text, names: names).map { ToolCall(name: $0.name, arguments: $0.arguments) }
+    }
+
+    private static func marked(_ text: String) -> ToolCall? {
         // Üblich: <tool_call>{…}</tool_call>. Modelle vergessen aber gern das Ende-Tag oder schreiben ```tool_call.
         var body: Substring?
         if let start = text.range(of: "<tool_call>") {
@@ -982,7 +1177,7 @@ final class ChatStore: ObservableObject {
     /// Erster Status passend zur Frage – statt immer nur „Denkt nach …“.
     static func firstStatus(for text: String) -> String {
         let t = text.lowercased()
-        if t.hasPrefix("/grafik") || t.hasPrefix("/image") || t.hasPrefix("/bild") { return "Plant das Bild …" }
+        if t.hasPrefix("/grafik") || t.hasPrefix("/pixelbild") { return "Plant das Bild …" }
         if t.range(of: "\\b(wetter|regen|temperatur|grad|sonne|schnee)\\b", options: .regularExpression) != nil { return "Schaut nach dem Wetter …" }
         if t.range(of: "\\b(code|html|css|javascript|python|swift|spiel|game|app|website|webseite|skript|programm|bug|fehler)\\b", options: .regularExpression) != nil { return "Plant die Lösung …" }
         if t.range(of: "\\b(aktuell|heute|news|neueste|preis|kurs|ergebnis)\\b", options: .regularExpression) != nil { return "Sucht nach aktuellen Infos …" }
@@ -1009,7 +1204,7 @@ enum Instructions {
 func grafikPrompt(_ text: String) -> String? {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     var motif: String?
-    if let r = t.range(of: "^/(grafik|bild|image|zeichne)\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
+    if let r = t.range(of: "^/(grafik|zeichne)\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
         motif = String(t[r.upperBound...])
     } else if t.count < 400, !t.hasPrefix("/"),
               t.range(of: "^\\s*(bitte\\s+)?(zeichne|male|mal mir|skizzier\\w*|illustrier\\w*)\\b", options: [.regularExpression, .caseInsensitive]) != nil,
@@ -1039,5 +1234,5 @@ func cleanAnswer(_ text: String) -> String {
     // Nur ein verirrter Tag („<i>“) ist keine Antwort.
     if t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^</?[a-zA-Z][a-zA-Z0-9_-]*/?>$", options: .regularExpression) != nil { return "" }
     t = t.replacingOccurrences(of: "<think>[\\s\\S]*?(</think>|$)", with: "", options: .regularExpression)
-    return t
+    return Kit.clean(t)
 }

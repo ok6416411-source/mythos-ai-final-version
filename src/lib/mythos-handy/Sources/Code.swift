@@ -387,19 +387,299 @@ enum RepoTools {
 
 // MARK: - Bildschirm „Code“
 
+/// Startseite wie bei Claude Code: Aufgabe eintippen, wählen wo gearbeitet wird (PC oder Repo), darüber alle Sitzungen.
 struct CodeView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
     @EnvironmentObject private var connectors: ConnectorStore
+    @AppStorage("mythos.codePlace") private var place = "pc"
+    @AppStorage("mythos.codeRepo") private var savedRepo = ""
+    @State private var prompt = ""
+    @State private var pickRepo = false
+    @State private var hasToken = GitHub.token != nil
+    @State private var filter = Filter.all
+    @State private var notice: String?
+    @FocusState private var focused: Bool
+
+    enum Filter: String, CaseIterable { case all = "Alle", pc = "PC", repo = "GitHub" }
+
+    private var onPC: Bool { place != "repo" }
+    private var repo: RepoBinding? { try? JSONDecoder().decode(RepoBinding.self, from: Data(savedRepo.utf8)) }
+
+    /// Eine Zeile der Liste: Chat am PC oder Sitzung in einem Repo.
+    private struct Session: Identifiable {
+        let id: String, title: String, detail: String, date: Date, onPC: Bool, working: Bool
+        let open: () -> Void
+    }
+
+    private var sessions: [Session] {
+        var out: [Session] = []
+        if filter != .repo {
+            for p in remote.projects {
+                for c in p.chats {
+                    out.append(Session(id: "pc-" + p.path + c.id, title: c.title, detail: p.name, date: c.updated, onPC: true, working: false) {
+                        remote.target = .init(project: p.path, chat: c.id, label: p.name + " · " + c.title)
+                        nav.show(.remote)
+                    })
+                }
+            }
+        }
+        if filter != .pc {
+            for s in chat.repoSessions {
+                out.append(Session(id: s.id, title: s.conversation.displayTitle, detail: s.binding.fullName, date: s.conversation.updatedDate ?? .distantPast,
+                                   onPC: false, working: chat.busy && chat.currentId == s.id) {
+                    nav.show(.chat)
+                    Task { await chat.open(s.id) }
+                })
+            }
+        }
+        return Array(out.sorted { $0.date > $1.date }.prefix(30))
+    }
+
+    private var runningTask: RemoteTask? { remote.tasks.last { $0.status == .running || $0.status == .pending } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        MythosMark(active: false).frame(width: 34, height: 34)
+                        Text("Was soll Mythos bauen?").font(.title.weight(.bold))
+                    }
+                    .padding(.top, 12)
+
+                    HStack(spacing: 10) {
+                        placeCard("Mein PC", "desktopcomputer", pcStatus, dot: remote.paired ? (remote.online ? .green : .orange) : nil, selected: onPC) { place = "pc" }
+                        placeCard("GitHub", "arrow.triangle.branch", hasToken ? (repo?.name ?? "Repo auswählen") : "Verbinden", dot: nil, selected: !onPC) {
+                            place = "repo"
+                            if repo == nil || !hasToken { pickRepo = true }
+                        }
+                    }
+
+                    if let t = runningTask, filter != .repo { runningCard(t) }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Sitzungen").font(.headline)
+                            Spacer()
+                            Picker("Zeigen", selection: $filter) {
+                                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 190)
+                        }
+                        let list = sessions
+                        if list.isEmpty {
+                            Text(emptyHint).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(list) { s in
+                                    Button(action: s.open) { row(s) }.buttonStyle(.plain)
+                                    if s.id != list.last?.id { Divider().padding(.leading, 58) }
+                                }
+                            }
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.background.ignoresSafeArea())
+            .ownBottomEdge()
+            .navigationTitle("Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
+                        .accessibilityLabel("Seitenleiste")
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { nav.show(.remote) } label: { Image(systemName: "desktopcomputer") }
+                        .accessibilityLabel("PC fernsteuern")
+                }
+            }
+            .refreshable { await reload() }
+            .alert("Hinweis", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(notice ?? "") }
+            .bottomBar {
+                VStack(alignment: .leading, spacing: 0) {
+                    workplace.padding(.horizontal, 16)
+                    RemoteComposer(text: $prompt, focused: $focused, placeholder: onPC ? "Aufgabe für deinen PC" : "Aufgabe im Repo", onSend: start)
+                }
+            }
+            .sheet(isPresented: $pickRepo, onDismiss: { hasToken = GitHub.token != nil }) {
+                RepoPickerView(current: repo) { binding in
+                    savedRepo = (try? JSONEncoder().encode(binding)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    place = "repo"
+                    pickRepo = false
+                    focused = true
+                }
+            }
+        }
+        .task {
+            GitHub.adopt(from: connectors)
+            hasToken = GitHub.token != nil
+            await reload()
+        }
+    }
+
+    private var pcStatus: String {
+        guard remote.paired else { return "Noch nicht verbunden" }
+        return remote.online ? "\(remote.devices.first ?? "PC") ist online" : "Gerade offline"
+    }
+
+    private var emptyHint: String {
+        switch filter {
+        case .repo: return "Noch keine Sitzung in einem Repo. Wähl oben GitHub und schreib unten, was Mythos tun soll."
+        default: return "Öffne Mythos Code am PC und melde dich mit demselben Konto an. Dann stehen deine Projekte und Chats hier."
+        }
+    }
+
+    private func reload() async {
+        await remote.linkAccount()
+        await remote.loadProjects()
+    }
+
+    private func start() {
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if onPC {
+            guard remote.paired else { nav.show(.remote); return }
+            remote.send(text)
+            prompt = ""
+            focused = false
+            nav.show(.remote)
+        } else {
+            guard hasToken, let repo else { pickRepo = true; return }
+            guard !chat.busy else { notice = "Mythos arbeitet noch an einer anderen Antwort. Stoppe sie zuerst oder warte kurz."; return }
+            prompt = ""
+            focused = false
+            chat.startRepoSession(repo)
+            chat.send(text)
+            nav.show(.chat)
+        }
+    }
+
+    /// Über dem Eingabefeld: in welchem Projekt oder Repo gearbeitet wird.
+    @ViewBuilder private var workplace: some View {
+        if onPC {
+            Menu {
+                Button { remote.target = nil } label: { Label("Offener Chat am PC", systemImage: remote.target == nil ? "checkmark" : "macwindow") }
+                ForEach(remote.projects) { p in
+                    Button { remote.target = .init(project: p.path, chat: nil, label: p.name + " · neuer Chat") } label: {
+                        Label("Neuer Chat in " + p.name, systemImage: remote.target?.project == p.path ? "checkmark" : "folder")
+                    }
+                }
+            } label: { chip("folder", remote.target?.label ?? "Offener Chat am PC") }
+        } else {
+            HStack(spacing: 8) {
+                Button { pickRepo = true } label: { chip("arrow.triangle.branch", repo?.fullName ?? "Repo auswählen") }
+                if let repo { Text(repo.directPush ? "direkt auf " + repo.defaultBranch : "eigener Branch").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private func chip(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(Theme.accent)
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glass(Capsule(), interactive: true)
+    }
+
+    private func placeCard(_ title: String, _ symbol: String, _ detail: String, dot: Color?, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.select()
+            withAnimation(.snappy) { action() }
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: symbol).font(.title3).foregroundStyle(selected ? Theme.accent : .secondary)
+                    Spacer()
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.semibold))
+                    HStack(spacing: 5) {
+                        if let dot { Circle().fill(dot).frame(width: 7, height: 7) }
+                        Text(detail).lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Theme.selected : Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func runningCard(_ t: RemoteTask) -> some View {
+        Button { nav.show(.remote) } label: {
+            HStack(spacing: 12) {
+                MythosMark(active: true).frame(width: 24, height: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.prompt).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(t.now ?? (t.status == .running ? "Mythos arbeitet am PC …" : "Wartet auf den PC …")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private func row(_ s: Session) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if s.working { MythosMark(active: true).frame(width: 18, height: 18) } else { Image(systemName: s.onPC ? "desktopcomputer" : "arrow.triangle.branch") }
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 32, height: 32)
+            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.title).font(.body).lineLimit(1)
+                Text(s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if s.date != .distantPast { Text(ISODate.relative(s.date)).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+}
+
+/// GitHub verbinden und das Repo wählen, in dem Mythos arbeitet.
+struct RepoPickerView: View {
+    let current: RepoBinding?
+    let choose: (RepoBinding) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("mythos.codeDirect") private var direct = false
     @State private var repos: [GitHubRepo] = []
     @State private var loading = false
     @State private var error: String?
     @State private var query = ""
     @State private var tokenInput = ""
     @State private var hasToken = GitHub.token != nil
-    @State private var login: String?
-    @State private var picked: GitHubRepo?
 
     private var filtered: [GitHubRepo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -409,83 +689,35 @@ struct CodeView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Button { nav.show(.remote) } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "desktopcomputer")
-                                .font(.title3)
-                                .foregroundStyle(Theme.accent)
-                                .frame(width: 44, height: 44)
-                                .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Mein PC").font(.body.weight(.semibold))
-                                Text(remote.paired ? (remote.online ? "Mythos Code ist online – Terminal, Dateien, Fernsteuerung" : "Mythos Code ist gerade offline")
-                                                   : "Mythos Code am PC öffnen und mit demselben Konto anmelden")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if remote.paired {
-                                Circle().fill(remote.online ? Color.green : Color.secondary.opacity(0.4)).frame(width: 9, height: 9)
-                            }
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                } header: {
-                    Text("Auf deinem Rechner")
-                } footer: {
-                    Text("Nur hier kann Mythos Programme starten, testen und deinen PC fernsteuern.")
-                }
-
                 if hasToken {
-                    if !chat.repoSessions.isEmpty {
-                        Section("Letzte Code-Sitzungen") {
-                            ForEach(Array(chat.repoSessions.prefix(6))) { session in
-                                Button {
-                                    nav.show(.chat)
-                                    Task { await chat.open(session.id) }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(session.conversation.displayTitle).lineLimit(1)
-                                        Label(session.binding.fullName + (session.binding.workBranch.map { " · \($0)" } ?? ""), systemImage: "arrow.triangle.branch")
-                                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
                     Section {
-                        if loading && repos.isEmpty {
-                            HStack { ProgressView(); Text("Lädt deine Repos …").foregroundStyle(.secondary) }
-                        }
+                        Toggle("Direkt auf den Haupt-Branch", isOn: $direct)
+                    } footer: {
+                        Text(direct ? "Mythos ändert den Haupt-Branch sofort. Nur für eigene, unkritische Repos."
+                                    : "Mythos arbeitet auf einem eigenen Branch mythos/…. Der Haupt-Branch bleibt unverändert, bis du den Pull Request annimmst.")
+                    }
+                    Section("Repos") {
+                        if loading && repos.isEmpty { HStack { ProgressView(); Text("Lädt deine Repos …").foregroundStyle(.secondary) } }
                         ForEach(filtered) { r in
-                            Button { picked = r } label: { repoRow(r) }.buttonStyle(.plain)
+                            Button {
+                                Haptics.select()
+                                choose(RepoBinding(owner: r.owner.login, name: r.name, defaultBranch: r.default_branch, directPush: direct))
+                            } label: { repoRow(r) }
+                                .buttonStyle(.plain)
                         }
                         if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                    } header: {
-                        HStack {
-                            Text("GitHub-Repos" + (login.map { " · \($0)" } ?? ""))
-                            Spacer()
-                            Menu {
-                                Button { Task { await loadRepos() } } label: { Label("Neu laden", systemImage: "arrow.clockwise") }
-                                Button(role: .destructive) {
-                                    GitHub.setToken(nil); hasToken = false; repos = []; login = nil
-                                } label: { Label("GitHub trennen", systemImage: "xmark.circle") }
-                            } label: { Image(systemName: "ellipsis.circle") }
-                        }
-                    } footer: {
-                        Text("Mythos liest, sucht und ändert Dateien direkt im Repo. Änderungen kommen auf einen eigenen Branch – du entscheidest per Pull Request.")
+                    }
+                    Section {
+                        Button(role: .destructive) { GitHub.setToken(nil); hasToken = false; repos = [] } label: { Label("GitHub trennen", systemImage: "xmark.circle") }
                     }
                 } else {
                     Section {
-                        SecureField("GitHub-Token einfügen", text: $tokenInput)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
                         Link(destination: URL(string: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=Mythos%20AI")!) {
                             Label("Token bei GitHub erstellen", systemImage: "arrow.up.right.square")
                         }
+                        SecureField("GitHub-Token einfügen", text: $tokenInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                         Button {
                             GitHub.setToken(tokenInput)
                             tokenInput = ""
@@ -493,39 +725,18 @@ struct CodeView: View {
                             Task { await loadRepos() }
                         } label: { Label("Verbinden", systemImage: "link") }
                             .disabled(tokenInput.trimmingCharacters(in: .whitespaces).count < 20)
-                    } header: {
-                        Text("GitHub-Repo")
                     } footer: {
                         Text("Mit einem Token (Berechtigung „repo“) arbeitet Mythos direkt in deinen Repos: Dateien lesen und schreiben, Commits, Pull Requests, GitHub Actions. Der Token bleibt nur auf diesem iPhone.")
                     }
                 }
             }
             .modifier(RepoSearch(active: hasToken, text: $query))
-            .scrollContentBackground(.hidden)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Code")
+            .navigationTitle(hasToken ? "Repo auswählen" : "GitHub verbinden")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
-                        .accessibilityLabel("Seitenleiste")
-                }
-            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
             .refreshable { await loadRepos() }
-            .sheet(item: $picked) { r in
-                RepoStartSheet(repo: r) { binding in
-                    picked = nil
-                    chat.startRepoSession(binding)
-                    nav.show(.chat)
-                }
-                .presentationDetents([.medium])
-            }
         }
-        .task {
-            GitHub.adopt(from: connectors)
-            hasToken = GitHub.token != nil
-            if hasToken && repos.isEmpty { await loadRepos() }
-        }
+        .task { if hasToken { await loadRepos() } }
     }
 
     private func repoRow(_ r: GitHubRepo) -> some View {
@@ -538,57 +749,22 @@ struct CodeView: View {
                 if let d = r.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            if current?.fullName == r.full_name { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
         }
         .contentShape(Rectangle())
     }
 
     private func loadRepos() async {
+        guard hasToken else { return }
         loading = true
         defer { loading = false }
         do {
             repos = try await GitHub.repos()
             error = repos.isEmpty ? "Keine Repos gefunden – hat der Token die Berechtigung „repo“?" : nil
-            if login == nil { login = await GitHub.login() }
         } catch let e as GitHub.Failure {
             error = e.message
         } catch {
             self.error = error.localizedDescription
-        }
-    }
-}
-
-/// Repo gewählt: Wie soll Mythos ändern dürfen?
-struct RepoStartSheet: View {
-    let repo: GitHubRepo
-    let start: (RepoBinding) -> Void
-    @State private var direct = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Label(repo.full_name, systemImage: repo.isPrivate ? "lock.fill" : "book.closed").font(.headline)
-                    if let d = repo.description, !d.isEmpty { Text(d).font(.subheadline).foregroundStyle(.secondary) }
-                }
-                Section {
-                    Toggle("Direkt auf \(repo.default_branch) committen", isOn: $direct)
-                } footer: {
-                    Text(direct ? "Mythos schreibt sofort in \(repo.default_branch). Nur für eigene, unkritische Repos."
-                                : "Mythos arbeitet auf einem eigenen Branch mythos/… – \(repo.default_branch) bleibt unverändert, bis du den Pull Request mergst.")
-                }
-                Section {
-                    Button {
-                        start(RepoBinding(owner: repo.owner.login, name: repo.name, defaultBranch: repo.default_branch, directPush: direct))
-                    } label: {
-                        Label("Sitzung starten", systemImage: "play.fill").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .navigationTitle("Code-Sitzung")
-            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
