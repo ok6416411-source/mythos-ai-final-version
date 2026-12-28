@@ -310,9 +310,24 @@ struct InlineVideo: UIViewControllerRepresentable {
         let session = AVAudioSession.sharedInstance()
         if session.category != .playAndRecord { try? session.setCategory(.playback) }
         let screen = AVPlayerViewController()
-        screen.player = AVPlayer(url: url)
+        let player = AVPlayer()
+        screen.player = player
         screen.updatesNowPlayingInfoCenter = false
+        Task { @MainActor in
+            if let spare = Kit.editBackup(url), await !Self.reachable(url) {
+                player.replaceCurrentItem(with: AVPlayerItem(asset: AVURLAsset(url: spare, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])))
+            } else {
+                player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            }
+        }
         return screen
+    }
+
+    private static func reachable(_ url: URL) async -> Bool {
+        var req = URLRequest(url: url, timeoutInterval: 6)
+        req.httpMethod = "HEAD"
+        guard let (_, response) = try? await URLSession.shared.data(for: req) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     func updateUIViewController(_ screen: AVPlayerViewController, context: Context) {}

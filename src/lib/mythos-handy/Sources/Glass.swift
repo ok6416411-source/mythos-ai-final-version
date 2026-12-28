@@ -20,11 +20,6 @@ extension View {
     /// Apples eigene Scroll-Kante unten aus: Sie zeichnet hinter der Eingabe einen harten grauen Block, wenn
     /// darüber etwas liegt, das nicht mitscrollt. Die weiche Kante kommt von ScrollEdgeFade.
     @ViewBuilder
-    /// Listen und Formulare auf der matten Fläche der App statt auf Apples Grau.
-    func matteList() -> some View {
-        scrollContentBackground(.hidden).background(Theme.background.ignoresSafeArea())
-    }
-
     func ownBottomEdge() -> some View {
         if #available(iOS 26.0, *) {
             self.scrollEdgeEffectHidden(true, for: .bottom)
@@ -42,16 +37,16 @@ extension View {
 }
 
 extension View {
-    /// Listen und Formulare auf der matten Fläche der App statt auf Apples Grau.
-    func matteList() -> some View {
-        scrollContentBackground(.hidden).background(Theme.background.ignoresSafeArea())
-    }
-
     func ownBottomEdge() -> some View { self }
 }
 #endif
 
 extension View {
+    /// Listen und Formulare auf der matten Fläche der App statt auf Apples Grau.
+    func matteList() -> some View {
+        scrollContentBackground(.hidden).background(Theme.background.ignoresSafeArea())
+    }
+
     /// Ruhige, matte Fläche für Knöpfe und Leisten – auf allen iOS-Versionen gleich.
     func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         glassFallback(shape, tint: tint)

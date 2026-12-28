@@ -47,6 +47,7 @@ type Kit = {
   applyAnswer(answer: string, messages: { role: string; content: unknown }[]): { text: string; applied: number; failed: { search: string; replace: string }[] } | null;
   editProse(text: string): string;
   editFix(failed: { search: string; replace: string }[]): string;
+  editBackup(url: string): string;
   rewriteOf(out: string, messages: { role: string; content: unknown }[]): string;
   rewriteFix(path: string): string;
   editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;

@@ -1054,6 +1054,8 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   const EDIT_SELF = rx(L + "(?:mythos|atlas|yourself|dich|dir|you|über dich|dir selbst|self)" + R);
   const EDIT_NOT = rx(L + "(?:datei|file|code|html|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme)" + R);
   /** „make an edit about Mythos Atlas 5.8, yourself“ → welches Video, wie lange warten, welche Sätze dazu. last = zuletzt gezeigtes. */
+  /** Ist die Website noch nicht auf dem neuesten Stand, liegen die fertigen Edits auch im öffentlichen Repo. */
+  const editBackup = (url) => { const m = /\/edits\/(atlas-\d\.mp4)$/.exec(str(url)); return m ? "https://raw.githubusercontent.com/ok6416411-source/mythos-ai-final-version/neu/public/edits/" + m[1] : ""; };
   function editWish(text, last, random) {
     const t = str(text).trim(), r = random || Math.random;
     if (t.length > 240 || !EDIT_ASK.test(t) || !EDIT_SELF.test(t) || EDIT_NOT.test(t)) return null;
@@ -1067,5 +1069,5 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
-    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish };
+    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup };
 })();

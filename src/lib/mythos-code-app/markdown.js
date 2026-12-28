@@ -22,8 +22,8 @@
         // Videodatei: direkt im Chat abspielen.
         if (/^https:\/\/[^?#]+\.(mp4|m4v|webm)(?:[?#]|$)/i.test(url)) {
           const v = mk("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.src = url;
-          if (/\/edits\/atlas-\d\.mp4$/.test(url)) v.poster = url.replace(/mp4$/, "jpg");
-          v.onerror = () => v.remove();
+          const spare = window.MythosKit ? window.MythosKit.editBackup(url) : "";
+          v.onerror = () => { if (spare && v.src !== spare) { v.src = spare; } else v.remove(); };
           v.style.cssText = "display:block;width:100%;max-width:640px;margin:8px 0;border-radius:14px;background:#000";
           parent.appendChild(v);
         }

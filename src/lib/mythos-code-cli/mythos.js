@@ -61,7 +61,9 @@ async function showReel(reel) {
   working = false; stopTick();
   if (stopped) return console.log(C.d + "Gestoppt." + C.x + "\n");
   lastReel = reel.id;
-  console.log(reel.text.replace(/\*\*/g, "") + "\n" + C.b + SITE.replace(/\/$/, "") + "/" + reel.file + C.x + "\n");
+  let link = SITE.replace(/\/$/, "") + "/" + reel.file;
+  if (!(await fetch(link, { method: "HEAD", signal: AbortSignal.timeout(5000) }).then((r) => r.ok).catch(() => false))) link = kit.editBackup(link) || link;
+  console.log(reel.text.replace(/\*\*/g, "") + "\n" + C.b + link + C.x + "\n");
 }
 async function makeImage(wish, images, history, q) {
   if (wish.mode === "help") return console.log("Beschreib dein Bild, z. B. /image ein Drache über einer Burg. Ein Foto bearbeiten: Datei mit angeben (JPG) und dazuschreiben, was sich ändern soll.\n");

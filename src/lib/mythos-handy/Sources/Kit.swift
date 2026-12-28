@@ -53,6 +53,9 @@ enum Kit {
 
     struct Reel { let id: String, address: String, wait: Double, status: String, text: String }
 
+    /// Ausweich-Adresse eines Edits, falls die Website noch nicht auf dem neuesten Stand ist.
+    static func editBackup(_ url: URL) -> URL? { (call("editBackup", [url.absoluteString]) as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) } }
+
     /// „Make an edit about yourself“: einer der fertigen Edits, nie zweimal derselbe hintereinander.
     static func editWish(_ message: String) -> Reel? {
         let last = UserDefaults.standard.string(forKey: "mythos_last_edit") ?? ""
