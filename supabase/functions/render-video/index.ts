@@ -8,7 +8,7 @@
 // Renderer (Geheimnis des Auftrags, kein Login):  ?op=job|tts|progress|done&id=…&secret=…
 import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
-import { DEFAULT_VOICE, ENGLISH_VOICE, FISH_MODEL, FISH_TTS_URL, VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
+import { DEFAULT_VOICE, ENGLISH_VOICE, FISH_MODELS, FISH_TTS_URL, VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -79,7 +79,7 @@ async function fish(text: string, voice: string): Promise<Response | null> {
     try {
       const r = await fetch(FISH_TTS_URL, {
         method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: FISH_MODEL },
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: FISH_MODELS[0] },
         body: JSON.stringify({ text, reference_id: reference, format: "mp3", mp3_bitrate: 192, latency: "normal", ...(language ? { language } : {}), normalize: true, prosody: { speed: 1, volume: 0, normalize_loudness: true } }),
         signal: AbortSignal.timeout(45_000),
       });

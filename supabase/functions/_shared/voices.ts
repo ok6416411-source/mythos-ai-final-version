@@ -1,7 +1,8 @@
 // Stimmen für Vorlesen und Sprachmodus (Fish Audio). Die IDs sind öffentliche deutsche Stimmen-Modelle;
 // der Schlüssel liegt nur im Backend (app_secrets FISH_AUDIO_KEY oder Umgebungsvariable).
 export const FISH_TTS_URL = "https://api.fish.audio/v1/tts";
-export const FISH_MODEL = "s3-pro-free";
+// Beide kostenlos. s2.1 liefert den ersten Ton nach etwa 0,3 s; bei s3 wartet man in der Gratis-Warteschlange rund 30 s.
+export const FISH_MODELS = ["s2.1-pro-free", "s3-pro-free"];
 
 export const VOICES: Record<string, { name: string; note: string }> = {
   "90042f762dbf49baa2e7776d011eee6b": { name: "Jonas", note: "ruhig, klar – Erzähler" },

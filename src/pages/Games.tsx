@@ -1,3 +1,4 @@
+import { withGame } from "@/lib/gameEngine";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -71,7 +72,7 @@ export default function Games() {
     setGames((gs) => gs.filter(x => x.id !== g.id));
   };
   const openFull = (g: Game) => {
-    const blob = new Blob([g.html], { type: "text/html" });
+    const blob = new Blob([withGame(g.html)], { type: "text/html" });
     window.open(URL.createObjectURL(blob), "_blank");
   };
 
@@ -162,7 +163,7 @@ export default function Games() {
               </DialogTitle>
             </DialogHeader>
             {playing && (
-              <iframe ref={iframeRef} title={playing.title} srcDoc={playing.html}
+              <iframe ref={iframeRef} title={playing.title} srcDoc={withGame(playing.html)}
                 sandbox="allow-scripts allow-pointer-lock"
                 className="w-full flex-1 bg-black" style={{ height: "calc(85vh - 49px)" }} />
             )}

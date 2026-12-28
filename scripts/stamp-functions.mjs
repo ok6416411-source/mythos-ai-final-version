@@ -8,6 +8,12 @@ import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "supabase/functions"), file = path.join(dir, "_shared/version.ts"), list = path.join(dir, "_shared/functionList.ts");
+// Spiele-Anleitung aus agentkit.js (dieselbe Quelle wie Website, App und Mythos Code) für den Server bereitlegen.
+await import("../src/lib/mythos-code-shared/agentkit.js");
+const guide = path.join(dir, "_shared/gameGuide.ts"), kit = globalThis.MythosKit;
+const wantGuide = `// Automatisch erzeugt aus src/lib/mythos-code-shared/agentkit.js: node scripts/stamp-functions.mjs\nexport const GAME_ANY = ${JSON.stringify(kit.gamePrompt("", true))};\nexport const GAME_PLATFORM = ${JSON.stringify(kit.gamePrompt("jump and run"))};\n`;
+if (!process.argv.includes("--check")) fs.writeFileSync(guide, wantGuide);
+else if (!fs.existsSync(guide) || fs.readFileSync(guide, "utf8").replace(/\r\n/g, "\n") !== wantGuide) { console.error("Spiele-Anleitung ist veraltet – bitte „node scripts/stamp-functions.mjs“ ausführen."); process.exit(1); }
 const files = [];
 (function walk(d) {
   for (const e of fs.readdirSync(d, { withFileTypes: true })) {

@@ -1,6 +1,8 @@
 // App-Builder im Stil von Lovable und Base44: links der Chat, rechts die Live-Vorschau und der Code.
 // Die KI baut eine komplette, eigenständige index.html; spätere Wünsche ändern nur die betroffenen Stellen (SUCHEN/ERSETZEN).
 // Projekte liegen im Browser und werden mit dem Konto abgeglichen; veröffentlichte Apps stehen unter /build/<name>.
+import { withGame } from "@/lib/gameEngine";
+import { kit } from "@/lib/mythosKit";
 import { authHeader } from "@/lib/authHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -92,13 +94,13 @@ function extractHtml(text: string): string | null {
 }
 /** Die Vorschau läuft abgeschottet (ohne Zugriff auf dein Konto). Dort fehlt localStorage, darum ein Ersatz im Speicher. */
 const STORAGE_SHIM = `<script>try{localStorage.length}catch(e){var m={},s={getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}};Object.defineProperty(window,"localStorage",{value:s});Object.defineProperty(window,"sessionStorage",{value:s})}</script>`;
-const withShim = (h: string) => (/<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (t) => t + STORAGE_SHIM) : STORAGE_SHIM + h);
+const withShim = (source: string) => { const h = withGame(source); return /<head[^>]*>/i.test(h) ? h.replace(/<head[^>]*>/i, (t) => t + STORAGE_SHIM) : STORAGE_SHIM + h; };
 
 /** Text der Antwort ohne den Codeblock (für die Chat-Blase). */
 const proseOf = (text: string) => text.replace(/```[\s\S]*?(```|$)/g, "").replace(/<!doctype html[\s\S]*/i, "").trim();
 
 function downloadFile(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: "text/html;charset=utf-8" }));
+  const url = URL.createObjectURL(new Blob([withGame(content)], { type: "text/html;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -254,7 +256,9 @@ export default function Build() {
     // sonst kommen nur ein paar Zeilen dazu, obwohl viel versprochen wird.
     const big = !!base && isBigChange(prompt);
     const rewriteFor = (h: string) => `\n\nGROSSER UMBAU: Der Nutzer will deutlich mehr bzw. etwas grundlegend Neues. Schreib die KOMPLETTE index.html neu (ein \`\`\`html-Codeblock, keine SUCHEN/ERSETZEN-Blöcke). Behalte alles Gute der aktuellen Datei (Inhalte, Texte, Funktionen, Medien-Adressen) und baue darauf auf. „Mehr“ heißt wirklich mehr: mindestens 4 neue, vollständig ausgearbeitete Abschnitte/Funktionen mit echtem Inhalt (keine Platzhalter, kein Lorem ipsum), dazu passendes CSS und JavaScript – die Datei wird dadurch deutlich länger als vorher (aktuell ${h.split("\n").length} Zeilen). Zähle in deinem Satz nur auf, was du WIRKLICH eingebaut hast.\n\nAktuelle index.html:\n\`\`\`html\n${h}\n\`\`\``;
-    const messages: { role: string; content: unknown }[] = [{ role: "system", content: big ? SYSTEM + rewriteFor(base) : base ? sysFor(base) : SYSTEM + ctx }, ...history];
+    // Spiele laufen auf der fertigen Engine (auch bei Änderungen an einem solchen Spiel).
+    const game = kit.usesGame(base || "") || (!base && kit.gameWish(prompt)) ? "\n\n" + kit.gamePrompt(prompt + (/three:\s*true/.test(base || "") ? " 3d" : "")).replace(/```datei:spiel\.html/g, "```html") : "";
+    const messages: { role: string; content: unknown }[] = [{ role: "system", content: (big ? SYSTEM + rewriteFor(base) : base ? sysFor(base) : SYSTEM + ctx) + game }, ...history];
     // Bei Änderungs-Blöcken: abgeschnitten = offener Codeblock oder ein angefangener, nicht beendeter Block.
     const cut = (t: string) => (hasEditMarkers(t) ? ((t.match(/^\s*```/gm) || []).length % 2 === 1 || countEditStarts(t) > parseEdits(t).length) : looksCut(t));
     const ctrl = new AbortController(); abortRef.current = ctrl;
@@ -364,7 +368,7 @@ export default function Build() {
     if (await copyText(html)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } else toast.error("Kopieren fehlgeschlagen");
   };
   const openTab = () => {
-    const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([withGame(html)], { type: "text/html;charset=utf-8" }));
     window.open(url, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };

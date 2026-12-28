@@ -1,7 +1,12 @@
 /** Text in die Zwischenablage kopieren, auch auf Handys.
  *  navigator.clipboard fehlt oder scheitert in manchen mobilen Browsern und In-App-Ansichten (WebView, iOS ohne Fokus);
  *  dann kopieren wir über ein unsichtbares Textfeld. */
-export async function copyText(text: string): Promise<boolean> {
+let prepare: (text: string) => string = (t) => t;
+/** Text vor dem Kopieren vervollständigen (z. B. die Spiele-Engine einsetzen). */
+export const onCopy = (fn: (text: string) => string) => { prepare = fn; };
+
+export async function copyText(raw: string): Promise<boolean> {
+  const text = prepare(raw);
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);

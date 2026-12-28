@@ -6,7 +6,7 @@
 import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { googleKeys } from "../_shared/ai.ts";
-import { DEFAULT_VOICE as FISH_DEFAULT, ENGLISH_VOICE, FISH_MODEL, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
+import { DEFAULT_VOICE as FISH_DEFAULT, ENGLISH_VOICE, FISH_MODELS, FISH_TTS_URL, VOICES as FISH_VOICES, fishKey, guessLanguage } from "../_shared/voices.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -91,7 +91,7 @@ async function fish(text: string, voice: string, speed: number, language: string
   const key = await fishKey(createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!));
   if (!key) { errors.push("fish: kein Schlüssel"); return null; }
   const payload = JSON.stringify({
-    text, reference_id: voice, format: "mp3", mp3_bitrate: 128, latency: "balanced",
+    text, reference_id: voice, format: "mp3", mp3_bitrate: 64, latency: "low",
     ...(language ? { language } : {}),
     normalize: true, prosody: { speed, volume: 0, normalize_loudness: true },
   });
@@ -99,7 +99,7 @@ async function fish(text: string, voice: string, speed: number, language: string
     try {
       const r = await fetch(FISH_TTS_URL, {
         method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: FISH_MODEL },
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: FISH_MODELS[attempt === 2 ? 1 : 0] },
         body: payload,
         signal: AbortSignal.timeout(45_000),
       });
@@ -109,7 +109,7 @@ async function fish(text: string, voice: string, speed: number, language: string
       // Nur bei „zu viele gleichzeitig“ oder Serverfehler kurz warten und erneut versuchen.
       if (r.status !== 429 && r.status < 500) return null;
     } catch (e) { errors.push(`fish: ${e instanceof Error ? e.message : String(e)}`); }
-    await new Promise((res) => setTimeout(res, 600 * (attempt + 1)));
+    await new Promise((res) => setTimeout(res, 250 * (attempt + 1)));
   }
   return null;
 }

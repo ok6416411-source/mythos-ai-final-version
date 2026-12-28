@@ -62,7 +62,7 @@ import CustomizeDialog from "@/components/chat/CustomizeDialog";
 import ArtifactsDialog from "@/components/chat/ArtifactsDialog";
 import ProjectsDialog from "@/components/chat/ProjectsDialog";
 import StarterPrompts from "@/components/chat/StarterPrompts";
-import { SLASH_COMMANDS } from "@/lib/slashCommands";
+import { FEATURED_COMMANDS, SLASH_COMMANDS } from "@/lib/slashCommands";
 import { getInstructions, getMcpServers, getProjects, projectOfChat, setMcpServers, setProjects, type McpServer, type Project } from "@/lib/chatPrefs";
 import { Switch } from "@/components/ui/switch";
 import { callTool, collectTools, connectorStates, knownTools } from "@/lib/mcpClient";
@@ -77,7 +77,7 @@ import UsageDialog from "@/components/UsageDialog";
 import FeedbackButtons from "@/components/chat/FeedbackButtons";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
 import { filesOfChat, prepareFile } from "@/lib/chatFileParts";
-import { checkAnswer, repairPrompt } from "@/lib/selfCheck";
+import { MAX_REPAIRS, checkAnswer, repairPrompt } from "@/lib/selfCheck";
 import { checklistStatusPrompt, latestChecklist } from "@/lib/pinnedChecklist";
 import { identityPrompt, capabilitiesPrompt } from "@/lib/mythosCapabilities";
 import { fallbackTitle, generateChatTitle } from "@/lib/chatTitle";
@@ -276,12 +276,12 @@ const Chat = () => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem(SIDEBAR_KEY) === "1";
   });
-  const [voiceMode, setVoiceMode] = useState(false);
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [personaId, setPersonaId] = useState<string>("none");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [navMore, setNavMore] = useState(false);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const suggestBodyRef = useRef<unknown>(null);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -534,6 +534,8 @@ const Chat = () => {
       .filter(c => c.kind === "connector" || (q && c.cmd.slice(1).startsWith(q)))
       .map(c => ({ cmd: c.cmd, args: "<auftrag>", desc: c.desc, logo: { id: catalogIdFor(servers.find(s => s.name === c.server)?.url || ""), name: c.server } }));
     const skills: SlashItem[] = getSkills().filter(s => s.on !== false && !base.some(b => b.cmd === `/${s.id}`)).map(s => ({ cmd: `/${s.id}`, args: "<auftrag>", desc: s.description, icon: BookOpen }));
+    // Nur „/“: die paar, die man wirklich braucht. Beim Weitertippen findet man alles.
+    if (!q) return [...FEATURED_COMMANDS.map(f => base.find(b => b.cmd === f)).filter((b): b is SlashItem => !!b), ...conn.slice(0, 6), ...skills.slice(0, 6)];
     return [...base, ...conn, ...skills].filter(c => c.cmd.slice(1).startsWith(q)).slice(0, 80);
   };
 
@@ -1203,6 +1205,9 @@ const Chat = () => {
     }
     parts.push(connectorsHint());
     parts.push(FILE_PROMPT);
+    // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
+    const ask = lastUserTextRef.current, before = [...messages].reverse().find(m => m.role === "assistant" && m.content)?.content || "";
+    if (kit.gameWish(ask) || kit.usesGame(before)) parts.push(kit.gamePrompt(ask + (kit.usesGame(before) && /three:\s*true/.test(before) ? " 3d" : "")));
     parts.push(SMART_UI_PROMPT);
     parts.push(work.PROMPT);
     const status = checklistStatusPrompt(pinnedRef.current, convId);
@@ -1340,12 +1345,12 @@ const Chat = () => {
         continue;
       }
 
-      // Selbst prüfen: Dateien testen (Würfel zählen, HTML starten) – bei Problemen EINE automatische Verbesserungsrunde.
-      if (repairs < 1 && /```/.test(res.full)) {
+      // Selbst prüfen: Dateien testen (Würfel zählen, HTML starten) – bei Problemen bessert Mythos selbst nach.
+      if (repairs < MAX_REPAIRS && /```/.test(res.full)) {
         const problems = await checkAnswer(res.full).catch(() => [] as string[]);
         if (problems.length && !stopRef.current) {
           repairs++;
-          const fix = repairPrompt(problems);
+          const fix = repairPrompt(problems, repairs);
           const meta = { auto: true, selfCheck: true };
           setMessages(prev => [...prev, { role: "user", content: fix, metadata: meta }, { role: "assistant", content: "" }]);
           await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: fix, metadata: meta });
@@ -1502,20 +1507,6 @@ const Chat = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, user, sub.loading, chatId]);
 
-  useEffect(() => {
-    if (!voiceMode || sending) return;
-    const last = messages[messages.length - 1];
-    if (!last || last.role !== "assistant" || !last.content) return;
-    if (lastSpokenRef.current === last.content) return;
-    lastSpokenRef.current = last.content;
-    voice.speak(stripSmartUI(last.content));
-  }, [voiceMode, sending, messages, voice]);
-
-  useEffect(() => {
-      if (voiceMode) { if (voice.supported) voice.startLive(); }
-      else { voice.stopSpeaking(); voice.stopListening(); }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [voiceMode]);
   
     useEffect(() => {
       if (textareaRef.current) {
@@ -1638,16 +1629,24 @@ const Chat = () => {
           <span>Neu</span>
         </button>
         <NavItem icon={FolderOpen} label="Projekte" onClick={() => setDialog("projects")} active={!!activeProject} />
-        <NavItem icon={AppWindow} label="App-Builder" onClick={() => nav("/build")} badge="Neu" />
-        <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
-        <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
-        <NavItem icon={Plug} label="Connectoren" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }} />
-        <NavItem icon={Briefcase} label="Anpassungen" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }} />
-        <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
-        <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} badge="Neu" />
-        <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} badge="Neu" />
-        <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} badge={wrappedSeason() ? String(wrappedYear()) : undefined} />
-        <NavItem icon={Compass} label="Entdecken" onClick={() => nav("/entdecken")} badge="Neu" />
+        <NavItem icon={AppWindow} label="Apps bauen" onClick={() => nav("/build")} />
+        <button type="button" onClick={() => setNavMore(o => !o)} aria-expanded={navMore}
+          className="w-full flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] text-left text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground">
+          <ChevronRight className={`h-[18px] w-[18px] shrink-0 transition-transform ${navMore ? "rotate-90" : ""}`} />
+          <span>Mehr</span>
+        </button>
+        {navMore && (
+          <>
+            <NavItem icon={Briefcase} label="Anpassen" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }} />
+            <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
+            <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
+            <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} />
+            <NavItem icon={Clapperboard} label="Filmstudio" onClick={() => nav("/filmstudio")} />
+            <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
+            <NavItem icon={Compass} label="Entdecken" onClick={() => nav("/entdecken")} />
+            <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} />
+          </>
+        )}
       </div>
 
       {/* Chats */}
@@ -1869,28 +1868,28 @@ const Chat = () => {
               <TooltipContent side="bottom">Mythos anrufen</TooltipContent>
             </Tooltip>
 
-            {voice.supported && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost" size="icon"
-                    className={`h-9 w-9 ${voiceMode ? "text-foreground bg-white/10" : ""}`}
-                    onClick={() => { voice.prepare(); setVoiceMode(v => !v); }}
-                    aria-label="Voice-Modus umschalten"
-                  >
-                    {voiceMode ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{voiceMode ? "Voice-Modus aus" : "Voice-Modus an"}</TooltipContent>
-              </Tooltip>
-            )}
-
             <Button variant="ghost" size="icon" className={`h-9 w-9 ${moreOpen ? "bg-white/10" : ""}`} onClick={() => setMoreOpen(o => !o)} aria-label="Weitere Optionen" aria-expanded={moreOpen}>
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </header>
           {moreOpen && (
             <div className="shrink-0 flex flex-wrap items-center gap-2 px-2 sm:px-3 py-2 border-b border-border">
+            <Select value={mode} onValueChange={setMode}>
+              <SelectTrigger aria-label={`Modus: ${MODES.find(m => m.value === mode)?.label ?? "Auto"}`} className="h-9 w-auto gap-1.5 rounded-full border-0 bg-white/[0.06] px-3 text-xs hover:bg-white/[0.12] focus:ring-0">
+                <span>{MODES.find(m => m.value === mode)?.label ?? "Auto"}</span>
+              </SelectTrigger>
+              <SelectContent align="start">
+                {MODES.map(m => (
+                  <SelectItem key={m.value} value={m.value}>
+                    <div className="flex items-center gap-2">
+                      <m.icon className="h-3.5 w-3.5" />
+                      <span>{m.label}</span>
+                      <span className="hidden sm:inline text-xs text-muted-foreground">— {m.desc}</span>
+                    </div>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {personas.length > 0 && (
               <Select value={personaId} onValueChange={setPersonaId}>
                 <SelectTrigger className="w-[130px] sm:w-[160px] h-9 text-xs border-white/10 bg-white/5">
@@ -1980,14 +1979,9 @@ const Chat = () => {
               <div className="h-full flex flex-col justify-center px-4">
                 <div className="mx-auto w-full max-w-2xl">
                   <LogoMark size="lg" className="mb-5" />
-                  {wrappedSeason() && (
-                    <button onClick={() => nav("/wrapped")} className="press mb-4 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3.5 py-1.5 text-[13px] font-medium text-primary hover:bg-primary/15">
-                      <CalendarHeart className="h-4 w-4" />Dein Mythos {wrappedYear()} ist da – ansehen ›
-                    </button>
-                  )}
                   <h1 className="!font-sans text-3xl md:text-4xl font-semibold tracking-tight mb-1.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
                   <p className="text-muted-foreground text-[15px] mb-7">
-                    Womit kann ich helfen? Tippe <code className="font-mono bg-muted text-foreground px-1.5 py-0.5 rounded text-[11px]">/</code> für alle Befehle.
+                    Womit kann ich helfen?
                   </p>
                   <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
                 </div>
@@ -2152,17 +2146,6 @@ const Chat = () => {
               </button>
             )}
             <div className="max-w-3xl mx-auto">
-              {voiceMode && (voice.status === "listening" || voice.status === "speaking") && (
-                <div className="flex items-center justify-center gap-2 mb-2 text-xs text-foreground/70 animate-fade-in">
-                  <span className="relative h-12 w-12 shrink-0">
-                    <LogoOrb status={voice.status} getLevel={() => (voice.status === "speaking" ? voice.speechLevel() : 0.25)} />
-                  </span>
-                  <span>
-                    {voice.status === "speaking" ? "spricht..." : voice.interim || "höre zu... (sprich einfach drauf los)"}
-                  </span>
-                </div>
-              )}
-
               {myQueue.length > 0 && (
                 <div className="mb-2 rounded-2xl border border-border bg-muted/30 p-2" role="status" aria-live="polite">
                   <div className="px-1.5 pb-1 text-[11px] text-muted-foreground">
@@ -2211,7 +2194,7 @@ const Chat = () => {
                 return (
                   <div id="slash-menu" role="listbox" aria-label="Befehle" className="glass-strong rounded-2xl p-1.5 mb-2 max-h-64 overflow-y-auto animate-fade-in">
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground px-2 py-1 flex items-center justify-between">
-                      <span>Befehle</span>
+                      <span>{input === "/" ? "Befehle – weitertippen zeigt alle" : "Befehle"}</span>
                       <span className="text-[9px]" aria-hidden>↑↓ Tab ↵</span>
                     </div>
                     {filtered.map((c, i) => {
@@ -2258,7 +2241,7 @@ const Chat = () => {
               <FileViewer file={viewAtt} onClose={() => setViewAtt(null)} />
               <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
 
-              <div className="chat-composer-box rounded-lg border border-input bg-card focus-within:border-ring transition-colors">
+              <div className="chat-composer-box rounded-lg border border-input bg-card focus-within:border-foreground/25 transition-colors">
                 <Textarea ref={textareaRef}
                   value={input}
                   aria-label="Nachricht an Mythos"
@@ -2300,7 +2283,6 @@ const Chat = () => {
                   }}
                   placeholder={
                     sending ? "Nachricht schreiben – wartet und geht raus, sobald Mythos fertig ist" :
-                    voiceMode ? "Tippe oder drücke das Mikro..." :
                     mode === "support" ? "Frage Mythos AI…" :
                     mode === "agent" ? "Was soll der Agent tun?" : "Frag mich alles…"
                   }
@@ -2311,7 +2293,7 @@ const Chat = () => {
                   <DropdownMenu onOpenChange={(o) => { if (o) setMcpList(getMcpServers()); }}>
                     <DropdownMenuTrigger asChild>
                       <button type="button" aria-label="Hinzufügen" title="Dateien, Connectoren und mehr"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] data-[state=open]:bg-white/[0.14] transition-colors">
+                        className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/[0.12] data-[state=open]:bg-white/[0.14] transition-colors">
                         {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
                       </button>
                     </DropdownMenuTrigger>
@@ -2319,20 +2301,15 @@ const Chat = () => {
                       <DropdownMenuItem disabled={uploading || sending} onSelect={() => setTimeout(() => fileInputRef.current?.click(), 0)}>
                         <Paperclip className="h-4 w-4 mr-2" /> Dateien oder Bilder hinzufügen
                       </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => { setInput("/image "); setTimeout(() => textareaRef.current?.focus(), 0); }}>
+                        <ImageIcon className="h-4 w-4 mr-2" /> Bild erstellen
+                      </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => { setInput("/research "); setTimeout(() => textareaRef.current?.focus(), 0); }}>
                         <Globe className="h-4 w-4 mr-2" /> Im Internet recherchieren
                       </DropdownMenuItem>
-                      <DropdownMenuItem disabled={sending} onSelect={() => {
-                        requestWeatherLocation().then(ok => {
-                          if (ok) void send("Wie wird das Wetter heute bei mir?");
-                          else toast.error("Standort nicht freigegeben", { description: "Schreib einfach den Ort dazu, z. B. „/wetter Berlin“." });
-                        });
-                      }}>
-                        <MapPin className="h-4 w-4 mr-2" /> Wetter an meinem Standort
-                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuLabel className="text-xs text-muted-foreground">Connectoren</DropdownMenuLabel>
-                      {mcpList.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch nichts verbunden. Verbinde Canva, GitHub, Notion und mehr.</div>}
+                      {mcpList.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Noch nichts verbunden.</div>}
                       {mcpList.map(m => (
                         <DropdownMenuItem key={m.id} onSelect={(e) => e.preventDefault()} className="gap-2">
                           <Plug className="h-4 w-4 shrink-0" />
@@ -2343,58 +2320,8 @@ const Chat = () => {
                       <DropdownMenuItem onSelect={() => { setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }}>
                         <Store className="h-4 w-4 mr-2" /> Connectoren hinzufügen
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }}>
-                        <Briefcase className="h-4 w-4 mr-2" /> Anpassungen verwalten
-                      </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button type="button" aria-label="Mehr" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] hover:bg-white/[0.12] transition-colors">
-                        <MoreHorizontal className="h-5 w-5" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" side="top" className="w-60">
-                      <DropdownMenuLabel>Erstellen</DropdownMenuLabel>
-                      {[
-                        { cmd: "/grafik ", label: "Grafik zeichnen", icon: ImageIcon },
-                        { cmd: "/music ", label: "Song mit Gesang", icon: Music },
-                        { cmd: "/video ", label: "Kurzes Video", icon: Film },
-                        { cmd: "/goal ", label: "Ziel selbstständig erledigen", icon: Target },
-                        { cmd: "/research ", label: "Im Internet recherchieren", icon: Globe },
-                        { cmd: "/wetter ", label: "Wetter abfragen", icon: CloudSun },
-                      ].map(({ cmd, label, icon: Icon }) => (
-                        <DropdownMenuItem key={cmd} onClick={() => { setInput(cmd); setTimeout(() => textareaRef.current?.focus(), 0); }}>
-                          <Icon className="h-4 w-4 mr-2" /> {label}
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => { if (sub.canUseVoice) nav(activeId ? `/voice?c=${activeId}` : "/voice"); else setPaywall({ open: true, reason: "Live-Anrufe mit Mythos sind eine Pro-Funktion." }); }}>
-                        <Phone className="h-4 w-4 mr-2" /> Mythos anrufen
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => { setInput("/"); setTimeout(() => textareaRef.current?.focus(), 0); }}>
-                        <Code2 className="h-4 w-4 mr-2" /> Alle Befehle
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-
-                  <Select value={mode} onValueChange={setMode}>
-                    <SelectTrigger aria-label={`Modus: ${MODES.find(m => m.value === mode)?.label ?? "Auto"}`} className="h-11 w-auto gap-1.5 rounded-full border-0 bg-white/[0.06] px-4 text-[15px] hover:bg-white/[0.12] focus:ring-0">
-                      <span>{MODES.find(m => m.value === mode)?.label ?? "Auto"}</span>
-                    </SelectTrigger>
-                    <SelectContent align="start">
-                      {MODES.map(m => (
-                        <SelectItem key={m.value} value={m.value}>
-                          <div className="flex items-center gap-2">
-                            <m.icon className="h-3.5 w-3.5" />
-                            <span>{m.label}</span>
-                            <span className="hidden sm:inline text-xs text-muted-foreground">— {m.desc}</span>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
 
                   <div className="flex-1" />
 
@@ -2406,8 +2333,8 @@ const Chat = () => {
                           onClick={() => { if (voice.status === "listening") voice.stopListening(); else voice.startDictation(); }}
                           disabled={sending}
                           aria-label="Diktieren"
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
-                            voice.status === "listening" && !voiceMode ? "bg-foreground text-background" : "bg-white/[0.06] hover:bg-white/[0.12]"
+                          className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors disabled:opacity-40 ${
+                            voice.status === "listening" ? "bg-foreground text-background" : "hover:bg-white/[0.08]"
                           }`}
                         >
                           {voice.status === "listening" ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
@@ -2421,7 +2348,7 @@ const Chat = () => {
                     <button
                       onClick={stop}
                       aria-label="Stopp"
-                      className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90"
                     >
                       <Square className="h-4 w-4 fill-current" />
                     </button>
@@ -2430,7 +2357,7 @@ const Chat = () => {
                       onClick={submitOrQueue}
                       disabled={!input.trim() && !sending}
                       aria-label={sending ? "In die Warteschlange" : "Senden"}
-                      className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-white/10 disabled:text-muted-foreground transition-colors"
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-white/10 disabled:text-muted-foreground transition-colors"
                     >
                       <ArrowUp className="h-5 w-5" />
                     </button>
@@ -2441,7 +2368,7 @@ const Chat = () => {
                 <p className="text-[10px] text-muted-foreground text-center mt-2">
                   Mythos AI ist eine KI und kann Fehler machen. Wichtige Infos bitte prüfen.
                 </p>
-                <LegalLinks className="mt-1" />
+                {messages.length === 0 && <LegalLinks className="mt-1" />}
               </div>
             </div>
           </div>

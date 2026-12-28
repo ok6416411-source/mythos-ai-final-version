@@ -20,12 +20,25 @@ let modelOptions: [ModelOption] = [
     ModelOption(id: "code15:normal", name: "Atlas 5.8", note: "Ganze Projekte", pro: true),
 ]
 
+/// Laufende Aufgabe, die eine Unterbrechung der App überstehen soll.
+struct OpenTask: Codable {
+    var convId: String
+    var task: String
+    var goal: String?
+    var at: Date
+
+    private static let key = "mythos.openTask"
+    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func load() -> OpenTask? { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(OpenTask.self, from: $0) } }
+}
+
 @MainActor
 final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var messages: [ChatMessage] = []
     @Published var currentId: String? {
-        didSet { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) }
+        didSet { if !worker { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) } }
     }
     @Published var loadingList = false
     @Published var loadingChat = false
@@ -55,14 +68,17 @@ final class ChatStore: ObservableObject {
         /// Beendet, weil mehrere Schritte hintereinander nichts Neues gebracht haben.
         var stuck = false
     }
-    static let goalMaxSteps = 40
+    static let goalMaxSteps = 200
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
-        didSet { UserDefaults.standard.set(model, forKey: "mythos.model") }
+        didSet { if !worker { UserDefaults.standard.set(model, forKey: "mythos.model") } }
     }
     @Published private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: "mythos.pinned") ?? [] {
         didSet { UserDefaults.standard.set(pinned, forKey: "mythos.pinned") }
     }
 
+    /// Unsichtbarer Arbeiter: erledigt einen Auftrag aus dem Sprachmodus, ohne den offenen Chat zu stören.
+    let worker: Bool
+    init(worker: Bool = false) { self.worker = worker }
     weak var connectors: ConnectorStore?
     private let backend = Backend.shared
     private var sendTask: Task<Void, Never>?
@@ -74,6 +90,8 @@ final class ChatStore: ObservableObject {
     private var madeImage = false
     private var usedTool = false
     private var picturesMade = 0
+    /// Auftrag, den Mythos im Gespräch an die Coding-KI weitergibt.
+    var voiceOrder = ""
     private static let maxPictures = 6
 
     var modelName: String { modelOptions.first { $0.id == model }?.name ?? "Spark 4" }
@@ -264,6 +282,30 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// Nach einem Neustart der App: unterbrochene Aufgabe im Repo oder Ziel-Modus fortsetzen (nicht, wenn du sie gestoppt hast).
+    func resumeInterrupted() async {
+        guard !Demo.on, !busy, let task = OpenTask.load(), let userId = backend.session?.userId else { return }
+        OpenTask.clear()
+        guard Date().timeIntervalSince(task.at) < 24 * 3600, conversations.contains(where: { $0.id == task.convId }) else { return }
+        if currentId != task.convId || messages.isEmpty { await open(task.convId) }
+        guard !busy, currentId == task.convId else { return }
+        serverWait?.cancel(); serverWait = nil
+        messages.removeAll { $0.id.hasPrefix("pending-") }
+        busy = true
+        error = nil
+        askText = task.task
+        chosenSkill = nil
+        picturesMade = 0
+        if let g = task.goal { goal = Goal(text: g) }
+        let history = historyForModel()
+        start { [weak self] in
+            await self?.run(text: "Die App wurde zwischendurch geschlossen. Prüfe kurz den Stand und mach genau dort weiter, wo du aufgehört hast. Aufgabe: \(task.task)",
+                            attachments: [], history: history, userId: userId, voice: false, search: false, saveQuestion: false)
+            await self?.continueGoal(userId: userId)
+            await self?.continueAuto(task: task.task, userId: userId)
+        }
+    }
+
     func title(of id: String) -> String {
         conversations.first { $0.id == id }?.displayTitle ?? "Mythos"
     }
@@ -399,6 +441,12 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// Sprachmodus: Bitte und kurze Bestätigung in den Chat schreiben (die Arbeit läuft woanders).
+    func noteVoice(_ said: String, reply: String) {
+        messages.append(ChatMessage(role: .user, content: said))
+        messages.append(ChatMessage(role: .assistant, content: reply))
+    }
+
     /// Große Aufgabe ohne /goal: Schreibt Mythos am Ende „[WEITER: …]“, macht die App selbst weiter – sonst nicht.
     private func continueAuto(task: String, userId: String) async {
         guard goal == nil || goal?.auto == true else { return }
@@ -493,6 +541,7 @@ final class ChatStore: ObservableObject {
         sendTask = Task { [weak self] in
             // Hintergrund-Zeit holt sich jede einzelne Antwort selbst (BackgroundWork in answer()).
             await work()
+            OpenTask.clear()
             self?.busy = false
             self?.sendTask = nil
         }
@@ -692,6 +741,11 @@ final class ChatStore: ObservableObject {
         // 1. Chat anlegen (falls neu) und die Frage speichern.
         guard let (convId, isNew) = await prepare(text: display ?? text, attachments: attachments, userId: userId, saveQuestion: saveQuestion) else { return }
 
+        // Aufgabe merken: Schließt iOS die App mittendrin, geht es beim nächsten Öffnen von selbst weiter.
+        if repo != nil || goal?.status == .running {
+            OpenTask(convId: convId, task: askText, goal: goal?.auto == false ? goal?.text : nil, at: Date()).save()
+        }
+
         // 2. Antwort holen; ruft die KI ein Werkzeug auf, ausführen und weitermachen (höchstens 8 Runden –
         //    genug für Aufträge, die erst fertig werden müssen, z. B. ein Canva-Bild).
         var forModel = history
@@ -701,12 +755,14 @@ final class ChatStore: ObservableObject {
         var finalAnswer = ""
         var nudged = false
         var pollWait: Double = 0
-        let rounds = repo != nil ? 30 : 10
+        var repairs = 0
+        let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
             let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text)
             guard let outcome else { break }
             finalAnswer = outcome.text
+            forModel = Self.trimmed(forModel)
             // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
             let brokenCall = outcome.toolCall == nil && (outcome.raw.range(of: "<tool_call|<tool_use|<tool>|```tool_call", options: .regularExpression) != nil)
             if outcome.toolCall == nil, outcome.text.isEmpty || brokenCall, !nudged, round < rounds - 1, !Task.isCancelled {
@@ -718,6 +774,20 @@ final class ChatStore: ObservableObject {
                     ? "Dein Werkzeug-Aufruf war kein gültiges JSON und wurde nicht ausgeführt. Schreib jetzt NUR den Aufruf noch einmal korrekt als <tool_call>{\"name\": \"…\", \"arguments\": {…}}</tool_call> mit allen Pflichtfeldern – ohne deinen Text davor zu wiederholen."
                     : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
                 continue
+            }
+            // Fertige Seite oder fertiges Spiel wirklich ausprobieren. Klappt etwas nicht, bessert Mythos von selbst nach.
+            if outcome.toolCall == nil, repairs < 3, !voice, round < rounds - 1, let page = GameEngine.page(in: outcome.raw) {
+                let last = messages.last { $0.role == .assistant }?.id
+                if let last { update(last) { $0.streaming = true; $0.status = "Probiert es aus …" } }
+                let problems = await PageTest.run(page)
+                if let last { update(last) { $0.streaming = false; $0.status = nil } }
+                if !problems.isEmpty, !Task.isCancelled {
+                    repairs += 1
+                    forModel.append(["role": "user", "content": question])
+                    forModel.append(["role": "assistant", "content": outcome.raw])
+                    question = Kit.gameFix(problems, round: repairs)
+                    continue
+                }
             }
             guard let call = outcome.toolCall, round < rounds - 1 else { break }
             if call.name == Kit.imageTool || call.name == Kit.skillTool {
@@ -843,7 +913,14 @@ final class ChatStore: ObservableObject {
         messages.append(reply)
 
         var msgs = history
-        if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
+        if voice {
+            // Gespräch: kurzer Verlauf und kurze Regeln, damit die Antwort sofort anfängt.
+            msgs = history.suffix(8).map { m in
+                guard let t = m["content"] as? String, t.count > 500 else { return m }
+                var short = m; short["content"] = String(t.prefix(500)) + " …"; return short
+            }
+            msgs.append(["role": "system", "content": Kit.voiceRules])
+        } else if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
         msgs.append(["role": "user", "content": question])
         var body: [String: Any] = [
             "conversationId": convId, "taskId": UUID().uuidString, "userId": userId,
@@ -859,16 +936,36 @@ final class ChatStore: ObservableObject {
         var imageURL: String?
         var lastPaint = Date.distantPast
 
+        // Eine Antwort gibt nicht auf: Reißt die Verbindung ab oder hört der Text mittendrin auf, geht es an derselben Stelle weiter.
+        // Aufgaben (Repo, Ziel) warten beliebig lange, normale Chats versuchen es ein paar Mal.
+        let patient = repo != nil || goal?.status == .running
+        let taskId = (body["taskId"] as? String) ?? ""
+        let known = Set(messages.compactMap(\.serverId))
+        var base = "", legs = 0, misses = 0
+        var savedByServer: String?
+        streaming: while true {
+        var leg = "", ended = false
         do {
+            if !base.isEmpty {
+                body["messages"] = msgs + [["role": "assistant", "content": base], ["role": "user", "content": Kit.continuePrompt]]
+            }
             let (bytes, response) = try await openStream(body: body)
             if response.statusCode != 200 {
-                fail(replyId, await errorText(bytes: bytes, response: response))
-                return nil
+                let limit = response.value(forHTTPHeaderField: "x-mythos-limit") != nil
+                let why = await errorText(bytes: bytes, response: response)
+                if patient, response.statusCode == 429 || response.statusCode >= 500 {
+                    misses += 1
+                    update(replyId) { $0.status = limit ? "Limit erreicht – geht von selbst weiter" : "Server ausgelastet – geht gleich weiter" }
+                    try await Task.sleep(nanoseconds: limit ? 300_000_000_000 : UInt64(min(60, 5 * misses)) * 1_000_000_000)
+                    continue streaming
+                }
+                if base.isEmpty { fail(replyId, why); return nil }
+                break streaming
             }
             for try await line in bytes.lines {
                 guard line.hasPrefix("data:") else { continue }
                 let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                if payload == "[DONE]" { break }
+                if payload == "[DONE]" { ended = true; break }
                 guard let data = payload.data(using: .utf8),
                       let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
 
@@ -900,14 +997,16 @@ final class ChatStore: ObservableObject {
                 } else if let choices = event["choices"] as? [[String: Any]],
                           let delta = choices.first?["delta"] as? [String: Any],
                           let piece = delta["content"] as? String, !piece.isEmpty {
-                    full += piece
-                    if full.contains("</tool_call>") || full.contains("</tool_use>") { break } // Werkzeug-Aufruf komplett: nicht weiterlesen
-                    haptics.begin()
-                    haptics.tick()
+                    leg += piece
+                    if base.isEmpty { full = leg }
+                    let tail = leg.suffix(piece.count + 14)
+                    if tail.contains("</tool_call>") || tail.contains("</tool_use>") { ended = true; break } // Werkzeug-Aufruf komplett: nicht weiterlesen
+                    if !worker, !voice { haptics.begin(); haptics.tick() }
                     // Höchstens ~20 Mal pro Sekunde neu zeichnen: flüssig und sparsam.
                     if Date().timeIntervalSince(lastPaint) > 0.05 {
                         lastPaint = Date()
-                        let shown = cleanAnswer(full)
+                        if !base.isEmpty { full = Kit.join(base, leg) }
+                        let shown = voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)
                         if shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let r = full.range(of: "<tool_call>") {
                             let name = full[r.upperBound...].range(of: "\"name\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression).map { String(full[r.upperBound...][$0]) }
                                 .flatMap { $0.split(separator: "\"").dropFirst(2).first.map(String.init) }
@@ -921,7 +1020,35 @@ final class ChatStore: ObservableObject {
                     }
                 }
             }
+            if !base.isEmpty { full = Kit.join(base, leg) }
+            // Mitten im Code oder ohne Ende-Zeichen abgebrochen: weiterschreiben lassen.
+            let broken = Kit.cutOff(full) || (!ended && (full.last.map { $0.isLetter || ",;:(-".contains($0) } ?? false))
+            if broken, legs < 8, full.count > base.count {
+                legs += 1
+                base = full
+                update(replyId) { $0.status = "Schreibt weiter …" }
+                continue streaming
+            }
+            break streaming
         } catch {
+            if !base.isEmpty { full = Kit.join(base, leg) }
+            // Verbindung weg: warten, bis sie wieder da ist. Hat der Server die Antwort inzwischen fertig gespeichert, gilt die.
+            let gone = !(Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled)
+            if gone, patient || misses < 4 {
+                misses += 1
+                base = full
+                update(replyId) { $0.content = cleanAnswer(full); $0.status = "Verbindung unterbrochen – geht gleich weiter" }
+                try? await Task.sleep(nanoseconds: UInt64(min(60, 2 * misses)) * 1_000_000_000)
+                if !Task.isCancelled {
+                    if let (id, text) = await serverAnswer(convId, taskId: taskId, known: known), text.count >= full.count {
+                        savedByServer = id
+                        full = text
+                        base = text
+                        if !Kit.cutOff(text) { break streaming }
+                    }
+                    continue streaming
+                }
+            }
             // Gestoppt oder Verbindung weg: Der Server schreibt die Antwort fertig und speichert sie selbst.
             let stopped = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
             if stopped && full.isEmpty {
@@ -940,11 +1067,13 @@ final class ChatStore: ObservableObject {
             }
             return nil
         }
+        }
 
         // Die Antwort ist hier vollständig angekommen – der Server speichert nichts mehr nach.
         finishedLocally[convId] = Date()
         let call = Self.parseToolCall(full, names: toolNames())
-        let answer = cleanAnswer(full).trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = (voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if voice { voiceOrder = Kit.voiceSplit(full).task }
         if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
             messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
         } else if answer.isEmpty && call == nil && weatherRaw == nil && imageURL == nil {
@@ -955,10 +1084,10 @@ final class ChatStore: ObservableObject {
                 if $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
                 $0.content = answer; $0.streaming = false; $0.status = nil
             }
-            haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil)
+            if !worker { haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil) }
             let elapsed = Date().timeIntervalSince(askedAt)
             if elapsed >= 30, !answer.isEmpty {
-                Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId)
+                Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId && !worker)
             }
         }
         if !answer.isEmpty || weatherRaw != nil || imageURL != nil {
@@ -967,10 +1096,36 @@ final class ChatStore: ObservableObject {
             if let weatherRaw { meta["weather"] = weatherRaw }
             if !steps.isEmpty { meta["steps"] = steps }
             if let imageURL { meta["image"] = ["url": imageURL, "prompt": lastText] }
-            let saved = await insert(["conversation_id": convId, "role": "assistant", "content": answer, "metadata": meta])
-            update(replyId) { $0.serverId = saved }
+            if let savedByServer {
+                _ = try? await backend.rest("messages?id=eq.\(savedByServer)", method: "PATCH", json: ["content": answer, "metadata": meta])
+                update(replyId) { $0.serverId = savedByServer }
+            } else {
+                let saved = await insert(["conversation_id": convId, "role": "assistant", "content": answer, "metadata": meta])
+                update(replyId) { $0.serverId = saved }
+            }
         }
         return Outcome(text: answer, raw: full, toolCall: call)
+    }
+
+    /// Antwort, die der Server nach einem Abbruch selbst fertig geschrieben und gespeichert hat.
+    private func serverAnswer(_ convId: String, taskId: String, known: Set<String>) async -> (String, String)? {
+        guard let data = try? await backend.rest("messages?select=id,role,content,metadata&conversation_id=eq.\(convId)&order=created_at.desc&limit=1"),
+              let row = ((try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]])?.first,
+              row["role"] as? String == "assistant", let id = row["id"] as? String, !known.contains(id),
+              let text = row["content"] as? String, !text.isEmpty else { return nil }
+        if let task = (row["metadata"] as? [String: Any])?["task_id"] as? String, task != taskId { return nil }
+        return (id, text)
+    }
+
+    /// Lange Aufgaben: ältere Werkzeug-Ergebnisse kürzen, damit der Verlauf nicht über alle Grenzen wächst.
+    private static func trimmed(_ history: [[String: Any]]) -> [[String: Any]] {
+        guard history.count > 28 else { return history }
+        return history.enumerated().map { i, m in
+            guard i < history.count - 16, let text = m["content"] as? String, text.count > 900 else { return m }
+            var short = m
+            short["content"] = String(text.prefix(600)) + "\n…[gekürzt]…\n" + String(text.suffix(200))
+            return short
+        }
     }
 
     /// Zusätzliche Hinweise fürs Modell: eigene Anweisungen und Werkzeuge der Connectoren (wie die Website).
@@ -1017,6 +1172,12 @@ final class ChatStore: ObservableObject {
             parts.append(Kit.goalPrompt(g.text, step: g.step, max: Self.goalMaxSteps))
         }
         parts.append(Self.filePrompt)
+        // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
+        let before = messages.last { $0.role == .assistant && $0.content.count > 40 }?.content ?? ""
+        let game = before.contains("mythos-spiel.js")
+        if repo == nil, game || Kit.gameWish(askText) {
+            parts.append(Kit.gamePrompt(askText + (game && before.range(of: "three:\\s*true", options: .regularExpression) != nil ? " 3d" : "")))
+        }
         if let ui = SmartUI.prompt { parts.append(ui) }
         if let work = SmartUI.workPrompt { parts.append(work) }
         parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst echte iPhone-Home-Bildschirm-Widgets entwerfen – ausschließlich als Codeblock ```mythos-widget (JSON), niemals als HTML-Datei oder mythos-ui; die App zeigt daraus eine Vorschau mit „Zum Home-Bildschirm hinzufügen“ und eine Anleitung. Widgets können Checklisten abhaken, Zähler mit −/+ haben und 2048 spielen. Außerdem baust du SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")

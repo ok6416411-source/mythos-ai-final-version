@@ -232,6 +232,7 @@ struct MainView: View {
             await chat.restoreLastChat()
             chat.rememberActive()
             await connectors.load()
+            await chat.resumeInterrupted()
             await SettingsSync.run()
             if Demo.on { await showDemo() }
         }

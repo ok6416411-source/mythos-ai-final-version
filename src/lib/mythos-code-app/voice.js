@@ -29,6 +29,12 @@
   // Server-Stimme: Adresse und Mythos-Schlüssel setzt renderer.js (MythosVoice.cloud).
   const cloud = { url: "", key: "" };
   let cloudDownUntil = 0;
+  // Zu spät ist wie gar nicht: Kommt die Server-Stimme nicht in `ms`, spricht sofort die Windows-Stimme.
+  let slow = 0;
+  function inTime(p, ms) {
+    let t; const late = new Promise((r) => { t = setTimeout(() => { if (++slow >= 2) { slow = 0; cloudDownUntil = Date.now() + 120000; } r(null); }, ms); });
+    return Promise.race([p.then((x) => { clearTimeout(t); if (x) slow = 0; return x; }), late]);
+  }
   async function cloudAudio(text, voice) {
     if (!cloud.url || !cloud.key || Date.now() < cloudDownUntil) return null;
     try {
@@ -181,6 +187,43 @@
       this.source = null; this.fakeUntil = 0;
       if (my === this.token) opts.onEnd && opts.onEnd();
     }
+    /** Antwort vorlesen, während sie noch geschrieben wird: jeder fertige Satz sofort. */
+    stream(opts) {
+      opts = opts || {}; this.stop();
+      const my = ++this.token, queue = []; let raw = "", done = 0, ended = false, started = false, wake = null, system = false;
+      const go = () => { const w = wake; wake = null; w && w(); };
+      const cloudVoice = /^cloud:/.test(this.voice) ? this.voice.slice(6) : "";
+      const cut = (final) => {
+        const rest = raw.slice(done); let end = rest.length;
+        if (!final) { end = -1; for (const m of rest.matchAll(/[.!?…:;](?=\s)|\n/g)) end = m.index + m[0].length; if (end < 0 && !done && rest.length > 60) { const k = rest.slice(30).search(/[,–]\s/); if (k >= 0) end = 31 + k; } if (end < 0) return; }
+        const piece = cleanForSpeech(rest.slice(0, end)); done += end;
+        if (piece) { splitSentences(piece).forEach((t) => queue.push({ text: t })); go(); }
+      };
+      const begin = () => { if (!started) { started = true; opts.onStart && opts.onStart(); } };
+      const synth = (it) => {
+        if (it.buf || system) return it.buf;
+        const c = cloudVoice ? null : loadTts(this.voice), ctx = this.audio();
+        if (cloudVoice) it.buf = cloudAudio(it.text, cloudVoice).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
+        else if (c && ttsState.status === "ready") it.buf = c.request({ type: "predict", text: it.text }).then((m) => ctx.decodeAudioData(m.wav)).catch(() => null);
+        return it.buf;
+      };
+      (async () => {
+        while (my === this.token) {
+          if (!queue.length) { if (ended) break; await new Promise((r) => { wake = r; setTimeout(go, 400); }); continue; }
+          const it = queue[0], p = synth(it); if (queue[1]) synth(queue[1]);
+          const buf = p && !system ? await (cloudVoice ? inTime(p, 1500) : p) : null;
+          if (my !== this.token) return;
+          queue.shift();
+          if (buf) {
+            begin();
+            await new Promise((res) => { const s = this.audio().createBufferSource(); s.buffer = buf; s.connect(this.analyser); s.onended = res; this.source = s; s.start(); });
+            this.source = null;
+          } else { system = true; await this.saySystem(it.text, my, begin); }
+        }
+        if (my === this.token) { this.fakeUntil = 0; opts.onEnd && opts.onEnd(); }
+      })();
+      return { push: (t) => { if (my === this.token && !ended) { raw += t; cut(false); } }, end: () => { if (my === this.token && !ended) { cut(true); ended = true; go(); } } };
+    }
     systemVoice() {
       const voices = speechSynthesis.getVoices().filter((v) => /^de/i.test(v.lang));
       return voices.find((x) => /natural|neural|online/i.test(x.name)) || voices[0];
@@ -308,7 +351,7 @@
       else if (!heard) loudMs = Math.max(0, loudMs - frameMs / 2);
       if (heard || loudMs > 0) chunks.push(new Float32Array(d));
       else { chunks.length = 0; chunks.push(new Float32Array(d)); } // kurzen Vorlauf behalten
-      if (heard && now - lastLoud > (opts.silenceMs || 1300)) finish();
+      if (heard && now - lastLoud > (opts.silenceMs || 750)) finish();
       if (now - startedAt > (opts.maxMs || 60000)) finish();
     };
     src.connect(proc); proc.connect(ctx.destination);

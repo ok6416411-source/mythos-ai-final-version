@@ -4,6 +4,7 @@
 //   (Server, labs → app_data_*), in der Vorschau bleibt er auf diesem Gerät.
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { withGame } from "@/lib/gameEngine";
 
 export const APP_RUNTIME_SCRIPT = `<script data-mythos-runtime>(function(){
 function mem(){var m={},s={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[String(k)]=String(v)},removeItem:function(k){delete m[String(k)]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null}};Object.defineProperty(s,"length",{get:function(){return Object.keys(m).length}});return s}
@@ -18,7 +19,8 @@ window.mythosDB={get:function(k){return call("get",String(k))},set:function(k,v)
 })();</script>`;
 
 /** Laufzeit vor allen anderen Skripten einsetzen. */
-export function withAppRuntime(html: string): string {
+export function withAppRuntime(source: string): string {
+  const html = withGame(source);
   if (!html || html.includes("data-mythos-runtime")) return html;
   const head = html.match(/<head[^>]*>/i);
   if (head) return html.replace(head[0], head[0] + APP_RUNTIME_SCRIPT);

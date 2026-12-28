@@ -9,6 +9,7 @@ const kitnode = require("./kitnode.js");
 app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
 
 // @@SHARED_TOOLS@@
+gameEngine.file = path.join(__dirname, "gamekit.js");
 
 const CFG = () => path.join(app.getPath("userData"), "mythos.json");
 const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };
@@ -218,7 +219,7 @@ const CHATS = () => path.join(app.getPath("userData"), "chats");
 const chatFile = (id) => path.join(CHATS(), String(id || "").replace(/[^a-zA-Z0-9_-]/g, "") + ".json");
 ipcMain.handle("chats:list", () => {
   let names = []; try { names = fs.readdirSync(CHATS()).filter((f) => f.endsWith(".json")); } catch { return []; }
-  return names.map((f) => { try { const c = JSON.parse(fs.readFileSync(path.join(CHATS(), f), "utf8")); return { id: c.id, title: c.title, folder: c.folder, updated: c.updated }; } catch { return null; } })
+  return names.map((f) => { try { const c = JSON.parse(fs.readFileSync(path.join(CHATS(), f), "utf8")); return { id: c.id, title: c.title, folder: c.folder, updated: c.updated, running: !!c.running }; } catch { return null; } })
     .filter(Boolean).sort((a, b) => b.updated - a.updated);
 });
 ipcMain.handle("chats:get", (_e, id) => { try { return JSON.parse(fs.readFileSync(chatFile(id), "utf8")); } catch { return null; } });

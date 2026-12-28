@@ -45,3 +45,6 @@ export const SLASH_COMMANDS = [
   { cmd: "/musikkeyadmin", args: "<sk_…>", icon: Shield, desc: "Admin: ElevenLabs-Schlüssel für echte Songs mit Gesang speichern", admin: true },
   { cmd: "/exeupdateadmin", args: "<drive-link> [version]", icon: Shield, desc: "Admin: Update-EXE für Mythos Code veröffentlichen", admin: true },
 ];
+
+/** Beim bloßen „/“ stehen nur diese da – alles andere erscheint beim Weitertippen. */
+export const FEATURED_COMMANDS = ["/image", "/goal", "/research", "/projekte", "/connectoren", "/skills", "/einstellungen", "/hilfe"];

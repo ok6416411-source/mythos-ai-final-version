@@ -528,7 +528,7 @@ struct MessageRowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .contextMenu {
-            Button { UIPasteboard.general.string = SmartUI.strip(message.content) } label: { Label("Kopieren", systemImage: "doc.on.doc") }
+            Button { UIPasteboard.general.string = GameEngine.complete(SmartUI.strip(message.content)) } label: { Label("Kopieren", systemImage: "doc.on.doc") }
         }
         .sheet(item: $viewer) { a in AttachmentViewer(attachment: a) }
     }
@@ -591,7 +591,7 @@ struct MessageRowView: View {
     private var actions: some View {
         HStack(spacing: 18) {
             Button {
-                UIPasteboard.general.string = SmartUI.strip(message.content)
+                UIPasteboard.general.string = GameEngine.complete(SmartUI.strip(message.content))
                 copied = true
                 Haptics.success()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
@@ -633,7 +633,7 @@ struct MessageRowView: View {
                     .accessibilityLabel("Neu erzeugen")
                     .disabled(chat.busy)
             }
-            ShareLink(item: SmartUI.strip(message.content)) { Image(systemName: "square.and.arrow.up") }
+            ShareLink(item: GameEngine.complete(SmartUI.strip(message.content))) { Image(systemName: "square.and.arrow.up") }
                 .accessibilityLabel("Teilen")
         }
         .font(.system(size: 15))

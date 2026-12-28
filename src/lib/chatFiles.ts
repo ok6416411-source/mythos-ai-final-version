@@ -1,6 +1,7 @@
 // Dateien, die Mythos im Chat „schickt“: Codeblöcke mit ```datei:name.ext (oder file:…).
 // Alles läuft im Browser – keine Edge Function nötig.
 
+import { withGame } from "@/lib/gameEngine";
 export type ChatFile = { name: string; base64: boolean };
 
 /** Liest die Info-Zeile eines Codeblocks: "datei:bericht.csv", "file:logo.png;base64", "csv datei=bericht.csv". */
@@ -35,7 +36,7 @@ export function fileBlob(name: string, content: string, base64: boolean): Blob {
     return new Blob([bytes], { type });
   }
   // BOM für CSV, damit Excel Umlaute richtig anzeigt.
-  const text = extOf(name) === "csv" ? "﻿" + content : content;
+  const text = extOf(name) === "csv" ? "﻿" + content : /^html?$/.test(extOf(name)) ? withGame(content) : content;
   return new Blob([text], { type: type.startsWith("text/") || type.includes("json") || type.includes("xml") || type.includes("svg") ? `${type};charset=utf-8` : type });
 }
 

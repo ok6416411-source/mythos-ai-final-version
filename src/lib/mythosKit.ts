@@ -31,6 +31,17 @@ type Kit = {
   skillFile(s: Skill): string;
   githubSkills(input: string): Promise<{ skills: Skill[]; error: string }>;
   skillHints(text: string, skills: Skill[]): { used: string[]; text: string; rest: { name: string; description: string }[] };
+  GAME_FILE: string; PAGE_TEST: string;
+  gameWish(text: string): boolean;
+  gamePrompt(text: string, all?: boolean): string;
+  usesGame(html: string): boolean;
+  inlineGame(html: string, engine: string): string;
+  gameFix(problems: string[], round: number): string;
+  cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
+  VOICE_RULES: string;
+  voiceTask(text: string): { task: string; say: string } | null;
+  voiceSplit(answer: string): { text: string; task: string };
+  voiceDone(answer: string, ok?: boolean): string;
   skillCommand(text: string, skills: Skill[]): { skill: Skill; task: string } | null;
 };
 export const kit = (globalThis as unknown as { MythosKit: Kit }).MythosKit;

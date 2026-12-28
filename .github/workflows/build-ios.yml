@@ -10,6 +10,7 @@ on:
       - 'scripts/build-ios.py'
       - 'src/lib/mythos-code-shared/smartui.js'
       - 'src/lib/mythos-code-shared/agentkit.js'
+      - 'src/lib/mythos-code-shared/gamekit.js'
       - 'src/lib/connectorCatalog.ts'
       - '.github/workflows/build-ios.yml'
   workflow_dispatch:

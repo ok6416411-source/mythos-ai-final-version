@@ -45,14 +45,16 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/hilfe", args: "", icon: "list.bullet", desc: "Alle Befehle anzeigen"),
     ]
 
+    static let featured = ["/image", "/goal", "/research", "/sprache", "/projekte", "/connectoren", "/skills", "/hilfe"]
+
     /// Passende Befehle, solange der Nutzer noch den Befehl selbst tippt („/gr“ → /grafik).
     static func matches(for text: String, own: () -> [SlashCommand] = { [] }) -> [SlashCommand] {
         guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return [] }
         let q = text.lowercased()
         let mine = own().filter { $0.cmd.hasPrefix(q) }
-        // Beim bloßen „/“ stehen zuerst die wichtigsten Befehle, dann die eigenen; „/notion“ zeigt auch die Werkzeuge darin.
+        // Beim bloßen „/“ stehen nur die wichtigsten Befehle und die eigenen – alles andere erscheint beim Weitertippen.
         let base = all.filter { $0.cmd.hasPrefix(q) }
-        let list = q == "/" ? Array(base.prefix(5)) + mine.filter { !$0.cmd.contains(":") } + Array(base.dropFirst(5))
+        let list = q == "/" ? featured.compactMap { f in all.first { $0.cmd == f } } + mine.filter { !$0.cmd.contains(":") }.prefix(12)
             : base + mine.filter { !$0.cmd.contains(":") || q.contains(":") || mine.count < 80 }
         return list.count == 1 && list[0].cmd == q && list[0].needsArg ? [] : list
     }

@@ -497,7 +497,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
       }
     }
 
-    if (voiceMode) system += `\n\n## Sprach-Modus\nDeine Antwort wird laut vorgelesen. Antworte daher in gesprochener Sprache: kurze Sätze, maximal 3-5 Sätze, keine Listen, keine Emojis, kein Markdown, keine Links, keine Code-Blöcke.`;
+    if (voiceMode) system += `\n\n## Sprach-Modus\nDeine Antwort wird laut vorgelesen. Antworte daher in gesprochener Sprache: kurze Sätze, höchstens 3 Sätze, keine Listen, keine Emojis, kein Markdown, keine Links, keine Code-Blöcke.\nBraucht die Bitte echte Arbeit (bauen, programmieren, Dateien, lange Recherche), sag in einem Satz, dass du dich darum kümmerst, und häng ganz ans Ende [AUFTRAG: vollständige Beschreibung]. Das erledigt die Coding-KI im Hintergrund.`;
     const identityOpts = {
       modelLabel: resolved.familyLabel,
       effortLabel: resolved.effortLabel,
@@ -538,7 +538,9 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     if (quick) { resolved.depth = false; if (resolved.reasoning && resolved.reasoning !== "none") resolved.reasoning = "low"; }
     // Skills: Fachwissen nur laden, wenn die Nachricht es braucht – kurze Fragen bleiben schnell.
     const maxSkills = voiceMode || short ? 0 : resolved.lean ? 1 : 3;
-    const craft = maxSkills ? relevantCraftKnowledge(recentUser, maxSkills, overrides) : "";
+    // Website und App hängen die Spiele-Anleitung schon selbst an – dann nicht doppelt schicken.
+    const hasGuide = messages.some((m: { role?: string; content?: unknown }) => m.role === "system" && String(m.content).includes("Mythos-Engine"));
+    const craft = maxSkills && !hasGuide ? relevantCraftKnowledge(recentUser, maxSkills, overrides) : "";
     const skillSteps = maxSkills && need === "hard" && !isAutoMessage(lastText) ? relevantPacks(recentUser, maxSkills).map((p) => skillName(p.id, p.title)) : [];
     const learned = learnedRules(overrides);
     if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean || need !== "hard")}${resolved.lean || !aboutSelf ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;

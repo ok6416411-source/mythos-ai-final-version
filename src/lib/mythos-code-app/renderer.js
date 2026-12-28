@@ -443,20 +443,22 @@ async function secondOpinion(run, hist) {
   } catch (e) { return ""; } finally { run.route = ""; }
 }
 async function once(run, messages, system, onText, onThink) {
-  const c = run.ctl = new AbortController(); const to = setTimeout(() => c.abort(), 170000);
+  // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen so lange dauern, wie sie brauchen.
+  const c = run.ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
   const tok = run.chat.tokens = run.chat.tokens || { in: 0, out: 0 };
   try {
     const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: wireEffort(), task_id: run.taskId, max_tokens: wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
+      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
-    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", think = "", measured = null;
-    for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", think = "", measured = null;
+    for (;;) { const x = await rd.read(); if (x.done) break; alive(); buf += dec.decode(x.value, { stream: true }); let i;
       while ((i = buf.indexOf("\n")) !== -1) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!l.startsWith("data:")) continue; let p; try { p = JSON.parse(l.slice(5)); } catch (e) { continue; }
         if (p.type === "error") { const e = new Error((p.error && p.error.message) || "Überlastet"); e.status = 529; throw e; }
         if (p.type === "mythos_task") run.taskId = p.task_id;
         if (p.type === "mythos_weather" && p.weather) run.weather = p.weather;
+        if (p.type === "message_stop") ended = true;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         // Sichtbare Gedanken: kommen als eigener Block VOR der Antwort.
         
@@ -465,30 +467,50 @@ async function once(run, messages, system, onText, onThink) {
     if (measured && measured.measured) { tok.in += measured.input_tokens || 0; tok.out += measured.output_tokens || 0; }
     else tok.unknown = (tok.unknown || 0) + 1;
     renderTokens();
+    if (!ended || kit.cutOff(out)) { const e = new Error("Antwort unterbrochen"); e.cut = true; throw e; }
     return { text: out, think };
-  } finally { clearTimeout(to); }
+  } catch (e) { if (out.trim()) e.partial = out; throw e; }
+  finally { clearTimeout(to); }
+}
+/** Warten, bis die Zeit um ist, der Nutzer stoppt oder das Internet zurückkommt. */
+async function pauseRun(run, ms) {
+  const off = !navigator.onLine, end = Date.now() + ms;
+  while (!run.stopped && Date.now() < end) { if (off && navigator.onLine) break; await new Promise((r) => setTimeout(r, 250)); }
 }
 async function call(run, h, system, onText, onThink) {
-  for (let a = 0; a < 25; a++) {
+  // Eine Aufgabe gibt nie von selbst auf: Netz weg, Server überlastet, Limit – warten und an derselben Stelle weiterschreiben.
+  const tries = run.id ? Infinity : 6; let got = "", joins = 0;
+  for (let a = 0; a < tries; a++) {
     if (run.stopped) throw new Error("Gestoppt");
-    try { return await once(run, compact(h, Math.min(2, Math.floor(a / 2))), system, onText, onThink); }
-    catch (e) {
+    try {
+      const msgs = compact(h, Math.min(2, Math.floor(a / 2))), r = await once(run, got ? msgs.concat([{ role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }]) : msgs, system, (t) => { if (onText) onText(got ? kit.joinCut(got, t) : t); }, onThink);
+      return got ? { text: kit.joinCut(got, r.text), think: r.think } : r;
+    } catch (e) {
       if (run.stopped) throw e;
+      if (e.partial && (e.partial.length > 200 || got)) {
+        const next = kit.joinCut(got, e.partial), grew = next.length > got.length + 40; got = next;
+        // Schon vollständig (nur das Ende-Zeichen fehlte) oder nach vielen Anläufen: mit dem arbeiten, was da ist.
+        if (!kit.cutOff(got) || ++joins > 8) return { text: got, think: "" };
+        if (grew) { a = 0; continue; }
+      }
       if (e.status === 401) throw new Error("Anmeldung abgelaufen – bitte abmelden und neu anmelden.");
       if (e.status === 403 || /mit Mythos Pro/i.test(e.message)) { const pe = new Error(e.message || "Mythos Code gibt es mit Mythos Pro."); pe.limit = true; throw pe; }
-      if (/Daily limit/i.test(e.message)) throw new Error("Tageslimit erreicht – mit Pro unbegrenzt.");
-      // Token-Limit (Stunde/Woche/Monat): neue Aufgabe abgelehnt – nicht wiederholen, klar melden.
-      if (/Limit ist erreicht/i.test(e.message)) { const le = new Error("Limit erreicht – " + e.message); le.limit = true; throw le; }
+      // Token-Limit: neue Aufgaben klar ablehnen, laufende warten und machen von selbst weiter, sobald wieder etwas frei ist.
+      if (/Limit ist erreicht|Daily limit/i.test(e.message)) {
+        if (!run.steps && !run.resumed) { const le = new Error(/Daily/i.test(e.message) ? "Tageslimit erreicht – mit Pro unbegrenzt." : "Limit erreicht – " + e.message); le.limit = true; throw le; }
+        run.phase = "Limit erreicht – geht von selbst weiter, sobald es wieder frei ist"; schedulePaint(run);
+        await pauseRun(run, 300000); run.phase = ""; continue;
+      }
       // KI kurz nicht erreichbar (auch „nicht konfiguriert“/Guthaben – oft nur ein Aussetzer):
       // still 20 s warten, im Protokoll „Gerade nicht erreichbar“ zeigen, dann einfach weitermachen.
       const outage = /nicht konfiguriert|nicht erreichbar|Guthaben|überlastet|Überlastet|HTTP 5\d\d|Failed to fetch|NetworkError|aborted/i.test(e.message) || (e.status >= 500);
-      const wait = outage ? 20000 : Math.min(30000, 1500 * (a + 1));
+      const wait = outage ? Math.min(60000, 4000 * (a + 1)) : Math.min(30000, 1500 * (a + 1));
       if ((outage || a >= 2) && run.chat) {
         const until = Date.now() + wait;
         const tick = () => { const s2 = Math.max(0, Math.ceil((until - Date.now()) / 1000)); run.phase = "Gerade nicht erreichbar – neuer Versuch in " + s2 + " s"; schedulePaint && schedulePaint(run); };
         tick(); var phaseTimer = setInterval(tick, 1000);
       }
-      for (let w = 0; w < wait && !run.stopped; w += 250) await new Promise((r) => setTimeout(r, 250));
+      await pauseRun(run, wait);
       if (typeof phaseTimer !== "undefined") clearInterval(phaseTimer);
       run.phase = "";
     }
@@ -736,7 +758,8 @@ async function runAgent(c, opts) {
   if (runs.has(c.id)) return;
   const run = { id: "run-" + c.id + "-" + Date.now(), chat: c, stopped: false, ctl: null, t0: Date.now(), stream: "", out: null, els: {}, phase: "", activity: [], tok0: chatTokens(c),
     folder: c.folder || cfg.folder || "", model: normModel(cfg.model) };
-  runs.set(c.id, run); c.unfinished = true; c.folder = run.folder;
+  runs.set(c.id, run); c.unfinished = true; c.running = true; c.folder = run.folder;
+  if (opts && opts.resume) { run.resumed = true; run.taskId = c.taskId; }
   window.mythos.working(true);
   if (c === chat) setBusyUI();
   renderSide(); saveChat(c);
@@ -746,7 +769,7 @@ async function runAgent(c, opts) {
   const picked = opts && opts.skill && (findSkill(run.skillList, opts.skill) || findSkill(run.skillList, opts.skillName));
   if (picked) { c.skills = addSkills(c.skills, [picked], true).list; skillStep(c, picked); }
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
-  const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
+  const goal = c.goal || "", max = goal ? Infinity : 2000, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
   let pushOn = 0, autoNext = 0, reqChecked = false;
   // Ziel-Modus: was seit dem letzten Anstoß wirklich passiert ist (Werkzeug, Bild) und was schon gesagt wurde.
@@ -791,13 +814,13 @@ async function runAgent(c, opts) {
       catch (e) {
         if (run.stopped) break;
         if (/Anmeldung|Tageslimit|Limit erreicht|mit Mythos Pro/.test(e.message) || e.limit) throw e;
+        ++toolFails;
         // Nicht aufgeben und keine Fehlermeldung in den Chat: still warten und neu ansetzen.
         activityPush(run, "⏸", "Gerade nicht erreichbar – geht gleich weiter");
-        for (let w = 0; w < 20000 && !run.stopped; w += 250) { run.phase = "Gerade nicht erreichbar – neuer Versuch in " + Math.ceil((20000 - w) / 1000) + " s"; if (w % 1000 === 0) schedulePaint(run); await new Promise((r) => setTimeout(r, 250)); }
-        run.phase = "";
-        if (++toolFails > 6 && !goal) throw e; continue;
+        run.phase = "Gerade nicht erreichbar – geht gleich weiter"; schedulePaint(run); await pauseRun(run, Math.min(60000, 5000 * toolFails)); run.phase = "";
+        steps--; continue;
       }
-      toolFails = 0;
+      toolFails = 0; c.taskId = run.taskId;
       if (run.stopped) break;
       const out = res.text, think = res.think;
       c.history.push({ role: "assistant", content: out });
@@ -955,7 +978,7 @@ async function runAgent(c, opts) {
   if (c === chat) renderGoal();
   addTo(c, "done", run.stopped ? "■ Gestoppt nach " + took : "✓ Mythos hat " + took + " gearbeitet", { ms: Math.max(1000, Date.now() - run.t0), tok: runTokens(run) });
   if (!run.stopped && adDue(window.__adTier || "free")) pickAd().then((md) => { addTo(c, "a", md); saveChat(c); });
-  c.unfinished = !finished;
+  c.unfinished = !finished; c.running = false;
   window.mythos.working(runs.size > 0);
   if (c === chat) { setBusyUI(); renderTokens(); }
   saveChat(c); usage();
@@ -968,7 +991,7 @@ async function runAgent(c, opts) {
   window.mythos.notify("Mythos Code – " + c.title, title);
   if (cfg.notify && (goal || Date.now() - run.t0 > 60000)) window.mythos.push(cfg.notify, "Mythos Code – " + (run.folder ? base(run.folder) : c.title), title + (summary ? "\n\n" + summary.slice(0, 1500) : "") +
     (cfg.relayKey ? "\n\n💬 Antworten: " + remoteLink(true) : "\n\n💬 Vom Handy antworten: am PC einmal /koppeln eingeben"));
-  if (typeof voiceReply === "function") voiceReply(c, run.lastText || (run.stopped ? "Gestoppt." : "Fertig."));
+  if (typeof voiceReply === "function" && !(c.queue && c.queue.length)) voiceReply(c, run.lastText || (run.stopped ? "Gestoppt." : "Fertig."));
   if (!run.stopped) playDone(finished);
   if (!run.stopped) processQueue(c); else if (c === chat) renderQueue();
 }
@@ -1002,6 +1025,19 @@ async function goalCompact(run, c, task) {
     noteTo(c, "📦 Langer Verlauf automatisch zusammengefasst – Mythos arbeitet weiter.");
   } catch (e) { /* nicht schlimm: dann eben mit gekürztem Verlauf weiter */ }
   finally { run.phase = ""; }
+}
+/** Nach Absturz, Neustart oder Update: unterbrochene Aufgaben laufen von selbst weiter (nicht, wenn du sie gestoppt hast). */
+async function resumeRuns() {
+  if (!cfg.key || resumeRuns.done) return; resumeRuns.done = true;
+  let metas = []; try { metas = await window.mythos.chats.list(); } catch (e) { return; }
+  for (const m of metas.filter((x) => x.running && Date.now() - x.updated < 7 * 864e5).slice(0, 3)) {
+    if (runs.has(m.id)) continue;
+    const c = chat && chat.id === m.id ? chat : await window.mythos.chats.get(m.id).catch(() => null);
+    if (!c || !c.running || !(c.history || []).length) continue;
+    c.view = c.view || [];
+    if (c.history[c.history.length - 1].role === "assistant") c.history.push({ role: "user", content: "Mythos Code wurde zwischendurch neu gestartet. Prüfe kurz den Stand der Dateien und mach genau dort weiter, wo du aufgehört hast." });
+    noteTo(c, "▶ Nach der Unterbrechung geht es weiter"); runAgent(c, { resume: true });
+  }
 }
 function continueChat() {
   if (isBusy(chat) || !chat.history.length) return;
@@ -1900,8 +1936,9 @@ async function command(q) {
 function renderSlash() {
   const v = $("inp").value, box = $("slash");
   // Oben das Wichtigste, dann deine eigenen Skills, Connectoren und Befehle, dann der Rest.
-  const top = ["/goal", "/image", "/skills"], first = (c) => top.includes(c[0]);
-  const all = COMMANDS.filter(first).sort((a, b) => top.indexOf(a[0]) - top.indexOf(b[0])).concat(kitSlash(v), customCommands.map((c) => [c.name, "", "🧩 " + c.desc]), COMMANDS.filter((c) => !first(c)));
+  // Nur „/“: das Wichtigste plus Eigenes. Beim Weitertippen findet man alles.
+  const top = ["/goal", "/weiter", "/image", "/sprache", "/vorschau", "/connectoren", "/skills", "/hilfe"], first = (c) => top.includes(c[0]);
+  const all = COMMANDS.filter(first).sort((a, b) => top.indexOf(a[0]) - top.indexOf(b[0])).concat(kitSlash(v), customCommands.map((c) => [c.name, "", "🧩 " + c.desc]), v === "/" ? [] : COMMANDS.filter((c) => !first(c)));
   const list = /^\/\S*$/.test(v) ? all.filter((c) => c[0].startsWith(v.toLowerCase())) : [];
   box.textContent = ""; box.dataset.mode = list.length ? "slash" : ""; box.style.display = list.length ? "flex" : "none";
   if (!list.length) renderMention();
@@ -2404,7 +2441,7 @@ function show() {
   if (cfg.discordToken && !dc) dcConnect();
   // Fernsteuerung per Konto: automatisch an, solange sie nicht mit /koppeln aus abgeschaltet wurde.
   if (!cfg.relayOff) relayAccount().then((ok) => { if (ok || (cfg.relayKey && !relay)) relayStart(); });
-  setTimeout(() => accountSync(), 3000);
+  setTimeout(() => accountSync(), 3000); setTimeout(resumeRuns, 2500);
   $("multi").checked = !!cfg.multi; $("wake").checked = !!cfg.wake; if (cfg.wake) setTimeout(wakeOn, 800);
   if (cfg.treeOpen && cfg.folder) { document.body.classList.add("tree-open"); renderTree(); }
   if (cfg.termOpen) { document.body.classList.add("term-open"); termCwd = cfg.folder || ""; renderTermPrompt(); }
@@ -2657,7 +2694,7 @@ function voiceStart(firstText) {
   if (firstText && firstText.length > 2) voiceHandleText(firstText); else voiceListen();
 }
 function voiceStop() {
-  vm.on = false; vm.waitChat = null;
+  vm.on = false; vm.waitChat = null; vm.turns = []; vm.news = []; vm.talk = (vm.talk || 0) + 1; if (vm.run) { vm.run.stopped = true; vm.run.ctl && vm.run.ctl.abort(); vm.run = null; }
   stopBarge();
   if (vm.rec) { vm.rec.cancel(); vm.rec = null; }
   V.speaker.stop(); vm.phase = "idle";
@@ -2693,10 +2730,10 @@ async function startBarge() {
   vm.barge = h;
   try {
     h.r = await V.record({
-      learnMs: 600, minRms: 0.045, noiseMult: 2.6, minLoudMs: 350, silenceMs: 1100,
+      learnMs: 600, minRms: 0.045, noiseMult: 2.6, minLoudMs: 350, silenceMs: 700,
       onSpeech: () => {
         if (!vm.on || vm.phase !== "speaking" || vm.barge !== h) return;
-        V.speaker.stop(); vm.phase = "listening"; vm.barge = null; vm.rec = h.r;
+        vm.talk = (vm.talk || 0) + 1; V.speaker.stop(); vm.phase = "listening"; vm.barge = null; vm.rec = h.r;
         setVStatus("Ich höre zu …", "Kurze Pause = fertig");
       },
       onDone: (pcm) => {
@@ -2720,11 +2757,54 @@ function voiceHandleText(raw) {
   const att = [];
   const cam = vm.cam && V.grabFrame($("vcam"), 1280); if (cam) att.push({ name: "Kamera.jpg", image: cam });
   const scr = vm.scr && V.grabFrame($("vscr"), 1568); if (scr) att.push({ name: "Bildschirm.jpg", image: scr });
+  // Gespräch: sofort antworten. Echte Arbeit macht die Coding-KI im Hintergrund, während ihr weiterredet.
+  if (!att.length) { const work = kit.voiceTask(text); return work ? voiceWork(text, work.task, work.say) : voiceTalk(text); }
   vm.phase = "thinking";
   setVStatus("„" + text + "“", "Mythos arbeitet …" + (att.length ? " (mit " + att.map((a) => a.name.replace(".jpg", "")).join(" + ") + ")" : ""));
   vm.waitChat = chat;
   if (isBusy(chat)) { (chat.queue = chat.queue || []).push({ q: text, att: att }); renderQueue(); }
   else submit(chat, text, att, { fresh: true });
+}
+/** Auftrag an die Coding-KI geben, kurz bestätigen, weiter zuhören. */
+function voiceWork(said, task, say) {
+  (vm.turns = vm.turns || []).push({ role: "user", content: said }, { role: "assistant", content: say });
+  vm.waitChat = chat;
+  if (isBusy(chat)) { (chat.queue = chat.queue || []).push({ q: task, att: [] }); renderQueue(); }
+  else submit(chat, task, [], { fresh: true });
+  voiceSay(say);
+}
+/** Einen fertigen Satz sagen, danach wieder zuhören (oder die nächste Neuigkeit). */
+function voiceSay(text) {
+  if (vm.rec) { vm.rec.cancel(); vm.rec = null; }
+  const s = voiceOut(text); s.push(text); s.end();
+}
+function voiceOut(first) {
+  vm.phase = "thinking"; if (first) setVStatus(first, "");
+  return V.speaker.stream({
+    onStart: () => { if (!vm.on) return; vm.phase = "speaking"; startBarge(); },
+    onEnd: () => { if (!vm.on || vm.phase === "listening") return; vm.phase = "idle"; stopBarge(); const n = (vm.news || []).shift(); if (n) voiceSay(n); else voiceListen(); },
+  });
+}
+/** Antwort im Gespräch: kleines, schnelles Modell, jeder Satz wird sofort gesprochen. */
+async function voiceTalk(text) {
+  const turns = vm.turns = vm.turns || [], c = chat, my = vm.talk = (vm.talk || 0) + 1;
+  turns.push({ role: "user", content: text });
+  setVStatus("„" + text + "“", "");
+  const out = voiceOut(""), run = vm.run = { chat: c, model: "v1:instant", voice: true, stopped: false }; let sent = 0, full = "";
+  const show = (raw) => { full = kit.voiceSplit(raw).text; if (vm.talk !== my || full.length <= sent) return; out.push(full.slice(sent)); sent = full.length; setVStatus(full.length > 160 ? "…" + full.slice(-160) : full, ""); };
+  const last = (c.history || []).filter((m) => m.role === "assistant" && typeof m.content === "string").slice(-1)[0];
+  const sys = kit.VOICE_RULES + "\nDu bist Mythos in der App Mythos Code am PC des Nutzers." + (cfg.folder ? " Offenes Projekt: " + base(cfg.folder) + "." : "") +
+    (isBusy(c) ? " Gerade läuft im Hintergrund ein Auftrag der Coding-KI." : "") + (last ? "\nStand im Projekt-Chat (gekürzt): " + last.content.replace(/<tool>[\s\S]*?(<\/tool>|$)/g, "").slice(0, 700) : "");
+  try {
+    const r = await once(run, turns.slice(-10), sys, show).catch((e) => { if (e.partial) return { text: e.partial }; if (run.stopped || vm.talk !== my) throw e; return once(run, turns.slice(-10), sys, show); });
+    show(r.text); const task = kit.voiceSplit(r.text).task;
+    turns.push({ role: "assistant", content: full }); if (vm.talk !== my) return;
+    out.end();
+    if (task) { vm.waitChat = c; if (isBusy(c)) { (c.queue = c.queue || []).push({ q: task, att: [] }); renderQueue(); } else submit(c, task, [], { fresh: true }); }
+  } catch (e) {
+    if (vm.talk !== my || !vm.on) return;
+    turns.pop(); out.push(e.limit || /Limit/.test(e.message) ? "Dein Limit ist gerade erreicht." : "Ich bin gerade nicht erreichbar, sag es bitte gleich noch einmal."); out.end();
+  }
 }
 // ---------- Kamera & Bildschirm (nur auf Knopfdruck, mit Vorschau) ----------
 function stopSee(key) {
@@ -2768,7 +2848,14 @@ function setWake(on) {
 }
 function voiceReply(c, text) {
   if (!vm.on || vm.waitChat !== c) return;
-  vm.waitChat = null; vm.phase = "speaking";
+  vm.waitChat = null;
+  // Ihr redet gerade weiter: das Ergebnis kommt als Neuigkeit, sobald eine Pause ist.
+  if (vm.turns && vm.turns.length) {
+    const news = kit.voiceDone(text, true); vm.turns.push({ role: "assistant", content: news });
+    if (vm.phase === "listening" && vm.rec && vm.rec.level() < 0.15) voiceSay(news); else (vm.news = vm.news || []).push(news);
+    return;
+  }
+  vm.phase = "speaking";
   setVStatus("Mythos spricht …", cfg.bargeIn === false ? "Klick auf das Logo = unterbrechen" : "Einfach dazwischenreden oder aufs Logo klicken = unterbrechen");
   V.speaker.speak(text, { onEnd: () => { if (vm.on && vm.phase === "speaking") { vm.phase = "idle"; stopBarge(); voiceListen(); } } });
   startBarge();
@@ -2776,7 +2863,7 @@ function voiceReply(c, text) {
 function voiceInterrupt() {
   if (!vm.on) return;
   if (vm.phase === "listening" && vm.rec) vm.rec.stop();
-  else if (vm.phase === "speaking") { V.speaker.stop(); stopBarge(); vm.phase = "idle"; voiceListen(); }
+  else if (vm.phase === "speaking" || vm.run) { vm.talk = (vm.talk || 0) + 1; if (vm.run) { vm.run.stopped = true; vm.run.ctl && vm.run.ctl.abort(); vm.run = null; } V.speaker.stop(); stopBarge(); vm.phase = "idle"; voiceListen(); }
   else if (vm.phase === "thinking" && isBusy(chat)) stop(chat);
 }
 V.onSttState((s) => { if (vm.on && s.status === "loading") $("vsub").textContent = "Spracherkennung wird geladen … " + s.pct + "% (nur beim ersten Mal)"; });

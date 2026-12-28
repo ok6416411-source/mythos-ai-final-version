@@ -17,7 +17,9 @@ function matchSkills(all, text, max) {
   scored.sort((a, b) => b.n - a.n);
   // Eine Werbe-Animation ist kein Minecraft-Skin, auch wenn „Animation“ im Text steht.
   const ids = new Set(scored.map((x) => x.s.id));
-  const list = scored.filter((x) => !(x.s.id === "skin" && ids.has("saas")) && !(x.s.id === "web" && ids.has("design")));
+  // Browserspiele: nur EINE Spiele-Anleitung (Engine); 3D-/Web-Regeln von Hand widersprechen ihr.
+  const game = ids.has("plugin") || ids.has("packs") ? "" : ids.has("game2d") ? "game2d" : ids.has("game") ? "game" : "";
+  const list = scored.filter((x) => !(game && x.s.id !== game && ["game", "game2d", "3d", "web", "design", "app"].includes(x.s.id)) && !(x.s.id === "skin" && ids.has("saas")) && !(x.s.id === "web" && ids.has("design")));
   const out = []; let size = 0;
   for (const { s } of list) {
     if (out.length >= (max || 3)) break;

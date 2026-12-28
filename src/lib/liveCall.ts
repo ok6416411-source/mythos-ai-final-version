@@ -10,6 +10,7 @@
  */
 import { speaker, loadVoice } from "@/lib/mythosVoice";
 import { serverTranscribe } from "@/lib/serverStt";
+import { kit } from "@/lib/mythosKit";
 
 export type CallPhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended";
 export type CallTurn = { role: "user" | "assistant"; content: string; cut?: boolean };
@@ -39,6 +40,10 @@ type Opts = {
   onState: (s: CallState) => void;
   /** Frage + Antwort sind fertig (zum Speichern im Chat). */
   onExchange?: (user: string, assistant: string) => void;
+  /** Bitte, die echte Arbeit ist: wird im Hintergrund erledigt. Liefert den Satz, den Mythos sofort sagt. */
+  onWork?: (said: string) => string | null;
+  /** Mythos hat im Gespräch selbst einen Auftrag erkannt. */
+  onOrder?: (task: string) => void;
   /** Bisheriger Chat als Kontext (wird nicht angezeigt). */
   context?: { role: "user" | "assistant"; content: string }[];
 };
@@ -116,6 +121,8 @@ export class LiveCall {
   private rec: any = null;
   private recWanted = false;
   private recFails = 0;
+  private pause = 0;
+  private news: string[] = [];
   private abort: AbortController | null = null;
   private req = 0;
   private micLevel = 0;
@@ -248,7 +255,7 @@ export class LiveCall {
     this.segment.push(pcm);
     this.quietMs = loud ? 0 : this.quietMs + ms;
     const len = this.segment.reduce((a, c) => a + c.length, 0);
-    if (this.quietMs > 850 || len > 16000 * 25) {
+    if (this.quietMs > 600 || len > 16000 * 25) {
       const seg = this.segment; this.segment = []; this.speechOn = false; this.loudMs = 0;
       if (len > 16000 * 0.45) this.finishSegment(seg, len);
       else this.set({ interim: "" });
@@ -298,8 +305,18 @@ export class LiveCall {
         }
         this.recFails = 0;
         if (this.s.phase === "speaking") return; // eigenes Echo ignorieren
+        window.clearTimeout(this.pause);
         this.set({ interim: final.trim() ? "" : interim });
-        if (final.trim()) this.heard(final.trim());
+        if (final.trim()) { this.heard(final.trim()); return; }
+        // Der Browser wartet nach dem letzten Wort lange auf „fertig“ – nach kurzer Pause selbst weitermachen.
+        const said = interim.trim(), words = said.split(/\s+/);
+        if (!said || /^(und|oder|aber|dass|weil|mit|für)$/i.test(words[words.length - 1])) return;
+        this.pause = window.setTimeout(() => {
+          if (this.s.phase !== "listening" || this.s.interim.trim() !== said) return;
+          try { rec.abort(); } catch { /* egal */ }
+          this.set({ interim: "" });
+          this.heard(said);
+        }, words.length >= 4 ? 700 : 950);
       };
       rec.onerror = (e: any) => {
         const err = e?.error;
@@ -347,7 +364,35 @@ export class LiveCall {
     if (ph === "ended" || ph === "idle" || this.s.muted) return;
     if (HANGUP.test(text.trim())) { this.hangUp(); return; }
     if (ph === "thinking" || ph === "speaking") this.cutReply();
+    const say = this.o.onWork?.(text);
+    if (say) { this.set({ turns: [...this.s.turns, { role: "user", content: text }] }); this.say(say); this.o.onExchange?.(text, say); return; }
     this.reply(text);
+  }
+
+  /** Neuigkeit aus dem Hintergrund (Auftrag fertig): sagen, sobald gerade niemand spricht. */
+  tell(text: string) {
+    if (this.s.phase === "idle" || this.s.phase === "ended") return;
+    if (this.s.phase === "listening" && !this.s.interim && !this.speechOn) this.say(text); else this.news.push(text);
+  }
+
+  private say(text: string) {
+    const my = ++this.req;
+    this.set({ phase: "thinking", interim: "", turns: [...this.s.turns, { role: "assistant", content: text }] });
+    const out = this.voiceOut(my);
+    out.push(text); out.end();
+  }
+
+  private voiceOut(my: number) {
+    return speaker.stream({
+      lang: this.lang,
+      onStart: () => { if (my === this.req) { this.stopRecognition(); this.echo = 0.02; this.loudMs = 0; this.speakMs = 0; this.set({ phase: "speaking" }); } },
+      onEnd: () => {
+        if (my !== this.req) return;
+        const next = this.news.shift();
+        if (next) { this.say(next); return; }
+        this.set({ phase: "listening" }); this.startRecognition();
+      },
+    });
   }
 
   private async reply(text: string) {
@@ -356,13 +401,10 @@ export class LiveCall {
     const context = [...(this.o.context ?? []), ...history].slice(-24);
     this.set({ phase: "thinking", interim: "", turns: [...this.s.turns, { role: "user", content: text }, { role: "assistant", content: "" }] });
     const ac = new AbortController(); this.abort = ac;
-    const out = speaker.stream({
-      lang: this.lang,
-      onStart: () => { if (my === this.req) { this.stopRecognition(); this.echo = 0.02; this.loudMs = 0; this.speakMs = 0; this.set({ phase: "speaking" }); } },
-      onEnd: () => { if (my === this.req) { this.set({ phase: "listening" }); this.startRecognition(); } },
-    });
+    const out = this.voiceOut(my);
     let sent = 0, latest = "";
-    const setText = (full: string) => {
+    const setText = (raw: string) => {
+      const full = kit.voiceSplit(raw).text;
       latest = full;
       if (my !== this.req) return;
       out.push(full.slice(sent)); sent = full.length;
@@ -370,12 +412,14 @@ export class LiveCall {
       this.set({ turns });
     };
     try {
-      const full = await this.o.ask(context, text, ac.signal, setText);
+      const raw = await this.o.ask(context, text, ac.signal, setText);
+      const { text: full, task } = kit.voiceSplit(raw);
       if (my !== this.req) { if (full) this.o.onExchange?.(text, full + " …"); return; }
       setText(full);
       out.end();
       if (!full.trim()) { this.set({ phase: "listening", error: "Keine Antwort erhalten – sag es nochmal." }); this.startRecognition(); return; }
       this.o.onExchange?.(text, full);
+      if (task) this.o.onOrder?.(task);
     } catch (e: any) {
       if (my !== this.req) { if (latest) this.o.onExchange?.(text, latest + " …"); return; }
       out.end();

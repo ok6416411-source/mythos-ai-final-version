@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { withGame } from "@/lib/gameEngine";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ExternalLink, Store, Download } from "lucide-react";
@@ -14,7 +15,7 @@ export default function AppPreview({ app, onClose, canPublish = true }: Props) {
   const download = () => {
     if (!app) return;
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([app.html], { type: "text/html" }));
+    a.href = URL.createObjectURL(new Blob([withGame(app.html)], { type: "text/html" }));
     a.download = (app.title.replace(/[^\w-]+/g, "-").toLowerCase() || "app") + ".html";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);

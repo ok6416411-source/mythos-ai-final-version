@@ -53,7 +53,7 @@ struct HTMLPlayer: View {
     }
 
     static func usesKeyboard(_ html: String) -> Bool { html.contains("keydown") || html.contains("keyup") || html.contains("keypress") }
-    static func usesTouch(_ html: String) -> Bool { html.contains("touchstart") || html.contains("pointerdown") || html.contains("ontouch") }
+    static func usesTouch(_ html: String) -> Bool { html.contains("touchstart") || html.contains("pointerdown") || html.contains("ontouch") || html.contains("mythos-spiel.js") }
     /// WASD statt Pfeiltasten, wenn das Spiel nur WASD kennt.
     private var wasd: Bool { !html.contains("Arrow") && (html.contains("KeyW") || html.contains("'w'") || html.contains("\"w\"")) }
 
@@ -112,7 +112,7 @@ struct HTMLPlayer: View {
                 Haptics.select()
                 showPad.toggle()
             }
-            ShareLink(item: SharedFile(name: title.hasSuffix(".html") ? title : "seite.html", data: Data(html.utf8)),
+            ShareLink(item: SharedFile(name: title.hasSuffix(".html") ? title : "seite.html", data: Data(GameEngine.complete(html).utf8)),
                       preview: SharePreview(title)) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .semibold))
@@ -127,7 +127,8 @@ struct HTMLPlayer: View {
     }
 
     /// Fehlendes Viewport-Tag ergänzen, damit die Seite auf dem iPhone nicht winzig ist.
-    static func prepared(_ html: String) -> String {
+    static func prepared(_ source: String) -> String {
+        let html = GameEngine.complete(source)
         guard !html.lowercased().contains("name=\"viewport\""), !html.lowercased().contains("name='viewport'") else { return html }
         let meta = "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover\">"
         if let r = html.range(of: "<head>", options: .caseInsensitive) { return html.replacingCharacters(in: r, with: "<head>" + meta) }
@@ -257,7 +258,7 @@ struct HTMLThumbnail: View {
         ZStack(alignment: .bottomTrailing) {
             HTMLPreview(html: HTMLPlayer.prepared(html), scrolls: false)
                 .allowsHitTesting(false)
-            Label(HTMLPlayer.usesKeyboard(html) || html.contains("<canvas") ? "Spielen" : "Öffnen", systemImage: "play.fill")
+            Label(HTMLPlayer.usesKeyboard(html) || html.contains("<canvas") || html.contains("mythos-spiel.js") ? "Spielen" : "Öffnen", systemImage: "play.fill")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

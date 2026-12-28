@@ -45,10 +45,10 @@ describe("Skills", () => {
   });
   it("neue Skills zuerst, Folgefragen behalten die alten, höchstens fünf", () => {
     const pick = (...n: string[]) => n.map((x) => lib.findSkill(all, x)!);
-    const a = lib.addSkills(undefined, pick("game", "3d"), false);
-    expect(a.added.map((s) => s.id)).toEqual(["game", "3d"]);
+    const a = lib.addSkills(undefined, pick("design", "3d"), false);
+    expect(a.added.map((s) => s.id)).toEqual(["design", "3d"]);
     const b = lib.addSkills(a.list, pick("video", "3d"), false);
-    expect(b.added.map((s) => s.id)).toEqual(["video"]); expect(b.list.map((x) => x.id)).toEqual(["video", "3d", "game"]);
+    expect(b.added.map((s) => s.id)).toEqual(["video"]); expect(b.list.map((x) => x.id)).toEqual(["video", "3d", "design"]);
     expect(lib.addSkills(b.list, pick("git", "exe", "computer"), false).list).toHaveLength(5);
   });
   it("Werkzeug skill ist erlaubt und beide Paketierer setzen die Skills ein", () => {

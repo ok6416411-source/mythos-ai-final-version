@@ -87,7 +87,7 @@ write(app, "package.json", JSON.stringify({
     productName: "Mythos Code",
     // Update-Quelle für electron-updater: das Release "code-latest" (latest.yml + versionierte Setup-EXE).
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "agentkit.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -96,7 +96,7 @@ fs.copyFileSync(path.join(root, "public/icon.png"), path.join(app, "icon.png"));
 write(app, "main.js", fill(lib("mythos-code-app/main.js"), { "// @@SHARED_TOOLS@@": SHARED_TOOLS }));
 for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js"]) write(app, f, fill(lib(`mythos-code-app/${f}`)));
 write(app, "smartui.js", fill(lib("mythos-code-shared/smartui.js")));
-for (const f of ["steps.js", "agentkit.js", "kitnode.js"]) write(app, f, lib(`mythos-code-shared/${f}`));
+for (const f of ["steps.js", "agentkit.js", "gamekit.js", "kitnode.js"]) write(app, f, lib(`mythos-code-shared/${f}`));
 write(app, "tts-worker.js", gunzipB64(lib("mythos-code-app/tts-worker.js.gz.b64")));
 write(app, "stt-worker.js", gunzipB64(lib("mythos-code-app/stt-worker.js.gz.b64")));
 write(app, "renderer.js", fill(lib("mythos-code-app/renderer.js"), { "// @@TEAM@@": lib("mythos-code-app/team.js"), "// @@ACCOUNT@@": lib("mythos-code-app/account.js") + "\n" + lib("mythos-code-app/kitui.js"), "// @@FX_ENGINE@@": lib("mythos-code-shared/fxengine.js"), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@CONNECTORS@@*/[]": CONNECTORS_JSON, "__SITE__": SITE, "__FN__": FN_BASE }));
@@ -121,7 +121,7 @@ write(cli, "bin/mythos.js", fill(lib("mythos-code-cli/mythos.js"), { "// @@SHARE
 write(cli, "bin/mcp.cjs", fill(lib("mythos-code-app/mcp.js")));
 write(cli, "bin/blender.cjs", fill(lib("mythos-code-app/blender.js")));
 write(cli, "bin/connsync.cjs", fill(lib("mythos-code-app/connsync.js")));
-for (const f of ["agentkit", "kitnode"]) write(cli, `bin/${f}.cjs`, lib(`mythos-code-shared/${f}.js`));
+for (const f of ["agentkit", "gamekit", "kitnode"]) write(cli, `bin/${f}.cjs`, lib(`mythos-code-shared/${f}.js`));
 
 const summary = { appVersion: APP_VERSION, cliVersion: CLI_VERSION, cliPackage: CLI_PKG, out };
 console.log(JSON.stringify(summary));

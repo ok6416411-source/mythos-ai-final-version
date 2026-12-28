@@ -13,6 +13,7 @@ import { finishBBModel } from "@/lib/bbmodel";
 import { splitFiles, prepareFile } from "@/lib/chatFileParts";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
 import { highlight } from "@/lib/highlight";
+import { withGame } from "@/lib/gameEngine";
 
 const EXT: Record<string, string> = {
   html: "html", xml: "xml", javascript: "js", js: "js", jsx: "jsx", typescript: "ts", ts: "ts",
@@ -23,7 +24,7 @@ const EXT: Record<string, string> = {
 };
 
 function download(name: string, content: string, type = "text/plain") {
-  const url = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));
+  const url = URL.createObjectURL(new Blob([withGame(content)], { type: `${type};charset=utf-8` }));
   const a = document.createElement("a");
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

@@ -36,7 +36,7 @@ export default function VoiceAdmin() {
   return (
     <section className="max-w-xl space-y-4">
       <h2 className="flex items-center gap-2 text-xl font-semibold"><AudioLines className="h-5 w-5" />Mythos-Stimme (Fish Audio)</h2>
-      <p className="text-sm text-muted-foreground">Natürliche Stimme zum Vorlesen und für den Sprachmodus in der iPhone-App (Modell s3-pro-free, kostenlos im Rahmen der Fair-Use-Grenzen). Ohne Schlüssel nutzt die App die iPhone-Stimme.</p>
+      <p className="text-sm text-muted-foreground">Natürliche Stimme zum Vorlesen und für den Sprachmodus in der iPhone-App (Modell s2.1-pro-free, kostenlos im Rahmen der Fair-Use-Grenzen). Ohne Schlüssel nutzt die App die iPhone-Stimme.</p>
       <p className="text-sm text-muted-foreground">Status: {configured === null ? "Wird geladen …" : configured ? "Schlüssel hinterlegt" : "Kein Schlüssel hinterlegt"}</p>
       <div className="space-y-2">
         <Label htmlFor="fish-key">Fish-Audio-Schlüssel</Label>

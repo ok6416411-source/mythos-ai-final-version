@@ -10,6 +10,7 @@ on:
       - 'src/lib/mythos-handy/**'
       - 'src/lib/mythos-code-shared/smartui.js'
       - 'src/lib/mythos-code-shared/agentkit.js'
+      - 'src/lib/mythos-code-shared/gamekit.js'
       - 'src/lib/connectorCatalog.ts'
       - 'scripts/build-ios.py'
       - '.github/workflows/ios-screens.yml'

@@ -91,7 +91,11 @@ final class Dictation: ObservableObject {
         silenceTimer?.invalidate()
         guard onPause != nil else { return }
         // Im Sprachmodus kurz warten, beim Diktat etwas länger (dort wird nichts automatisch gesendet).
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: keepSession ? 1.0 : 1.6, repeats: false) { [weak self] _ in
+        // Klingt der Satz fertig, geht es schneller; nach „und …“ oder einem einzelnen Wort lieber noch etwas warten.
+        let words = text.split(separator: " ")
+        let open = ["und", "oder", "aber", "dass", "weil", "mit", "für", "and", "or", "but", "the"].contains(words.last?.lowercased() ?? "")
+        let pause = !keepSession ? 1.6 : open ? 1.4 : text.last.map { ".!?".contains($0) } == true && words.count >= 3 ? 0.5 : words.count >= 4 ? 0.7 : 0.95
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: pause, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.finish() }
         }
     }
@@ -220,6 +224,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private var moreComing = false
     private var voice = MythosVoice.selected
     private var worker: Task<Void, Never>?
+    /// Mythos-Stimme kam in dieser Antwort zu spät: Rest mit der iPhone-Stimme, damit die Stimme nicht hin und her springt.
+    private var lateIn = -1
+    private var lateCount = 0
 
     override init() {
         super.init()
@@ -273,8 +280,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
             return
         }
         // Bis zum letzten Satzende nehmen; der erste Satz darf kurz sein (schneller Start), danach etwas längere Stücke.
-        let minLength = queue.isEmpty && consumed == 0 ? 12 : 60
-        guard let cut = Speaker.lastBoundary(in: rest, minLength: minLength) else { return }
+        let first = queue.isEmpty && consumed == 0
+        guard let cut = Speaker.lastBoundary(in: rest, minLength: first ? 12 : 60) ?? (first && conversation ? Speaker.firstPause(in: rest) : nil) else { return }
         let piece = String(rest[..<cut])
         consumed += piece.count
         queue.append(contentsOf: Speaker.chunks(piece))
@@ -311,7 +318,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
                 continue
             }
             prefetched = nil
-            let data = await next.task.value
+            let data = await audio(next.task, gen)
             guard gen == generation else { return }
             prefetched = takeNext(gen)
             loading = false
@@ -332,12 +339,28 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         finished(gen)
     }
 
+    /// Audio holen – im Gespräch höchstens kurz warten, dann spricht die iPhone-Stimme sofort.
+    private func audio(_ task: Task<Data?, Never>, _ gen: Int) async -> Data? {
+        if lateIn == gen { return nil }
+        final class Box { var data: Data?; var done = false }
+        let box = Box()
+        Task { @MainActor in box.data = await task.value; box.done = true }
+        let end = Date().addingTimeInterval(conversation ? 1.3 : 7)
+        while !box.done, Date() < end, gen == generation { try? await Task.sleep(nanoseconds: 15_000_000) }
+        if box.done { if box.data != nil { lateCount = 0 }; return box.data }
+        task.cancel()
+        lateIn = gen
+        lateCount += 1
+        if lateCount >= 2 { fishPausedUntil = Date().addingTimeInterval(120); lateCount = 0 }
+        return nil
+    }
+
     /// Nächstes Stück aus der Warteschlange holen und sein Audio laden (Mythos-Stimme) – nil, wenn gerade keins da ist.
     private func takeNext(_ gen: Int) -> (text: String, task: Task<Data?, Never>)? {
         guard gen == generation, !queue.isEmpty else { return nil }
         let text = queue.removeFirst()
         let voice = voice, speed = MythosVoice.speed, language = language
-        if voice == MythosVoice.system || Date() < fishPausedUntil {
+        if voice == MythosVoice.system || Date() < fishPausedUntil || lateIn == gen {
             return (text, Task<Data?, Never> { nil })
         }
         return (text, Task { [weak self] in
@@ -487,6 +510,15 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Langer erster Satz: schon beim ersten Komma nach 30 Zeichen anfangen zu sprechen.
+    static func firstPause(in text: String) -> String.Index? {
+        guard text.count > 60 else { return nil }
+        let from = text.index(text.startIndex, offsetBy: 30)
+        guard let comma = text[from...].firstIndex(where: { $0 == "," || $0 == "–" }) else { return nil }
+        let next = text.index(after: comma)
+        return next < text.endIndex && text[next].isWhitespace ? next : nil
+    }
+
     /// Ende des letzten vollständigen Satzes (nach . ! ? … : oder Zeilenumbruch), frühestens nach `minLength` Zeichen.
     static func lastBoundary(in text: String, minLength: Int) -> String.Index? {
         var best: String.Index?
@@ -541,7 +573,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 /// Sprachmodus: Kreis pulsiert beim Zuhören, Mythos antwortet laut, danach hört er wieder zu.
 struct VoiceModeView: View {
     @EnvironmentObject private var chat: ChatStore
+    @EnvironmentObject private var remote: RemoteStore
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var jobs = VoiceJobs.shared
     @StateObject private var dictation = Dictation()
     @ObservedObject private var speaker = Speaker.shared
     @State private var phase = "Sprich einfach los"
@@ -560,7 +594,7 @@ struct VoiceModeView: View {
                     .frame(width: 220, height: 220)
                     .scaleEffect(1 + CGFloat(dictation.level) * 0.35)
                 Circle()
-                    .fill(LinearGradient(colors: [Theme.accent, Theme.accent.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .fill(Theme.accent)
                     .frame(width: 150, height: 150)
                     .scaleEffect(speaker.speakingId != nil ? 1.06 : 1)
                     .animation(speaker.speakingId != nil ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: speaker.speakingId)
@@ -570,6 +604,10 @@ struct VoiceModeView: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .animation(.easeOut(duration: 0.12), value: dictation.level)
+            .contentShape(Circle())
+            .onTapGesture { interrupt() }
+            .accessibilityLabel("Unterbrechen und sprechen")
+            .accessibilityAddTraits(.isButton)
             Text(dictation.listening && !dictation.text.isEmpty ? dictation.text : phase)
                 .font(.title3.weight(.medium))
                 .multilineTextAlignment(.center)
@@ -580,16 +618,23 @@ struct VoiceModeView: View {
                 Text(problem).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center).padding(.horizontal)
             }
             Spacer()
+            ForEach(jobs.running) { job in
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(job.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text(job.onPC ? "Mythos Code arbeitet am PC" : "Mythos arbeitet im Hintergrund").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
             HStack(spacing: 18) {
                 GlassIconButton(systemImage: dictation.listening ? "mic.fill" : "mic.slash", size: 64, label: "Mikrofon") {
                     if dictation.listening { dictation.stop(); phase = "Pausiert – tippe aufs Mikrofon" } else { listen() }
                 }
-                GlassIconButton(systemImage: "stop.fill", size: 64, label: "Antwort stoppen") {
-                    lastAnswerId = chat.messages.last(where: { $0.role == .assistant })?.id
-                    speaker.stop()
-                    chat.stop()
-                    listen()
-                }
+                GlassIconButton(systemImage: "stop.fill", size: 64, label: "Antwort stoppen") { interrupt() }
             }
             .padding(.bottom, 24)
         }
@@ -599,7 +644,8 @@ struct VoiceModeView: View {
             dictation.keepSession = true
             speaker.beginConversation()
             dictation.onPause = { text in send(text) }
-            speaker.onFinish = { listen() }
+            speaker.onFinish = { afterSpeaking() }
+            jobs.forgetNews()
             listen()
         }
         .onDisappear {
@@ -609,11 +655,41 @@ struct VoiceModeView: View {
         }
         // Live: Sätze vorlesen, sobald sie geschrieben sind – nicht erst am Ende der Antwort.
         .onChange(of: chat.messages.last?.content) { _, _ in liveFeed(final: false) }
+        // Auftrag fertig, während gerade niemand spricht: gleich Bescheid sagen.
+        .onChange(of: jobs.news.count) { _, count in
+            if count > 0, speaker.speakingId == nil, !chat.busy, dictation.text.isEmpty { afterSpeaking() }
+        }
         .onChange(of: chat.busy) { _, busy in
             guard !busy else { return }
             liveFeed(final: true)
+            // Mythos hat gemerkt, dass echte Arbeit nötig ist: an die Coding-KI geben.
+            if !chat.voiceOrder.isEmpty { jobs.start(chat.voiceOrder, chat: chat, remote: remote); chat.voiceOrder = "" }
             if speaker.speakingId == nil, !dictation.listening { listen() }
         }
+    }
+
+    /// Dazwischenreden: Mythos verstummt sofort und hört zu.
+    private func interrupt() {
+        if dictation.listening { return }
+        lastAnswerId = chat.messages.last(where: { $0.role == .assistant })?.id
+        speaker.stop()
+        chat.stop()
+        Task {
+            // Kurz warten, bis der Chat die abgebrochene Antwort abgeschlossen hat.
+            for _ in 0..<40 where chat.busy { try? await Task.sleep(nanoseconds: 25_000_000) }
+            listen()
+        }
+    }
+
+    /// Fertig gesprochen: erst Neuigkeiten aus dem Hintergrund sagen, dann wieder zuhören.
+    private func afterSpeaking() {
+        if let text = jobs.takeNews() { say(text) } else { listen() }
+    }
+
+    private func say(_ text: String) {
+        dictation.stop()
+        phase = text
+        speaker.speak(text, id: "say-" + UUID().uuidString)
     }
 
     private func liveFeed(final: Bool) {
@@ -644,7 +720,15 @@ struct VoiceModeView: View {
     }
 
     private func send(_ text: String) {
-        phase = "Denkt nach …"
+        // „Bau mir …“: sofort bestätigen, die Coding-KI arbeitet im Hintergrund, das Gespräch geht weiter.
+        if let work = Kit.voiceTask(text) {
+            jobs.start(work.task, chat: chat, remote: remote)
+            chat.noteVoice(text, reply: work.say)
+            lastAnswerId = chat.messages.last?.id
+            say(work.say)
+            return
+        }
+        phase = "…"
         chat.send(text, voice: true)
     }
 

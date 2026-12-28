@@ -68,15 +68,6 @@ struct SettingsView: View {
                             Label { Text(option.name + (option.pro ? " (Pro)" : "")) } icon: { ModelLogo.image(option.family) }.tag(option.id)
                         }
                     } label: { SettingLabel("Modell", "cpu") }
-                    Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
-                        SettingLabel("Dein Jahresrückblick", "sparkles.rectangle.stack")
-                    }
-                    NavigationLink { InviteView() } label: {
-                        SettingLabel("Freunde einladen", "gift")
-                    }
-                    NavigationLink { WidgetsListView() } label: {
-                        SettingLabel("Meine Widgets", "rectangle.3.group")
-                    }
                     NavigationLink { VoiceSettingsView() } label: {
                         LabeledContent {
                             Text(MythosVoice.name(MythosVoice.selected))
@@ -119,6 +110,18 @@ struct SettingsView: View {
                     Text("Darstellung")
                 } footer: {
                     Text("Dauert eine Antwort länger als 30 Sekunden, meldet sich Mythos, sobald sie fertig ist – auch wenn du kurz in eine andere App wechselst.")
+                }
+
+                Section("Mehr") {
+                    Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
+                        SettingLabel("Jahresrückblick", "sparkles.rectangle.stack")
+                    }
+                    NavigationLink { InviteView() } label: {
+                        SettingLabel("Freunde einladen", "gift")
+                    }
+                    NavigationLink { WidgetsListView() } label: {
+                        SettingLabel("Meine Widgets", "rectangle.3.group")
+                    }
                 }
 
                 Section("Mythos Code") {

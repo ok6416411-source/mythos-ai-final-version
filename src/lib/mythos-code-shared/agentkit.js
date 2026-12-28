@@ -358,7 +358,494 @@
     return s ? { skill: s, task: str(m[2]).trim() } : null;
   }
 
-  W.MythosKit = { LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  // ---------- Spiele: Mythos schreibt nur Regeln und Inhalt, die fertige Engine (gamekit.js) macht den Rest ----------
+  // Im HTML steht nur <script src="mythos-spiel.js"></script>. Vorschau, Kopieren, Laden und Teilen setzen die Engine ein,
+  // Mythos Code legt sie als Datei daneben. So sind auch Spiele kleiner Modelle vollständig, schnell da und spielbar.
+  const GAME_FILE = "mythos-spiel.js";
+  const GAME_TAG = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*mythos-spiel\.js[^"']*["'][^>]*>\s*<\/script>/i;
+  const GAME_NOT = /minecraft|roblox|unity|unreal|godot|pygame|python|\bjava\b|discord|plugin|datapack|blender|scratch\b|party-?spiel|imposter|wer bin ich|trinkspiel|brettspiel zum|spielplan|spieltag|bundesliga|\b(?:text|aufsatz|geschichte|gedicht|referat|artikel|liste|tipps|bild|foto|logo|video|song)s?\b.{0,24}(?:über|von|vom|für|zu)\b/i;
+  const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
+    "|snake|tetris|pong|flappy|breakout|pac-?man|space ?invaders|asteroids|tower ?defen[cs]e|jump.{0,3}n.{0,3}run|platt?former|endless ?runner|roguelike|battle ?royale|ego-?shooter|\\bshooter|fortnite|mario|doom|geometry ?dash|subway ?surfer|crossy ?road|tycoon|idle ?game|clicker|minesweeper|memory|sudoku|2048|schach|rennspiel|autorennen|vampire ?survivors)");
+  const GAME_DO = rx(L + "(?:bau|mach|erstell|programmier|entwickl|schreib|cod|generier|zauber|build|make|create|write|will|möchte|brauch|gib|hätte|klon|clone|kopier|nachbau|wie|cool|geil)");
+  /** Will jemand ein Spiel gebaut haben? Fragen über Spiele („Wie spielt man Schach?“) zählen nicht. */
+  function gameWish(text) {
+    const t = str(text).slice(0, 4000);
+    if (!t.trim() || GAME_NOT.test(t)) return false;
+    if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
+    return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60);
+  }
+  const GAME_API = `## Spiele bauen mit der Mythos-Engine (geht allen anderen Regeln für Spiele vor)
+Für Browserspiele gibt es die fertige Engine ${GAME_FILE}. Sie bringt mit: Schleife, Skalierung für PC und Handy, Titel, Pause, Game Over, Bestwert, Tastatur/Maus/Touch-Knöpfe/Gamepad, Physik, Level, Kamera, Hintergründe, gezeichnete Figuren, Effekte, Sounds, Musik und 3D. Du schreibst NUR Regeln und Inhalt. Nie selbst bauen: Canvas, CSS, Menüs, Tastenabfrage, Schleife, Ton.
+Form (genau eine Datei, komplett bis </html>, meist 60–180 Zeilen):
+\`\`\`datei:spiel.html
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Name</title></head><body>
+<script src="${GAME_FILE}"></script>
+<script>
+MythosGame({ title, tagline, theme, … start(g){…}, update(g,dt){…} });
+</script></body></html>
+\`\`\`
+**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · cast:["hero","slime"] (Bilder am Titel) · sortY:true (Draufsicht) · three:true (3D) · status(g) → kurzer Text oben.
+**Funktionen:** start(g) baut jedes Level auf (läuft bei Start, Nochmal und neuem Level; g.level ab 1; Zustand nur in g.state), update(g,dt) jede 1/60 s, draw(g,c) vor/über den Figuren, drawBack(g,c) dahinter (c = Canvas-Kontext), bump(g,ch,x,y) Kopf gegen Block, tap(g,x,y) Klick in der Welt.
+**Koordinaten:** x,y = Mitte des Objekts. Ohne Kachel-Level liegt 0/0 in der Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2 (g.h = 540, y nach unten). Geschwindigkeit in Pixel pro Sekunde.
+**Figuren:** e = g.add({tag, art, x, y, w, h oder size, vx, vy, gravity, hp, invTime, life, round, color, keepIn, bounce, noMap, z, update(e,dt){}, onDeath(e){}}). e.kill(), e.hurt(n, von), e.squash(1.3,.7), e.inv, e.grounded, e.wall.
+art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop coin gem heart star key potion crate chest bomb spike saw bullet fireball asteroid flag door tree pine rock house turret ball sword bird fish cat – oder ein Emoji, "circle", "box" oder eine Funktion (c,e,t) im 1×1-Feld um 0/0.
+**Suchen:** g.all(tag) g.first(tag) g.count(tag) g.nearest(e,tag,max) g.hit(a,b) g.dist(a,b) g.angle(a,b) · **Treffer:** g.on("player","enemy",(p,e)=>{…}) in start().
+**Bewegung:** g.platformer(e,dt,{speed,jump}) (Laufen, Springen, Doppelpuffer) · g.topdown(e,dt,{speed}) · g.chase(e,ziel,tempo,dt) · g.patrol(e,tempo) · g.shoot(e,winkel,{speed,damage,art,tag}) → tag "bullet".
+**Eingabe:** g.input.x / .y (−1…1), g.input.down("Springen"), g.input.pressed("Springen"), pressed("left"/"right"/"up"/"down"), g.input.pointer {x,y,down,pressed}.
+**Kachel-Level:** g.tiles([zeilen], {size:60, spawn:{P(x,y){…}, e(x,y){…}}}) mit # Boden, - Plattform von unten durchlässig, = Plattform, B Ziegel, ? Block, ^ Stacheln (tag "spike"). g.tileAt(x,y), g.setTile(x,y,ch). g.cam.target = spieler.
+**Raster-Spiele** (Snake, Tetris, 2048, Schach, Memory, Minesweeper): b = g.board(spalten, zeilen); b.draw(); b.cell(c,r,farbe); b.x(c), b.y(r) = Mitte; b.size; b.col(px), b.row(py); b.inside(c,r). g.tube(punkte, breite, farbe) zeichnet Schlangen/Seile.
+**Zeit:** g.after(s,fn) g.every(s,fn) g.tween(obj,{x:100},s,"back",fertig) · g.time (Sekunden), g.rnd(a,b) g.int(a,b) g.pick(liste) g.chance(p) g.clamp g.lerp.
+**Gefühl:** g.addScore(n,x,y) g.sfx("jump land coin hit hurt shoot laser explode power win lose click pop dash bounce step build" – eins davon) g.burst(x,y,{color,n,speed}) g.explode(x,y) g.ring(x,y) g.pop(x,y,text) g.trail(e,farbe) g.shake(6) g.freeze(60) g.slow(.3,.5) g.flash(farbe) g.toast(text) g.confetti().
+**Ablauf:** g.loseLife() (true = vorbei), g.lose(), g.win(), g.nextLevel(), g.choose("Level auf!",[{icon,title,text,do(){}}]) hält das Spiel für eine Auswahl an. g.save.x bleibt gespeichert.
+**Zeichnen in draw:** g.draw(art,x,y,w,h,{rot,flip,color}) g.text(text,x,y,größe,farbe) und c.*.
+**Gut wird es durch:** steigende Schwierigkeit (g.time, g.level), 3+ Gegner- oder Hindernisarten, Belohnungen, Überraschungen (Power-ups, Boss, Kombo), zu jedem Ereignis Ton + Effekt. Alles, was der Nutzer nennt, muss im Spiel vorkommen.
+Antworte mit EINEM Satz, dann der kompletten Datei, dann einem Satz zur Steuerung. Keine Platzhalter, kein „…“, keine zweite Fassung. Dass eine Engine dabei ist, erwähnst du nicht; Kopieren und Speichern liefern automatisch die vollständige Datei.`;
+  const GAME_3D = `
+**3D (three:true):** Einheit Meter, y nach oben, x/z am Boden. Kamera, Laufen (WASD), Umsehen (Maus/Wischen), Springen, Fadenkreuz, Minikarte, Lebensbalken sind fertig. Tasten: "Schießen", "Springen", Sprint Shift.
+g.world.terrain({size:130,hills:7}) zuerst · g.world.box(x,y,z,b,h,t,farbe) .crate(x,z) .tree(x,z) .rock(x,z) .house(x,z) .wall(x,z,b,h,t) · g.world.scatter("tree",40) · p=g.world.free(minAbstand,maxAbstand) → {x,z}
+g.player3({x,z,color,hp:100,view:"third"|"first"}) · g.actor({tag:"enemy",kind:"human"|"zombie"|"robot"|"monster",x,z,hp,color,scale,update(e,dt){},onDeath(e){}}) · g.pickup({x,z,item:"ammo"|"heart"|"coin"|"gem"|"key"|"star"})
+g.hunt(e,ziel,tempo,dt,abstand) läuft hin und gibt die Entfernung zurück · g.fire({damage,spread,pellets}) schießt ins Fadenkreuz (Kopf zählt doppelt) · g.enemyFire(e,spieler,{damage,accuracy}) · g.explode3(x,y,z) · g.pop3(e,text). Eigene Meshes: g.thing({tag,x,z,mesh}) mit g.THREE.`;
+  const page = (title, code) => "```datei:spiel.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\n" + code + "\n</script></body></html>\n```";
+  const GAME_EXAMPLES = {
+    board: page("Snake", `const DIR = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+MythosGame({
+  title: "Snake", tagline: "Friss Äpfel, wachse, beiß dich nicht selbst.", theme: "meadow", music: "chill", move: "swipe", cast: ["🍎", "star", "🍎"],
+  start(g) {
+    const s = g.state = { b: g.board(17, 13), body: [[8, 6], [7, 6], [6, 6], [5, 6]], old: null, dir: "right", next: [], t: 0, gold: null, eat: 0 };
+    s.free = () => { let p; do p = [g.int(0, 16), g.int(0, 12)]; while (s.body.some(b => b[0] === p[0] && b[1] === p[1])); return p; };
+    s.food = s.free(); s.old = s.body.map(p => [...p]);
+  },
+  status: g => "Länge " + (g.state.body?.length ?? 4),
+  update(g, dt) {
+    const s = g.state, b = s.b;
+    for (const k in DIR) if (g.input.pressed(k)) { const last = s.next.at(-1) ?? s.dir; if (DIR[k][0] !== -DIR[last][0] && k !== last && s.next.length < 3) s.next.push(k); }
+    s.eat = Math.max(0, s.eat - dt * 4);
+    if ((s.t += dt / Math.max(0.075, 0.15 - s.body.length * 0.0018)) < 1) return;
+    s.t -= 1; s.dir = s.next.shift() ?? s.dir; s.old = s.body.map(p => [...p]);
+    const h = [s.body[0][0] + DIR[s.dir][0], s.body[0][1] + DIR[s.dir][1]];
+    if (!b.inside(...h) || s.body.slice(0, -1).some(p => p[0] === h[0] && p[1] === h[1])) { g.explode(b.x(s.body[0][0]), b.y(s.body[0][1]), 0.7); g.lose(); return; }
+    s.body.unshift(h);
+    const ate = p => p && p[0] === h[0] && p[1] === h[1];
+    if (ate(s.food)) { s.eat = 1; g.addScore(10, b.x(h[0]), b.y(h[1]) - 20); g.sfx("coin"); g.burst(b.x(h[0]), b.y(h[1]), { color: ["#ff5a5f", "#ffd23f"] }); s.food = s.free(); if (g.chance(.25)) { s.gold = s.free(); g.after(6, () => s.gold = null); } }
+    else if (ate(s.gold)) { s.eat = 1; g.addScore(50, b.x(h[0]), b.y(h[1]) - 20); g.sfx("power"); g.ring(b.x(h[0]), b.y(h[1])); g.shake(5); s.gold = null; }
+    else s.body.pop();
+  },
+  draw(g, c) {
+    const s = g.state, b = s.b, z = b.size, pop = 1 + Math.sin(g.t * 5) * .06; b.draw();
+    g.draw("🍎", b.x(s.food[0]), b.y(s.food[1]), z * pop); if (s.gold) g.draw("star", b.x(s.gold[0]), b.y(s.gold[1]), z * pop * 1.1);
+    const pts = s.body.map((p, i) => { const o = s.old[i] ?? s.old.at(-1); return [g.lerp(b.x(o[0]), b.x(p[0]), s.t), g.lerp(b.y(o[1]), b.y(p[1]), s.t)]; });
+    g.tube(pts, z * .7, "#4f7cff");
+    const [x, y] = pts[0], d = DIR[s.dir], r = z * (.46 + s.eat * .08);
+    c.fillStyle = "#3a62e0"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    for (const k of [-1, 1]) { const ex = x + d[0] * r * .35 - d[1] * k * r * .5, ey = y + d[1] * r * .35 + d[0] * k * r * .5; c.fillStyle = "#fff"; c.beginPath(); c.arc(ex, ey, r * .3, 0, 7); c.fill(); c.fillStyle = "#17132b"; c.beginPath(); c.arc(ex + d[0] * r * .1, ey + d[1] * r * .1, r * .15, 0, 7); c.fill(); }
+  }
+});`),
+    platform: page("Pilzwald", `const LEVELS = [
+ ["                                        ","                                        ","              ooo                       ","             -----        ooo           ","                         =====       F  "," P    ?B?          e                 #  ","                 ####        e      ##  ","########  ##############  ##############","########  ##############  ##############"],
+ ["                                        ","          o  o                          ","         ------      ooo                ","                    ----             F  "," P   e         e            e        #  ","######   ########  ####   #####  #######","######   ########  ####   #####  #######"]];
+MythosGame({
+  title: "Pilzwald", tagline: "Finde die Flagge, bevor dir die Herzen ausgehen.", theme: "meadow", music: "happy", lives: 3, levels: LEVELS.length, move: "x", buttons: ["Springen"],
+  start(g) {
+    g.tiles(LEVELS[g.level - 1], { size: 60, spawn: {
+      P(x, y) { const p = g.add({ tag: "player", art: "hero", x, y, w: 38, h: 54 }); g.cam.target = p;
+        p.update = (e, dt) => { g.platformer(e, dt); if (e.y > g.map.H + 80 && !g.loseLife()) { e.x = x; e.y = y; e.vy = 0; e.inv = 1.5; } }; },
+      e(x, y) { g.add({ tag: "enemy", art: g.pick(["slime", "spider"]), x, y, w: 46, h: 40, gravity: 1800, update(e) { g.patrol(e, 60 + g.level * 15); } }); },
+      o(x, y) { g.add({ tag: "coin", art: "coin", x, y, size: 34 }); },
+      F(x, y) { g.add({ tag: "goal", art: "flag", x, y: y - 10, w: 60, h: 80 }); } } });
+    g.on("player", "coin", (p, c) => { c.kill(); g.addScore(10, c.x, c.y); g.sfx("coin"); g.burst(c.x, c.y); });
+    g.on("player", "enemy", (p, e) => {
+      if (p.vy > 50 && p.y < e.y) { e.kill(); p.vy = -480; g.addScore(50, e.x, e.y); g.sfx("hit"); g.freeze(60); g.shake(6); g.burst(e.x, e.y); }
+      else if (!(p.inv > 0) && !g.loseLife()) p.inv = 1.5; });
+    g.on("player", "goal", () => g.nextLevel());
+  },
+  bump(g, ch, x, y) { if (ch === "?") { g.setTile(x, y, "="); g.addScore(20, x, y - 40); g.sfx("coin"); } }
+});`),
+    action: page("Nachtwache", `MythosGame({
+  title: "Nachtwache", tagline: "Überlebe die Horde.", theme: "dungeon", music: "action", sortY: true, buttons: ["Dash"], cast: ["knight", "zombie", "bat", "boss"],
+  start(g) {
+    const s = g.state = { rate: 1, dmg: 1, xp: 0, next: 5, shots: 1 }; let cd = 0, dash = 0;
+    const p = g.add({ tag: "player", art: "knight", x: 0, y: 0, w: 44, h: 54, hp: 10, invTime: .6 }); g.cam.target = p;
+    p.update = (e, dt) => {
+      g.topdown(e, dt, { speed: dash > 0 ? 620 : 230 }); dash -= dt; cd -= dt;
+      if (g.input.pressed("Dash") && dash < -1) { dash = .18; e.inv = .25; g.sfx("dash"); }
+      if (dash > 0) g.trail(e, "#8fd0ff");
+      const t = g.nearest(e, "enemy", 520);
+      if (t && cd <= 0) { cd = .45 / s.rate; for (let i = 0; i < s.shots; i++) g.shoot(e, g.angle(e, t) + (i - (s.shots - 1) / 2) * .2, { damage: s.dmg }); }
+    };
+    g.every(.7, () => { for (let i = 0; i <= g.time / 20; i++) {
+      const a = g.rnd(6.28), boss = g.chance(.03);
+      g.add({ tag: "enemy", art: boss ? "boss" : g.pick(["zombie", "bat", "slime"]), x: p.x + Math.cos(a) * 620, y: p.y + Math.sin(a) * 400, size: boss ? 110 : 46, hp: boss ? 20 : 2 + Math.floor(g.time / 25), round: true,
+        update(e, dt) { g.chase(e, p, boss ? 60 : 95, dt); },
+        onDeath(e) { g.burst(e.x, e.y, { color: "#7bbf6a" }); g.addScore(10, e.x, e.y); g.add({ tag: "xp", art: "gem", x: e.x, y: e.y, size: 22 }); } }); } });
+    g.on("bullet", "enemy", (b, e) => { b.kill(); e.hurt(b.damage, b); g.sfx("hit"); });
+    g.on("enemy", "player", (e, p) => { if (p.hurt(1, e)) { g.shake(8); g.sfx("hurt"); if (p.hp <= 0) g.lose(); } });
+    g.on("player", "xp", (p, x) => { x.kill(); g.sfx("coin"); if (++s.xp < s.next) return; s.xp = 0; s.next += 4;
+      g.choose("Level auf!", [
+        { icon: "⚡", title: "Schneller", text: "Mehr Schüsse", do() { s.rate *= 1.3; } },
+        { icon: "sword", title: "Stärker", text: "+1 Schaden", do() { s.dmg++; } },
+        { icon: "heart", title: "Heilung", text: "Leben voll", do() { p.hp = p.maxHp; } }]); });
+  }
+});`),
+    three: page("Letzte Insel", `MythosGame({
+  title: "Letzte Insel", tagline: "10 Gegner, eine Insel, nur einer bleibt übrig.", theme: "meadow", three: true, music: "action",
+  status: g => "Gegner " + g.count("enemy") + " · Munition " + (g.state.ammo ?? 0),
+  start(g) {
+    g.state = { ammo: 60 }; let cd = 0;
+    g.world.terrain({ size: 130, hills: 7 });
+    for (let i = 0; i < 5; i++) { const p = g.world.free(14, 50); g.world.house(p.x, p.z); }
+    g.world.scatter("tree", 38); g.world.scatter("rock", 14); g.world.scatter("crate", 18);
+    const p = g.player3({ x: 0, z: 0, color: "#4f7cff" });
+    p.update = (e, dt) => { cd -= dt; if (g.input.down("Schießen") && cd <= 0) { cd = .12; if (g.state.ammo > 0) { g.state.ammo--; g.fire({ damage: 1 }); } else g.sfx("click"); } };
+    p.onDeath = () => g.lose("Platz " + (g.count("enemy") + 1));
+    for (let i = 0; i < 10; i++) {
+      const s = g.world.free(22, 58); let t = g.rnd(2);
+      g.actor({ tag: "enemy", x: s.x, z: s.z, hp: 6, color: g.pick(["#ff5a5f", "#ff9f43", "#b05cff"]),
+        update(e, dt) { const d = g.hunt(e, p, 3.2, dt, 14); t -= dt; if (t <= 0 && d < 40) { t = g.rnd(.7, 1.5); g.enemyFire(e, p, { damage: 6 }); } },
+        onDeath(e) { g.addScore(100); g.pickup({ x: e.x, z: e.z, item: "ammo" }); if (g.count("enemy") === 0) g.win("Sieg!"); } });
+    }
+    for (let i = 0; i < 6; i++) { const s = g.world.free(8, 55); g.pickup({ x: s.x, z: s.z, item: i % 2 ? "heart" : "ammo" }); }
+    g.on("player", "pickup", (p, x) => { x.kill(); g.sfx("power"); const h = x.item === "heart"; if (h) p.hp = Math.min(p.maxHp, p.hp + 35); else g.state.ammo += 25; g.pop3(p, h ? "+35" : "+25", "#6bd66b"); });
+  }
+});`),
+    fly: page("Sternenflug", `MythosGame({
+  title: "Sternenflug", tagline: "Flieg durch die Lücken und schnapp dir Extras.", theme: "space", music: "happy", move: "none", buttons: ["Fliegen"], cast: ["bird", "star", "asteroid"],
+  status: g => g.state.shield ? "Schild aktiv" : g.state.slow > 0 ? "Zeitlupe" : g.state.dbl > 0 ? "Punkte ×2" : "",
+  start(g) {
+    const s = g.state = { shield: 0, slow: 0, dbl: 0, n: 0 }, speed = () => (220 + Math.min(220, g.time * 3)) * (s.slow > 0 ? .55 : 1);
+    const p = g.add({ tag: "player", art: "bird", x: -g.w * .22, y: 0, size: 50, round: true, z: 5 }); g.toast("Tippen = fliegen");
+    p.update = (e, dt) => {
+      s.slow -= dt; s.dbl -= dt;
+      if (g.input.pressed("Fliegen") || g.input.pointer.pressed) { e.gravity = 1400; e.vy = -450; g.sfx("jump"); e.squash(1.25, .75); g.burst(e.x - 20, e.y + 16, { n: 5, color: "#fff" }); }
+      if (!e.gravity) e.y = Math.sin(g.time * 4) * 10; e.rot = g.clamp(e.vy / 900, -.5, .9); g.trail(e, s.shield ? "#7fe8ff" : "#ffd23f");
+      if (Math.abs(e.y) > g.h / 2 + 10) { g.explode(e.x, e.y); g.lose(); }
+    };
+    const move = (e, dt) => { e.x -= speed() * dt; if (e.x < -g.w / 2 - 100) e.kill(); };
+    g.every(1.35, () => {
+      const x = g.w / 2 + 70, y = g.rnd(-130, 130), gap = Math.max(145, 215 - g.time * 1.2), sway = g.time > 25 && g.chance(.4) ? g.rnd(30, 60) : 0, t0 = g.time;
+      for (const d of [-1, 1]) g.add({ tag: "wall", art: "box", color: d < 0 ? "#8d7bff" : "#6a5cf0", x, y: y + d * (gap / 2 + 270), w: 74, h: 540, update(e, dt) { move(e, dt); e.y = y + d * (gap / 2 + 270) + Math.sin((g.time - t0) * 2) * sway; } });
+      g.add({ tag: "gate", hidden: true, x: x + 40, y, w: 12, h: 900, update: move });
+      if (++s.n % 4 === 0) { const k = g.pick(["shield", "slow", "dbl"]); g.add({ tag: "extra", kind: k, art: { shield: "heart", slow: "gem", dbl: "star" }[k], x, y, size: 40, update: move }); }
+      if (g.time > 15 && g.chance(.35)) g.add({ tag: "rock", art: "asteroid", x: x + 160, y: g.rnd(-200, 200), size: g.int(34, 60), round: true, update(e, dt) { move(e, dt); e.rot = g.time * 2; } });
+    });
+    const crash = (p, e) => { if (p.inv > 0) return; if (s.shield) { s.shield = 0; p.inv = 1.2; g.ring(p.x, p.y); g.shake(8); g.sfx("hurt"); return; } g.explode(p.x, p.y); g.shake(12); g.lose(); };
+    g.on("player", "wall", crash); g.on("player", "rock", crash);
+    g.on("player", "gate", (p, t) => { t.kill(); g.addScore(s.dbl > 0 ? 2 : 1, p.x, p.y - 44); g.sfx("coin"); });
+    g.on("player", "extra", (p, x) => { x.kill(); s[x.kind] = x.kind === "shield" ? 1 : 6; g.sfx("power"); g.ring(x.x, x.y); g.toast({ shield: "Schild!", slow: "Zeitlupe!", dbl: "Doppelte Punkte!" }[x.kind]); });
+  }
+});`),
+    runner: page("Dachläufer", `MythosGame({
+  title: "Dachläufer", tagline: "Renn, spring, werde immer schneller.", theme: "city", music: "action", move: "none", buttons: ["Springen"], cast: ["hero", "coin", "robot"],
+  status: g => Math.floor(g.state.m || 0) + " m",
+  start(g) {
+    const floor = g.h / 2 - 70, s = g.state = { m: 0, combo: 0 }, speed = () => 330 + Math.min(420, g.time * 7);
+    const p = g.add({ tag: "player", art: "hero", x: -g.w * .28, y: floor - 28, w: 42, h: 56, gravity: 2300, z: 5 }); let jumps = 0;
+    p.update = (e, dt) => {
+      s.m += speed() * dt / 60;
+      if (e.y >= floor - 28 && e.vy >= 0) { if (jumps) { g.sfx("land"); g.burst(e.x, floor, { n: 6, color: "#cdd6ff" }); e.squash(1.25, .75); } e.y = floor - 28; e.vy = 0; jumps = 0; }
+      if ((g.input.pressed("Springen") || g.input.pressed("up") || g.input.pointer.pressed) && jumps < 2) { jumps++; e.vy = jumps === 1 ? -820 : -720; g.sfx("jump"); e.squash(.8, 1.25); }
+      if (jumps) g.trail(e, "#9fd3ff");
+    };
+    const move = (e, dt) => { e.x -= (speed() + (e.fast || 0)) * dt; if (e.x < -g.w / 2 - 100) e.kill(); };
+    const spawn = () => {
+      const x = g.w / 2 + 80, k = g.pick(g.time < 12 ? ["crate", "spike"] : ["crate", "spike", "bat", "robot", "tower"]);
+      if (k === "bat") g.add({ tag: "bad", art: "bat", x, y: floor - g.pick([40, 120]), size: 46, round: true, fast: 90, update: move });
+      else if (k === "tower") for (const i of [0, 1]) g.add({ tag: "bad", art: "crate", x, y: floor - 24 - i * 48, size: 48, update: move });
+      else g.add({ tag: "bad", art: k, x, y: floor - 24, size: 48, fast: k === "robot" ? 70 : 0, update: move });
+      if (g.chance(.6)) for (let i = 0; i < 5; i++) g.add({ tag: "coin", art: "coin", x: x + 130 + i * 42, y: floor - 60 - Math.sin(i / 4 * Math.PI) * 90, size: 28, update: move });
+      g.after(g.rnd(.8, 1.35) * 330 / speed() + .45, spawn);
+    };
+    g.after(1, spawn);
+    g.on("player", "coin", (p, c) => { c.kill(); s.combo++; g.addScore(10 + Math.min(40, s.combo), c.x, c.y); g.sfx("coin"); g.burst(c.x, c.y, { n: 6 }); });
+    g.on("player", "bad", (p, e) => { if (p.vy > 0 && p.y < e.y - 18) { e.kill(); p.vy = -620; jumps = 1; g.addScore(50, e.x, e.y); g.sfx("hit"); g.freeze(50); g.burst(e.x, e.y); return; } g.explode(p.x, p.y); g.shake(12); g.lose(Math.floor(s.m) + " Meter"); });
+  },
+  drawBack(g, c) {
+    const y = g.h / 2 - 70, off = (g.state.m || 0) * 60 % 80; c.fillStyle = "#1c1f3a"; c.fillRect(-g.w / 2, y, g.w, 90); c.fillStyle = "#4f7cff"; c.fillRect(-g.w / 2, y, g.w, 5);
+    c.fillStyle = "#2b3060"; for (let x = -g.w / 2 - off; x < g.w / 2 + 80; x += 80) c.fillRect(x, y + 22, 44, 8);
+  }
+});`),
+    shmup: page("Sternenjäger", `MythosGame({
+  title: "Sternenjäger", tagline: "Schieß dich durch die Wellen.", theme: "space", music: "action", lives: 3, buttons: ["Bombe"], cast: ["ufo", "ship", "boss"],
+  status: g => "Welle " + (g.state.wave || 1) + " · Bomben " + (g.state.bombs ?? 2),
+  start(g) {
+    const s = g.state = { wave: 0, shots: 1, rate: 1, bombs: 2 }; let cd = 0, pause = false;
+    const p = g.add({ tag: "player", art: "ship", x: 0, y: g.h / 2 - 80, size: 50, round: true, keepIn: true });
+    p.update = (e, dt) => {
+      g.topdown(e, dt, { speed: 380 }); cd -= dt; const m = g.input.pointer; if (m.down) { e.x = g.lerp(e.x, m.x, Math.min(1, dt * 10)); e.y = g.lerp(e.y, m.y - 50, Math.min(1, dt * 10)); }
+      if (cd <= 0) { cd = .24 / s.rate; for (let i = 0; i < s.shots; i++) g.shoot(e, -Math.PI / 2 + (i - (s.shots - 1) / 2) * .13, { speed: 760, art: "bullet" }); g.sfx("laser"); }
+      if (g.input.pressed("Bombe") && s.bombs > 0) { s.bombs--; g.flash("#fff"); g.shake(14); g.sfx("explode"); g.all("shot").forEach(x => x.kill()); g.all("enemy").forEach(x => x.hurt(8)); }
+    };
+    const wave = () => {
+      s.wave++; pause = false; g.toast("Welle " + s.wave); const hp = 1 + Math.floor(s.wave / 2);
+      const foe = (o, fly, fire) => { let t = g.rnd(.5, 2.5); const e = g.add({ tag: "enemy", round: true, y: -g.h / 2 - 50, ...o, update(e, dt) { fly(e, dt); if ((t -= dt) < 0) { t = g.rnd(1.4, 3) / (1 + s.wave * .06); fire(e); } }, onDeath(e) { g.explode(e.x, e.y); g.sfx("explode"); g.addScore(o.art === "boss" ? 500 : 20, e.x, e.y); if (g.chance(.1)) g.add({ tag: "life", art: "heart", x: e.x, y: e.y, size: 30, vy: 120 }); } }); return e; };
+      const aim = (e, n = 1) => { for (let i = 0; i < n; i++) g.shoot(e, g.angle(e, p) + (i - (n - 1) / 2) * .25, { speed: 230, art: "fireball", tag: "shot" }); };
+      if (s.wave % 5 === 0) foe({ art: "boss", x: 0, size: 130, hp: 30 + s.wave * 6 }, (e, dt) => { e.y = Math.min(-g.h / 2 + 110, e.y + 90 * dt); e.x = Math.sin(g.time) * g.w * .3; }, e => aim(e, 5));
+      else for (let i = 0; i < 4 + s.wave; i++) { const k = g.pick(["ufo", "bat", "robot"]), x0 = g.rnd(-.4, .4) * g.w, ph = g.rnd(6); g.after(i * .35, () => foe({ art: k, x: x0, size: 44, hp }, (e, dt) => { e.y += (k === "bat" ? 130 : 60) * dt; e.x = x0 + Math.sin(g.time * 1.6 + ph) * 90; if (e.y > g.h / 2 + 40) e.y = -g.h / 2 - 40; }, e => aim(e))); }
+      g.after(3, function check() { if (g.count("enemy")) return g.after(.5, check); if (pause) return; pause = true;
+        g.choose("Welle geschafft!", [{ icon: "🔫", title: "Mehr Rohre", text: "+1 Schuss", do() { s.shots = Math.min(5, s.shots + 1); } }, { icon: "⚡", title: "Schneller", text: "+25 % Tempo", do() { s.rate *= 1.25; } }, { icon: "bomb", title: "Bomben", text: "+2 Bomben", do() { s.bombs += 2; } }]); g.after(.6, wave); });
+    };
+    wave();
+    g.on("bullet", "enemy", (b, e) => { b.kill(); e.hurt(1, b); g.sfx("hit"); g.burst(b.x, b.y, { n: 4 }); });
+    const ouch = (p, e) => { if (p.inv > 0) return; if (e.tag === "shot") e.kill(); g.shake(10); g.sfx("hurt"); if (!g.loseLife()) p.inv = 1.6; };
+    g.on("player", "shot", ouch); g.on("player", "enemy", ouch);
+    g.on("player", "life", (p, h) => { h.kill(); g.addScore(100, h.x, h.y); g.sfx("power"); s.bombs++; });
+  }
+});`),
+    drive: page("Nachtfahrt", `MythosGame({
+  title: "Nachtfahrt", tagline: "Ausweichen, Münzen holen, Nitro zünden.", theme: "night", music: "action", lives: 3, move: "x", buttons: ["Nitro"], cast: ["cartop", "coin"],
+  status: g => Math.round((g.state.v || 0) / 4) + " km/h · Nitro " + Math.floor(g.state.nitro || 0),
+  start(g) {
+    const W = Math.min(g.w - 20, 440), s = g.state = { W, v: 300, y: 0, nitro: 3 };
+    const p = g.add({ tag: "player", art: "cartop", color: "#4f7cff", x: 0, y: g.h / 2 - 100, w: 48, h: 86, z: 5 });
+    p.update = (e, dt) => {
+      const boost = g.input.down("Nitro") && s.nitro > 0; if (boost) { s.nitro -= dt; g.trail(e, "#ff9f43"); g.shake(2); }
+      s.v = g.lerp(s.v, (320 + g.time * 6) * (boost ? 1.7 : 1), dt * 2); s.y = (s.y + s.v * dt) % 80;
+      const m = g.input.pointer, to = m.down ? g.clamp((m.x - e.x) * 8, -460, 460) : g.input.x * 460; e.vx = g.lerp(e.vx, to, Math.min(1, dt * 10)); e.rot = e.vx / 2200; e.x = g.clamp(e.x, -W / 2 + 30, W / 2 - 30);
+      s.pts = (s.pts || 0) + s.v * dt / 100; if (s.pts > 1) { g.addScore(Math.floor(s.pts)); s.pts %= 1; }
+    };
+    const lane = i => -W / 2 + W / 8 + i * W / 4, move = own => (e, dt) => { e.y += (s.v - own) * dt; if (e.y > g.h / 2 + 100) { e.kill(); if (e.tag === "car") g.addScore(5); } };
+    const spawn = () => {
+      const free = g.int(0, 3), y = -g.h / 2 - 90;
+      for (let i = 0; i < 4; i++) if (i !== free && g.chance(.3 + Math.min(.25, g.time / 200))) g.add({ tag: "car", art: "cartop", color: g.pick(["#ff5a5f", "#ffd23f", "#6be3c1", "#e8e8f0"]), x: lane(i), y: y - g.rnd(0, 60), w: 46, h: 84, update: move(g.rnd(90, 170)) });
+      if (g.chance(.6)) for (let i = 0; i < 4; i++) g.add({ tag: "coin", art: "coin", x: lane(free), y: y - i * 48, size: 30, update: move(0) });
+      if (g.chance(.18)) g.add({ tag: "fuel", art: "gem", x: lane(free), y: y - 220, size: 34, update: move(0) });
+      g.after(Math.max(.55, 1.25 - g.time / 90), spawn);
+    };
+    spawn();
+    g.on("player", "coin", (p, c) => { c.kill(); g.addScore(10, c.x, c.y); g.sfx("coin"); });
+    g.on("player", "fuel", (p, c) => { c.kill(); s.nitro = Math.min(6, s.nitro + 2); g.sfx("power"); g.pop(c.x, c.y, "Nitro!"); });
+    g.on("player", "car", (p, e) => { if (p.inv > 0) return; e.kill(); g.explode(e.x, e.y); g.shake(12); s.v = 160; if (!g.loseLife()) p.inv = 1.6; });
+  },
+  drawBack(g, c) {
+    const { W = 400, y = 0 } = g.state, H = g.h; c.fillStyle = "#23252f"; c.fillRect(-W / 2, -H / 2, W, H); c.fillStyle = "#f4f4f4"; c.fillRect(-W / 2, -H / 2, 5, H); c.fillRect(W / 2 - 5, -H / 2, 5, H);
+    for (let i = 1; i < 4; i++) for (let k = -H / 2 - 80 + y; k < H / 2; k += 80) c.fillRect(-W / 2 + i * W / 4 - 2, k, 4, 40);
+  }
+});`),
+    paddle: page("Steinbruch", `MythosGame({
+  title: "Steinbruch", tagline: "Räum alle Steine ab.", theme: "neon", music: "retro", lives: 3, levels: 5, move: "x", buttons: [], cast: ["ball", "star"],
+  start(g) {
+    const s = g.state = { fire: 0 }, pad = g.add({ tag: "pad", art: "box", color: "#22e6ff", x: 0, y: g.h / 2 - 46, w: 130, h: 20, keepIn: true });
+    pad.update = (e, dt) => { s.fire -= dt; const m = g.input.pointer; e.vx = g.input.x * 640; if (m.down) e.x = g.lerp(e.x, m.x, Math.min(1, dt * 18)); };
+    const ball = (x, y, vx, vy) => g.add({ tag: "ball", art: "ball", x, y, size: 24, vx, vy, update(e) {
+      if (Math.abs(e.x) > g.w / 2 - 12) { e.x = Math.sign(e.x) * (g.w / 2 - 12); e.vx *= -1; g.sfx("bounce"); } if (e.y < -g.h / 2 + 56) { e.vy = Math.abs(e.vy); g.sfx("bounce"); }
+      if (e.y > g.h / 2 + 30) { e.kill(); if (g.count("ball") === 0 && !g.loseLife()) serve(); } g.trail(e, s.fire > 0 ? "#ff7a3d" : "#fff"); } });
+    const serve = () => { const b = ball(pad.x, pad.y - 40, 0, 0); g.after(.7, () => { b.vx = g.pick([-200, 200]); b.vy = -(360 + g.level * 25); }); }; serve();
+    const cols = 9, w = Math.min(70, (g.w - 30) / cols), tint = ["#ff4fd8", "#ffd23f", "#22e6ff", "#8d7bff", "#6be3c1"];
+    for (let r = 0; r < 4 + Math.min(3, g.level); r++) for (let k = 0; k < cols; k++) if ((r * k + r + k) % 7 < 4 + g.level) g.add({ tag: "brick", art: "box", color: tint[r % 5], x: (k - (cols - 1) / 2) * w, y: -g.h / 2 + 90 + r * 30, w: w - 6, h: 24, hp: r === 0 && g.level > 1 ? 2 : 1, onDeath(e) {
+      g.addScore(10, e.x, e.y); g.sfx("pop"); g.burst(e.x, e.y, { color: e.color }); g.shake(3); if (g.chance(.16)) g.add({ tag: "extra", kind: g.pick(["balls", "wide", "fire"]), art: "star", x: e.x, y: e.y, size: 32, vy: 150 }); if (g.count("brick") === 0) g.nextLevel(); } });
+    g.on("ball", "pad", (b, p) => { if (b.vy <= 0) return; b.vy = -Math.min(720, Math.abs(b.vy) * 1.03); b.vx = g.clamp((b.x - p.x) * 7, -460, 460); g.sfx("bounce"); p.squash(1.12, .8); });
+    g.on("ball", "brick", (b, k) => { if (!(s.fire > 0)) { if (Math.abs(b.x - k.x) > k.w / 2) b.vx = Math.sign(b.x - k.x) * Math.abs(b.vx); else b.vy = Math.sign(b.y - k.y || 1) * Math.abs(b.vy); } k.hurt(s.fire > 0 ? 9 : 1, b); });
+    g.on("pad", "extra", (p, x) => { x.kill(); g.sfx("power"); g.ring(x.x, x.y); if (x.kind === "fire") { s.fire = 5; g.toast("Feuerball!"); } else if (x.kind === "wide") { g.toast("Breiter Schläger!"); p.w = 210; g.after(10, () => p.w = 130); } else { g.toast("Mehr Bälle!"); for (const d of [-1, 1]) ball(p.x, p.y - 40, d * 240, -420); } });
+  }
+});`),
+    blocks: page("Blockfall", `const SHAPES = [[[1, 1, 1, 1]], [[1, 1], [1, 1]], [[0, 1, 0], [1, 1, 1]], [[1, 0, 0], [1, 1, 1]], [[0, 0, 1], [1, 1, 1]], [[0, 1, 1], [1, 1, 0]], [[1, 1, 0], [0, 1, 1]]];
+const COLORS = ["#22e6ff", "#ffd23f", "#b05cff", "#4f7cff", "#ff9f43", "#6bd66b", "#ff5a6e"], each = (m, fn) => m.forEach((r, j) => r.forEach((v, i) => v && fn(i, j)));
+MythosGame({
+  title: "Blockfall", tagline: "Reihen füllen, nicht oben anstoßen.", theme: "night", music: "retro", move: "swipe", buttons: ["Drehen", "Fallen"],
+  status: g => "Reihen " + (g.state.lines || 0) + " · Level " + (1 + Math.floor((g.state.lines || 0) / 8)),
+  start(g) {
+    const s = g.state = { b: g.board(10, 18), grid: Array.from({ length: 18 }, () => Array(10).fill(0)), t: 0, lines: 0, bag: [] };
+    s.hit = (m, x, y) => { let h = false; each(m, (i, j) => { if (!s.b.inside(x + i, y + j) || s.grid[y + j][x + i]) h = true; }); return h; };
+    s.draw1 = () => { if (!s.bag.length) s.bag = [0, 1, 2, 3, 4, 5, 6].sort(() => g.rnd(-1, 1)); const i = s.bag.pop(); return { m: SHAPES[i], c: COLORS[i], x: 3, y: 0 }; };
+    s.new = () => { s.p = s.nxt || s.draw1(); s.nxt = s.draw1(); if (s.hit(s.p.m, s.p.x, s.p.y)) g.lose(); }; s.new();
+    s.ghost = () => { let y = s.p.y; while (!s.hit(s.p.m, s.p.x, y + 1)) y++; return y; };
+    s.lock = () => {
+      each(s.p.m, (i, j) => { s.grid[s.p.y + j][s.p.x + i] = s.p.c; }); g.sfx("land"); g.shake(2);
+      s.grid.forEach((r, j) => { if (r.every(Boolean)) r.forEach((v, i) => g.burst(s.b.x(i), s.b.y(j), { color: v, n: 4 })); });
+      const rest = s.grid.filter(r => !r.every(Boolean)), k = 18 - rest.length; while (rest.length < 18) rest.unshift(Array(10).fill(0)); s.grid = rest;
+      if (k) { s.lines += k; g.addScore([0, 100, 300, 500, 800][k], 0, 0); g.sfx("power"); g.shake(4 * k); if (k === 4) g.toast("Vierfach!"); } s.new();
+    };
+  },
+  update(g, dt) {
+    const s = g.state, p = s.p, I = g.input;
+    for (const [k, d] of [["left", -1], ["right", 1]]) if (I.pressed(k) && !s.hit(p.m, p.x + d, p.y)) { p.x += d; g.sfx("click"); }
+    if (I.pressed("Drehen") || I.pressed("up")) { const m = p.m[0].map((_, i) => p.m.map(r => r[i]).reverse()); for (const d of [0, -1, 1, -2, 2]) if (!s.hit(m, p.x + d, p.y)) { p.m = m; p.x += d; g.sfx("click"); break; } }
+    if (I.pressed("Fallen")) { p.y = s.ghost(); return s.lock(); }
+    s.t += dt * (I.down("down") ? 18 : 1.6 + s.lines * .12); if (s.t < 1) return; s.t = 0;
+    if (s.hit(p.m, p.x, p.y + 1)) s.lock(); else p.y++;
+  },
+  draw(g, c) {
+    const s = g.state, b = s.b, p = s.p; b.draw("#1a1d44", "#20244f"); s.grid.forEach((r, j) => r.forEach((v, i) => v && b.cell(i, j, v)));
+    const y = s.ghost(); c.globalAlpha = .25; each(p.m, (i, j) => b.cell(p.x + i, y + j, p.c)); c.globalAlpha = 1; each(p.m, (i, j) => b.cell(p.x + i, p.y + j, p.c));
+    const nx = b.x(9) + b.size * 1.6; if (nx + b.size * 3 < g.w / 2) { g.text("Nächster", nx + b.size, b.y(1), 16, "#fff"); each(s.nxt.m, (i, j) => { c.fillStyle = s.nxt.c; c.fillRect(nx + i * b.size * .7, b.y(2) + j * b.size * .7, b.size * .64, b.size * .64); }); }
+  }
+});`),
+    cards: page("Paare", `const ICONS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦋", "🍓", "🌈", "🚀", "🎸", "⚽", "🌵"];
+MythosGame({
+  title: "Paare", tagline: "Finde alle Paare, bevor die Zeit abläuft.", theme: "candy", music: "chill", move: "none", buttons: [], levels: 5, cast: ["🦊", "🐼", "🚀"],
+  status: g => Math.ceil(Math.max(0, g.state.left ?? 0)) + " s" + (g.state.combo > 1 ? " · Serie ×" + g.state.combo : ""),
+  start(g) {
+    const n = [6, 8, 10, 12, 12][g.level - 1], s = g.state = { open: [], left: [45, 55, 65, 75, 60][g.level - 1], combo: 0, lock: true };
+    const cols = g.w > g.h ? [6, 8, 5, 8, 8][g.level - 1] : 4, rows = Math.ceil(n * 2 / cols), z = Math.min((g.w - 40) / cols, (g.h - 120) / rows), deck = [...ICONS.slice(0, n), ...ICONS.slice(0, n)].sort(() => g.rnd(-1, 1));
+    s.cards = deck.map((icon, i) => ({ icon, x: (i % cols - (cols - 1) / 2) * z, y: (Math.floor(i / cols) - (rows - 1) / 2) * z + 24, z: z * .88, flip: 1, pop: 1, done: false }));
+    g.after(1.6, () => { s.cards.forEach(k => g.tween(k, { flip: 0 }, .3)); s.lock = false; });
+  },
+  update(g, dt) { const s = g.state; if (s.lock && !s.open.length) return; if ((s.left -= dt) <= 0) g.lose("Zeit abgelaufen"); },
+  tap(g, x, y) {
+    const s = g.state, k = s.cards.find(k => Math.abs(k.x - x) < k.z / 2 && Math.abs(k.y - y) < k.z / 2); if (!k || k.done || s.lock || s.open.includes(k)) return;
+    s.open.push(k); g.sfx("click"); g.tween(k, { flip: 1 }, .2); if (s.open.length < 2) return;
+    s.lock = true; const [a, b] = s.open;
+    g.after(a.icon === b.icon ? .3 : .75, () => {
+      if (a.icon === b.icon) { s.combo++; for (const q of s.open) { q.done = true; q.pop = 1.25; g.tween(q, { pop: 1 }, .4, "back"); g.burst(q.x, q.y, { n: 10 }); } g.addScore(20 * s.combo, b.x, b.y); g.sfx("coin"); if (s.combo > 2) s.left += 3; }
+      else { s.combo = 0; g.sfx("hurt"); g.shake(3); for (const q of s.open) g.tween(q, { flip: 0 }, .2); }
+      s.open = []; s.lock = false; if (s.cards.every(q => q.done)) { g.addScore(Math.ceil(s.left) * 5, 0, 0); g.confetti(); g.nextLevel(); }
+    });
+  },
+  draw(g, c) { for (const k of g.state.cards || []) { const w = Math.max(.04, Math.abs(k.flip * 2 - 1)) * k.z * k.pop, h = k.z * k.pop; c.globalAlpha = k.done ? .55 : 1; c.fillStyle = k.flip > .5 ? "#fff" : "#7a5cff"; c.beginPath(); c.roundRect(k.x - w / 2, k.y - h / 2, w, h, 14); c.fill(); if (k.flip > .5) g.draw(k.icon, k.x, k.y, w * .62, h * .62); else g.draw("star", k.x, k.y, w * .4, h * .4); c.globalAlpha = 1; } }
+});`),
+    tower: page("Turmwacht", `const TYPES = [{ n: "Bogen", art: "turret", color: "#4f7cff", cost: 40, r: 150, cd: .5, dmg: 1 }, { n: "Bombe", art: "bomb", color: "#ff9f43", cost: 80, r: 130, cd: 1.5, dmg: 3, area: 70 }, { n: "Eis", art: "gem", color: "#7fe8ff", cost: 60, r: 120, cd: .8, dmg: .5, slow: 1.5 }];
+MythosGame({
+  title: "Turmwacht", tagline: "Bau Türme und halte den Weg.", theme: "meadow", music: "epic", lives: 10, move: "none", buttons: TYPES.map(t => t.n), cast: ["turret", "slime", "boss"],
+  status: g => "Gold " + (g.state.gold ?? 0) + " · Welle " + (g.state.wave || 1) + " · " + TYPES[g.state.pick || 0].n + " (" + TYPES[g.state.pick || 0].cost + ")",
+  start(g) {
+    const s = g.state = { gold: 140, wave: 0, pick: 0 }, X = g.w / 2, Y = g.h / 2 - 60;
+    s.path = [[-X - 40, -Y * .6], [X * .55, -Y * .6], [X * .55, 0], [-X * .55, 0], [-X * .55, Y * .7], [X + 40, Y * .7]];
+    const foe = (art, hp, v, gold) => g.add({ tag: "enemy", art, x: s.path[0][0], y: s.path[0][1], size: art === "boss" ? 84 : 42, hp, maxHp: hp, i: 1, cold: 0, round: true,
+      update(e, dt) { const t = s.path[e.i]; if (!t) { e.gone = true; e.kill(); g.shake(8); g.sfx("hurt"); g.loseLife(); return; } e.cold -= dt; const d = Math.hypot(t[0] - e.x, t[1] - e.y), step = v * (e.cold > 0 ? .5 : 1) * dt; if (d <= step) { e.x = t[0]; e.y = t[1]; e.i++; } else { e.x += (t[0] - e.x) / d * step; e.y += (t[1] - e.y) / d * step; } },
+      onDeath(e) { if (e.gone) return; s.gold += gold; g.addScore(gold, e.x, e.y); g.sfx("pop"); g.burst(e.x, e.y); } });
+    const wave = () => { s.wave++; g.toast("Welle " + s.wave); const n = 5 + s.wave * 2, hp = 2 + s.wave * 1.2; for (let i = 0; i < n; i++) g.after(i * .7, () => foe(g.pick(["slime", "spider", "zombie"]), hp, 60 + s.wave * 3, 8)); if (s.wave % 4 === 0) g.after(n * .7, () => foe("boss", hp * 9, 40, 80)); g.after(n * .7 + 7, wave); };
+    g.after(4, wave); g.toast("Wiese antippen = bauen");
+  },
+  update(g) { TYPES.forEach((t, i) => { if (g.input.pressed(t.n)) { g.state.pick = i; g.sfx("click"); } }); },
+  tap(g, x, y) {
+    const s = g.state, T = TYPES[s.pick], P = s.path, old = g.all("tower").find(t => Math.hypot(t.x - x, t.y - y) < 40);
+    if (old) { const c = old.T.cost * old.lv; if (s.gold < c) return g.pop(x, y - 30, "Upgrade: " + c); s.gold -= c; old.lv++; old.squash(1.3, 1.3); g.sfx("power"); return g.pop(x, y - 30, "Stufe " + old.lv); }
+    const near = P.slice(1).some((b, i) => { const a = P[i], dx = b[0] - a[0], dy = b[1] - a[1], k = g.clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0, 1); return Math.hypot(a[0] + dx * k - x, a[1] + dy * k - y) < 48; });
+    if (near || s.gold < T.cost) { g.sfx("hurt"); return g.pop(x, y - 30, near ? "Zu nah am Weg" : "Zu wenig Gold"); }
+    s.gold -= T.cost; g.sfx("build"); g.ring(x, y); let cd = 0;
+    g.add({ tag: "tower", art: T.art, color: T.color, T, lv: 1, x, y, size: 50, update(e, dt) { cd -= dt; const t = g.nearest(e, "enemy", T.r + e.lv * 15); if (!t || cd > 0) return; cd = T.cd; e.squash(.85, 1.15); g.sfx(T.area ? "explode" : "shoot"); const hit = q => { q.hurt(T.dmg * e.lv, e); if (T.slow) q.cold = T.slow; }; if (T.area) { g.explode(t.x, t.y, .5); g.all("enemy").filter(q => g.dist(q, t) < T.area).forEach(hit); } else { hit(t); e.beam = [t.x, t.y, .1]; } } });
+  },
+  drawBack(g, c) { const P = g.state.path; if (!P) return; for (const [w, col] of [[62, "#8a6a43"], [50, "#c9a36b"]]) { c.strokeStyle = col; c.lineWidth = w; c.lineJoin = c.lineCap = "round"; c.beginPath(); P.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); } },
+  draw(g, c) { for (const t of g.all("tower")) { if (t.beam && t.beam[2] > 0) { t.beam[2] -= 1 / 60; c.strokeStyle = t.T.color; c.lineWidth = 4; c.beginPath(); c.moveTo(t.x, t.y - 10); c.lineTo(t.beam[0], t.beam[1]); c.stroke(); } if (t.lv > 1) g.text("★".repeat(Math.min(5, t.lv - 1)), t.x, t.y + 34, 13, "#ffd23f"); } for (const e of g.all("enemy")) { c.fillStyle = "#0006"; c.fillRect(e.x - 20, e.y - 34, 40, 5); c.fillStyle = "#6bd66b"; c.fillRect(e.x - 20, e.y - 34, 40 * Math.max(0, e.hp / e.maxHp), 5); } }
+});`),
+    idle: page("Plätzchenwerk", `const SHOP = [["🧤", "Zweite Hand", 15, .5], ["👵", "Oma", 100, 3], ["🔥", "Ofen", 600, 18], ["🏭", "Fabrik", 4000, 110], ["🚀", "Mondbäckerei", 30000, 800]];
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + " Mio." : Math.floor(n).toLocaleString("de-DE");
+MythosGame({
+  title: "Plätzchenwerk", tagline: "Tippen, kaufen, wachsen.", theme: "candy", music: "happy", move: "none", buttons: [], cast: ["🍪", "🏭", "👵"],
+  status: g => fmt(g.state.rate || 0) + " pro Sekunde",
+  start(g) {
+    const s = g.state = g.save.game || { n: 0, own: SHOP.map(() => 0), tap: 1 }; g.state.rate = 0; s.pop = 1; s.next = 100; while (s.n > s.next) s.next *= 10;
+    g.every(3, () => { g.save.game = { n: s.n, own: s.own, tap: s.tap }; });
+    g.every(12, () => { const e = g.add({ tag: "gold", art: "star", x: g.rnd(-.4, .4) * g.w, y: -g.h / 2 + 70, size: 48, vy: 50, life: 7 }); g.pop(e.x, e.y + 40, "Fang mich!"); });
+  },
+  update(g, dt) { const s = g.state; s.rate = SHOP.reduce((a, x, i) => a + x[3] * s.own[i], 0); s.n += s.rate * dt; if (s.n > s.next) { g.toast(fmt(s.next) + " Plätzchen!"); g.confetti(); g.sfx("win"); s.next *= 10; } },
+  layout(g) { const wide = g.w > 700, cx = wide ? -g.w * .23 : 0, cy = wide ? 20 : -g.h * .18, w = Math.min(330, g.w - 30), rx = wide ? g.w * .22 : 0, top = wide ? -130 : g.h * .06; return { cx, cy, r: Math.min(105, g.h * .16), w, rx, top, h: wide ? 62 : Math.min(54, g.h * .08) }; },
+  tap(g, x, y) {
+    const s = g.state, L = this.layout(g), star = g.all("gold").find(e => Math.hypot(e.x - x, e.y - y) < 40);
+    if (star) { star.kill(); const v = Math.max(50, s.rate * 30); s.n += v; g.pop(x, y, "+" + fmt(v)); g.burst(x, y); return g.sfx("power"); }
+    if (Math.hypot(x - L.cx, y - L.cy) < L.r) { const v = s.tap + s.rate * .05; s.n += v; g.addScore(1); s.pop = .88; g.tween(s, { pop: 1 }, .25, "back"); g.pop(x, y - 20, "+" + fmt(Math.max(1, v))); g.burst(x, y, { n: 5, color: "#c98b4a" }); return g.sfx("pop"); }
+    const i = Math.floor((y - L.top) / L.h), c = SHOP[i] && this.cost(s, i); if (c == null || Math.abs(x - L.rx) > L.w / 2) return;
+    if (s.n < c) { g.sfx("hurt"); return g.pop(x, y, "Zu teuer"); } s.n -= c; s.own[i]++; if (i === 0) s.tap++; g.sfx("build"); g.burst(x, y, { n: 8 });
+  },
+  cost: (s, i) => Math.ceil(SHOP[i][2] * 1.15 ** s.own[i]),
+  draw(g, c) {
+    const s = g.state, L = this.layout(g); if (!s.own) return; g.text(fmt(s.n), L.cx, L.cy - L.r - 34, 40, "#fff"); g.draw("🍪", L.cx, L.cy, L.r * 2 * s.pop, L.r * 2 * s.pop, { rot: Math.sin(g.t) * .06 });
+    SHOP.forEach((x, i) => { const y = L.top + L.h * (i + .5), ok = s.n >= this.cost(s, i); c.fillStyle = ok ? "#fff" : "#ffffff77"; c.beginPath(); c.roundRect(L.rx - L.w / 2, y - L.h / 2 + 3, L.w, L.h - 6, 14); c.fill(); g.draw(x[0], L.rx - L.w / 2 + 28, y, 34); const a = c.textAlign; c.textAlign = "left"; c.fillStyle = "#3a2350"; c.font = "700 16px system-ui"; c.fillText(x[1], L.rx - L.w / 2 + 54, y - 3); c.font = "500 13px system-ui"; c.fillText(fmt(this.cost(s, i)) + " · +" + x[3] + "/s", L.rx - L.w / 2 + 54, y + 15); c.textAlign = "right"; c.font = "700 20px system-ui"; c.fillText(s.own[i], L.rx + L.w / 2 - 16, y + 7); c.textAlign = a; });
+  }
+});`),
+  };
+  /** Anleitung fürs Modell: Schnittstelle plus das Beispiel, das dem Wunsch am nächsten kommt. all = für den Skill-Text (ohne Auswahl). */
+  function gamePrompt(text, all) {
+    const t = str(text).toLowerCase(), d3 = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/.test(t);
+    // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
+    const KINDS = [["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
+      ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
+      ["cards", /memory|paare|karten|quiz|binär|wort|hangman|galgen|tic.?tac|vier gewinnt|schach|minesweeper|sudoku|rechen|lern/], ["runner", /endless|runner|\brun\b|subway|dino|dachl|geometry|temple/],
+      ["board", /snake|schlange|2048|raster|brett|match|pac.?man|labyrinth|sokoban|frogger|puzzle/], ["shmup", /space ?invader|galaga|asteroid|raumschiff|weltraum.*(?:schie|ball|kampf)|shoot.?em|shmup|weltraum|space/],
+      ["platform", /jump|platt?form|mario|sonic|level|hüpf|spring/], ["action", /shoot|surviv|überleb|zombie|horde|welle|roguelike|kampf|arena|dungeon|rpg|gegner|waffe/]];
+    const kind = d3 ? "three" : (KINDS.find((k) => k[1].test(t)) || ["board"])[0];
+    return GAME_API + (d3 || all ? GAME_3D : "") + "\n\nBeispiel für Stil und Umfang (nicht abschreiben – eigenes Spiel nach dem Wunsch, gern größer):\n" + GAME_EXAMPLES[kind];
+  }
+  const usesGame = (html) => GAME_TAG.test(str(html));
+  /** Engine fest in die Seite einsetzen: danach läuft die Datei überall allein. */
+  function inlineGame(html, engine) {
+    const s = str(html);
+    if (!engine || !GAME_TAG.test(s)) return s;
+    const code = "<script>\n" + engine.replace(/<\/script/gi, "<\\/script") + "\n</script>";
+    const out = s.replace(GAME_TAG, () => code);
+    return /name\s*=\s*["']viewport/i.test(out) ? out : out.replace(/<head[^>]*>|$/i, (h) => h + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
+  }
+  /** Skript, das eine Seite wirklich ausprobiert (Start drücken, Tasten halten, tippen) und window.__mythosPlay(probleme) ruft. */
+  const PAGE_TEST = `(function(){var E=[],done=0,add=function(m){m=String(m).slice(0,260);if(E.length<8&&E.indexOf(m)<0&&!/ResizeObserver|AudioContext|NotAllowed|pointer.?lock|Script error\\.?$|Failed to (load|fetch)|NetworkError|net::/i.test(m))E.push(m)};
+addEventListener("error",function(e){add((e.message||"")+(e.lineno?" (Zeile "+e.lineno+")":""))});addEventListener("unhandledrejection",function(e){add("Promise: "+(e.reason&&e.reason.message||e.reason))});
+var ce=console.error;console.error=function(){add([].slice.call(arguments).join(" "));ce.apply(console,arguments)};
+var fin=function(){if(done)return;done=1;try{window.__mythosPlay(E)}catch(e){}};
+var hash=function(){var o=[];[].slice.call(document.querySelectorAll("canvas"),0,3).forEach(function(c){try{var t=document.createElement("canvas");t.width=48;t.height=32;var x=t.getContext("2d");x.drawImage(c,0,0,48,32);o.push(x.getImageData(0,0,48,32).data)}catch(e){}});return o};
+var flat=function(h){return h.length&&h.every(function(d){for(var i=4;i<d.length;i++)if(Math.abs(d[i]-d[i%4])>10)return false;return true})};
+var same=function(a,b){return a.length===b.length&&a.every(function(d,k){var n=0;for(var i=0;i<d.length;i+=4)if(Math.abs(d[i]-b[k][i])+Math.abs(d[i+1]-b[k][i+1])>24)n++;return n<4})};
+var key=function(t,k,c,n){var e=new KeyboardEvent(t,{key:k,code:c,bubbles:true,cancelable:true});try{Object.defineProperty(e,"keyCode",{get:function(){return n}})}catch(x){}(document.activeElement||document.body).dispatchEvent(e)};
+var engine=function(G){G.start();var n=0,wait=setInterval(function(){var s=G.state();if(s.mode==="title"&&n++<60)return;clearInterval(wait);
+if(s.mode==="title"){add("Das Spiel startet nach „Spielen“ nicht.");return fin()}
+var ends=0,moved=0,ents=0,seen=0,keys=["a","right","up","a","left","down","fire","b"],i=0;for(i=0;i<16&&!E.length;i++){var k=keys[i%8];G.hold(k,1);G.run(.7);G.hold(k,0);var m=G.state();ents=Math.max(ents,m.entities);seen=Math.max(seen,m.visible);if(m.mode==="choose"){var o=document.querySelector("#mg [data-a],#mg button");if(o)o.click()}if(m.mode==="over"){if(m.time<.4)ends++;G.start()}}
+if(ents>1&&!seen)add("Alle Figuren liegen außerhalb des Bildes. Ohne Kachel-Level ist 0/0 die Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2.");if(ends>2)add("Das Spiel ist direkt nach dem Start sofort vorbei (unter 0,4 Sekunden). Der Anfang muss spielbar sein.");
+setTimeout(function(){if(flat(hash()))add("Im Spiel ist nur eine einfarbige Fläche zu sehen.");fin()},500)},150)};
+var go=function(){if(window.__mythosGame){if(window.__mythosGame.state)return engine(window.__mythosGame)}
+if(!document.querySelector("canvas")){if(!(document.body&&(document.body.innerText||"").trim().length>1)&&!document.querySelector("svg,img,button,input"))add("Die Seite bleibt leer.");return setTimeout(fin,600)}
+var b=[].slice.call(document.querySelectorAll("button,[role=button],a")).filter(function(x){return x.offsetWidth&&/start|spiel|play|los|begin|weiter|ok/i.test(x.innerText||"")})[0];if(b)b.click();else{var c=document.querySelector("canvas");["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){c.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}))});key("keydown","Enter","Enter",13);key("keyup","Enter","Enter",13)}
+var a;setTimeout(function(){a=hash();[["ArrowRight","ArrowRight",39],[" ","Space",32],["ArrowUp","ArrowUp",38],["d","KeyD",68],["w","KeyW",87]].forEach(function(k,i){setTimeout(function(){key("keydown",k[0],k[1],k[2]);setTimeout(function(){key("keyup",k[0],k[1],k[2])},260)},i*320)});
+setTimeout(function(){var z=hash();if(flat(z))add("Nach dem Start ist nur eine einfarbige Fläche zu sehen – es wird nichts gezeichnet.");else if(same(a,z)&&/spiel|game|score|punkte|level/i.test(document.title+document.body.innerText))add("Das Spiel reagiert nicht: Das Bild bleibt trotz Tasten und Klicks gleich (Start, Schleife und Steuerung prüfen).");fin()},2000)},900)};
+if(document.readyState==="complete")setTimeout(go,500);else addEventListener("load",function(){setTimeout(go,500)});setTimeout(fin,16000)})();`;
+  /** Auftrag zum Nachbessern nach einem gescheiterten Test. */
+  const gameFix = (problems, round) => "Automatischer Test: Die Seite wurde gestartet und bedient. Gefundene Probleme:\n" + problems.map((p) => "- " + p).join("\n") +
+    "\n\nBehebe die Ursache und schick die KOMPLETTE korrigierte Datei bis </html>. " + (round > 1 ? "Der letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu. " : "") + "Davor höchstens ein Satz.";
+
+  // ---------- Abgebrochene Antworten: Geschriebenes behalten und nahtlos fortsetzen ----------
+  const fences = (t) => (t.match(/^\s*```/gm) || []).length;
+  /** Hört der Text mitten in einem Werkzeug-Aufruf, Codeblock oder einer HTML-Datei auf? */
+  function cutOff(text) {
+    const t = str(text), tool = t.lastIndexOf("<tool>");
+    if (tool >= 0 && t.indexOf("</tool>", tool) < 0) return true;
+    if (tool >= 0) return false;
+    return fences(t) % 2 === 1 || (/<html[\s>]/i.test(t) && !/<\/html>/i.test(t));
+  }
+  /** Fortsetzung anfügen: Wiederholtes am Übergang und neu geöffnete Blöcke fallen weg; fängt das Modell von vorn an, gilt der neue Versuch. */
+  function joinCut(before, more) {
+    const a = str(before); let b = str(more);
+    if (!a) return b;
+    const start = a.search(/<!doctype html/i), again = b.search(/<!doctype html/i);
+    if (start >= 0 && again >= 0 && b.length > 200) return a.slice(0, start) + b.slice(again);
+    if (a.lastIndexOf("<tool>") > a.lastIndexOf("</tool>")) {
+      const body = a.slice(a.lastIndexOf("<tool>") + 6).trim().slice(0, 40), t = b.indexOf("<tool>");
+      if (t >= 0) { if (body && b.slice(t + 6).trim().startsWith(body.slice(0, 24))) return a.slice(0, a.lastIndexOf("<tool>")) + b.slice(t); b = b.slice(0, t) + b.slice(t + 6); }
+    }
+    if (fences(a) % 2 === 1) b = b.replace(/^\s*```[\w+#.-]*[^\n]*\n/, "");
+    for (let k = Math.min(600, a.length, b.length); k >= 12; k--) if (a.endsWith(b.slice(0, k))) return a + b.slice(k);
+    return a + b;
+  }
+  const CONTINUE = "Deine Antwort wurde unterbrochen. Schreib genau ab dem letzten Zeichen weiter: keine Einleitung, nichts wiederholen, keinen neuen Block öffnen. Schließ am Ende alle offenen Blöcke, Tags und Werkzeug-Aufrufe.";
+
+  // ---------- Sprachmodus: sofort antworten, echte Arbeit an die Coding-KI abgeben ----------
+  const VOICE_RULES = "Du führst gerade ein Gespräch mit der Stimme. Fang sofort mit der Antwort an: ein bis drei kurze, gesprochene Sätze, keine Listen, keine Links, kein Code, keine Emojis.\n" +
+    "Braucht die Bitte echte Arbeit (etwas bauen oder programmieren, Dateien und Programme am PC, lange Recherche, ein ausführlicher Text), dann sag in einem Satz, dass du dich darum kümmerst, und häng ganz ans Ende: [AUFTRAG: vollständige Beschreibung mit allen Details aus dem Gespräch]. Das erledigt die Coding-KI im Hintergrund, und ihr redet weiter. Sag nie, dass so etwas nicht geht.";
+  const WORK = /\b(app|apps|spiel|spiele|game|website|webseite|homepage|internetseite|seite|programm|skript|script|bot|plugin|mod|tool|code|datei|dateien|ordner|projekt|repo|branch|feature|funktion|bug|fehler|dashboard|shop|präsentation|datenbank|api|server|animation|video)\w*/i;
+  const DO = /\b(bau|baue|bauen|erstell|erstelle|programmier|programmiere|entwickel|entwickle|code|mach|mache|schreib|schreibe|fix|fixe|behebe|beheb|reparier|repariere|änder|ändere|verbesser|verbessere|teste|deploy|veröffentliche|installier|installiere|bauen|erstellen|programmieren|entwickeln|machen|schreiben|beheben|reparieren|ändern|verbessern|testen|installieren|build|make|create|write|develop)\b/i;
+  /** Gesprochene Bitte, die Arbeit ist: sofort bestätigen und im Hintergrund erledigen. Sonst null. */
+  function voiceTask(text) {
+    const t = str(text).trim();
+    if (t.length < 12 || !WORK.test(t) || !DO.test(t)) return null;
+    if (/^(wie|was|warum|wieso|weshalb|wer|wann|wo|welche\w*|ist|sind|hast|how|what|why|who|when|is|are)\b/i.test(t)) return null;
+    if (/\b(licht|musik|fernseher|timer|wecker|mach .{0,12}(an|aus|leiser|lauter))\b/i.test(t) && !gameWish(t)) return null;
+    const en = /\b(the|build|make|create|please|for me|write)\b/i.test(t) && !/\b(mir|mich|ein|eine|einen|bitte|das|die|der)\b/i.test(t);
+    const what = gameWish(t) ? (en ? "your game" : "dein Spiel") : (en ? "it" : "das");
+    return { task: t, say: en ? "Alright, I'm working on " + what + " now. It runs in the background, so we can keep talking."
+      : "Alles klar, ich " + (what === "das" ? "kümmere mich darum" : "baue " + what) + ". Das läuft im Hintergrund, wir können weiterreden." };
+  }
+  /** Gesprochene Antwort vom unsichtbaren Auftrag trennen (auch wenn er noch geschrieben wird). */
+  function voiceSplit(answer) {
+    const t = str(answer), i = t.search(/\[\s*AUFTRAG\b/i);
+    if (i < 0) { const open = t.search(/\[[A-ZÄÖÜ\s]{0,9}$/); return { text: (open >= 0 ? t.slice(0, open) : t).trim(), task: "" }; }
+    const m = t.slice(i).match(/^\[\s*AUFTRAG\s*:?\s*([\s\S]*?)\]?\s*$/i);
+    return { text: t.slice(0, i).trim() || "Alles klar, ich kümmere mich darum.", task: m ? m[1].replace(/\]\s*$/, "").trim() : "" };
+  }
+  /** Ein Satz, wenn der Auftrag fertig ist. */
+  function voiceDone(answer, ok) {
+    if (ok === false) return "Bei deinem Auftrag hat etwas nicht geklappt. Schau bitte kurz in den Chat.";
+    const s = str(answer).replace(/```[\s\S]*?(```|$)/g, " ").replace(/<[^>]+>/g, " ").replace(/https?:\/\/\S+/g, "").replace(/[#*_`>|]/g, "").replace(/\s+/g, " ").trim();
+    const first = (s.match(/^.{10,170}?[.!?](?=\s|$)/) || [""])[0];
+    return "Dein Auftrag ist fertig. " + (first || "Das Ergebnis liegt im Chat.");
+  }
+
+  W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
-    parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX };
+    parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
+    GAME_FILE, gameWish, gamePrompt, usesGame, inlineGame, PAGE_TEST, gameFix };
 })();

@@ -105,8 +105,7 @@ description: Wann dieser Skill gebraucht wird – mit den Wörtern, die der Nutz
 Danach die Anleitung: Ziel, Schritte mit genauen Befehlen und Pfaden, Regeln, wie man das Ergebnis prüft. Höchstens etwa 150 Zeilen; Vorlagen als eigene Dateien daneben und im Text nennen.
 Schreib nur hinein, was sich in der Arbeit bewährt hat, keine Passwörter oder Schlüssel. Der Skill ist ab der nächsten Nachricht da (/skills zeigt alle).`;
 
-const GAME_PC = `SPIELE KOMPLETT BAUEN: Fertig ist ein Spiel erst, wenn man es wirklich spielen kann – nicht, wenn der Startbildschirm steht. Pflicht: sichtbare Welt/Level, Spielfigur, Steuerung, Gegner bzw. Hindernisse, Ziel, Punkte/Leben, Sieg und Game Over, Neustart, Töne/Effekte wo sinnvoll. Für 3D: Szene + Kamera + Licht + Boden/Objekte + Render-Schleife, sonst bleibt das Bild schwarz.
-Baue in sinnvollen Dateien (z. B. js/world.js, js/player.js, js/enemies.js) statt einer halbfertigen Riesen-Datei und prüfe nach jedem großen Teil mit check samt "steps", ob man es IM SPIEL sieht.`;
+const GAME_PC = `SPIELE AM PC: Leg die HTML-Datei mit write an (nicht in den Chat schreiben) und binde <script src="mythos-spiel.js"></script> ein – Mythos Code legt die Engine von selbst daneben, du schreibst sie nie. Danach check: Es drückt Start und spielt. Fertig ist es erst, wenn man es IM SPIEL sieht und alles drin ist, was der Nutzer genannt hat. Nur wenn er ausdrücklich etwas anderes will (Python, Unity, eigenes Projekt mit anderer Technik) oder das Projekt schon eine andere Engine nutzt, arbeitest du ohne sie.`;
 
 const THREE_PC = `3D: Ein 3D-Wunsch ist NIE ein einzelner Würfel. Three.js mit importmap (three@0.169.0), 25–60 Teile in Gruppen, passende Materialien, Umgebungslicht, Schatten, Nebel und Bewegung. Danach mit check ansehen.`;
 

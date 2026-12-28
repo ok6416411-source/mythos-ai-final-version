@@ -5,7 +5,6 @@ struct DrawerView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
-    @EnvironmentObject private var connectors: ConnectorStore
     @ObservedObject private var projects = ProjectStore.shared
     @State private var pinnedOpen = true
     @State private var renaming: Conversation?
@@ -35,12 +34,6 @@ struct DrawerView: View {
                             nav.show(.code)
                         }
                         item("folder", "Projekte", badge: projects.items.isEmpty ? nil : "\(projects.items.count)") { nav.sheet = .projects }
-                        item("square.stack.3d.up", "Connectoren", badge: connectors.items.isEmpty ? nil : "\(connectors.items.filter(\.enabled).count)") {
-                            nav.sheet = .connectors
-                        }
-                        item("brain.head.profile", "Erinnerungen") { nav.sheet = .memories }
-                        item("book.closed", "Skills") { nav.sheet = .skills }
-                        item("slider.horizontal.3", "Anpassen") { nav.sheet = .instructions }
                     }
 
                     Divider().padding(.vertical, 14)

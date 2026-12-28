@@ -385,7 +385,7 @@ struct CodeBlockView: View {
                         .padding(.trailing, 10)
                 }
                 Button {
-                    UIPasteboard.general.string = code
+                    UIPasteboard.general.string = GameEngine.complete(code)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
@@ -526,7 +526,7 @@ struct FileCardView: View {
     private var ext: String { (name as NSString).pathExtension.lowercased() }
     private var data: Data {
         if isBase64 { return Data(base64Encoded: content.filter { !$0.isWhitespace }) ?? Data() }
-        return Data(content.utf8)
+        return Data(GameEngine.complete(content).utf8)
     }
     private var canPreview: Bool { ["html", "htm", "svg"].contains(ext) && !isBase64 }
     private var icon: String {

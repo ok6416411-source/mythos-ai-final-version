@@ -4,6 +4,8 @@
  * (mit der Anmeldung der Website – die Seite bekommt keinen Schlüssel) und spielt ihn ab.
  * Klappt das nicht (nicht angemeldet, kein Kontingent), spricht die Seite selbst mit der Gerätestimme.
  */
+import { withGame } from "@/lib/gameEngine";
+
 /** Standard-Stimme für Animationen: immer eine Fish-Audio-Stimme (Jonas), außer der Nutzer hat eine andere Fish-Stimme gewählt. */
 const FISH_DEFAULT = "90042f762dbf49baa2e7776d011eee6b";
 async function fishAudio(text: string): Promise<ArrayBuffer | null> {
@@ -21,7 +23,8 @@ speak:function(t){t=String(t||'').trim();if(!t)return Promise.resolve();return c
 stop:function(){try{speechSynthesis.cancel()}catch(e){}return call({op:'stop'})}};})();</script>`;
 
 /** Brücke vor den Inhalt einer HTML-Seite setzen (nur bei HTML, nicht bei SVG/Text). */
-export function withVoiceBridge(html: string): string {
+export function withVoiceBridge(source: string): string {
+  const html = withGame(source);
   if (!/<(html|body|script|canvas|div)\b/i.test(html) || html.includes("mythos-voice'")) return html;
   const head = html.match(/<head[^>]*>/i);
   if (head) return html.replace(head[0], head[0] + VOICE_BRIDGE_SCRIPT);

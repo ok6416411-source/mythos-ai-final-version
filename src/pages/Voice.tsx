@@ -1,4 +1,5 @@
-import { authHeader } from "@/lib/authHeader";
+import { kit } from "@/lib/mythosKit";
+import { runVoiceTask, streamChat } from "@/lib/voiceJobs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -106,39 +107,29 @@ export default function Voice() {
   const ask: AskFn = async (history, text, signal, onText) => {
     const imgs = [grabFrame(camRef.current, 1280), grabFrame(scrRef.current, 1568)].filter((x): x is string => !!x);
     const content = imgs.length ? [{ type: "text", text }, ...imgs.map(url => ({ type: "image_url", image_url: { url } }))] : text;
-    const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
-    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-    const resp = await fetch(url, {
-      method: "POST", signal,
-      headers: { "Content-Type": "application/json", apikey: key, ...(await authHeader()) },
-      body: JSON.stringify({
-        userId: user?.id,
-        mode: modeRef.current,
-        mythos: (typeof window !== "undefined" && localStorage.getItem("mythos.model")) || DEFAULT_MYTHOS_ID,
-        voice: true,
-        messages: [...history, { role: "user", content }],
-      }),
-    });
-    if (!resp.ok || !resp.body) {
-      console.error("[call] chat error", resp.status, await resp.text().catch(() => ""));
-      throw new Error(resp.status === 429 ? "Gerade zu viele Anfragen – sag es gleich nochmal." : "Mythos ist gerade nicht erreichbar.");
-    }
-    const reader = resp.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "", full = "";
-    for (;;) {
-      const { done, value } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) !== -1) {
-        const line = buf.slice(0, i).replace(/\r$/, ""); buf = buf.slice(i + 1);
-        if (!line.startsWith("data: ")) continue;
-        const j = line.slice(6).trim(); if (j === "[DONE]") continue;
-        try { const c = JSON.parse(j).choices?.[0]?.delta?.content; if (c) { full += c; onText(full); } } catch { /* unvollständig */ }
-      }
-    }
-    return full;
+    // Gespräch: Sofort-Stufe mit kurzem Verlauf – die Antwort soll anfangen, bevor man wartet.
+    const short = history.slice(-10).map(m => ({ role: m.role, content: m.content.slice(0, 600) }));
+    return streamChat({
+      userId: user?.id, mode: modeRef.current, mythos: "v1:instant", voice: true,
+      messages: [...short, { role: "system", content: kit.VOICE_RULES }, { role: "user", content }],
+    }, signal, onText);
   };
+
+  // ---------- Aufträge im Hintergrund (Coding-KI) ----------
+  const [jobs, setJobs] = useState<{ key: number; title: string }[]>([]);
+  const startWork = (task: string) => {
+    if (!user) return;
+    const key = Date.now() + Math.random();
+    setJobs(j => [...j, { key, title: task.slice(0, 60) }]);
+    const chosen = localStorage.getItem("mythos.model") || DEFAULT_MYTHOS_ID;
+    runVoiceTask(task, user.id, /instant|^pebble/.test(chosen) ? "code11:normal" : chosen).then((r) => {
+      setJobs(j => j.filter(x => x.key !== key));
+      const text = kit.voiceDone(r.text, r.ok);
+      call.tell(text);
+      toast(r.ok ? "Auftrag fertig" : "Auftrag hat nicht geklappt", { description: task.slice(0, 80), duration: 15_000, action: r.id ? { label: "Öffnen", onClick: () => nav(`/app/c/${r.id}`) } : undefined });
+    });
+  };
+  const workRef = useRef(startWork); workRef.current = startWork;
 
   // ---------- Gespräch automatisch im Chat-Verlauf speichern ----------
   const saveExchange = (q: string, a: string) => {
@@ -167,6 +158,8 @@ export default function Voice() {
     ask: (...a) => askRef.current(...a),
     onState: setSt,
     onExchange: (q, a) => saveRef.current(q, a),
+    onWork: (said) => { const w = kit.voiceTask(said); if (w) workRef.current(w.task); return w?.say ?? null; },
+    onOrder: (task) => workRef.current(task),
     get context() { return contextRef.current; },
   }), []);
   useEffect(() => { call.bargeIn = bargeIn; try { localStorage.setItem(BARGE_KEY, bargeIn ? "1" : "0"); } catch { /* egal */ } }, [call, bargeIn]);
@@ -264,6 +257,9 @@ export default function Voice() {
               {st?.sttLoading != null && (
                 <p className="text-white/40 text-xs mb-2">Spracherkennung lädt … {st.sttLoading}% (nur beim ersten Mal)</p>
               )}
+              {jobs.map(j => (
+                <p key={j.key} className="mx-auto mb-2 max-w-sm truncate rounded-xl bg-white/[0.07] px-3 py-2 text-xs text-white/70">Arbeitet im Hintergrund: {j.title}</p>
+              ))}
               {inCall ? (
                 <>
                   {(st?.interim || lastUser) && (

@@ -44,6 +44,13 @@ export function cloudVoice(): string | null {
 
 // ---------- Server-Stimme (Function "tts") ----------
 let cloudDownUntil = 0;
+let slow = 0;
+/** Zu spät ist wie gar nicht: Kommt die Server-Stimme nicht in `ms`, spricht sofort die Stimme des Geräts. */
+function inTime<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  let t = 0;
+  const late = new Promise<null>((r) => { t = window.setTimeout(() => { if (++slow >= 2) { slow = 0; cloudDownUntil = Date.now() + 120_000; } r(null); }, ms); });
+  return Promise.race([p.then((x) => { clearTimeout(t); if (x) slow = 0; return x; }), late]);
+}
 /** Satz über den Server vertonen. null = gerade nicht verfügbar (dann übernimmt die Gerätestimme). */
 export async function cloudAudio(text: string, voice = cloudVoice() || "Charon"): Promise<ArrayBuffer | null> {
   if (Date.now() < cloudDownUntil) return null;
@@ -301,7 +308,7 @@ export class MythosSpeaker {
     this.stop();
     const my = ++this.token;
     const queue: { text: string; buf?: Promise<AudioBuffer | null> }[] = [];
-    let raw = "", done = 0, ended = false, started = false;
+    let raw = "", done = 0, ended = false, started = false, device = false;
     const wake = () => { const w = this.streamWake; this.streamWake = null; w?.(); };
     const cut = (final: boolean) => {
       const rest = raw.slice(done);
@@ -313,6 +320,8 @@ export class MythosSpeaker {
         const from = fences ? rest.lastIndexOf("```") + 3 : 0;
         let last = -1;
         for (const m of rest.slice(from).matchAll(/[.!?…:;](?=\s)|\n/g)) last = from + (m.index ?? 0) + m[0].length;
+        // Langer erster Satz: schon beim ersten Komma anfangen zu sprechen.
+        if (last < 0 && !done && !fences && rest.length > 60) { const k = rest.slice(30).search(/[,–]\s/); if (k >= 0) last = 31 + k; }
         if (last < 0) return;
         end = last;
       }
@@ -324,6 +333,7 @@ export class MythosSpeaker {
     const piper = () => (state.status === "ready" ? loaded : null);
     const cloud = cloudVoice();
     const synth = (item: { text: string; buf?: Promise<AudioBuffer | null> }) => {
+      if (device) return undefined;
       if (cloud && !item.buf) {
         const ctx = this.audio();
         item.buf = cloudAudio(item.text, cloud).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
@@ -347,8 +357,9 @@ export class MythosSpeaker {
         const item = queue[0];
         const bufP = synth(item);
         if (queue[1]) synth(queue[1]); // nächsten Satz schon berechnen
-        const buf = bufP ? await bufP : null;
+        const buf = bufP ? await (cloud ? inTime(bufP, 1500) : bufP) : null;
         if (my !== this.token) return;
+        if (!buf && cloud) device = true; // Rest der Antwort in derselben Stimme
         queue.shift();
         if (buf) {
           begin();

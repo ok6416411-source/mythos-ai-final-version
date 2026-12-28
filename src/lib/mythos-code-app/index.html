@@ -660,6 +660,18 @@ body.light #btnSend:not(.stop),body.light .composer #btnSend:not(.stop):not(:dis
 body.light #tokens,body.light #mcp,body.light #git,body.light #editbar,body.light #goalbar,body.light .sumhead,body.light .item.running .name{color:color-mix(in oklab,var(--acc) 78%,#000)}
 body.light .a .body a,body.light .cdir-token a{color:color-mix(in oklab,var(--acc) 85%,#000)}
 body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,body.light #btnImprove,body.light #btnVoice{color:#333}
+
+/* ---- Matt und schlicht: deckende Flächen, keine Verläufe, Seltenes unter „Mehr“ ---- */
+.bg{display:none}
+.glass,body.light .glass,body:not(.light) .glass{background:var(--panel);border:1px solid var(--line);backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+#modelMenu.glass,.slash.glass{box-shadow:0 12px 32px -14px rgba(0,0,0,.45)!important}
+.grad,body.light .grad{background:none;-webkit-text-fill-color:currentColor}
+#themePanel::before,.mfx-layer,.mfx-select{display:none}
+#navMore summary,#hmore summary{list-style:none;cursor:pointer}#navMore summary::-webkit-details-marker,#hmore summary::-webkit-details-marker{display:none}
+#navMore summary{color:var(--muted)}#navMore summary,#navMore summary *{font-family:inherit}#navMore summary .ic{display:inline-block;transition:transform .15s}#navMore[open] summary .ic{transform:rotate(90deg)}
+#hmore{position:relative;-webkit-app-region:no-drag}#hmore summary{display:grid;place-items:center}
+.hmenu{position:absolute;right:0;top:calc(100% + 8px);z-index:70;width:270px;padding:14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 32px -14px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:12px;font-size:13px}
+.hstat{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid var(--line)}
 </style></head><body>
 <div class="bg"><div class="blob b1"></div><div class="blob b2"></div></div>
 <div id="login" class="screen">
@@ -686,13 +698,22 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
     <button class="chip icon" id="btnTree" title="Dateibaum (/dateien)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></svg></button>
     <button class="chip icon" id="btnTerm" title="Terminal (/terminal)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg></button>
     <select class="chip" id="model" title="Modell" style="display:none"></select>
+    <button class="chip" id="updChip" style="display:none" title="Neue Version installieren">Update</button>
+    <details id="hmore"><summary class="chip icon" title="Mehr" aria-label="Mehr">⋯</summary><div class="hmenu">
+      <label class="switch" title="Nach Änderungen die Tests laufen lassen und Fehler reparieren (/tests)"><input type="checkbox" id="autotest"> Automatisch testen</label>
+      <label class="switch" title="Große Aufgaben werden in Teilaufgaben zerlegt und von mehreren Agenten parallel bearbeitet (/agenten)"><input type="checkbox" id="multi"> Multi-Agent</label>
+      <label class="switch" title="Mythos hört im Hintergrund auf „Hey Mythos“ – alles bleibt lokal (/heymythos)"><input type="checkbox" id="wake"> „Hey Mythos“</label>
+      <div class="hstat">
     <span class="chip mono" id="timer">0s</span>
     <button class="chip mono" id="tokens" title="Geschätzte Tokens in diesem Chat">≈ 0 Tokens</button>
     <span class="chip" id="usage">Usage …</span>
-    <button class="chip" id="updChip" style="display:none" title="Neue Version installieren">Update</button>
+      </div>
+      <div class="hstat">
     <button class="chip icon" id="btnPalette" title="Farbdesign (/farbe)" aria-haspopup="dialog"></button>
     <button class="chip icon" id="btnTheme" title="Helles / dunkles Design"></button>
     <button class="chip" id="btnOut">Abmelden</button>
+      </div>
+    </div></details>
   </header>
   <div class="main2">
   <aside id="side">
@@ -700,6 +721,8 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
     <button class="nav" id="btnNew"><span class="plus">＋</span>Neu</button>
     <div class="nav" id="navProj"><span class="ic">🗀</span>Projekte<button id="btnAddProj" title="Projekt hinzufügen">＋</button></div>
     <div id="plist"></div>
+    <button class="nav" id="navCust"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></span>Anpassungen</button>
+    <details id="navMore"><summary class="nav"><span class="ic">›</span>Mehr</summary>
     <button class="nav" id="navPc" title="Mythos bekommt einen eigenen Computer – du schaust live zu"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></span>Cloud-PC</button>
     <button class="nav" id="navFilm" title="Aus einer Idee einen Kurzfilm mit Sprecher und Musik drehen"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18"/><path d="M17 3v18"/><path d="M3 12h18"/><path d="M3 7.5h4"/><path d="M3 16.5h4"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg></span>Filmstudio</button>
     <button class="nav" id="navRaum" title="Gemeinsam mit anderen im selben Chat mit Mythos arbeiten – mit Live-Cursorn, Notiz und Dateien"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>Räume</button>
@@ -707,7 +730,7 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
     <button class="nav" id="navWrapped" title="Dein Jahr mit Mythos – wie ein Jahresrückblick"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3"/><path d="M12 18v3"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="M12 8l1.6 2.4L16 12l-2.4 1.6L12 16l-1.6-2.4L8 12l2.4-1.6z"/></svg></span>Rückblick</button>
     <button class="nav" id="navInvite" title="Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg></span>Einladen</button>
     <button class="nav" id="navRout"><span class="ic">◷</span>Routinen</button>
-    <button class="nav" id="navCust"><span class="ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></span>Anpassungen</button>
+    </details>
     <div id="asec" style="display:none"><div class="sec">Arbeitet gerade</div><div id="alist"></div></div>
     <div class="sec">Chats</div>
     <div id="clist"></div>
@@ -728,7 +751,7 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
     <div id="empty">
       <img src="icon.png" alt="">
       <h2>Was bauen wir heute?</h2>
-      <p>Was bauen wir heute? Wähle links ein Projekt, tippe <b>/</b> für Befehle oder zieh Dateien ins Fenster.</p>
+      <p>Beschreib es einfach. Mythos arbeitet, bis es fertig ist.</p>
       <div class="sugg"></div>
     </div>
   </div></div>
@@ -763,9 +786,6 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
     </div>
     <div class="under">
       <label class="switch"><input type="checkbox" id="auto"> Vollzugriff (nicht nachfragen)</label>
-      <label class="switch" title="Nach Änderungen die Tests laufen lassen und Fehler reparieren (/tests)"><input type="checkbox" id="autotest"> Automatisch testen</label>
-      <label class="switch" title="Große Aufgaben werden in Teilaufgaben zerlegt und von mehreren Agenten parallel bearbeitet (/agenten)"><input type="checkbox" id="multi"> Multi-Agent</label>
-      <label class="switch" title="Mythos hört im Hintergrund auf „Hey Mythos“ – alles bleibt lokal (/heymythos)"><input type="checkbox" id="wake"> „Hey Mythos“</label>
       <span class="sp" style="flex:1"></span><span id="files"></span>
     </div>
   </footer>

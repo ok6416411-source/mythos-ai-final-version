@@ -22,6 +22,30 @@ enum Kit {
         return value.toObject()
     }
 
+    /// Fester Text aus dem Werkzeugkasten (z. B. das Prüfskript für Seiten).
+    static func value(_ name: String) -> String? {
+        guard let v = object?.forProperty(name), v.isString else { return nil }
+        return v.toString()
+    }
+    static func gameWish(_ message: String) -> Bool { (call("gameWish", [message]) as? Bool) ?? false }
+    static func gamePrompt(_ message: String) -> String { text("gamePrompt", [message]) }
+    static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
+    /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?
+    static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }
+    static func join(_ before: String, _ more: String) -> String { (call("joinCut", [before, more]) as? String) ?? before + more }
+    // Sprachmodus: Arbeit erkennen, Antwort und Auftrag trennen, „fertig“ sagen.
+    static var voiceRules: String { value("VOICE_RULES") ?? "" }
+    static func voiceTask(_ said: String) -> (task: String, say: String)? {
+        guard let d = dict("voiceTask", [said]), let task = d["task"] as? String, let say = d["say"] as? String else { return nil }
+        return (task, say)
+    }
+    static func voiceSplit(_ answer: String) -> (text: String, task: String) {
+        guard answer.contains("["), let d = dict("voiceSplit", [answer]) else { return (answer, "") }
+        return ((d["text"] as? String) ?? answer, (d["task"] as? String) ?? "")
+    }
+    static func voiceDone(_ answer: String, ok: Bool) -> String { text("voiceDone", [answer, ok]) }
+    static var continuePrompt: String { value("CONTINUE") ?? "Schreib genau ab dem letzten Zeichen weiter." }
+
     private static func dict(_ name: String, _ args: [Any]) -> [String: Any]? { call(name, args) as? [String: Any] }
     private static func text(_ name: String, _ args: [Any]) -> String { (call(name, args) as? String) ?? "" }
 

@@ -542,6 +542,13 @@ function insideRoot(root, p) {
 }
 
 /** read/write/edit/search/ls ausführen. `run` macht jede Oberfläche selbst (Live-Ausgabe). */
+/** Spiele-Engine: Bindet eine HTML-Datei mythos-spiel.js ein, liegt die Engine von selbst daneben. gameEngine.file setzen App und CLI. */
+const gameEngine = { file: "" };
+function placeEngine(file, content) {
+  if (!gameEngine.file || !/\.html?$/i.test(file) || !/<script[^>]+mythos-spiel\.js/i.test(content || "")) return "";
+  const to = path.join(path.dirname(file), "mythos-spiel.js");
+  try { const src = fs.readFileSync(gameEngine.file, "utf8"); if (readText(to) !== src) fs.writeFileSync(to, src); return "\nDie Engine mythos-spiel.js liegt daneben."; } catch { return ""; }
+}
 function fileTool(t, root) {
   const P = (p) => path.resolve(root, p || ".");
   // Schreiben nur innerhalb des Projekts – und nie in Gits interne Dateien.
@@ -561,18 +568,19 @@ function fileTool(t, root) {
     if (t.name === "write") {
       const file = P(t.path), before = readText(file), content = String(t.content ?? "");
       if (!t.path) return { result: 'FEHLER: "path" fehlt.' };
+      if (gameEngine.file && path.basename(file) === "mythos-spiel.js") return { result: "Nicht nötig: Die Engine mythos-spiel.js legt Mythos Code selbst an, sobald eine HTML-Datei sie einbindet. Schreib nur dein Spiel." };
       // Schutz vor versehentlichem Kahlschlag: große bestehende Datei durch einen Bruchteil ersetzt.
       if (before != null && before.length > 4000 && content.length < before.length * 0.35 && !t.force && /\.\.\.|…|rest (?:bleibt|unverändert)|unchanged|existing code/i.test(content))
         return { result: "FEHLER: Das sieht nach einer gekürzten Datei mit Platzhaltern aus (" + content.length + " statt " + before.length + " Zeichen). Schreibe die Datei VOLLSTÄNDIG oder ändere gezielt mit edit." };
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, content);
       const d = lineDiff(before ?? "", content);
-      return { result: "OK " + (before == null ? "angelegt" : "überschrieben") + ": " + t.path + " (+" + d.added + " −" + d.removed + ", " + content.split("\n").length + " Zeilen)" + syntaxCheck(file), diff: d };
+      return { result: "OK " + (before == null ? "angelegt" : "überschrieben") + ": " + t.path + " (+" + d.added + " −" + d.removed + ", " + content.split("\n").length + " Zeilen)" + syntaxCheck(file) + placeEngine(file, content), diff: d };
     }
     if (t.name === "edit") {
       const r = editFile(P(t.path), t.old, t.new, t.all, t.edits);
       if (r.error) return { result: "FEHLER: " + r.error };
-      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + syntaxCheck(P(t.path)), diff: r.diff };
+      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + syntaxCheck(P(t.path)) + placeEngine(P(t.path), readText(P(t.path))), diff: r.diff };
     }
     if (t.name === "glob") return { result: globFiles(P(t.path), String(t.pattern || t.glob || "*")) };
     if (t.name === "search") return { result: searchFiles(P(t.path), String(t.pattern || ""), t.glob, 200, t.context) };

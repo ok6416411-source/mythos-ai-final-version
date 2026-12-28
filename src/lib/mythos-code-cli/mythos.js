@@ -46,6 +46,7 @@ function skillTool(t) {
 
 // ---------- KI-Bilder, eigene Skills, Connector-Befehle: gemeinsame Regeln aus agentkit ----------
 const kitRequire = createRequire(import.meta.url); kitRequire("./agentkit.cjs");
+gameEngine.file = kitRequire.resolve("./gamekit.cjs");
 const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
 let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
 const connCommands = () => kit.connectorCommands(mcp.status().filter((s) => s.status === "connected").map((s) => ({ name: s.name, tools: s.tools })), HELP.map(([c]) => c.split(" ")[0]));
@@ -425,7 +426,8 @@ async function secondOpinion(history, lastResult) {
   } catch { return ""; } finally { altRoute = null; }
 }
 async function once(messages, onText, onThink) {
-  const c = ctl = new AbortController(); const to = setTimeout(() => c.abort(), 170000);
+  // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen dauern.
+  const c = ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
   const system = altRoute ? altRoute.system : SYSTEM();
   try {
     const r = await fetch(API, {
@@ -434,9 +436,9 @@ async function once(messages, onText, onThink) {
       body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages, stream: true }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
-    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", out = "", think = "", measured = null;
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;
     while (true) {
-      const { done, value } = await reader.read(); if (done) break;
+      const { done, value } = await reader.read(); if (done) break; alive();
       buf += dec.decode(value, { stream: true });
       let i; while ((i = buf.indexOf("\n")) !== -1) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -444,6 +446,7 @@ async function once(messages, onText, onThink) {
         let p; try { p = JSON.parse(line.slice(5)); } catch { continue; }
         if (p.type === "error") { const e = new Error(p.error?.message || "Überlastet"); e.status = 529; throw e; }
         if (p.type === "mythos_task") currentTaskId = p.task_id;
+        if (p.type === "message_stop") ended = true;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         if (p.delta?.text) { out += p.delta.text; if (onText) onText(out); }
       }
@@ -451,27 +454,41 @@ async function once(messages, onText, onThink) {
     if (!out.trim()) throw new Error("Leere Antwort");
     if (measured?.measured) { tokens.in += measured.input_tokens || 0; tokens.out += measured.output_tokens || 0; }
     else tokens.unknown = (tokens.unknown || 0) + 1;
+    if (!ended || kit.cutOff(out)) throw new Error("Antwort unterbrochen");
     return out;
-  } finally { clearTimeout(to); }
+  } catch (e) { if (out.trim()) e.partial = out; throw e; }
+  finally { clearTimeout(to); }
 }
 
 async function call(history, onText, onThink) {
-  for (let a = 0; a < 6; a++) {
+  // Eine Aufgabe gibt nie von selbst auf: warten und an derselben Stelle weiterschreiben (Strg+C stoppt).
+  const pause = async (ms) => { const end = Date.now() + ms; while (!stopped && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); };
+  let got = "", joins = 0;
+  for (let a = 0; ; a++) {
     if (stopped) throw new Error("Gestoppt");
-    try { return await once(compact(history, Math.min(2, Math.floor(a / 2))), onText, onThink); }
-    catch (e) {
+    try {
+      const msgs = compact(history, Math.min(2, Math.floor(a / 2)));
+      const r = await once(got ? msgs.concat([{ role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }]) : msgs, (t) => { if (onText) onText(got ? kit.joinCut(got, t) : t); }, onThink);
+      return got ? kit.joinCut(got, r) : r;
+    } catch (e) {
       if (stopped) throw e;
+      if (e.partial && (e.partial.length > 200 || got)) {
+        const next = kit.joinCut(got, e.partial), grew = next.length > got.length + 40; got = next;
+        if (!kit.cutOff(got) || ++joins > 8) return got;
+        if (grew) { a = 0; continue; }
+      }
       if (e.status === 401) throw new Error("Anmeldung ungültig – bitte neu anmelden: mythos login");
       if (e.status === 403 || /mit Mythos Pro/i.test(e.message)) { const pe = new Error(e.message || "Die CLI gibt es mit Mythos Pro."); pe.limit = true; throw pe; }
+      // Token-Limit: neue Aufgaben klar ablehnen, laufende warten und machen von selbst weiter.
+      if (/Limit ist erreicht|Daily limit/i.test(e.message) && skillSteps > 0) { activity = "Limit erreicht – geht von selbst weiter, sobald es wieder frei ist"; await pause(300000); activity = "denkt nach…"; continue; }
       if (/Daily limit/i.test(e.message)) throw new Error("Tageslimit erreicht – mit Pro unbegrenzt.");
-      // Token-Limit (Stunde/Woche/Monat): neue Aufgabe abgelehnt – nicht wiederholen, klar melden.
       if (/Limit ist erreicht/i.test(e.message)) { const le = new Error("Limit erreicht – " + e.message); le.limit = true; throw le; }
       // Konfigurationsproblem (Guthaben leer, kein Ausweich-Schlüssel) statt normaler Überlastung -> nicht sinnlos wiederholen.
-      if (/nicht konfiguriert/i.test(e.message)) throw e;
-      await new Promise((r) => setTimeout(r, Math.min(8000, 1500 * (a + 1))));
+      if (/nicht konfiguriert/i.test(e.message) && a > 3) throw e;
+      if (a > 1) activity = "Gerade nicht erreichbar – geht gleich weiter";
+      await pause(Math.min(60000, 2000 * (a + 1))); activity = "denkt nach…";
     }
   }
-  throw new Error("Mythos ist gerade nicht erreichbar – bitte gleich nochmal versuchen.");
 }
 
 // ---------- Werkzeuge ----------
@@ -628,14 +645,21 @@ async function runTool(t) {
 // ---------- Eine Aufgabe (auch /goal) ----------
 // Ziel-Modus: was seit dem letzten Anstoß wirklich passiert ist und was schon gesagt wurde.
 let goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
+// Laufende Aufgabe sichern: Nach Absturz oder Neustart im selben Ordner geht es dort weiter.
+const RUNFILE = path.join(os.homedir(), ".mythos", "laeuft-" + Buffer.from(ROOT).toString("base64url").slice(-80) + ".json");
+function saveRun(history) {
+  try { fs.mkdirSync(path.dirname(RUNFILE), { recursive: true }); fs.writeFileSync(RUNFILE, JSON.stringify({ at: Date.now(), goal, history: history.map(({ images, shot, ...m }) => m) }), { mode: 0o600 }); } catch { /* dann eben ohne */ }
+}
+const clearRun = () => { try { fs.unlinkSync(RUNFILE); } catch { /* keine da */ } };
+function lastRun() { try { const r = JSON.parse(fs.readFileSync(RUNFILE, "utf8")); return Date.now() - r.at < 7 * 864e5 && Array.isArray(r.history) && r.history.length ? r : null; } catch { return null; } }
 async function turnInner(history) {
-  const max = goal ? 4000 : 60;
+  const max = goal ? 4000 : 1000;
   let nudges = 0; goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
   const tracker = verifyTracker();
   const question = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
   if (!/^(?:Werkzeug-Ergebnis|Bevor du fertig)/.test(question)) autoSkills(question);
   for (let i = 0; i < max && !stopped; i++) {
-    skillSteps = i;
+    skillSteps = i; if (i) saveRun(history);
     const pr = streamPrinter();
     let think = null;
     activity = "denkt nach…";
@@ -708,7 +732,7 @@ async function turn(history, input, images) {
     if (wasGoal && status !== "stopped" && !stopped) summary = await summarize(history);
   } catch (e) { if (!stopped) say(C.r + "⚠ " + e.message + C.x); }
   if (stopped) { status = "stopped"; if (history[history.length - 1]?.role === "user") history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" }); }
-  working = false; stopTick();
+  working = false; stopTick(); clearRun();
   const took = fmt(Date.now() - T0);
   console.log((stopped ? C.r + "■ Gestoppt nach " + took : C.g + "✓ Mythos hat " + took + " gearbeitet") + C.x +
     C.d + "  · " + fmtTokens(tokens.in + tokens.out - tok0) + " MythosAI Tokens (Sitzung " + fmtTokens(tokens.in + tokens.out) + ")" + (tokens.unknown ? " · Anbieterwerte teils unbekannt" : "") + C.x + "\n");
@@ -1039,7 +1063,12 @@ async function main() {
   const branch = gitBranch();
   await Promise.race([Promise.all([pullFxCli(), syncInstructions(), syncSkills().catch(() => {}), syncConnectors(true).then(() => mcpReady(1500)).catch(() => {})]), new Promise((r) => setTimeout(r, 1500))]);
   banner({ dir: "📁 " + path.basename(ROOT) + (branch ? "  ⎇ " + branch : ""), extra: (cfg.name ? "angemeldet als " + cfg.name : "by Mythoscraft") + (readMemory(ROOT) ? " · Gedächtnis ✓" : "") + " · Strg+C stoppt" });
-  const history = [];
+  const history = [], open = lastRun();
+  if (open && !args.length) {
+    history.push(...open.history); goal = open.goal || "";
+    console.log(C.y + "▶ Hier lief noch eine Aufgabe – Mythos macht weiter (Strg+C stoppt)." + C.x);
+    await turn(history, history[history.length - 1].role === "assistant" ? "Mythos Code wurde zwischendurch neu gestartet. Prüfe kurz den Stand der Dateien und mach genau dort weiter, wo du aufgehört hast." : null);
+  }
   if (args.length) { const { text, images } = extractImages(args.join(" ")); await turn(history, text, images); }
   while (true) {
     const q = (await framedAsk(goal)).trim();
