@@ -1,4 +1,4 @@
-const noEmoji = (s) => String(s == null ? "" : s).replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
+const noEmoji = (s) => MythosKit.noEmoji(s);
 // @@FX_ENGINE@@
 const CFG = { site: "__SITE__", fn: "__FN__" };
 const $ = (id) => document.getElementById(id);

@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { Check, Copy, Download, Play, FileArchive, FileText, FileCode2, FileImage, FileSpreadsheet, Box, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { copyText } from "@/lib/copyText";
+import { kit } from "@/lib/mythosKit";
 import SmartUI from "@/components/chat/SmartUI";
 import { parseFileInfo, fileBlob, saveBlob, fmtSize, extOf, isImageName } from "@/lib/chatFiles";
 import { finishBBModel } from "@/lib/bbmodel";
@@ -230,8 +231,6 @@ function CodeCard({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-export const stripEmoji = (s: string) => String(s || "").replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "");
-
 function AudioPlayer({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <span className="block text-sm text-muted-foreground">Diese Aufnahme lässt sich nicht mehr laden.</span>;
@@ -239,7 +238,7 @@ function AudioPlayer({ src }: { src: string }) {
 }
 
 export default function MarkdownMessage({ content: raw, live = false }: { content: string; live?: boolean }) {
-  const content = useMemo(() => stripEmoji(raw), [raw]);
+  const content = useMemo(() => kit.noEmoji(raw), [raw]);
   const split = useMemo(() => splitFiles(content, !live), [content, live]);
   const [viewing, setViewing] = useState<ViewFile | null>(null);
   const blocks = useMemo(() => extractBlocks(content), [content]);

@@ -37,7 +37,7 @@ type Kit = {
   usesGame(html: string): boolean;
   inlineGame(html: string, engine: string): string;
   gameFix(problems: string[], round: number): string;
-  cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
+  noEmoji(text: string): string; cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
   VOICE_RULES: string;
   voiceTask(text: string): { task: string; say: string } | null;
   voiceSplit(answer: string): { text: string; task: string };

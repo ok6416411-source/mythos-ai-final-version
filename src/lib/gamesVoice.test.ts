@@ -27,6 +27,15 @@ describe("Spiele", () => {
   });
 });
 
+describe("Emojis", () => {
+  it("bleiben im Code und in Dateien, verschwinden nur aus Sätzen", () => {
+    const code = '```datei:spiel.html\ng.draw("🍎", 1, 2);\n```';
+    expect(kit.noEmoji("🚀 Fertig!\n" + code + "\nViel Spaß 🎮")).toBe("Fertig!\n" + code + "\nViel Spaß ");
+    expect(kit.noEmoji('```js\nx = "🍎"')).toBe('```js\nx = "🍎"');
+    expect(kit.noEmoji("Nutze `🍎` als Apfel 🍎")).toBe("Nutze `🍎` als Apfel ");
+  });
+});
+
 describe("Sprachmodus", () => {
   it("gibt echte Arbeit sofort weiter, Fragen nicht", () => {
     for (const t of ["Bau mir ein Snake Spiel", "Kannst du mir bitte eine Website für meinen Verein machen", "Programmier mir ein Spiel mit Autos"]) expect(kit.voiceTask(t), t).toBeTruthy();

@@ -755,6 +755,8 @@ MythosGame({
     const kind = d3 ? "three" : (KINDS.find((k) => k[1].test(t)) || ["board"])[0];
     return GAME_API + (d3 || all ? GAME_3D : "") + "\n\nBeispiel für Stil und Umfang (nicht abschreiben – eigenes Spiel nach dem Wunsch, gern größer):\n" + GAME_EXAMPLES[kind];
   }
+  /** Emojis aus Sätzen nehmen, Code bleibt unverändert (Spiele zeichnen Emojis als Figuren). */
+  const noEmoji = (text) => str(text).split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => i % 2 ? p : p.replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "")).join("");
   const usesGame = (html) => GAME_TAG.test(str(html));
   /** Engine fest in die Seite einsetzen: danach läuft die Datei überall allein. */
   function inlineGame(html, engine) {
@@ -844,7 +846,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     return "Dein Auftrag ist fertig. " + (first || "Das Ergebnis liegt im Chat.");
   }
 
-  W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, inlineGame, PAGE_TEST, gameFix };
