@@ -123,6 +123,16 @@ enum Kit {
         text("imageError", [r, mode, prompt, said])
     }
 
+    // MARK: Musik
+
+    /// Will jemand einen Song? `last`: Die letzte Antwort war ein Song, dann gehen auch „schneller“ oder „als Techno“.
+    static func musicWish(_ message: String, last: Bool) -> (prompt: String, help: Bool, again: Bool)? {
+        guard let d = dict("musicWish", [message, last]) else { return nil }
+        return ((d["prompt"] as? String) ?? "", (d["help"] as? Bool) ?? false, (d["again"] as? Bool) ?? false)
+    }
+    static func musicSaid(_ spec: SongSpec) -> String { text("musicSaid", [spec.json]) }
+    static var musicHelp: String { value("MUSIC_HELP") ?? "" }
+
     // MARK: Hinweise fürs Modell
 
     static func toolsPrompt(skills: [[String: Any]]) -> String { text("toolsPrompt", [["image": true, "skills": skills]]) }

@@ -47,7 +47,7 @@ function skillTool(t) {
 }
 
 // ---------- KI-Bilder, eigene Skills, Connector-Befehle: gemeinsame Regeln aus agentkit ----------
-const kitRequire = createRequire(import.meta.url); kitRequire("./agentkit.cjs");
+const kitRequire = createRequire(import.meta.url); kitRequire("./agentkit.cjs"); kitRequire("./musikkit.cjs");
 gameEngine.file = kitRequire.resolve("./gamekit.cjs");
 const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
 let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
@@ -94,6 +94,19 @@ async function makeImage(wish, images, history, q) {
   else { note = kit.imageError(r, wish.mode, prompt, wish.prompt).replace(/„\/pixelbild [^“]*“ schreiben, dann zeichne ich es selbst/, "sagen, dass ich es als SVG zeichnen soll"); text = C.y + note.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)") + C.x; }
   history.push({ role: "user", content: q }, { role: "assistant", content: note });
   console.log(text + "\n");
+}
+let lastSong = null;
+/** /music und „mach mir einen Beat“: komponiert den Song auf diesem Rechner und speichert ihn als WAV. */
+async function makeSong(wish, history, q) {
+  if (wish.help) return console.log(kit.MUSIC_HELP.replace(/`/g, "") + "\n");
+  const M = globalThis.MythosMusik, spec = M.spec(wish.prompt, { salt: String(Date.now()), from: wish.again ? lastSong : undefined }), song = M.create(spec);
+  T0 = Date.now(); working = true; stopped = false; activity = "komponiert „" + spec.title + "“ …"; startTick();
+  while (!song.done && !stopped) { song.run(44100); await new Promise((r) => setImmediate(r)); }
+  working = false; activity = ""; stopTick();
+  if (stopped) return console.log(C.r + "■ Gestoppt" + C.x + "\n");
+  const file = path.join(ROOT, spec.title.replace(/[^\p{L}\p{N}]+/gu, "-") + "-" + spec.seed.toString(36) + ".wav"); fs.writeFileSync(file, M.wav(song)); lastSong = spec;
+  const said = kit.musicSaid(spec); history.push({ role: "user", content: q }, { role: "assistant", content: said + " Gespeichert als " + path.basename(file) + "." });
+  console.log(C.b + spec.title + C.x + " · " + spec.label + " · " + spec.bpm + " BPM · " + spec.keyName + "\n" + said + "\n" + C.g + "✓ Gespeichert: " + file + C.x + "\n");
 }
 /** Eigene Skills mit dem Konto abgleichen (ändert nur ~/.mythos/skills). */
 async function syncSkills() {
@@ -824,6 +837,7 @@ const HELP = [
   ["@pfad/datei", "Datei in der Nachricht erwähnen – ihr Inhalt geht mit"],
   ["/befehle", "Eigene Befehle (.mythos/commands/*.md) anzeigen"],
   ["/image <beschreibung>", "KI-Bild erstellen und hier speichern (mit JPG-Datei: das Foto bearbeiten)"],
+  ["/music <stil>", "Song komponieren und hier als WAV speichern, z. B. /music entspannter Lo-Fi"],
   ["/skills [github <repo>]", "Eigene Skills anzeigen, aus GitHub laden, an/aus/löschen – gelten auf allen Geräten"],
   ["/skill-neu <name>", "Skill für dieses Projekt anlegen (.mythos/skills)"],
   ["/<connector> <aufgabe>", "Direkt mit einem verbundenen Connector arbeiten, z. B. /notion Seiten von heute"],
@@ -1043,6 +1057,8 @@ async function command(q, history) {
   if (own) return turn(history, fillCommand(own, arg));
   const { text: said, images } = extractImages(q), wish = kit.imageWish(said, { photo: images.length > 0 });
   if (wish) return makeImage(wish, images, history, q);
+  const tune = images.length ? null : kit.musicWish(q, !!lastSong);
+  if (tune) return makeSong(tune, history, q);
   const mine = kit.skillCommand(q, kitnode.mySkills());
   if (mine) return turn(history, "Nutze dafür den Skill „" + mine.skill.name + "“:\n\n" + mine.skill.text + "\n\nAufgabe: " + (mine.task || "Frag kurz nach, falls dir etwas fehlt."));
   const task = kit.connectorTask(q, connCommands());
@@ -1087,6 +1103,8 @@ async function main() {
     const reel = goal ? null : kit.editWish(text, lastReel);
     if (reel) { await showReel(reel); continue; }
     // „Mach mir ein Bild von …“ ohne Bezug zum Projekt: direkt erstellen.
+    const tune = goal || images.length ? null : kit.musicWish(text, lastSong && /^Hier ist dein Track/.test(String((history[history.length - 1] || {}).content)));
+    if (tune) { await makeSong(tune, history, text); continue; }
     const wish = goal ? null : kit.imageWish(text, { photo: images.length > 0, last: !!lastImage && /^\(Bild-Werkzeug/.test(String((history[history.length - 1] || {}).content)) });
     if (wish && !/(?<!\p{L})(?:app|webseite|website|seite|projekt|datei|ordner|spiel|game|code|html|css|einbau\p{L}*|einbind\p{L}*|einfüg\p{L}*|speicher\p{L}*)(?!\p{L})/iu.test(text)) { await makeImage(wish, images, history, text); continue; }
     if (images.length) console.log(C.d + "🖼 " + images.length + " Bild(er) angehängt" + C.x);

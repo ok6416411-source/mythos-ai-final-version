@@ -15,7 +15,7 @@ export const SLASH_COMMANDS = [
   { cmd: "/pixelbild", args: "<motiv> [hd]",    icon: ImageIcon, desc: "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern" },
   { cmd: "/grafik",    args: "<motiv>",         icon: ImageIcon, desc: "Grafik zeichnen lassen (Logo, Poster, Szene, Icon …) – erscheint direkt als Bild" },
   { cmd: "/goal",      args: "<ziel>",          icon: Target,    desc: "Ziel setzen – Mythos arbeitet selbstständig Schritt für Schritt, bis es erreicht ist" },
-  { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Song mit Gesang erzeugen (1–3 Minuten)" },
+  { cmd: "/music",     args: "<stil/vibe>",     icon: Music,     desc: "Komponiert sofort einen Song in deinem Stil" },
   { cmd: "/einladen", args: "",                 icon: Gift, desc: "Freunde einladen: 7 Tage Light für sie, 7 Tage Pro für dich" },
   { cmd: "/rückblick", args: "",                icon: CalendarHeart, desc: "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden" },
   { cmd: "/cloudpc",   args: "[aufgabe]",       icon: Monitor,   desc: "Mythos Cloud-PC: Agent mit eigenem Computer, du schaust live zu (kostenlos)" },
@@ -40,7 +40,6 @@ export const SLASH_COMMANDS = [
   { cmd: "/codeprogrammadminupload", args: "<drive-link>", icon: Shield, desc: "Admin: Setup-EXE-Link veröffentlichen", admin: true },
   { cmd: "/apikeyadmin", args: "[2] <AIza…>", icon: Shield, desc: "Admin: gratis Google-AI-Ausweichschlüssel speichern (wenn Lovable-Credits leer sind)", admin: true },
   { cmd: "/nvidiakeyadmin", args: "[bild] <nvapi-…>", icon: Shield, desc: "Admin: NVIDIA-Schlüssel sicher auf dem Server speichern", admin: true },
-  { cmd: "/musikkeyadmin", args: "<sk_…>", icon: Shield, desc: "Admin: ElevenLabs-Schlüssel für echte Songs mit Gesang speichern", admin: true },
   { cmd: "/exeupdateadmin", args: "<drive-link> [version]", icon: Shield, desc: "Admin: Update-EXE für Mythos Code veröffentlichen", admin: true },
 ];
 

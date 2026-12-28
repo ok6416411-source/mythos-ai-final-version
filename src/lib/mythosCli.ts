@@ -8,6 +8,8 @@ import SMART_UI from "./mythos-code-shared/smartui.js?raw";
 import STEPS from "./mythos-code-shared/steps.js?raw";
 import AGENT_KIT from "./mythos-code-shared/agentkit.js?raw";
 import GAME_KIT from "./mythos-code-shared/gamekit.js?raw";
+import MUSIC_KIT from "./mythos-code-shared/musikkit.js?raw";
+import MUSIC_UI from "./mythos-code-shared/musikui.js?raw";
 import KIT_NODE from "./mythos-code-shared/kitnode.js?raw";
 import FX_ENGINE from "./mythos-code-shared/fxengine.js?raw";
 import { MODEL_FAMILIES, EFFORTS } from "../../supabase/functions/_shared/modelCatalog";
@@ -101,6 +103,7 @@ export async function buildCliZip(site: string): Promise<Blob> {
   root.folder("bin")!.file("connsync.cjs", fill(APP_CONNSYNC));
   root.folder("bin")!.file("agentkit.cjs", AGENT_KIT);
   root.folder("bin")!.file("gamekit.cjs", GAME_KIT);
+  root.folder("bin")!.file("musikkit.cjs", MUSIC_KIT);
   root.folder("bin")!.file("kitnode.cjs", KIT_NODE);
   return zip.generateAsync({ type: "blob", platform: "UNIX" });
 }
@@ -201,7 +204,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -259,6 +262,8 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("steps.js", STEPS);
   root.file("agentkit.js", AGENT_KIT);
   root.file("gamekit.js", GAME_KIT);
+  root.file("musikkit.js", MUSIC_KIT);
+  root.file("musikui.js", MUSIC_UI);
   root.file("kitnode.js", KIT_NODE);
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
@@ -366,6 +371,8 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   }
   root.folder("Resources")!.file("smartui.js", SMART_UI + "\n" + AGENT_KIT);
   root.folder("Resources")!.file("gamekit.js", GAME_KIT);
+  root.folder("Resources")!.file("musikkit.js", MUSIC_KIT);
+  root.folder("Resources")!.file("musikui.js", MUSIC_UI);
   root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG.filter((c) => c.mode !== "local"))); // lokale Programme gibt es nur am PC
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);

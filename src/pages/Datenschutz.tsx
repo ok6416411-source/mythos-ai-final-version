@@ -60,7 +60,6 @@ const Datenschutz = () => (
       <li><strong>Google</strong> (Google Ireland Ltd. / Google LLC, USA): KI-Modelle Gemini und Lyria (Text, Bild, Musik, Sprachausgabe beim Vorlesen) sowie optional die Anmeldung mit Google.</li>
       <li><strong>OpenAI</strong> (OpenAI Ireland Ltd. / OpenAI LLC, USA): KI-Modelle, sofern du ein solches Modell wählst (über das AI Gateway).</li>
       <li><strong>NVIDIA</strong> (NVIDIA Corporation, USA): Ausweich-KI-Modelle für Text und Bild (FLUX).</li>
-      <li><strong>ElevenLabs</strong> (Eleven Labs Inc., USA): nur, falls für Songs freigeschaltet.</li>
       <li><strong>AI Create</strong> (aicreate.com): KI-Bilder über <code>/image</code> oder „Mach mir ein Bild“. Dein Gerät schickt dafür die Bildbeschreibung und beim Bearbeiten das Foto direkt dorthin. Beschreibung und fertiges Bild werden dort gespeichert; dein Name oder Konto wird nicht übermittelt.</li>
       <li><strong>Suche und Webseiten-Abruf</strong> für die Recherche-Funktion: DuckDuckGo und Jina AI (der Suchbegriff bzw. die aufgerufene Adresse wird übermittelt). Für Bilder zu Suchergebnissen zusätzlich Wikimedia Commons und Pexels (nur der Suchbegriff).</li>
       <li><strong>Wetter</strong>: Open-Meteo (Open-Meteo.com, Schweiz) und für die Ortsbestimmung aus Koordinaten OpenStreetMap Nominatim (OpenStreetMap Foundation, Vereinigtes Königreich). Unsere Server übermitteln nur den Ortsnamen oder auf etwa einen Kilometer gerundete Koordinaten, nie deine Kontodaten. Deinen Standort fragt dein Browser nur ab, wenn du ihn ausdrücklich freigibst.</li>

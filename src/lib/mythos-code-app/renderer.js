@@ -150,6 +150,10 @@ function draw(it, i) {
   } else if (it.cls === "diff") d = diffBox(it);
   else if (it.cls === "agents") { d = el("div", "agents"); renderAgents(d, it); agentEls.set(it, d); }
   else if (it.cls === "todo") { d = el("div", "todo"); renderTodo(d, it); todoEls.set(it, d); }
+  else if (it.cls === "song") { // Player aus musikui.js; ein neuer Song startet von selbst, ältere erst beim Antippen
+    d = el("div", "m a"); const b = el("div", "body"); d.appendChild(b); const fresh = !!it.fresh; delete it.fresh;
+    MythosMusikUI.mount(b, { spec: it.spec, fresh, lazy: !fresh, onSpec: (s) => { it.spec = s; const c = chat; if (c && c.view.includes(it)) saveChat(c); } });
+  }
   else if (it.cls === "gimg") {
     // Beschreibung als Text, darunter das Bild als Karte.
     d = el("div", "m a gimg"); const b = el("div", "body"); if (it.text) b.appendChild(el("p", "", it.text));
@@ -1457,6 +1461,7 @@ const COMMANDS = [
   ["/tasten", "", "Tastenkürzel anzeigen"],
   ["/update", "", "Nach einer neuen Version von Mythos Code suchen"],
   ["/image", "<beschreibung>", "KI-Bild erstellen – mit angehängtem Foto: das Foto bearbeiten"],
+  ["/music", "<stil>", "Song komponieren, sofort und ohne Download, z. B. „düsterer Phonk, 90 Sekunden“"],
   ["/pixelbild", "<motiv> [hd]", "Von Mythos selbst gezeichnetes Bild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern"],
   ["/goal", "<ziel>", "Mythos arbeitet ohne Schrittlimit selbstständig, bis das Ziel erreicht ist (Stopp jederzeit) – danach Zusammenfassung"],
   ["/weiter", "", "Unterbrochene oder gestoppte Arbeit fortsetzen"],
@@ -1647,6 +1652,7 @@ async function runRemoteText(text, from, onProgress) {
   const answer = out.filter((v) => v.cls === "a" || v.cls === "sum").map((v) => v.text);
   const notes = out.filter((v) => v.cls === "note" || v.cls === "done").map((v) => v.text);
   if (out.some((v) => v.cls === "gimg")) answer.push("Das Bild ist fertig und liegt im Chat am PC.");
+  if (out.some((v) => v.cls === "song")) answer.push("Der Song ist fertig und liegt im Chat am PC.");
   const res = (answer.length ? answer.slice(-2).join("\n\n") + (notes.length ? "\n\n" + notes[notes.length - 1] : "") : notes.join("\n")).trim();
   return res || "(Mythos hat geantwortet, aber ohne Text, z. B. nur Dateien geändert. Auf dem PC nachsehen.)";
 }

@@ -49,8 +49,8 @@ import { useSubscription } from "@/hooks/useSubscription";
 import Paywall from "@/components/Paywall";
 import { toast } from "sonner";
 import { useVoiceMode } from "@/hooks/useVoiceMode";
-import FunkPlayer, { type FunkPattern } from "@/components/FunkPlayer";
-import SongPlayer, { type SongRequest, songSeconds } from "@/components/SongPlayer";
+import SongPlayer from "@/components/SongPlayer";
+import type { Song, SongSpec } from "@/lib/musik";
 import AgentBrowser from "@/components/AgentBrowser";
 import BrowserExtensionPanel from "@/components/BrowserExtensionPanel";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -90,7 +90,7 @@ import {
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean; /** 0–1 */ progress?: number; /** Standbilder eines Videos */ stills?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
-type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
+type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; song?: Song; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
 type AgentStatus = { i: number; title: string; status: "läuft" | "fertig" | "fehler"; phase?: string };
 
@@ -147,7 +147,7 @@ type ApiMsg = { role: string; content: any };
 // auto: Mythos hat selbst entschieden, dass die Aufgabe mehrere Schritte braucht ([WEITER: …] am Ende der Antwort).
 type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean; weak?: boolean };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
-type StreamResult = { full: string; image?: GeneratedImage; music?: FunkPattern; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
+type StreamResult = { full: string; image?: GeneratedImage; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
 
 /** Nachricht aus dem Verlauf so umwandeln, wie das Modell sie bekommt. */
 const toApi = (m: Msg): ApiMsg =>
@@ -421,9 +421,8 @@ const Chat = () => {
       const enriched = (data as any[]).map(m => ({
         ...m,
         image: m.metadata?.image,
-        music: m.metadata?.music,
         weather: m.metadata?.weather,
-        song: m.metadata?.song,
+        song: m.metadata?.song ?? (m.metadata?.music ? { prompt: `Funk ${m.metadata.music.title ?? ""}` } : undefined),
         offline: m.metadata?.offline,
         attachments: m.metadata?.attachments,
         ext: m.metadata?.ext,
@@ -548,15 +547,8 @@ const Chat = () => {
     const reel = kit.editWish(text, localStorage.getItem("mythos_last_edit") || "");
     if (!reel && attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
     // Auto-detect generation commands
-    const lowerText = text.toLowerCase();
     // Alle Befehle auch in normaler Sprache („Erstelle mir ein Pixelbild von …“, „Koppel dich mit meinem PC“ …).
     if (!attachments.length) { const cmd = detectClientCommand(text); if (cmd) text = cmd; }
-    if (lowerText.includes("generiere mir musik von")) {
-      const match = lowerText.match(/generiere mir musik von (.+)/i);
-      if (match && match[1]) {
-        text = `/music ${match[1].trim()}`;
-      }
-    }
     // Bild-Wünsche in normaler Sprache ("generiere mir das als Bild") erkennt der Server selbst
     // und löst "das" über den Chatverlauf auf. Hier nur für Paywall und Routing.
     // Bilder zeichnet Mythos jetzt selbst als Grafik (SVG) im normalen Chat – kein Bild-Pfad mehr.
@@ -564,6 +556,8 @@ const Chat = () => {
     const lastPicture = [...messages].reverse().find(m => m.role === "assistant" && (m.image || m.content))?.image;
     const photoAtt = attachments.find(a => a.mime.startsWith("image/"));
     const wish = kit.imageWish(text, { photo: !!photoAtt, last: !!lastPicture });
+    const lastSong = [...messages].reverse().find(m => m.role === "assistant")?.song;
+    const songWish = wish || attachments.length ? null : kit.musicWish(text, !!lastSong);
     // Eigene Befehle: verbundene Connectoren („/canva …“) und eigene Skills („/referate …“).
     const ownSkill = kit.skillCommand(text, getSkills());
     const viaConnector = ownSkill ? null : kit.connectorTask(text, connectorCmds());
@@ -598,17 +592,6 @@ const Chat = () => {
       const { data, error } = await supabase.functions.invoke("nvidia", { body: { kind: "setkey", which, value } });
       if (error || data?.error) { const why = await fnErrorText(error, data); toast.error("Speichern fehlgeschlagen: " + why); reply("✗ " + why); return; }
       reply(`✓ Google-AI-Ausweichschlüssel${which === "google2" ? " #2" : ""} sicher auf dem Server gespeichert. Wird automatisch genutzt, wenn Lovable-Credits leer sind.`);
-      return;
-    }
-    if (/^\/musikkeyadmin\b/i.test(text)) {
-      if (!override) setInput("");
-      if (!isAdmin) { toast.error("Nur für Admins."); return; }
-      const value = text.replace(/^\/musikkeyadmin\b/i, "").trim().split(/\s+/).filter(Boolean)[0];
-      const reply = (content: string) => setMessages(prev => [...prev, { role: "user", content: `/musikkeyadmin ${value ? "sk_••••" : ""}` }, { role: "assistant", content }]);
-      if (!value) { reply("So geht's:\n```\n/musikkeyadmin sk_…\n```\nSchlüssel: elevenlabs.io → Developers → API Keys → „Create API Key“ (Musik braucht einen bezahlten Plan).\nDer Schlüssel wird nur geschützt auf dem Server gespeichert und nie wieder angezeigt."); return; }
-      const { data, error } = await supabase.functions.invoke("nvidia", { body: { kind: "setkey", which: "elevenlabs", value } });
-      if (error || data?.error) { const why = await fnErrorText(error, data); toast.error("Speichern fehlgeschlagen: " + why); reply("✗ " + why); return; }
-      reply("✓ ElevenLabs-Schlüssel gespeichert. Songs mit /music werden ab jetzt echte Tracks mit Gesang (1–3 Minuten).");
       return;
     }
     if (/^\/nvidiakeyadmin\b/i.test(text)) {
@@ -761,7 +744,8 @@ const Chat = () => {
     }
     if (wish?.mode === "help") { if (!override) setInput(""); localReply("Beschreib dein Bild, z. B. `/image ein Fuchs im Schnee bei Sonnenaufgang`. Hängst du ein Foto an, bearbeite ich es: `/image mach den Himmel dramatisch`."); return; }
     if (sub.chatLimitReached) { setPaywall({ open: true, reason: `Du hast dein tägliches Free-Limit (${20} Chats) erreicht.` }); return; }
-    if (/^\/music\b/i.test(text) && !sub.canGenerateMusic) { setPaywall({ open: true, reason: "Musik generieren ist eine Pro-Funktion." }); return; }
+    if (songWish?.help) { if (!override) setInput(""); localReply(kit.MUSIC_HELP); return; }
+    if (songWish && !sub.canGenerateMusic) { setPaywall({ open: true, reason: "Musik generieren ist eine Pro-Funktion." }); return; }
     if (/^\/agent\b/i.test(text) && !sub.isPro) { setPaywall({ open: true, reason: "Der Browser-Agent ist eine Pro-Funktion." }); return; }
     if (/^\/browser\b/i.test(text) && !sub.isPro) { setPaywall({ open: true, reason: "Browser-Steuerung ist eine Pro-Funktion." }); return; }
     if (!override) setInput("");
@@ -842,22 +826,19 @@ const Chat = () => {
     }
 
 
-    const musicMatch = text.match(/^\/music\s+(.+)$/i);
-    if (musicMatch) {
-      const prompt = musicMatch[1].trim();
-      const song: SongRequest = { prompt, title: prompt.slice(0, 60), duration: songSeconds(prompt), createdAt: Date.now() };
-      const userMsg: Msg = { role: "user", content: text };
-      const aiMsg: Msg = {
-        role: "assistant",
-        content: `**Song wird erzeugt:** _${prompt}_\n\nEchter Track mit Gesang, ${Math.round(song.duration! / 6) / 10} Minuten.`,
-        song,
-      };
-      setMessages(prev => [...prev, aiMsg]);
-      await supabase.from("messages").insert([
+    if (songWish?.prompt && !goalText) {
+      const { songSpec } = await import("@/lib/musik");
+      const song: Song = { prompt: songWish.prompt, spec: songSpec(songWish.prompt, songWish.again ? { from: lastSong?.spec } : {}), createdAt: Date.now() };
+      const content = kit.musicSaid(song.spec!);
+      setMessages(prev => [...prev, { role: "assistant", content, song }]);
+      const { data: rows } = await supabase.from("messages").insert([
         { conversation_id: convId, role: "user", content: text },
-        { conversation_id: convId, role: "assistant", content: aiMsg.content, metadata: { song } },
-      ]);
+        { conversation_id: convId, role: "assistant", content, metadata: { song } },
+      ]).select("id,role");
+      const id = rows?.find(r => r.role === "assistant")?.id;
+      if (id) setMessages(prev => prev.map(m => m.song === song ? { ...m, id } : m));
       await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+      autoTitle(convId!, text, content).catch(() => {});
       setSending(false); loadConvs(); return;
     }
 
@@ -927,6 +908,12 @@ const Chat = () => {
   };
 
   /** Bild-Wunsch direkt ausführen: Prompt ausarbeiten, erstellen lassen, speichern. Zeigt alles in der letzten Nachricht. */
+  /** „Neue Version“ am Song: im Verlauf behalten, damit überall dieselbe Version spielt. */
+  const keepSong = async (m: Msg, spec: SongSpec) => {
+    const song: Song = { prompt: m.song!.prompt, spec }, content = kit.musicSaid(spec);
+    setMessages(prev => prev.map(x => (m.id ? x.id === m.id : x === m) ? { ...x, content, song: { ...x.song!, spec } } : x));
+    if (m.id) await supabase.from("messages").update({ content, metadata: { ...(m.metadata ?? {}), song } }).eq("id", m.id);
+  };
   const runImage = async (convId: string, wish: ImageWish, photoUrl?: string) => {
     const ctrl = new AbortController(); abortRef.current = ctrl; stopRef.current = false;
     const patch = (p: Partial<Msg>) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], role: "assistant", ...p }]);
@@ -1008,7 +995,6 @@ const Chat = () => {
     let pendingImage: string | null = null;
     let serverReasons: string[] = [];
     let imageData: GeneratedImage | undefined;
-    let musicData: FunkPattern | undefined;
     let weatherData: WeatherData | undefined;
     let agentsData: AgentStatus[] | undefined;
     let videoNotes: { name: string; text: string }[] = [];
@@ -1097,7 +1083,6 @@ const Chat = () => {
             if (p.search) { setLast({ search: p.search }); continue; }
             if (p.weather) { weatherData = p.weather; rememberWeatherPlace(p.weather.place); setLast({ weather: p.weather }); continue; }
             if (p.image) { imageData = p.image; pendingImage = null; setLast({ image: p.image, imagePending: undefined }); continue; }
-            if (p.music) { musicData = p.music; setLast({ music: p.music }); continue; }
             // Only explicit public work summaries may be displayed, never raw model reasoning.
             const d = p.choices?.[0]?.delta;
             const r = typeof p.activity === "string" ? p.activity : "";
@@ -1135,18 +1120,18 @@ const Chat = () => {
       }
       // Stream endete ohne [DONE] (z. B. Zeitlimit der Server-Funktion bei langer Arbeit): als unterbrochen
       // melden – runAgent setzt dann unauffällig an derselben Stelle fort.
-      const interrupted = !sawDone && !!full && !imageData && !musicData;
-      return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
+      const interrupted = !sawDone && !!full && !imageData;
+      return { full, image: imageData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
     } catch (e) {
       flushText();
       if ((e as Error)?.name === "AbortError") {
         // Gestoppt: was schon da ist, bleibt stehen.
         if (!full && !imageData) { if (!prefix) setMessages(prev => prev.slice(0, -1)); return null; }
-        return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: true };
+        return { full, image: imageData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: true };
       }
       if (full || imageData) {
         // Verbindung mitten in der Antwort weg: Teilantwort behalten, runAgent macht automatisch weiter.
-        return { full, image: imageData, music: musicData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, interrupted: !!full };
+        return { full, image: imageData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, interrupted: !!full };
       }
       if (prefix) return null; // Fortsetzung fehlgeschlagen: bisherige Antwort bleibt stehen
       setMessages(prev => prev.slice(0, -1));
@@ -1281,10 +1266,10 @@ const Chat = () => {
         setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], content: res.full }]);
         if (again) patchFix = kit.editFix(patch.failed);
       }
-      if (res.full || res.image || res.music || res.weather) {
+      if (res.full || res.image || res.weather) {
         await supabase.from("messages").insert({
           conversation_id: convId, role: "assistant", content: res.full,
-          metadata: { workMs: res.steps?.length ? res.workMs : undefined, videoNotes: res.videoNotes, image: res.image, music: res.music, weather: res.weather, agents: res.agents, thinking: res.thinking || undefined, thinkingMs: res.thinkingMs || undefined, steps: res.steps?.length ? res.steps : undefined, goal: goalText ? step : undefined, mythos_usage: res.usage },
+          metadata: { workMs: res.steps?.length ? res.workMs : undefined, videoNotes: res.videoNotes, image: res.image, weather: res.weather, agents: res.agents, thinking: res.thinking || undefined, thinkingMs: res.thinkingMs || undefined, steps: res.steps?.length ? res.steps : undefined, goal: goalText ? step : undefined, mythos_usage: res.usage },
         });
       }
       history.push({ role: "assistant", content: res.full });
@@ -1338,7 +1323,7 @@ const Chat = () => {
           (tools.length ? ` Verfügbar sind nur: ${tools.map(t => t.key).join(", ")}.` : " In diesem Chat sind keine Werkzeuge verbunden.") +
           " Schreibe keinen Werkzeug-Block mehr dafür, sondern antworte direkt als Text.";
         // Bestand die Antwort nur aus dem Block, die leere Blase gleich weiterverwenden.
-        const keep = forDisplay(res.full).trim() || res.image || res.music || res.weather;
+        const keep = forDisplay(res.full).trim() || res.image || res.weather;
         setMessages(prev => keep ? [...prev, { role: "assistant", content: "" }] : [...prev.slice(0, -1), { role: "assistant", content: "" }]);
         history.push({ role: "user", content: fix });
         continue;
@@ -2090,7 +2075,7 @@ const Chat = () => {
                                   </div>
                                 )}
                               </>
-                            ) : !m.image && !m.imagePending && !m.music && !m.song && !m.agent && !m.ext ? (
+                            ) : !m.image && !m.imagePending && !m.song && !m.agent && !m.ext ? (
                               // Der laufende Schritt steht schon in der Zeile darüber, dann reichen Logo und Zeit.
                               <ThinkingLine since={sendStart} label={m.steps?.length ? null : m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
                             ) : null}
@@ -2098,8 +2083,7 @@ const Chat = () => {
                             {!m.content && m.image?.prompt && <p>{m.image.prompt}</p>}
                             {(m.image || m.imagePending) && <ImageGeneration image={m.image} pending={m.imagePending} />}
                             {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? (kit.editStarts(m.content) ? `Ändert Stelle ${kit.editStarts(m.content)} …` : "Schreibt …")} />}
-                            {m.music && <FunkPlayer pattern={m.music} />}
-                            {m.song && <SongPlayer request={m.song} />}
+                            {m.song && <SongPlayer song={m.song} onSpec={(spec) => void keepSong(m, spec)} />}
                             {m.ext && <BrowserExtensionPanel initialTask={m.ext.task || undefined} />}
                             {m.agent && (
                               <AgentBrowser

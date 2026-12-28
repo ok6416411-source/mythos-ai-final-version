@@ -562,6 +562,10 @@ struct MessageRowView: View {
             if let weather = message.weather {
                 WeatherCardView(data: weather)
             }
+            if let song = message.song, let spec = song.spec ?? Music.spec(song.prompt, seconds: song.duration) {
+                // Eine neue Version rechnet der Player selbst, deshalb bleibt die Ansicht dieselbe.
+                SongCard(spec: spec, fresh: message.songFresh) { chat.keepSong(message.id, $0) }
+            }
             if let url = message.imageURL.flatMap(URL.init(string:)) {
                 Button {
                     Haptics.select()

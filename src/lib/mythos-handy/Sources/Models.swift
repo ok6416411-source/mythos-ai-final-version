@@ -35,9 +35,10 @@ struct MessageMeta: Decodable {
     var thought: Double?
     var args: String?
     var seconds: Double?
+    var song: Song?
 
     private struct Image: Decodable { let url: String? }
-    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool, thought, args, seconds }
+    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool, thought, args, seconds, song }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -49,6 +50,7 @@ struct MessageMeta: Decodable {
         thought = try? c.decode(Double.self, forKey: .thought)
         args = try? c.decode(String.self, forKey: .args)
         seconds = try? c.decode(Double.self, forKey: .seconds)
+        song = try? c.decode(Song.self, forKey: .song)
     }
 }
 
@@ -90,6 +92,9 @@ struct ChatMessage: Identifiable, Equatable {
     var weather: WeatherData?
     var steps: [String] = []
     var imageURL: String?
+    /// Auf dem Gerät komponierter Song; songFresh = gerade erst gewünscht, startet von selbst.
+    var song: Song?
+    var songFresh = false
     var attachments: [ChatAttachment] = []
     /// Bei Werkzeug-Ergebnissen (Connectoren): Name des Werkzeugs.
     var toolName: String?

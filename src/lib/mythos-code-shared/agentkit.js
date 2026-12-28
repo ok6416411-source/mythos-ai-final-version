@@ -370,6 +370,24 @@
   const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
     "|snake|tetris|pong|flappy|breakout|pac-?man|space ?invaders|asteroids|tower ?defen[cs]e|jump.{0,3}n.{0,3}run|platt?former|endless ?runner|roguelike|battle ?royale|ego-?shooter|\\bshooter|fortnite|mario|doom|geometry ?dash|subway ?surfer|crossy ?road|tycoon|idle ?game|clicker|minesweeper|memory|sudoku|2048|schach|rennspiel|autorennen|vampire ?survivors)");
   const GAME_DO = rx(L + "(?:bau|mach|erstell|programmier|entwickl|schreib|cod|generier|zauber|build|make|create|write|will|möchte|brauch|gib|hätte|klon|clone|kopier|nachbau|wie|cool|geil)");
+  // ---------- Musik (musikkit.js rechnet auf dem Gerät) ----------
+  const SONG = "(?:song|lied|track|beat|banger|musik(?:stück)?|melodie|instrumental|soundtrack|(?:titel|hintergrund|spiel|intro|lern|chill|film)-?musik|jingle|loop|music|tune|instrumental)";
+  const STYLE = "(?:edm|house|deep house|techno|trance|future bass|dubstep|drum ?(?:and|n|&) ?bass|dnb|phonk|trap|drill|lo-?fi|pop|synth-?wave|rock|ambient|jazz|reggaeton|afro-?beats?|funk|8-?bit|chiptune|orchester|klavier|piano|hip-?hop|epic|cinematic)";
+  const SONG_MAKE = rx("(?:" + L + "(?:mach|erstell|generier|komponier|produzier|erzeug|bau|bastel|create|make|compose|produce|generate)\\p{L}*" + R + "|" + L + "(?:ich )?(?:will|möchte|brauch(?:e)?|hätte gern(?:e)?|want|need)" + R + ")[^.?!\\n]{0,70}?(?:" + L + "(?:\\p{L}+-)?" + SONG + "s?" + R + "|" + L + STYLE + "(?:-| )?(?:" + SONG + ")?" + R + "$)");
+  const SONG_NOT = rx(L + "(?:songtext|liedtext|lyrics|text (?:für|zu|über)|playlist|liste|cover|video|app|website|webseite|spiel|game|code|noten|akkorde|tabs|quiz|erkenn\\p{L}*|youtube|spotify|lauter|leiser|zusammenfass\\p{L}*|übersetz\\p{L}*|datei|skript|programm|poster|bild|logo)" + R + "|musik (?:an|aus)(?!\\p{L})");
+  const SONG_AGAIN = /^\s*(?:bitte\s+|jetzt\s+|und\s+|mach\s+(?:es|ihn|den|das|ihm)?\s*)*(?:noch\s?(?:mal|einmal|einen|eins)|neue version|andere version|anders|(?:viel |etwas |ein bisschen |noch )?(?:schneller|langsamer|dunkler|düsterer|fröhlicher|härter|ruhiger|trauriger|epischer|länger|kürzer|heller)|als\s+\S+|in\s+\S+[- ]?(?:moll|dur)|ohne\s+\S+|mit\s+\d+\s*bpm|\d+\s*(?:sekunden|minuten?|bpm)|again|faster|slower|darker|longer|shorter)\b/i;
+  /** Musik-Wunsch? → { prompt } (help: nur „/music“). last = die letzte Antwort war ein Song, dann gehen auch „schneller“ oder „als Techno“ (Engine: spec(…, { from })). */
+  function musicWish(text, last) {
+    const t = str(text).trim(), cmd = /^\/(?:music|musik|song|beat)(?![\p{L}\d])\s*([\s\S]*)$/iu.exec(t);
+    if (cmd) return cmd[1].trim() ? { prompt: cmd[1].trim().slice(0, 400), command: true } : { help: true, command: true };
+    if (!t || t.length > 400 || t.startsWith("/")) return null;
+    if (last && t.length < 70 && SONG_AGAIN.test(t)) return { prompt: t, again: true };
+    if (/^\s*(?:wie|was|wer|wo|welche\p{L}*|warum|kennst|how|what|which)(?!\p{L})/iu.test(t) || !SONG_MAKE.test(t) || (SONG_NOT.test(t) && !/(?:musik|song|beat|track|soundtrack|melodie)\p{L}*\s+(?:für|zu|for)\s+(?:mein|das|ein|den|dies|my|a)/iu.test(t))) return null;
+    return { prompt: t };
+  }
+  const MUSIC_HELP = "Sag mir einfach, was für ein Song es werden soll, zum Beispiel:\n- `/music entspannter Lo-Fi-Beat zum Lernen`\n- `/music aggressiver Phonk, 90 Sekunden`\n- `/music epische Filmmusik in D-Moll`\n\nDanach reicht „schneller“, „dunkler“ oder „als Techno“.";
+  /** Kurzer Text unter dem Song. Titel, Tempo und Tonart stehen im Player, damit nach „Neue Version“ nichts Falsches dasteht. */
+  const musicSaid = (spec) => "Hier ist dein Track." + (spec.wantsVocals ? " Singen kann ich nicht, deshalb ist er instrumental." : "") + " Sag „schneller“, „dunkler“ oder „als Techno“, wenn du ihn anders willst.";
   /** „Spiel mal einen Piraten“ ist eine Rolle, kein Auftrag für ein Spiel (und kein Lied). */
   const ROLE = /^\s*(?:hey |bitte |kannst du |könntest du |ok(?:ay)?,? )*spiel(?:e|st du)?\s+(?:mir |mal |bitte |jetzt |doch |kurz )*(?:einen|eine|ein|den|die|das|meinen|meine)\s+(?!(?:\S+\s+){0,2}\S*(?:lied|song|musik|spiel|game|runde|video|playlist|track|partie|level))/i;
   /** Will jemand ein Spiel gebaut haben? Fragen über Spiele („Wie spielt man Schach?“) zählen nicht. */
@@ -1082,7 +1100,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

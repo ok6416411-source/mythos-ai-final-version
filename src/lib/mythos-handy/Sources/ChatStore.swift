@@ -238,6 +238,7 @@ final class ChatStore: ObservableObject {
                             toolName: row.metadata?.tool)
         m.serverId = row.id
         m.thought = row.metadata?.thought
+        m.song = row.metadata?.song
         m.toolSeconds = row.metadata?.seconds
         m.toolArgs = row.metadata?.args
         if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
@@ -418,6 +419,12 @@ final class ChatStore: ObservableObject {
             localReply("Beschreib, was auf dem Bild sein soll:\n```\n/image ein Leuchtturm bei Sonnenuntergang, Ölgemälde\n```\nMit einem angehängten Foto bearbeite ich das Foto: `/image Hintergrund durch einen Strand ersetzen`. Du kannst es auch einfach normal schreiben.")
             return
         }
+        let lastSong = messages.last { $0.role == .assistant }?.song
+        let tune = wish != nil || voice || goal != nil || webSearch || !attachments.isEmpty || (repo != nil && !text.hasPrefix("/")) ? nil : Kit.musicWish(text, last: lastSong != nil)
+        if let tune, tune.help {
+            localReply(Kit.musicHelp)
+            return
+        }
         // Eigene Befehle: Skills („/referate …“) und verbundene Connectoren („/notion …“).
         var forModel: String?
         chosenSkill = nil
@@ -440,6 +447,12 @@ final class ChatStore: ObservableObject {
         if let wish {
             start { [weak self] in
                 await self?.paint(wish, said: text, photo: photo ?? lastPicture, attachments: attachments, userId: userId, display: visible)
+            }
+            return
+        }
+        if let tune, let spec = Music.spec(tune.prompt, from: tune.again ? lastSong?.spec : nil) {
+            start { [weak self] in
+                await self?.compose(Song(prompt: tune.prompt, spec: spec), spec, userId: userId, display: visible)
             }
             return
         }
@@ -691,6 +704,37 @@ final class ChatStore: ObservableObject {
         }
         await touch(convId)
         if isNew { Task { await self.autoTitle(convId, display, "Bild: " + wish.prompt) } }
+    }
+
+    // MARK: Musik
+
+    /// Song auf dem Gerät komponieren: Der Player rechnet selbst, hier geht es nur um Nachricht und Verlauf.
+    private func compose(_ song: Song, _ spec: SongSpec, userId: String, display: String) async {
+        guard let (convId, isNew) = await prepare(text: display, attachments: [], userId: userId, saveQuestion: true) else { return }
+        let said = Kit.musicSaid(spec)
+        var reply = ChatMessage(role: .assistant, content: said)
+        reply.song = song
+        reply.songFresh = true
+        messages.append(reply)
+        Haptics.success()
+        let saved = await insert(["conversation_id": convId, "role": "assistant", "content": said, "metadata": Self.songMeta(song)])
+        update(reply.id) { $0.serverId = saved }
+        await touch(convId)
+        if isNew { Task { await self.autoTitle(convId, display, "Song: " + spec.title) } }
+    }
+
+    private static func songMeta(_ song: Song) -> [String: Any] {
+        ["client": "ios", "song": ["prompt": song.prompt, "spec": song.spec?.json ?? [:]] as [String: Any]]
+    }
+
+    /// „Neue Version“ am Song: im Verlauf behalten, damit überall dieselbe Version spielt.
+    func keepSong(_ id: String, _ spec: SongSpec) {
+        guard let m = messages.first(where: { $0.id == id }), var song = m.song else { return }
+        song.spec = spec
+        let said = Kit.musicSaid(spec)
+        update(id) { $0.song = song; $0.content = said }
+        guard let row = m.serverId else { return }
+        Task { _ = try? await backend.rest("messages?id=eq.\(row)", method: "PATCH", json: ["content": said, "metadata": Self.songMeta(song)]) }
     }
 
     private func finishPicture(_ id: String, _ made: AIImage.Outcome, said: String, convId: String) async {

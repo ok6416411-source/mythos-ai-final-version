@@ -30,6 +30,15 @@ function kitSubmit(c, q, att) {
   const wish = c.goal ? null : kit.imageWish(q, { photo: !!photo, last: !!last });
   if (wish && wish.mode === "help") { noteTo(c, "Beschreib dein Bild, zum Beispiel `/image ein Drache über einer Burg bei Sonnenuntergang`. Mit angehängtem Foto schreibst du dazu, was sich ändern soll."); return true; }
   if (wish && (wish.command || !PICTURE_JOB.test(q))) { runImage(c, q, att || [], wish, photo ? "data:" + photo.media_type + ";base64," + photo.data : wish.mode === "edit" ? last : ""); return true; }
+  const songs = c.view.filter((v) => v.cls === "song"), end = c.view.filter((v) => v.cls !== "done" && v.cls !== "note").slice(-2);
+  const song = c.goal || (att || []).length ? null : kit.musicWish(q, end.some((v) => v.cls === "song"));
+  if (song && song.help) { noteTo(c, kit.MUSIC_HELP); return true; }
+  if (song) {
+    const spec = MythosMusik.spec(song.prompt, { salt: String(Date.now()), from: song.again ? songs[songs.length - 1].spec : undefined }), said = kit.musicSaid(spec);
+    pushUser(c, q, q, { q, att: [] }); addTo(c, "song", "", { spec, fresh: true }); addTo(c, "a", said);
+    c.history.push({ role: "assistant", content: said }); saveChat(c); renderSide(); if (c.autoTitle) titleChat(c); processQueue(c);
+    return true;
+  }
   if (!q.startsWith("/")) return false;
   const own = kit.skillCommand(q, mySkills);
   if (own) { startTask(c, q, att, own.task || "Nutze den Skill „" + own.skill.name + "“. Frag kurz nach, falls dir dafür etwas fehlt.", { skill: own.skill.id, skillName: own.skill.name }); return true; }

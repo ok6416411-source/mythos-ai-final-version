@@ -70,6 +70,8 @@ def assemble(destination: Path, site: str):
     shared = ROOT / "src/lib/mythos-code-shared"
     (destination / "Resources/smartui.js").write_text((shared / "smartui.js").read_text() + "\n" + (shared / "agentkit.js").read_text())
     (destination / "Resources/gamekit.js").write_text((shared / "gamekit.js").read_text())  # Spiele-Engine
+    for name in ("musikkit.js", "musikui.js"):  # Musik: Engine und Player
+        (destination / "Resources" / name).write_text((shared / name).read_text())
     # Connector-Verzeichnis wie auf der Website.
     (destination / "Resources/connectors.json").write_text(json.dumps(connector_catalog(), ensure_ascii=False))
     with Image.open(ROOT / "public/icon-512.png") as logo:

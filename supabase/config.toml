@@ -39,9 +39,6 @@ verify_jwt = false
 [functions.twin-train]
 verify_jwt = false
 
-[functions.music-gen]
-verify_jwt = false
-
 
 
 

@@ -277,42 +277,6 @@ Deno.serve(async (req) => {
       return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } });
     }
 
-    // /music <style/description>
-    const musicMatch = lastText.match(/^\/music\s+(.+)$/i);
-    if (musicMatch) {
-      const desc = musicMatch[1].trim();
-      const stream = new ReadableStream({
-        async start(c) {
-          c.enqueue(sse({ tool: `🎵 Komponiere Funk-Track: ${desc}` }));
-          const r = await aiFetch("gateway", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: "google/gemini-2.5-flash",
-              messages: [
-                { role: "system", content: "You design funk music patterns inspired by artists like FUNK SERENO, Brazilian funk, and 70s funk. Output ONLY valid JSON, no markdown." },
-                { role: "user", content: `Design a funk groove for: "${desc}". Return JSON exactly in this shape:\n{\n  "title": "string",\n  "bpm": 95-130,\n  "key": "C|D|E|F|G|A|B",\n  "bars": 8,\n  "bass": [16 numbers, midi notes 28-50, 0=rest],\n  "kick":  [16 0/1 values],\n  "snare": [16 0/1 values],\n  "hihat": [16 0/1 values],\n  "stab":  [16 numbers, midi notes 60-75, 0=rest],\n  "vibe": "short description"\n}\nMake it groovy and danceable. Syncopated bass. Snares on 5,13. Kicks on 1,7,11. Hats sixteenths.` },
-              ],
-              response_format: { type: "json_object" },
-            }),
-          });
-          let pattern: any = null;
-          if (r.ok) {
-            const j = await r.json();
-            try { pattern = JSON.parse(j.choices?.[0]?.message?.content || "{}"); } catch {}
-          }
-          if (pattern && pattern.bass) {
-            c.enqueue(sse({ music: pattern }));
-            c.enqueue(sse({ choices: [{ delta: { content: `\n🎶 **${pattern.title || "Funk Groove"}** — ${pattern.bpm} BPM in ${pattern.key || "C"}\n\n*${pattern.vibe || desc}*\n\n▶️ Drück Play oben um's zu hören.` } }] }));
-          } else {
-            c.enqueue(sse({ choices: [{ delta: { content: "❌ Konnte den Groove nicht komponieren. Nochmal versuchen?" } }] }));
-          }
-          c.enqueue(sseDone()); c.close();
-        },
-      });
-      return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } });
-    }
-
     // /translate <lang> <text>  OR  /translate <lang>  (translates last assistant msg)
     const trMatch = lastText.match(/^\/translate\s+(\S+)(?:\s+([\s\S]+))?$/i);
     if (trMatch) {
@@ -482,7 +446,7 @@ Diese Slash-Commands gibt es (empfiehl sie, wenn sie passen):
 - \`/grafik <motiv>\` — du zeichnest eine Grafik (SVG), die direkt im Chat als Bild erscheint. „Zeichne mir …“ oder „mach das als Bild“ funktioniert genauso.
 - \`/image <motiv>\` — echtes KI-Bild aus einer Beschreibung; mit angehängtem Foto oder nach einem erzeugten Bild wird das Bild bearbeitet. „Mach mir ein Bild von …“ funktioniert genauso.
 - \`/pixelbild <motiv> [hd]\` — selbst gezeichnetes Pixelbild in fester Größe, speicherbar als PNG oder P6.
-- \`/music <stil/vibe>\` — erzeugt einen Song
+- \`/music <stil/vibe>\` — komponiert sofort einen Song (instrumental) auf dem Gerät; „Mach mir einen Phonk-Beat“ funktioniert genauso.
 - \`/research <thema>\` — Deep Research mit Web-Suche
 - \`/wetter <ort>\` — Live-Wetter mit Vorhersage; normale Fragen wie „Regnet es morgen in Köln?“ funktionieren genauso.
 

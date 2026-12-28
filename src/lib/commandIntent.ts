@@ -26,9 +26,6 @@ export function detectClientCommand(text: string): string | null {
   if (re(String.raw`(?:wo\s+kann\s+ich\s+|ich\s+will\s+|lade\s+|download\w*\s+)?(?:mythos\s+code|die\s+code-?app|die\s+windows-?app|das\s+code-?programm)\s+(?:herunter-?laden|runterladen|downloaden|installieren|haben)\s*[?.!]?$`).test(t)) return "/codeprogramm";
   if (re(String.raw`(?:wo\s+kann\s+ich\s+|ich\s+will\s+)?(?:die\s+)?(?:iphone|handy|ios)-?app\s+(?:herunter-?laden|runterladen|downloaden|installieren|haben)\s*[?.!]?$`).test(t)) return "/handyapp";
 
-  // Musik
-  m = t.match(re(String.raw`(?:erstell\w*|generier\w*|mach\w*|komponier\w*|produzier\w*|schreib\w*\s+und\s+sing\w*)\s+(?:mir\s+)?(?:einen\s+|ein\s+)?(?:song|lied|track|beat|musikstück)\s+(?:über|ueber|zu|im\s+stil\s+(?:von)?|mit|für|fuer|:)\s*([\s\S]{3,})$`));
-  if (m) return `/music ${clean(m[1])}`;
 
   // Jahresrückblick: „Zeig mir meinen Jahresrückblick“, „Mein Mythos Wrapped“
   if (re(String.raw`(?:zeig\w*\s+(?:mir\s+)?|öffne\w*\s+|oeffne\w*\s+)?(?:meinen\s+|mein\s+|den\s+)?(?:mythos[-\s]+)?(?:jahresr(?:ü|ue)ckblick|r(?:ü|ue)ckblick\s+(?:auf\s+)?(?:mein|das)\s+jahr|wrapped)\s*(?:20\d\d)?\s*[?.!]?$`).test(t)) return "/rückblick";

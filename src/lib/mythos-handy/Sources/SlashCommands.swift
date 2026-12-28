@@ -14,6 +14,7 @@ struct SlashCommand: Identifiable, Hashable {
     static let all: [SlashCommand] = [
         // An die KI (wie auf der Website)
         SlashCommand(cmd: "/image", args: "<beschreibung>", icon: "photo.artframe", desc: "KI-Bild erstellen – mit angehängtem Foto: das Foto bearbeiten"),
+        SlashCommand(cmd: "/music", args: "<stil>", icon: "music.note", desc: "Song komponieren – sofort, ohne Download"),
         SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
         SlashCommand(cmd: "/pixelbild", args: "<motiv> [hd]", icon: "square.grid.3x3.fill", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
         SlashCommand(cmd: "/widget", args: "<wunsch>", icon: "rectangle.3.group", desc: "Eigenes Widget für den Home-Bildschirm entwerfen lassen"),
