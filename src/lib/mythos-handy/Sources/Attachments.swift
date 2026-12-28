@@ -1,5 +1,7 @@
 // Anhänge: Fotos, Videos, Kamera und Dateien. Werden wie auf der Website in den Speicher „chat-uploads“
 // hochgeladen (Ordner = eigene Nutzer-ID) und als Bild/Video/Datei an die KI geschickt.
+import AVFoundation
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -44,9 +46,43 @@ enum Uploader {
         return ChatAttachment(url: Config.supabaseURL + "/storage/v1/object/public/chat-uploads/" + path, name: name, mime: mime)
     }
 
-    /// Fotos auf höchstens 2048 px verkleinern: spart Datenvolumen, die KI sieht trotzdem alles.
+    /// Foto direkt aus den Dateidaten verkleinern – im Hintergrund, ohne das volle Bild in den Speicher zu laden.
+    static func shrink(_ data: Data) async -> (image: UIImage, jpeg: Data)? {
+        await Task.detached(priority: .userInitiated) {
+            guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceShouldCacheImmediately: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 1600,
+                  ] as CFDictionary) else { return nil }
+            let image = UIImage(cgImage: small)
+            guard let jpeg = image.jpegData(compressionQuality: 0.76) else { return nil }
+            return (image, jpeg)
+        }.value
+    }
+
+    /// Video vor dem Hochladen auf 720p bringen: aus 100 MB werden meist unter 15. Klappt das nicht, geht das Original raus.
+    static func shrinkVideo(_ url: URL) async -> URL {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size > 6 * 1024 * 1024,
+              let export = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPreset1280x720) else { return url }
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        export.outputURL = target
+        export.outputFileType = .mp4
+        export.shouldOptimizeForNetworkUse = true
+        await export.export()
+        let small = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard export.status == .completed, small > 0, small < size else {
+            try? FileManager.default.removeItem(at: target)
+            return url
+        }
+        return target
+    }
+
+    /// Fotos auf höchstens 1600 px verkleinern: lädt viel schneller hoch, die KI sieht trotzdem alles.
     static func jpeg(_ image: UIImage) -> Data? {
-        let maxSide: CGFloat = 2048
+        let maxSide: CGFloat = 1600
         let size = image.size
         let scale = min(1, maxSide / max(size.width, size.height))
         let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
@@ -55,7 +91,7 @@ enum Uploader {
         let resized = UIGraphicsImageRenderer(size: target, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: target))
         }
-        return resized.jpegData(compressionQuality: 0.82)
+        return resized.jpegData(compressionQuality: 0.76)
     }
 
     static func mime(for url: URL) -> String {

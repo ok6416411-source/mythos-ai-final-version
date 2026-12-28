@@ -33,7 +33,7 @@ const skillsProbe = () => fetch(API + "?version").then((r) => (r.ok ? r.json() :
 function autoSkills(text) {
   if (!skillsLive) skillsProbe();
   skillList = loadSkills(ROOT); skillSteps = 0;
-  const { list, added } = addSkills(skillsOn, matchSkills(skillList, text, 3).filter((s) => skillText(s, false, skillsLive)), false);
+  const { list, added } = addSkills(skillsOn, matchSkills(skillList, text, 3).filter((s) => skillText(s, false, skillsLive)), false, text);
   skillsOn = list; added.forEach((s) => say(C.y + "📘 Skill gelesen: " + s.name + C.x));
 }
 function skillTool(t) {
@@ -433,7 +433,7 @@ async function once(messages, onText, onThink) {
     const r = await fetch(API, {
       method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" },
-      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages, stream: true }),
+      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages), stream: true }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;

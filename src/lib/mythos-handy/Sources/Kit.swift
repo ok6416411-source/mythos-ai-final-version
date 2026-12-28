@@ -29,6 +29,10 @@ enum Kit {
     }
     static func gameWish(_ message: String) -> Bool { (call("gameWish", [message]) as? Bool) ?? false }
     static func gamePrompt(_ message: String) -> String { text("gamePrompt", [message]) }
+    /// Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht (geht nur an das Modell, nicht in den Verlauf).
+    static func lastTurn(_ messages: [[String: Any]]) -> [[String: Any]] {
+        (call("lastTurn", [messages]) as? [[String: Any]]) ?? messages
+    }
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?
     static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }

@@ -32,15 +32,18 @@ function matchSkills(all, text, max) {
 
 const findSkill = (all, id) => { const k = String(id || "").trim().toLowerCase(); return (all || []).find((s) => s.id === k) || (all || []).find((s) => s.name.toLowerCase() === k) || null; };
 
+const GAME_SKILLS = ["game", "game2d"], gameKitOf = () => globalThis.MythosKit || {};
 /** Neue Auswahl zu den schon geladenen: neue zuerst, höchstens fünf. → { list, added } */
-function addSkills(loaded, skills, full) {
+function addSkills(loaded, skills, full, ask) {
   const old = Array.isArray(loaded) ? loaded : [], added = [];
-  const list = skills.map((s) => { const o = old.find((x) => x.id === s.id); if (!o || (full && !o.full)) added.push(s); return { id: s.id, full: !!(full || (o && o.full)) }; });
+  const list = skills.map((s) => { const o = old.find((x) => x.id === s.id); if (!o || (full && !o.full)) added.push(s); const q = GAME_SKILLS.includes(s.id) ? (gameKitOf().gameWish(ask || "") || !(o && o.q) ? String(ask || (o && o.q) || "").slice(0, 600) : o.q) : ""; return Object.assign({ id: s.id, full: !!(full || (o && o.full)) }, q ? { q } : {}); });
   return { list: list.concat(old.filter((o) => !list.some((x) => x.id === o.id))).slice(0, 5), added };
 }
 
 /** Text eines Skills. craft = false: der Server schickt das Fachwissen noch selbst mit, dann nur der PC-Teil. */
-function skillText(s, full, craft) {
+function skillText(s, full, craft, ask) {
+  // Spiele: die Anleitung zur Engine geht immer mit, passend zum Genre – auch wenn der Server sein eigenes Fachwissen schickt.
+  if (GAME_SKILLS.includes(s.id) && gameKitOf().gamePrompt) return gameKitOf().gamePrompt(ask || "") + (s.pc ? "\n\n" + s.pc : "");
   const body = [s.pc, full || craft ? s.text : ""].filter(Boolean).join("\n\n");
   return body + (body && s.dir ? "\n(Ordner dieses Skills: " + s.dir + ")" : "");
 }
@@ -49,7 +52,7 @@ function skillText(s, full, craft) {
 function skillsPrompt(all, loaded, opts) {
   if (!all || !all.length) return "";
   const o = opts || {}, have = (loaded || []).map((l) => ({ l, s: findSkill(all, l.id) })).filter((x) => x.s);
-  const texts = have.map(({ l, s }) => skillText(s, l.full, o.craft)).filter(Boolean)
+  const texts = have.map(({ l, s }) => skillText(s, l.full, o.craft, l.q)).filter(Boolean)
     .map((t) => (o.late ? t.replace(/```[a-z]*\n[\s\S]*?```/g, "(Vorlage gekürzt – bau auf dem bisherigen Code im Projekt auf.)") : t));
   return "\n\nSKILLS (Fachanleitungen, werden nur bei Bedarf geladen): Passt einer zur Aufgabe und steht noch nicht unter GELADEN, lade ihn VOR der Arbeit mit " +
     '<tool>{"name":"skill","id":"<id>"}</tool>. Einfache Fragen brauchen keinen.\n' +

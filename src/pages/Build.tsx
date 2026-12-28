@@ -1,6 +1,7 @@
 // App-Builder im Stil von Lovable und Base44: links der Chat, rechts die Live-Vorschau und der Code.
 // Die KI baut eine komplette, eigenständige index.html; spätere Wünsche ändern nur die betroffenen Stellen (SUCHEN/ERSETZEN).
 // Projekte liegen im Browser und werden mit dem Konto abgeglichen; veröffentlichte Apps stehen unter /build/<name>.
+import { uploadFast } from "@/lib/fastUpload";
 import { withGame } from "@/lib/gameEngine";
 import { kit } from "@/lib/mythosKit";
 import { authHeader } from "@/lib/authHeader";
@@ -200,7 +201,7 @@ export default function Build() {
       method: "POST",
       signal: ctrl.signal,
       headers: { "Content-Type": "application/json", ...(await authHeader()) },
-      body: JSON.stringify({ userId: user?.id, taskId: taskRef.current, mythos: model, mode: "general", build: true, messages }),
+      body: JSON.stringify({ userId: user?.id, taskId: taskRef.current, mythos: model, mode: "general", build: true, messages: kit.lastTurn(messages) }),
     });
     if (resp.status === 429) throw new Error(resp.headers.get("x-mythos-limit") ? ((await resp.json().catch(() => null))?.error || "Dein MythosAI-Token-Limit ist erreicht.") : "Zu viele Anfragen. Warte kurz.");
     if (!resp.ok || !resp.body) throw new Error(`Server-Fehler ${resp.status}`);
@@ -383,15 +384,11 @@ export default function Build() {
     if (!list.length || !user) { if (files && [...files].length) toast.error("Nur Bilder und Videos (höchstens 6)."); return; }
     setUploading(true);
     try {
-      for (const f of list) {
-        if (f.size > (f.type.startsWith("video/") ? 80 : 12) * 1024 * 1024) { toast.error(`${f.name} ist zu groß (Bilder bis 12 MB, Videos bis 80 MB).`); continue; }
-        const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
-        const path = `${user.id}/build/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-        const { error } = await supabase.storage.from("chat-uploads").upload(path, f, { contentType: f.type, cacheControl: "31536000" });
-        if (error) { toast.error(`${f.name}: Hochladen fehlgeschlagen`, { description: error.message }); continue; }
-        const url = supabase.storage.from("chat-uploads").getPublicUrl(path).data.publicUrl;
-        setAtts((a) => [...a, { url, name: f.name, mime: f.type }]);
-      }
+      await Promise.all(list.map(async (f) => {
+        if (f.size > (f.type.startsWith("video/") ? 80 : 12) * 1024 * 1024) { toast.error(`${f.name} ist zu groß (Bilder bis 12 MB, Videos bis 80 MB).`); return; }
+        try { const up = await uploadFast(f, `${user.id}/build`); setAtts((a) => [...a, { url: up.url, name: f.name, mime: up.mime }]); }
+        catch (e) { toast.error(`${f.name}: Hochladen fehlgeschlagen`, { description: String((e as Error)?.message || "") }); }
+      }));
     } finally { setUploading(false); if (fileRef.current) fileRef.current.value = ""; }
   };
 

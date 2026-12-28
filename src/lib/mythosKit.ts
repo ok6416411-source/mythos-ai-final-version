@@ -34,6 +34,12 @@ type Kit = {
   GAME_FILE: string; PAGE_TEST: string;
   gameWish(text: string): boolean;
   gamePrompt(text: string, all?: boolean): string;
+  gameKind(text: string): string;
+  /** Erinnerung an die Spiele-Engine hinter der letzten Nutzer-Nachricht (nur bei Spielwünschen). */
+  /** Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht. */
+  lastTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
+  langOf(text: string): string;
+  gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;
   inlineGame(html: string, engine: string): string;
   gameFix(problems: string[], round: number): string;

@@ -198,7 +198,7 @@ Deno.serve(async (req) => {
           : "Wetterfrage ohne bekannten Ort: Frag kurz nach der Stadt. Erfinde keine Wetterwerte." });
       }
       // Mythos Code und CLI ab 2.25 laden Fachwissen selbst als Skills – dann nicht doppelt schicken.
-      let craft = body.skills === true ? "" : relevantCraftKnowledge(ask, 3);
+      let craft = body.skills === true || /mythos-spiel\.js/.test(JSON.stringify(system ?? "")) ? "" : relevantCraftKnowledge(ask, 3);
       if (craft && conv.length - askAt > 8) craft = craft.replace(/```[a-z]*\n[\s\S]*?```/g, "(Vorlage hier gekürzt – baue auf dem bisherigen Code im Projekt auf.)");
       if (craft) systemMsgs.push({ role: "system", content: "FACHWISSEN ZUR AKTUELLEN AUFGABE (verbindlicher Qualitätsmaßstab – nutze es):\n\n" + craft });
     }

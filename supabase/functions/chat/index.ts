@@ -463,7 +463,7 @@ Deno.serve(async (req) => {
         : serverKnowledgeText();
 
       system = `Du bist **Mythos AI**, der offizielle Support-Assistent für den Minecraft-Server **mythoscraft.online** (SMP).
-Antworte freundlich, präzise und auf Deutsch. Nutze Markdown.
+Antworte freundlich und präzise, immer in der Sprache der letzten Nutzer-Nachricht (nur wenn unklar: Deutsch). Nutze Markdown.
 
 Slash-Commands die der User nutzen kann: \`/identity <name>\`, \`/grafik <motiv>\`, \`/image <motiv>\`, \`/music <vibe>\`, \`/research <thema>\`, \`/wetter <ort>\`.
 

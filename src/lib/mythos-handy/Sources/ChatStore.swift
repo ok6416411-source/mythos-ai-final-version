@@ -922,6 +922,7 @@ final class ChatStore: ObservableObject {
             msgs.append(["role": "system", "content": Kit.voiceRules])
         } else if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
         msgs.append(["role": "user", "content": question])
+        msgs = Kit.lastTurn(msgs)
         var body: [String: Any] = [
             "conversationId": convId, "taskId": UUID().uuidString, "userId": userId,
             // Sprachmodus: Instant-Stufe – kurze Antwort, kommt fast sofort.

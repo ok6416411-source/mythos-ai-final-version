@@ -390,7 +390,7 @@ const skillStep = (c, s) => addTo(c, "tool", "📘 Skill " + s.name);
 /** Passende Skills sofort laden – ohne dass das Modell erst danach fragen muss. */
 function autoSkills(run, c, text) {
   const picked = matchSkills(run.skillList, text, 3).filter((s) => skillText(s, false, skillsLive));
-  const { list, added } = addSkills(c.skills, picked, false);
+  const { list, added } = addSkills(c.skills, picked, false, text);
   c.skills = list; added.forEach((s) => skillStep(c, s));
 }
 /** Werkzeug skill: Der Text steht danach in der Anleitung; Helfer (inline) bekommen ihn direkt als Ergebnis. */
@@ -398,7 +398,7 @@ function skillTool(run, c, t, inline) {
   const s = findSkill(run.skillList, t.id || t.skill);
   if (!s) return { result: skillMissing(run.skillList, t.id || t.skill) };
   if (inline) return { result: skillText(s, true, true) };
-  c.skills = addSkills(c.skills, [s], true).list;
+  c.skills = addSkills(c.skills, [s], true, question0(c) || "").list;
   return { result: "✓ Skill „" + s.name + "“ geladen – er steht jetzt unter GELADENE SKILLS. Mach mit der Aufgabe weiter." };
 }
 // Unsichtbare Einordnung jeder neuen Anfrage: kurz (direkt antworten) oder groß (Plan + jeder Schritt sichtbar).
@@ -449,7 +449,7 @@ async function once(run, messages, system, onText, onThink) {
   try {
     const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: messages, stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
+      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", think = "", measured = null;
     for (;;) { const x = await rd.read(); if (x.done) break; alive(); buf += dec.decode(x.value, { stream: true }); let i;

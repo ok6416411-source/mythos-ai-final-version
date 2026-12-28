@@ -1,3 +1,4 @@
+import { uploadFast } from "@/lib/fastUpload";
 import { BookOpen, Settings2, ArrowDown, Keyboard } from "lucide-react";
 import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
@@ -87,7 +88,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type Persona = { id: string; name: string; avatar_emoji: string | null };
-type Attachment = { url: string; name: string; mime: string; text?: string };
+type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
 type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
@@ -279,7 +280,6 @@ const Chat = () => {
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [personaId, setPersonaId] = useState<string>("none");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [uploading, setUploading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [navMore, setNavMore] = useState(false);
   const [suggestLoading, setSuggestLoading] = useState(false);
@@ -370,33 +370,35 @@ const Chat = () => {
     });
   }, [user]);
 
+  // Anhänge sind sofort zu sehen und laden gleichzeitig hoch; Fotos werden vorher verkleinert.
   const uploadFiles = async (files: FileList | null) => {
     if (!files || !user) return;
-    setUploading(true);
-    const newAtts: Attachment[] = [];
-    for (const file of Array.from(files).slice(0, 5)) {
-      // Video: wird hochgeladen, die KI sieht es sich auf dem Server selbst an (Bild für Bild, mit Ton).
-      if (file.type.startsWith("video/")) {
-        if (file.size > 200 * 1024 * 1024) { toast.error(`${file.name}: Video max. 200 MB`); continue; }
-        const tid = toast.loading(`Video wird hochgeladen: ${file.name}`);
-        const vp = `${user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-        const { error } = await supabase.storage.from("chat-uploads").upload(vp, file, { contentType: file.type });
-        if (error) { toast.error(`${file.name}: Hochladen fehlgeschlagen (${error.message})`, { id: tid }); continue; }
-        newAtts.push({ url: supabase.storage.from("chat-uploads").getPublicUrl(vp).data.publicUrl, name: file.name, mime: file.type });
-        toast.success(`${file.name} angehängt – Mythos schaut es sich beim Senden an`, { id: tid });
-        continue;
-      }
-      if (file.size > 20 * 1024 * 1024) { toast.error(`${file.name}: max 20MB`); continue; }
-      const path = `${user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const { error } = await supabase.storage.from("chat-uploads").upload(path, file);
-      if (error) { toast.error(`Upload fehlgeschlagen: ${file.name}`); continue; }
-      const { data: pub } = supabase.storage.from("chat-uploads").getPublicUrl(path);
-      newAtts.push({ url: pub.publicUrl, name: file.name, mime: file.type });
-    }
-    setAttachments(prev => [...prev, ...newAtts]);
-    setUploading(false);
-    if (newAtts.length) toast.success(`${newAtts.length} Datei(en) angehängt`);
+    const picked = Array.from(files).slice(0, 5).filter(f => {
+      const max = f.type.startsWith("video/") ? 200 : 20;
+      if (f.size > max * 1024 * 1024) { toast.error(`${f.name}: höchstens ${max} MB`); return false; }
+      return true;
+    });
+    await Promise.all(picked.map(async file => {
+      const local = URL.createObjectURL(file);
+      setAttachments(prev => [...prev, { url: local, name: file.name, mime: file.type, busy: true }]);
+      try {
+        const up = await uploadFast(file, user.id);
+        setAttachments(prev => prev.map(a => a.url === local ? { url: up.url, name: file.name, mime: up.mime } : a));
+      } catch {
+        setAttachments(prev => prev.filter(a => a.url !== local));
+        toast.error(`${file.name}: Hochladen fehlgeschlagen. Versuch es noch einmal.`);
+      } finally { setTimeout(() => URL.revokeObjectURL(local), 4000); }
+    }));
   };
+  const uploading = attachments.some(a => a.busy);
+  // Schon abgeschickt, während noch etwas hochlädt: geht von selbst raus, sobald alles da ist.
+  const waitingSendRef = useRef<string | null>(null);
+  const [waitingSend, setWaitingSend] = useState(false);
+  useEffect(() => {
+    if (uploading || waitingSendRef.current === null) return;
+    const text = waitingSendRef.current; waitingSendRef.current = null; setWaitingSend(false);
+    void send(text);
+  }, [uploading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMessages = async (id: string) => {
     if (!user) return;
@@ -542,6 +544,7 @@ const Chat = () => {
   const send = async (override?: string) => {
     let text = (override ?? input).trim();
     if (!text || sending || sendingRef.current || !user) return;
+    if (attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
     // Auto-detect generation commands
     const lowerText = text.toLowerCase();
     // „Dreh mir einen Kurzfilm über …“ → Filmstudio
@@ -1247,7 +1250,7 @@ const Chat = () => {
       const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId);
       // Hinweise als eigene System-Nachricht direkt vor der letzten Nutzer-Nachricht – so bleiben Slash-Befehle unverändert.
       const apiMessages = hints && !/^\//.test(userText)
-        ? [...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]]
+        ? kit.lastTurn([...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]])
         : history;
       let res = await streamOnce(apiMessages, convId, "", goalModel);
       // Server meldet „Antwort fehlgeschlagen“ (Modell gerade überlastet o. Ä.): still nochmal versuchen –
@@ -2174,12 +2177,14 @@ const Chat = () => {
                           : a.mime.startsWith("image/") ? <img src={a.url} alt={a.name} className="h-5 w-5 rounded object-cover" />
                           : <Paperclip className="h-3 w-3" />}
                         <span className="max-w-[120px] truncate">{a.name}</span>
+                        {a.busy && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-label="Lädt hoch" />}
                       </button>
                       <button onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))} aria-label="Entfernen">
                         <XIcon className="h-3 w-3 hover:text-destructive" />
                       </button>
                     </div>
                   ))}
+                  {waitingSend && uploading && <span className="self-center text-xs text-muted-foreground">Wird gesendet, sobald alles hochgeladen ist</span>}
                 </div>
               )}
 
@@ -2294,11 +2299,11 @@ const Chat = () => {
                     <DropdownMenuTrigger asChild>
                       <button type="button" aria-label="Hinzufügen" title="Dateien, Connectoren und mehr"
                         className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/[0.12] data-[state=open]:bg-white/[0.14] transition-colors">
-                        {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
+                        <Plus className="h-5 w-5" />
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start" side="top" className="glass-strong w-72">
-                      <DropdownMenuItem disabled={uploading || sending} onSelect={() => setTimeout(() => fileInputRef.current?.click(), 0)}>
+                      <DropdownMenuItem disabled={sending} onSelect={() => setTimeout(() => fileInputRef.current?.click(), 0)}>
                         <Paperclip className="h-4 w-4 mr-2" /> Dateien oder Bilder hinzufügen
                       </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => { setInput("/image "); setTimeout(() => textareaRef.current?.focus(), 0); }}>

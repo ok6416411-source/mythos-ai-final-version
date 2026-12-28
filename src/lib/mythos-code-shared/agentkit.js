@@ -394,8 +394,11 @@ art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop co
 **Eingabe:** g.input.x / .y (−1…1), g.input.down("Springen"), g.input.pressed("Springen"), pressed("left"/"right"/"up"/"down"), g.input.pointer {x,y,down,pressed}.
 **Kachel-Level:** g.tiles([zeilen], {size:60, spawn:{P(x,y){…}, e(x,y){…}}}) mit # Boden, - Plattform von unten durchlässig, = Plattform, B Ziegel, ? Block, ^ Stacheln (tag "spike"). g.tileAt(x,y), g.setTile(x,y,ch). g.cam.target = spieler.
 **Raster-Spiele** (Snake, Tetris, 2048, Schach, Memory, Minesweeper): b = g.board(spalten, zeilen); b.draw(); b.cell(c,r,farbe); b.x(c), b.y(r) = Mitte; b.size; b.col(px), b.row(py); b.inside(c,r). g.tube(punkte, breite, farbe) zeichnet Schlangen/Seile.
+**Wellen:** g.waves((n)=>{ Gegner mit tag "enemy" hinzufügen }, {between(n,weiter){ g.choose("Aufrüsten",[{…,do(){ …; weiter(); }}]) }}) startet Welle 1, zeigt „Welle n“ und kommt von selbst weiter, sobald alle Gegner weg sind.
+**Laden** (Tycoon, Klicker, Aufrüsten): g.shop([{icon,name,text,cost,owned:0,grow:1.15,buy(){}}]) in start() zeichnet die Karten, zieht g.state.money ab und verteuert jeden Kauf; daneben ist Platz bei g.main {x,y,r}. g.fmt(zahl) schreibt 1,2 Mio.
 **Zeit:** g.after(s,fn) g.every(s,fn) g.tween(obj,{x:100},s,"back",fertig) · g.time (Sekunden), g.rnd(a,b) g.int(a,b) g.pick(liste) g.chance(p) g.clamp g.lerp.
 **Gefühl:** g.addScore(n,x,y) g.sfx("jump land coin hit hurt shoot laser explode power win lose click pop dash bounce step build" – eins davon) g.burst(x,y,{color,n,speed}) g.explode(x,y) g.ring(x,y) g.pop(x,y,text) g.trail(e,farbe) g.shake(6) g.freeze(60) g.slow(.3,.5) g.flash(farbe) g.toast(text) g.confetti().
+**Nie:** document.createElement, eigene Anzeigen, eigener Game-Over-Bildschirm, g.lose überschreiben – das alles macht die Engine.
 **Ablauf:** g.loseLife() (true = vorbei), g.lose(), g.win(), g.nextLevel(), g.choose("Level auf!",[{icon,title,text,do(){}}]) hält das Spiel für eine Auswahl an. g.save.x bleibt gespeichert.
 **Zeichnen in draw:** g.draw(art,x,y,w,h,{rot,flip,color}) g.text(text,x,y,größe,farbe) und c.*.
 **Gut wird es durch:** steigende Schwierigkeit (g.time, g.level), 3+ Gegner- oder Hindernisarten, Belohnungen, Überraschungen (Power-ups, Boss, Kombo), zu jedem Ereignis Ton + Effekt. Alles, was der Nutzer nennt, muss im Spiel vorkommen.
@@ -718,42 +721,91 @@ MythosGame({
   draw(g, c) { for (const t of g.all("tower")) { if (t.beam && t.beam[2] > 0) { t.beam[2] -= 1 / 60; c.strokeStyle = t.T.color; c.lineWidth = 4; c.beginPath(); c.moveTo(t.x, t.y - 10); c.lineTo(t.beam[0], t.beam[1]); c.stroke(); } if (t.lv > 1) g.text("★".repeat(Math.min(5, t.lv - 1)), t.x, t.y + 34, 13, "#ffd23f"); } for (const e of g.all("enemy")) { c.fillStyle = "#0006"; c.fillRect(e.x - 20, e.y - 34, 40, 5); c.fillStyle = "#6bd66b"; c.fillRect(e.x - 20, e.y - 34, 40 * Math.max(0, e.hp / e.maxHp), 5); } }
 });`),
     idle: page("Plätzchenwerk", `const SHOP = [["🧤", "Zweite Hand", 15, .5], ["👵", "Oma", 100, 3], ["🔥", "Ofen", 600, 18], ["🏭", "Fabrik", 4000, 110], ["🚀", "Mondbäckerei", 30000, 800]];
-const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(2) + " Mio." : Math.floor(n).toLocaleString("de-DE");
 MythosGame({
   title: "Plätzchenwerk", tagline: "Tippen, kaufen, wachsen.", theme: "candy", music: "happy", move: "none", buttons: [], cast: ["🍪", "🏭", "👵"],
-  status: g => fmt(g.state.rate || 0) + " pro Sekunde",
+  status: g => g.fmt(g.state.rate || 0) + " pro Sekunde",
   start(g) {
-    const s = g.state = g.save.game || { n: 0, own: SHOP.map(() => 0), tap: 1 }; g.state.rate = 0; s.pop = 1; s.next = 100; while (s.n > s.next) s.next *= 10;
-    g.every(3, () => { g.save.game = { n: s.n, own: s.own, tap: s.tap }; });
-    g.every(12, () => { const e = g.add({ tag: "gold", art: "star", x: g.rnd(-.4, .4) * g.w, y: -g.h / 2 + 70, size: 48, vy: 50, life: 7 }); g.pop(e.x, e.y + 40, "Fang mich!"); });
+    const s = g.state = Object.assign({ money: 0, own: [0, 0, 0, 0, 0], tap: 1 }, g.save.game); s.rate = 0; s.pop = 1; s.next = 100; while (s.money > s.next) s.next *= 10;
+    g.every(3, () => { g.save.game = { money: s.money, own: s.own, tap: s.tap }; });
+    // Laden: die Engine zeichnet die Karten, prüft das Geld (g.state.money) und verteuert jeden Kauf.
+    g.shop(SHOP.map((x, i) => ({ icon: x[0], name: x[1], text: "+" + g.fmt(x[3]) + " pro Sekunde", cost: x[2], owned: s.own[i], buy() { s.own[i]++; if (i === 0) s.tap++; } })));
+    g.every(12, () => { const e = g.add({ tag: "gold", art: "star", x: g.main.x + g.rnd(-120, 120), y: -g.h / 2 + 70, size: 48, vy: 50, life: 7 }); g.pop(e.x, e.y + 40, "Fang mich!"); });
   },
-  update(g, dt) { const s = g.state; s.rate = SHOP.reduce((a, x, i) => a + x[3] * s.own[i], 0); s.n += s.rate * dt; if (s.n > s.next) { g.toast(fmt(s.next) + " Plätzchen!"); g.confetti(); g.sfx("win"); s.next *= 10; } },
-  layout(g) { const wide = g.w > 700, cx = wide ? -g.w * .23 : 0, cy = wide ? 20 : -g.h * .18, w = Math.min(330, g.w - 30), rx = wide ? g.w * .22 : 0, top = wide ? -130 : g.h * .06; return { cx, cy, r: Math.min(105, g.h * .16), w, rx, top, h: wide ? 62 : Math.min(54, g.h * .08) }; },
+  update(g, dt) { const s = g.state; s.rate = SHOP.reduce((a, x, i) => a + x[3] * s.own[i], 0); s.money += s.rate * dt; if (s.money > s.next) { g.toast(g.fmt(s.next) + " Plätzchen!"); g.confetti(); g.sfx("win"); s.next *= 10; } },
   tap(g, x, y) {
-    const s = g.state, L = this.layout(g), star = g.all("gold").find(e => Math.hypot(e.x - x, e.y - y) < 40);
-    if (star) { star.kill(); const v = Math.max(50, s.rate * 30); s.n += v; g.pop(x, y, "+" + fmt(v)); g.burst(x, y); return g.sfx("power"); }
-    if (Math.hypot(x - L.cx, y - L.cy) < L.r) { const v = s.tap + s.rate * .05; s.n += v; g.addScore(1); s.pop = .88; g.tween(s, { pop: 1 }, .25, "back"); g.pop(x, y - 20, "+" + fmt(Math.max(1, v))); g.burst(x, y, { n: 5, color: "#c98b4a" }); return g.sfx("pop"); }
-    const i = Math.floor((y - L.top) / L.h), c = SHOP[i] && this.cost(s, i); if (c == null || Math.abs(x - L.rx) > L.w / 2) return;
-    if (s.n < c) { g.sfx("hurt"); return g.pop(x, y, "Zu teuer"); } s.n -= c; s.own[i]++; if (i === 0) s.tap++; g.sfx("build"); g.burst(x, y, { n: 8 });
+    const s = g.state, star = g.all("gold").find(e => Math.hypot(e.x - x, e.y - y) < 40);
+    if (star) { star.kill(); const v = Math.max(50, s.rate * 30); s.money += v; g.pop(x, y, "+" + g.fmt(v)); g.burst(x, y); return g.sfx("power"); }
+    if (Math.hypot(x - g.main.x, y - g.main.y) > g.main.r) return;
+    const v = s.tap + s.rate * .05; s.money += v; g.addScore(1); s.pop = .88; g.tween(s, { pop: 1 }, .25, "back"); g.pop(x, y - 20, "+" + g.fmt(v)); g.burst(x, y, { n: 5, color: "#c98b4a" }); g.sfx("pop");
   },
-  cost: (s, i) => Math.ceil(SHOP[i][2] * 1.15 ** s.own[i]),
-  draw(g, c) {
-    const s = g.state, L = this.layout(g); if (!s.own) return; g.text(fmt(s.n), L.cx, L.cy - L.r - 34, 40, "#fff"); g.draw("🍪", L.cx, L.cy, L.r * 2 * s.pop, L.r * 2 * s.pop, { rot: Math.sin(g.t) * .06 });
-    SHOP.forEach((x, i) => { const y = L.top + L.h * (i + .5), ok = s.n >= this.cost(s, i); c.fillStyle = ok ? "#fff" : "#ffffff77"; c.beginPath(); c.roundRect(L.rx - L.w / 2, y - L.h / 2 + 3, L.w, L.h - 6, 14); c.fill(); g.draw(x[0], L.rx - L.w / 2 + 28, y, 34); const a = c.textAlign; c.textAlign = "left"; c.fillStyle = "#3a2350"; c.font = "700 16px system-ui"; c.fillText(x[1], L.rx - L.w / 2 + 54, y - 3); c.font = "500 13px system-ui"; c.fillText(fmt(this.cost(s, i)) + " · +" + x[3] + "/s", L.rx - L.w / 2 + 54, y + 15); c.textAlign = "right"; c.font = "700 20px system-ui"; c.fillText(s.own[i], L.rx + L.w / 2 - 16, y + 7); c.textAlign = a; });
-  }
+  draw(g, c) { const s = g.state, m = g.main; g.text(g.fmt(s.money), m.x, m.y - m.r - 34, 40, "#fff"); g.draw("🍪", m.x, m.y, m.r * 2 * s.pop, m.r * 2 * s.pop, { rot: Math.sin(g.t) * .06 }); }
 });`),
   };
   /** Anleitung fürs Modell: Schnittstelle plus das Beispiel, das dem Wunsch am nächsten kommt. all = für den Skill-Text (ohne Auswahl). */
-  function gamePrompt(text, all) {
-    const t = str(text).toLowerCase(), d3 = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/.test(t);
-    // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
-    const KINDS = [["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
-      ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
+  const GAME_3D_RE = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/;
+  // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
+  const GAME_KINDS = [["platform", /jump.{0,6}run|mario|sonic|platt?former/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
+      ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma|restaurant.*(?:auf|bau)|pizzeria/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
       ["cards", /memory|paare|karten|quiz|binär|wort|hangman|galgen|tic.?tac|vier gewinnt|schach|minesweeper|sudoku|rechen|lern/], ["runner", /endless|runner|\brun\b|subway|dino|dachl|geometry|temple/],
       ["board", /snake|schlange|2048|raster|brett|match|pac.?man|labyrinth|sokoban|frogger|puzzle/], ["shmup", /space ?invader|galaga|asteroid|raumschiff|weltraum.*(?:schie|ball|kampf)|shoot.?em|shmup|weltraum|space/],
       ["platform", /jump|platt?form|mario|sonic|level|hüpf|spring/], ["action", /shoot|surviv|überleb|zombie|horde|welle|roguelike|kampf|arena|dungeon|rpg|gegner|waffe/]];
-    const kind = d3 ? "three" : (KINDS.find((k) => k[1].test(t)) || ["board"])[0];
-    return GAME_API + (d3 || all ? GAME_3D : "") + "\n\nBeispiel für Stil und Umfang (nicht abschreiben – eigenes Spiel nach dem Wunsch, gern größer):\n" + GAME_EXAMPLES[kind];
+  // ---- Sprache der Antwort: die Anleitungen sind deutsch, deshalb steht die Sprache des Nutzers direkt hinter seiner Nachricht. ----
+  const LANGS = [
+    ["Deutsch", /(?<!\p{L})(?:ich|und|der|die|das|ist|nicht|ein|eine|einen|mir|mach|mache|bitte|wie|was|warum|kannst|soll|mit|für|auf|auch|wenn|aber|noch|bau|erstelle|erstell|schreib|zeig|hallo|danke|wer|wo|wann|gib|mein|meine|jetzt|geht|ja|nein|weiter|spiel|moin|welche|sind|hast|habe|kein|keine|zu|von|im|den|dem)(?!\p{L})|[äöüß]/giu],
+    ["English", /(?<!\p{L})(?:the|and|is|are|you|your|what|how|why|when|where|who|can|could|please|make|build|create|write|with|for|this|that|my|me|it|do|does|to|of|an|hello|thanks|show|give|tell|explain|about|not|want|need|should|would|have|from)(?!\p{L})/giu],
+    ["Français", /(?<!\p{L})(?:le|la|les|un|une|des|est|et|je|tu|vous|que|qui|pour|avec|dans|bonjour|merci|fais|crée|écris|comment|pourquoi|quel|quelle|moi|mon|ma|sur|pas|peux|du|ce|cette|salut)(?!\p{L})/giu],
+    ["Español", /(?<!\p{L})(?:el|la|los|las|un|una|es|y|yo|que|para|con|por|hola|gracias|haz|crea|escribe|cómo|como|qué|cuál|mi|me|en|del|no|puedes|quiero|este|esta|juego)(?!\p{L})|[ñ¿¡]/giu],
+    ["Italiano", /(?<!\p{L})(?:il|lo|gli|un|una|è|e|che|per|con|ciao|grazie|fammi|crea|scrivi|come|perché|quale|mio|mia|di|non|puoi|voglio|questo|questa|sono|gioco)(?!\p{L})/giu],
+    ["Português", /(?<!\p{L})(?:o|os|as|um|uma|é|e|eu|você|que|para|com|olá|oi|obrigado|obrigada|faça|crie|escreva|como|qual|meu|minha|não|pode|quero|este|isso|jogo)(?!\p{L})|[ãõ]/giu],
+    ["Türkçe", /(?<!\p{L})(?:ve|bir|bu|için|nasıl|ne|neden|merhaba|selam|yap|yaz|bana|benim|ile|mı|mi|var|yok|oyun|istiyorum|lütfen|teşekkürler|oluştur)(?!\p{L})|[ğış]/giu],
+    ["Polski", /(?<!\p{L})(?:i|w|na|jest|nie|to|jak|co|dla|mi|cześć|dzięki|zrób|napisz|stwórz|proszę|się|czy|moje|gra|grę|dlaczego)(?!\p{L})|[ąęłśżźć]/giu],
+    ["Nederlands", /(?<!\p{L})(?:het|een|en|ik|je|jij|van|voor|met|hoe|wat|waarom|hallo|bedankt|maak|schrijf|mijn|niet|kan|kun|dit|dat|zijn|spel|graag)(?!\p{L})/giu],
+  ];
+  /** Sprache eines Textes: „Deutsch“, „English“, … oder "" (nicht sicher). Code, Links und Befehle zählen nicht mit. */
+  function langOf(text) {
+    const t = str(text).replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\S+|^\/\S+/gm, " ").slice(0, 3000);
+    const script = [["Русский / Українська", /\p{Script=Cyrillic}/gu], ["العربية", /\p{Script=Arabic}/gu], ["日本語", /[\p{Script=Hiragana}\p{Script=Katakana}]/gu], ["한국어", /\p{Script=Hangul}/gu], ["中文", /\p{Script=Han}/gu], ["Ελληνικά", /\p{Script=Greek}/gu], ["हिन्दी", /\p{Script=Devanagari}/gu]].find((x) => (t.match(x[1]) || []).length >= 2);
+    if (script) return script[0];
+    const n = LANGS.map((l) => [l[0], (t.match(l[1]) || []).length]).sort((a, b) => b[1] - a[1]);
+    return n[0][1] && n[0][1] > n[1][1] ? n[0][0] : "";
+  }
+  const AUTO_TURN = /^\s*(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Es sind noch|Noch nicht fertig|Die Tests|Weiter: |Zusammenfassung des bisherigen|\(|\[)/;
+  /** Sprache des Gesprächs aus den letzten Nachrichten des Nutzers (neueste zuerst). */
+  function chatLang(messages) {
+    const said = (messages || []).filter((m) => m && m.role === "user").map((m) => typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n")).filter((t) => t && !AUTO_TURN.test(t)).reverse();
+    for (const t of said.slice(0, 4)) { const l = langOf(t); if (l) return l; }
+    return "";
+  }
+  const langNote = (lang) => (!lang || lang === "Deutsch" ? "" : "(Answer in " + lang + ", the language of my message – including headings, buttons and every text inside files or games. Do not answer in German.)");
+  /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
+  function lastTurn(messages) {
+    const note = langNote(chatLang(messages)), list = gameTurn(messages);
+    if (!note || !list.length) return list;
+    const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
+    if (!m) return list;
+    const out = list.slice();
+    out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + note : m.content.concat({ type: "text", text: note }) });
+    return out;
+  }
+  function gameKind(text) {
+    const t = str(text).toLowerCase();
+    if (GAME_3D_RE.test(t)) return "three";
+    return (GAME_KINDS.find((k) => k[1].test(t)) || ["board"])[0];
+  }
+  const GAME_NUDGE = "(Bau das Spiel mit der Mythos-Engine: <script src=\"mythos-spiel.js\"></script> und MythosGame({ … }) wie in der Anleitung. Kein eigenes Canvas, kein CSS, keine eigene Schleife.)";
+  /** Erinnerung direkt hinter dem Spielwunsch: schwache Modelle vergessen sonst lange Anleitungen und schreiben alles selbst. */
+  function gameTurn(messages) {
+    const list = messages || [], i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
+    if (!m || (list[i + 1] && list[i + 1].role !== "assistant")) return list;
+    const text = typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n");
+    if (!gameWish(text) || /mythos-spiel|python|pygame|unity|godot|unreal|roblox|scratch|swift|kotlin|java\b|\bc#|c\+\+/i.test(text)) return list;
+    const out = list.slice();
+    out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + GAME_NUDGE : m.content.concat({ type: "text", text: GAME_NUDGE }) });
+    return out;
+  }
+  function gamePrompt(text, all) {
+    const kind = gameKind(text), d3 = kind === "three";
+    return GAME_API + (d3 || all ? GAME_3D : "") + "\n\nGetestetes Grundspiel dieser Art. Nimm es als Grundgerüst: Aufbau, Steuerung und Zeichnen so übernehmen, wo sie zum Wunsch passen, dann Titel, Thema, Figuren und Regeln nach dem Wunsch ändern und mindestens zwei eigene Ideen einbauen. Passt es nicht zum Wunsch, nutze nur den Stil. Ruf nur Funktionen auf, die oben stehen:\n" + GAME_EXAMPLES[kind];
   }
   /** Emojis aus Sätzen nehmen, Code bleibt unverändert (Spiele zeichnen Emojis als Figuren). */
   const noEmoji = (text) => str(text).split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => i % 2 ? p : p.replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "")).join("");
@@ -849,5 +901,5 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    GAME_FILE, gameWish, gamePrompt, usesGame, inlineGame, PAGE_TEST, gameFix };
+    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix };
 })();

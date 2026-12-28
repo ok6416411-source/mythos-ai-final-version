@@ -63,7 +63,7 @@ export async function runVoiceTask(task: string, userId: string, model: string):
     id = (data as { id: string } | null)?.id ?? null;
     await save("user", task);
     const base = { userId, mode: "general", mythos: model };
-    const messages: Msg[] = [...(kit.gameWish(task) ? [{ role: "system" as const, content: kit.gamePrompt(task) }] : []), { role: "user", content: task }];
+    const messages: Msg[] = [...(kit.gameWish(task) ? [{ role: "system" as const, content: kit.gamePrompt(task) }] : []), ...kit.lastTurn([{ role: "user" as const, content: task }])];
     let answer = await complete(base, messages), problems: string[] = [];
     for (let round = 1; round <= MAX_REPAIRS; round++) {
       problems = await checkAnswer(answer).catch(() => [] as string[]);

@@ -297,17 +297,19 @@ struct Composer: View {
                 if isVideo {
                     guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw APIError(message: "Video nicht lesbar.") }
                     defer { try? FileManager.default.removeItem(at: movie.url) }
-                    let ext = movie.url.pathExtension.lowercased()
+                    let file = await Uploader.shrinkVideo(movie.url)
+                    defer { if file != movie.url { try? FileManager.default.removeItem(at: file) } }
+                    let ext = file.pathExtension.lowercased()
                     let mime = ext == "mp4" ? "video/mp4" : "video/quicktime"
-                    let data = try Data(contentsOf: movie.url, options: .mappedIfSafe)
+                    let data = try Data(contentsOf: file, options: .mappedIfSafe)
                     let name = "video.\(ext.isEmpty ? "mov" : ext)"
                     let uploaded = try await Uploader.upload(data, name: name, mime: mime)
                     set(id) { $0.uploaded = uploaded; $0.mime = mime; $0.name = name }
                 } else {
-                    guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-                          let jpeg = Uploader.jpeg(image) else { throw APIError(message: "Bild nicht lesbar.") }
-                    set(id) { $0.preview = Uploader.thumbnail(image) }
-                    let uploaded = try await Uploader.upload(jpeg, name: "bild.jpg", mime: "image/jpeg")
+                    guard let data = try await item.loadTransferable(type: Data.self),
+                          let small = await Uploader.shrink(data) else { throw APIError(message: "Bild nicht lesbar.") }
+                    set(id) { $0.preview = Uploader.thumbnail(small.image) }
+                    let uploaded = try await Uploader.upload(small.jpeg, name: "bild.jpg", mime: "image/jpeg")
                     set(id) { $0.uploaded = uploaded }
                 }
             } catch {
