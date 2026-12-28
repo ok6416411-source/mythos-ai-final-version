@@ -384,7 +384,7 @@ Form (genau eine Datei, komplett bis </html>, meist 60–180 Zeilen):
 MythosGame({ title, tagline, theme, … start(g){…}, update(g,dt){…} });
 </script></body></html>
 \`\`\`
-**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · cast:["hero","slime"] (Bilder am Titel) · sortY:true (Draufsicht) · three:true (3D) · status(g) → kurzer Text oben.
+**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · cast:["hero","slime"] (Bilder am Titel) · sortY:true, fromAbove:true (Draufsicht mit Boden statt Himmel; g.scrollY += … rollt ihn) · three:true (3D) · status(g) → kurzer Text oben.
 **Funktionen:** start(g) baut jedes Level auf (läuft bei Start, Nochmal und neuem Level; g.level ab 1; Zustand nur in g.state), update(g,dt) jede 1/60 s, draw(g,c) vor/über den Figuren, drawBack(g,c) dahinter (c = Canvas-Kontext), bump(g,ch,x,y) Kopf gegen Block, tap(g,x,y) Klick in der Welt.
 **Koordinaten:** x,y = Mitte des Objekts. Ohne Kachel-Level liegt 0/0 in der Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2 (g.h = 540, y nach unten). Geschwindigkeit in Pixel pro Sekunde.
 **Figuren:** e = g.add({tag, art, x, y, w, h oder size, vx, vy, gravity, hp, invTime, life, round, color, keepIn, bounce, noMap, z, update(e,dt){}, onDeath(e){}}). e.kill(), e.hurt(n, von), e.squash(1.3,.7), e.inv, e.grounded, e.wall.
@@ -591,14 +591,14 @@ MythosGame({
   }
 });`),
     drive: page("Nachtfahrt", `MythosGame({
-  title: "Nachtfahrt", tagline: "Ausweichen, Münzen holen, Nitro zünden.", theme: "night", music: "action", lives: 3, move: "x", buttons: ["Nitro"], cast: ["cartop", "coin"],
+  title: "Nachtfahrt", tagline: "Ausweichen, Münzen holen, Nitro zünden.", theme: "night", fromAbove: true, music: "action", lives: 3, move: "x", buttons: ["Nitro"], cast: ["cartop", "coin"],
   status: g => Math.round((g.state.v || 0) / 4) + " km/h · Nitro " + Math.floor(g.state.nitro || 0),
   start(g) {
     const W = Math.min(g.w - 20, 440), s = g.state = { W, v: 300, y: 0, nitro: 3 };
     const p = g.add({ tag: "player", art: "cartop", color: "#4f7cff", x: 0, y: g.h / 2 - 100, w: 48, h: 86, z: 5 });
     p.update = (e, dt) => {
       const boost = g.input.down("Nitro") && s.nitro > 0; if (boost) { s.nitro -= dt; g.trail(e, "#ff9f43"); g.shake(2); }
-      s.v = g.lerp(s.v, (320 + g.time * 6) * (boost ? 1.7 : 1), dt * 2); s.y = (s.y + s.v * dt) % 80;
+      s.v = g.lerp(s.v, (320 + g.time * 6) * (boost ? 1.7 : 1), dt * 2); s.y = (s.y + s.v * dt) % 80; g.scrollY += s.v * dt;
       const m = g.input.pointer, to = m.down ? g.clamp((m.x - e.x) * 8, -460, 460) : g.input.x * 460; e.vx = g.lerp(e.vx, to, Math.min(1, dt * 10)); e.rot = e.vx / 2200; e.x = g.clamp(e.x, -W / 2 + 30, W / 2 - 30);
       s.pts = (s.pts || 0) + s.v * dt / 100; if (s.pts > 1) { g.addScore(Math.floor(s.pts)); s.pts %= 1; }
     };
@@ -694,7 +694,7 @@ MythosGame({
 });`),
     tower: page("Turmwacht", `const TYPES = [{ n: "Bogen", art: "turret", color: "#4f7cff", cost: 40, r: 150, cd: .5, dmg: 1 }, { n: "Bombe", art: "bomb", color: "#ff9f43", cost: 80, r: 130, cd: 1.5, dmg: 3, area: 70 }, { n: "Eis", art: "gem", color: "#7fe8ff", cost: 60, r: 120, cd: .8, dmg: .5, slow: 1.5 }];
 MythosGame({
-  title: "Turmwacht", tagline: "Bau Türme und halte den Weg.", theme: "meadow", music: "epic", lives: 10, move: "none", buttons: TYPES.map(t => t.n), cast: ["turret", "slime", "boss"],
+  title: "Turmwacht", tagline: "Bau Türme und halte den Weg.", theme: "meadow", fromAbove: true, music: "epic", lives: 10, move: "none", buttons: TYPES.map(t => t.n), cast: ["turret", "slime", "boss"],
   status: g => "Gold " + (g.state.gold ?? 0) + " · Welle " + (g.state.wave || 1) + " · " + TYPES[g.state.pick || 0].n + " (" + TYPES[g.state.pick || 0].cost + ")",
   start(g) {
     const s = g.state = { gold: 140, wave: 0, pick: 0 }, X = g.w / 2, Y = g.h / 2 - 60;
