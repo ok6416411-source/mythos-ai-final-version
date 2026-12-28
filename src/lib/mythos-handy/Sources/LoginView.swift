@@ -21,7 +21,6 @@ struct LoginView: View {
                         .scaledToFit()
                         .frame(width: 78, height: 78)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: Theme.accent.opacity(0.35), radius: 24, y: 8)
                     Text("Mythos AI").font(.system(size: 38, weight: .semibold, design: .serif))
                     Text("Melde dich mit deinem Mythos-Konto an.").foregroundStyle(.secondary)
                 }

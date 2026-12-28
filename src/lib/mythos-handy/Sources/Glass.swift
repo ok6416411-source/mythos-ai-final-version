@@ -1,5 +1,4 @@
-// Liquid Glass (iOS 26) mit sauberem Ersatz für ältere iOS-Versionen.
-// Ab Xcode 26 (Swift 6.2) wird das echte Glas genutzt; sonst Material mit feinem Rand.
+// Matte Flächen für Leisten und Knöpfe; ab iOS 26 (Xcode 26) sitzt die Eingabe in Apples Leiste mit weicher Kante.
 import SwiftUI
 
 #if compiler(>=6.2)
@@ -29,47 +28,21 @@ extension View {
         }
     }
 }
-
-@available(iOS 26.0, *)
-private func mythosGlass(tint: Color?, interactive: Bool) -> Glass {
-    var glass = Glass.regular
-    if let tint { glass = glass.tint(tint) }
-    if interactive { glass = glass.interactive() }
-    return glass
-}
-
-extension View {
-    /// Glasfläche in beliebiger Form (Kreis, Kapsel, abgerundetes Rechteck).
-    @ViewBuilder
-    func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(mythosGlass(tint: tint, interactive: interactive), in: shape)
-        } else {
-            self.glassFallback(shape, tint: tint)
-        }
-    }
-}
-
-/// Fasst mehrere Glasflächen zusammen, damit sie wie bei Apple ineinander fließen.
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 12
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
-}
 #else
 extension View {
     func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         let bar = content()
         return safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
     }
+}
 
+extension View {
+    func ownBottomEdge() -> some View { self }
+}
+#endif
+
+extension View {
+    /// Ruhige, matte Fläche für Knöpfe und Leisten – auf allen iOS-Versionen gleich.
     func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         glassFallback(shape, tint: tint)
     }
@@ -80,11 +53,6 @@ struct GlassGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { content }
 }
-
-extension View {
-    func ownBottomEdge() -> some View { self }
-}
-#endif
 
 /// Weiche Kante hinter der Eingabe wie bei Claude und ChatGPT: Text, der darunter scrollt, verschwimmt
 /// und blendet aus, statt scharf durch das Glas zu scheinen. Reicht etwas über die Leiste hinaus nach oben.
@@ -143,12 +111,12 @@ extension View {
         self
             .background {
                 ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    if let tint { shape.fill(tint.opacity(0.85)) }
+                    shape.fill(Theme.surface)
+                    if let tint { shape.fill(tint) }
                 }
             }
-            .overlay(shape.stroke(Theme.glassEdge, lineWidth: 0.6))
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+            .overlay(shape.stroke(Theme.border, lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
     }
 }
 

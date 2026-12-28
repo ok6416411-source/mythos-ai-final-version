@@ -36,7 +36,6 @@ struct WeatherCardView: View {
                     .font(.system(size: 46))
             }
             .padding(14)
-            .background(LinearGradient(colors: [Theme.accent.opacity(0.16), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
 
             Divider()
             // Kennzahlen

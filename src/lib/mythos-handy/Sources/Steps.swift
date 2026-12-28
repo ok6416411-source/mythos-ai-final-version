@@ -55,13 +55,6 @@ struct MythosMark: View {
             let now = moving ? ctx.date.timeIntervalSinceReferenceDate : 0
             let breath: Double = 0.5 - 0.5 * cos(now / 2.4 * 2 * Double.pi)
             ZStack {
-                if active {
-                    Circle()
-                        .fill(RadialGradient(colors: [Theme.accent.opacity(0.32), Theme.accent.opacity(0)], center: .center, startRadius: 0, endRadius: 20))
-                        .frame(width: 40, height: 40)
-                        .scaleEffect(0.82 + 0.26 * breath)
-                        .opacity(0.3 + 0.5 * breath)
-                }
                 ZStack {
                     ForEach(0..<12, id: \.self) { i in
                         LogoPetal(index: i)
