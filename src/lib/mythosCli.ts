@@ -57,7 +57,7 @@ const TOOL_PARSE = TOOL_PARSE_RAW + "\n" + SKILLS_JS;
 const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "/*@@SKILLS@@*/ []": skillsJson(), "// @@TOOL_PARSE@@": TOOL_PARSE, "// @@VIDEO_RENDER@@": VIDEO_RENDER, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK) });
 
 export const CLI_PKG = "mythos-code";
-export const CLI_VERSION = "1.20.0"; // in GitHub Actions automatisch 1.20.<Build-Nummer>
+export const CLI_VERSION = "1.21.0"; // in GitHub Actions automatisch 1.21.<Build-Nummer>
 /** Version für die ZIP von der Website (zum selbst `npm publish`en): jede ZIP bekommt eine neue,
  *  höhere Nummer (Minuten seit 2026), damit npm nie „Version existiert schon“ meldet und alle Nutzer
  *  beim nächsten Start automatisch updaten. */
@@ -155,7 +155,7 @@ Voraussetzung: [Node.js](https://nodejs.org) ab Version 18.
 export const APP_PKG = "mythos-code-app";
 export const APP_DOWNLOAD_SETTING = "codeprogram_download_url";
 export const APP_UPDATE_SETTING = "codeprogram_update";
-export const APP_VERSION = "2.28.0"; // in GitHub Actions automatisch 2.28.<Build-Nummer>
+export const APP_VERSION = "2.29.0"; // in GitHub Actions automatisch 2.29.<Build-Nummer>
 
 /** Google-Drive-Freigabelink -> direkter Download-Link (andere https-Links bleiben unverändert). */
 export function toDirectDownloadUrl(input: string): string | null {
@@ -294,7 +294,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "3.16.0";
+export const HANDY_VERSION = "3.17.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {

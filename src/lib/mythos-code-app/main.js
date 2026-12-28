@@ -35,7 +35,7 @@ process.on("unhandledRejection", logError);
 let w = null, tray = null, working = false, quitting = false, blocker = null;
 const showWin = () => { if (w) { w.show(); w.focus(); } };
 function win() {
-  w = new BrowserWindow({ width: 1200, height: 820, minWidth: 720, minHeight: 520, backgroundColor: "#0a0a0a", title: "Mythos Code",
+  w = new BrowserWindow({ width: 1200, height: 820, minWidth: 720, minHeight: 520, backgroundColor: "#151413", title: "Mythos Code",
     icon: path.join(__dirname, "icon.png"),
     autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, backgroundThrottling: false, webviewTag: true } });
   w.webContents.setWindowOpenHandler(({ url }) => { if (safeUrl(url)) shell.openExternal(url); return { action: "deny" }; });

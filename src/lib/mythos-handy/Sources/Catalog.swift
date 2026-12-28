@@ -193,6 +193,7 @@ struct TokenSheet: View {
                     Text(entry.tokenHint ?? "Zugangs-Token des Anbieters.")
                 }
             }
+            .matteList()
             .navigationTitle("Verbinden")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

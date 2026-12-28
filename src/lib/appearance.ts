@@ -23,10 +23,7 @@ export const UI_STYLES: { id: UiStyle; label: string; radius: string }[] = [
   { id: "crisp", label: "Kantig", radius: "0.375rem" },
 ];
 /** Volltonfarbe je Farbthema (für die Farbpunkte – keine Verläufe). */
-export const THEME_DOT: Record<ColorThemeId, string> = {
-  olive: "hsl(78 32% 48%)", terracotta: "hsl(15 70% 56%)", christmas: "hsl(355 70% 50%)",
-  ocean: "hsl(215 70% 54%)", rose: "hsl(345 62% 56%)", violet: "hsl(258 62% 60%)",
-};
+export const THEME_DOT = Object.fromEntries(COLOR_THEMES.map((t) => [t.id, t.swatch])) as Record<ColorThemeId, string>;
 
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* privat */ } };

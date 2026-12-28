@@ -202,7 +202,7 @@ export default function Twin() {
           </p>
 
           {twin?.is_trained && twin.style_summary && (
-            <div className="rounded-xl bg-gradient-to-br from-primary/10 to-accent/10 border border-primary/20 p-4 space-y-3">
+            <div className="rounded-xl bg-card border border-primary/20 p-4 space-y-3">
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-primary font-bold mb-1">Style</div>
                 <p className="text-sm italic">"{twin.style_summary}"</p>

@@ -1,4 +1,5 @@
 import { isAudioUrl } from "@/lib/audioLink";
+import { isVideoUrl } from "@/lib/videoLink";
 import { useEffect, useMemo, useState } from "react";
 import { openInMythosBrowser } from "@/components/EmbeddedBrowser";
 import { closePartialSvg, pixelSize, savePixelImage } from "@/lib/grafik";
@@ -280,6 +281,13 @@ export default function MarkdownMessage({ content: raw, live = false }: { conten
           // Externe Links öffnen in neuem Tab, damit der Chat offen bleibt.
           a: ({ href, children }) => {
             const external = !!href && /^https?:\/\//i.test(href) && !href.startsWith(window.location.origin);
+            if (isVideoUrl(href)) {
+              return (
+                <span className="not-prose my-2 block max-w-2xl">
+                  <video controls playsInline preload="metadata" src={href} poster={/\/edits\/atlas-\d\.mp4$/.test(href) ? href.replace(/mp4$/, "jpg") : undefined} className="w-full rounded-2xl bg-black" />
+                </span>
+              );
+            }
             // Vorab lädt nur die Länge; ist die Datei weg, steht das da.
             if (isAudioUrl(href)) {
               return (

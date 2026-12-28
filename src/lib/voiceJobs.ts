@@ -69,7 +69,8 @@ export async function runVoiceTask(task: string, userId: string, model: string):
       problems = await checkAnswer(answer).catch(() => [] as string[]);
       if (!problems.length) break;
       messages.push({ role: "assistant", content: answer }, { role: "user", content: repairPrompt(problems, round) });
-      answer = await complete(base, messages);
+      const next = await complete(base, kit.lastTurn(messages, { edits: true })), patch = kit.applyAnswer(next, messages);
+      answer = patch ? (patch.applied ? patch.text : answer) : next;
     }
     await save("assistant", answer);
     return { id, text: answer, ok: !!answer };

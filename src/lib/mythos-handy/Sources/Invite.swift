@@ -59,6 +59,7 @@ struct InviteView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Einladen")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

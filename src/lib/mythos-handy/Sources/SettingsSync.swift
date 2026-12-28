@@ -13,7 +13,7 @@ enum SettingsSync {
         var out: [String: String] = [:]
         let mode = UserDefaults.standard.string(forKey: "mythos.appearance") ?? "system"
         if mode == "light" || mode == "dark" { out["theme"] = mode }
-        let accent = UserDefaults.standard.string(forKey: AccentChoice.key).flatMap(AccentChoice.init(rawValue:)) ?? .olive
+        let accent = UserDefaults.standard.string(forKey: AccentChoice.key).flatMap(AccentChoice.init(rawValue:)) ?? .graphite
         out["colorTheme"] = accent.webId
         let text = UserDefaults.standard.string(forKey: TextSizeChoice.key).flatMap(TextSizeChoice.init(rawValue:)) ?? .standard
         out["textSize"] = text.webId

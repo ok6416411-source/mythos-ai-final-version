@@ -15,17 +15,36 @@ struct PendingAttachment: Identifiable, Equatable {
     var preview: UIImage?
     var uploaded: ChatAttachment?
     var failed: String?
+    /// 0…1, sobald wirklich hochgeladen wird (vorher wird die Datei verkleinert).
+    var progress: Double?
 
+    var uploading: Bool { uploaded == nil && failed == nil }
     var ready: Bool { uploaded != nil }
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }
+}
+
+/// Meldet, wie viel eines Uploads schon draußen ist (höchstens in Prozent-Schritten).
+private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+    private let report: (Double) -> Void
+    private var last = -1
+
+    init(_ report: @escaping (Double) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        let percent = Int(Double(totalBytesSent) / Double(totalBytesExpectedToSend) * 100)
+        guard percent != last else { return }
+        last = percent
+        report(Double(percent) / 100)
+    }
 }
 
 enum Uploader {
     static let maxBytes = 50 * 1024 * 1024
 
     /// Lädt Daten in den eigenen Upload-Ordner und gibt die öffentliche Adresse zurück.
-    static func upload(_ data: Data, name: String, mime: String) async throws -> ChatAttachment {
+    static func upload(_ data: Data, name: String, mime: String, progress: ((Double) -> Void)? = nil) async throws -> ChatAttachment {
         guard data.count <= maxBytes else { throw APIError(message: "Die Datei ist zu groß (höchstens 50 MB).") }
         guard let uid = await Backend.shared.session?.userId else { throw APIError(message: "Bitte melde dich an.", status: 401) }
         let safe = name.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression).suffix(80)
@@ -37,7 +56,7 @@ enum Uploader {
         req.setValue("Bearer \(try await Backend.shared.accessToken())", forHTTPHeaderField: "Authorization")
         req.setValue(mime, forHTTPHeaderField: "Content-Type")
         req.setValue("max-age=31536000", forHTTPHeaderField: "Cache-Control")
-        let (body, response) = try await URLSession.shared.upload(for: req, from: data)
+        let (body, response) = try await URLSession.shared.upload(for: req, from: data, delegate: progress.map { UploadProgress($0) })
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let text = String(data: body, encoding: .utf8) ?? ""
@@ -78,6 +97,38 @@ enum Uploader {
             return url
         }
         return target
+    }
+
+    /// Zwölf Momente aus einem Video als ein Bild mit Zeitangaben, dazu das erste Bild für die Vorschau.
+    static func stills(_ url: URL) async -> (sheet: Data, first: UIImage)? {
+        await Task.detached(priority: .userInitiated) {
+            let asset = AVURLAsset(url: url)
+            guard let length = try? await asset.load(.duration).seconds, length.isFinite, length > 0 else { return nil }
+            let maker = AVAssetImageGenerator(asset: asset)
+            maker.appliesPreferredTrackTransform = true
+            maker.maximumSize = CGSize(width: 400, height: 400)
+            var shots: [(time: Double, image: UIImage)] = []
+            for i in 0..<12 {
+                let t = length * (Double(i) + 0.5) / 12
+                if let shot = try? await maker.image(at: CMTime(seconds: t, preferredTimescale: 600)) { shots.append((t, UIImage(cgImage: shot.image))) }
+            }
+            guard let first = shots.first?.image else { return nil }
+            let cell = first.size
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let sheet = UIGraphicsImageRenderer(size: CGSize(width: cell.width * 4, height: cell.height * 3), format: format).image { ctx in
+                for (i, shot) in shots.enumerated() {
+                    let origin = CGPoint(x: CGFloat(i % 4) * cell.width, y: CGFloat(i / 4) * cell.height)
+                    shot.image.draw(in: CGRect(origin: origin, size: cell))
+                    UIColor.black.withAlphaComponent(0.65).setFill()
+                    ctx.fill(CGRect(x: origin.x, y: origin.y, width: 64, height: 22))
+                    let label = String(format: "%.1f s", shot.time) as NSString
+                    label.draw(at: CGPoint(x: origin.x + 6, y: origin.y + 2), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 15), .foregroundColor: UIColor.white])
+                }
+            }
+            guard let jpeg = sheet.jpegData(compressionQuality: 0.8) else { return nil }
+            return (jpeg, first)
+        }.value
     }
 
     /// Fotos auf höchstens 1600 px verkleinern: lädt viel schneller hoch, die KI sieht trotzdem alles.
@@ -180,8 +231,18 @@ struct AttachmentStrip: View {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.5))
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                             } else if !item.ready {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.35))
-                                ProgressView().tint(.white)
+                                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.45))
+                                if let p = item.progress {
+                                    Circle().stroke(.white.opacity(0.25), lineWidth: 3).frame(width: 40, height: 40)
+                                    Circle().trim(from: 0, to: max(0.02, p))
+                                        .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                        .frame(width: 40, height: 40)
+                                        .animation(.linear(duration: 0.2), value: p)
+                                    Text("\(Int(p * 100)) %").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                                } else {
+                                    ProgressView().tint(.white)
+                                }
                             }
                         }
                         Button {

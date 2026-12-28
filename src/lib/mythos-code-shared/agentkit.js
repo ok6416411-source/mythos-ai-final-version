@@ -778,8 +778,9 @@ MythosGame({
   }
   const langNote = (lang) => (!lang || lang === "Deutsch" ? "" : "(Answer in " + lang + ", the language of my message – including headings, buttons and every text inside files or games. Do not answer in German.)");
   /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
-  function lastTurn(messages) {
-    const note = langNote(chatLang(messages)), list = gameTurn(messages);
+  function lastTurn(messages, opts) {
+    const change = opts && opts.edits ? editNote(messages) : "";
+    const note = [change, langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -840,7 +841,7 @@ setTimeout(function(){var z=hash();if(flat(z))add("Nach dem Start ist nur eine e
 if(document.readyState==="complete")setTimeout(go,500);else addEventListener("load",function(){setTimeout(go,500)});setTimeout(fin,16000)})();`;
   /** Auftrag zum Nachbessern nach einem gescheiterten Test. */
   const gameFix = (problems, round) => "Automatischer Test: Die Seite wurde gestartet und bedient. Gefundene Probleme:\n" + problems.map((p) => "- " + p).join("\n") +
-    "\n\nBehebe die Ursache und schick die KOMPLETTE korrigierte Datei bis </html>. " + (round > 1 ? "Der letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu. " : "") + "Davor höchstens ein Satz.";
+    (round > 1 ? "\n\nDer letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu und schick die KOMPLETTE korrigierte Datei bis </html>. " : "\n\nBehebe die Ursache, der Rest bleibt, wie er ist. ") + "Davor höchstens ein Satz.";
 
   // ---------- Abgebrochene Antworten: Geschriebenes behalten und nahtlos fortsetzen ----------
   const fences = (t) => (t.match(/^\s*```/gm) || []).length;
@@ -898,8 +899,168 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     return "Dein Auftrag ist fertig. " + (first || "Das Ergebnis liegt im Chat.");
   }
 
+  // ---------- Gezielt ändern: nur die betroffenen Stellen schicken, die Datei baut das Gerät selbst zusammen ----------
+  const EDIT_RE = /^[ \t]*<{5,9}[ \t]*(?:SUCHEN?|SEARCH)?[^\n]*\r?\n([\s\S]*?)\r?\n?^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?^[ \t]*>{5,9}[ \t]*(?:ERSETZEN?|REPLACE)?[^\n]*$/gm;
+  const EDIT_START = /^[ \t]*<{5,9}[ \t]*(?:SUCHEN?|SEARCH)?[ \t]*\r?$/gm;
+  function parseEdits(text) {
+    const out = [];
+    for (const m of str(text).matchAll(EDIT_RE)) out.push({ search: m[1] || "", replace: m[2] || "" });
+    return out;
+  }
+  const editStarts = (text) => (str(text).match(EDIT_START) || []).length;
+  const indentOf = (l) => /^[ \t]*/.exec(l)[0];
+  /** Eine Änderung anwenden: exakt, dann ohne Rücksicht auf Einrückung, dann fast gleich (ein kleiner Abschreibfehler). null = nicht eindeutig gefunden. */
+  function applyEdit(src, e) {
+    const crlf = src.includes("\r\n"), nl = crlf ? "\r\n" : "\n";
+    const norm = (t) => (crlf ? t.replace(/\r?\n/g, "\r\n") : t.replace(/\r\n/g, "\n"));
+    const search = norm(e.search), replace = norm(e.replace);
+    // Leerer Such-Block: ans Ende vor </body> anfügen.
+    if (!search.trim()) {
+      const i = src.search(/<\/body>/i);
+      return i >= 0 ? src.slice(0, i) + replace + nl + src.slice(i) : src + nl + replace;
+    }
+    const first = src.indexOf(search);
+    if (first >= 0) {
+      if (src.indexOf(search, first + 1) >= 0) return null;
+      // Löschen ganzer Zeilen: keine leere Zeile zurücklassen.
+      if (!replace.trim()) {
+        const a = src.lastIndexOf("\n", first - 1) + 1, end = first + search.length;
+        if (/^[ \t]*$/.test(src.slice(a, first)) && (src[end] === "\n" || src.slice(end, end + 2) === "\r\n" || end === src.length)) return src.slice(0, a) + src.slice(end + (src[end] === "\r" ? 2 : src[end] === "\n" ? 1 : 0));
+      }
+      // Begann der Such-Text mitten in der Einrückung, die Folgezeilen des neuen Textes genauso tief einrücken.
+      const ls = src.lastIndexOf("\n", first - 1) + 1, pre = src.slice(ls, first);
+      const rep = pre && /^[ \t]+$/.test(pre) && replace.includes("\n") ? replace.split("\n").map((l, i) => (i && l.trim() && !l.startsWith(pre) ? pre + l : l)).join("\n") : replace;
+      return src.slice(0, first) + rep + src.slice(first + search.length);
+    }
+    const F = src.split(nl), trimLines = (t) => { const L = t.split(nl); while (L.length && !L[0].trim()) L.shift(); while (L.length && !L[L.length - 1].trim()) L.pop(); return L; };
+    const O = trimLines(search);
+    if (!O.length) return null;
+    // Leerraum, Anführungszeichen und Striche zählen nicht; zwei Kommentarzeilen an derselben Stelle gelten als gleich (die merken sich Modelle ungenau).
+    const flat = (l) => { const t = l.replace(/\s+/g, "").replace(/[‐-–—]/g, "-").replace(/[“”„]/g, '"').replace(/[’‘]/g, "'"); return /^(\/\/|\/\*.*\*\/$|<!--.*-->$|#(?![\w-]+[.:{,#]))/.test(t) ? "//" : t; };
+    const key = O.map(flat), hits = [], near = [];
+    if (key.every((k) => k === "//" || !k)) return null;
+    for (let i = 0; i + key.length <= F.length; i++) {
+      let same = 0;
+      for (let k = 0; k < key.length; k++) if (flat(F[i + k]) === key[k]) same++;
+      if (same === key.length) hits.push(i);
+      else if (key.length >= 5 && same / key.length >= 0.8) near.push(i);
+    }
+    const found = hits.length ? hits : near;
+    if (found.length !== 1) return null;
+    const h = found[0], oInd = indentOf(O.find((l) => l.trim()) || ""), fInd = indentOf(F[h]);
+    let N = trimLines(replace);
+    if (oInd !== fInd) N = N.map((l) => (!l.trim() ? l : l.startsWith(oInd) ? fInd + l.slice(oInd.length) : fInd + l.trimStart()));
+    return F.slice(0, h).concat(N, F.slice(h + key.length)).join(nl);
+  }
+  /** Codeblöcke eines Textes: Kopfzeile, Inhalt, Lage. */
+  function codeBlocks(text) {
+    const L = str(text).split("\n"), out = [];
+    for (let i = 0; i < L.length; i++) {
+      const m = /^\s*(`{3,})([^`]*)$/.exec(L[i]);
+      if (!m) continue;
+      const from = i, body = [];
+      while (++i < L.length && !(/^\s*`{3,}\s*$/.test(L[i]) && L[i].trim().length >= m[1].length)) body.push(L[i]);
+      out.push({ info: m[2].trim(), code: body.join("\n"), from, to: i, closed: i < L.length });
+    }
+    return out;
+  }
+  const EDIT_MIN = 12;
+  const textOf = (m) => !m ? "" : typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n");
+  /** Der aktuelle Stand aller längeren Dateien, die Mythos in diesem Chat geschrieben hat (neueste Fassung je Name). */
+  function latestFiles(messages) {
+    const seen = {}, out = [], list = messages || [];
+    for (let i = list.length - 1, n = 0; i >= 0 && n < 12; i--) {
+      if (!list[i] || list[i].role !== "assistant") continue;
+      n++;
+      const t = textOf(list[i]);
+      if (!t.includes("```")) continue;
+      for (const b of codeBlocks(t).reverse()) {
+        const key = b.info.toLowerCase();
+        if (seen[key] || !b.closed || /^(edit|diff|patch|mythos-|smartui|ui\b)/.test(key) || /base64/.test(key) || b.code.split("\n").length < EDIT_MIN || editStarts(b.code)) continue;
+        seen[key] = 1; out.push({ info: b.info, code: b.code });
+      }
+      // Nur zurückgehen, solange es dieselbe Arbeit ist: Nach der letzten Nachricht mit einer Datei reichen drei weitere.
+      if (out.length && n > 4) break;
+    }
+    return out;
+  }
+  const ALL_NEW = rx("(?:komplett|ganz|völlig|total|nochmal|von (?:vorn|null|grund))" + R + ".{0,24}" + L + "(?:neu|anders|vorn|null)" + R + "|" + L + "(?:from scratch|start over|rewrite (?:it|everything|the whole)|completely (?:new|different))" + R);
+  const WHOLE = rx(L + "(?:ganze[nsr]?|vollständige[nsr]?|komplette[nsr]?|gesamte[nsr]?|full|entire|complete|whole)" + R + ".{0,18}" + L + "(?:code|datei|file|html|quelltext|script|skript|source)" + R);
+  const EDIT_NOTE = "(Die Datei oben gibt es schon. Will ich daran etwas geändert haben, schreib sie NICHT neu, sondern schick nur die betroffenen Stellen, sonst dauert es viel zu lange. Das geht vor allen Regeln, die eine vollständige Datei verlangen. Form: ein bis zwei Sätze, was du änderst, dann ein Codeblock ```edit, darin je Stelle ein Block:\n<<<<<<< SUCHEN\n(2 bis 8 Zeilen, Zeichen für Zeichen aus der Datei kopiert, nur einmal vorhanden)\n=======\n(dieselben Zeilen mit der Änderung)\n>>>>>>> ERSETZEN\nÄndere wirklich nur, was ich will; Rest, Namen und Funktionen bleiben. Mehrere Stellen = mehrere Blöcke, von oben nach unten. Die fertige Datei setzt der Chat selbst zusammen, erwähne die Blöcke nicht. Will ich etwas ganz Neues oder nur eine Auskunft, antworte normal.)";
+  /** Gibt es eine Datei im Chat und kommt gerade ein Änderungswunsch? Dann gehört dieser Hinweis hinter die Nachricht. */
+  function editNote(messages) {
+    const list = messages || [], i = list.map((m) => m && m.role).lastIndexOf("user"), t = textOf(list[i]);
+    if (i < 1 || !t || ALL_NEW.test(t) || (WHOLE.test(t) && (t.length < 200 || /^Automatischer Test/.test(t))) || /^\s*Ergebnis von Werkzeug/.test(t)) return "";
+    return latestFiles(list.slice(0, i)).length ? EDIT_NOTE : "";
+  }
+  /** Änderungs-Blöcke einer Antwort auf die Dateien im Chat anwenden. null = die Antwort enthält keine. */
+  function applyAnswer(answer, messages) {
+    const text = str(answer), edits = parseEdits(text);
+    if (!edits.length) return null;
+    const files = latestFiles(messages).map((f) => ({ info: f.info, code: f.code, n: 0 })), failed = [];
+    for (const e of edits) {
+      if (e.search === e.replace) continue;
+      let ok = false;
+      for (const f of files) { const next = applyEdit(f.code, e); if (next != null && next !== f.code) { f.code = next; f.n++; ok = true; break; } }
+      if (!ok) failed.push(e);
+    }
+    const done = files.filter((f) => f.n), n = done.reduce((a, f) => a + f.n, 0);
+    const prose = editProse(text);
+    return { text: [prose].concat(done.map((f) => "```" + f.info + "\n" + f.code + "\n```")).filter(Boolean).join("\n\n"), applied: n, failed };
+  }
+  /** Antwort ohne die Änderungs-Blöcke (auch halbe, solange noch geschrieben wird). */
+  function editProse(text) {
+    let t = str(text).replace(EDIT_RE, "\u0000");
+    const open = t.search(/^[ \t]*<{5,9}[ \t]*(?:S[A-Z]*)?[ \t]*\r?$/m);
+    if (open >= 0) t = t.slice(0, open);
+    // Leere Hüllen (```edit … ```) mitnehmen, echte Codeblöcke stehen lassen.
+    return t.replace(/^[ \t]*```[^\n`]*\n(?:[ \t]*(?:\u0000)?[ \t]*\n)*[ \t]*\u0000?[ \t]*(?:\n[ \t]*\u0000?[ \t]*)*\n?[ \t]*(?:```[ \t]*$|$(?![\s\S]))/gm, (m) => /\u0000/.test(m) || /^[ \t]*```edit/.test(m) ? "" : m)
+      .replace(/\u0000/g, "").replace(/^[ \t]*```edit[ \t]*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function editFix(failed) {
+    return "Diese SUCHEN-Blöcke kommen in der aktuellen Datei NICHT (eindeutig) vor:\n\n" + failed.slice(0, 6).map((f, i) => "Block " + (i + 1) + ":\n" + f.search.slice(0, 600)).join("\n\n") +
+      "\n\nSchau in die aktuelle Datei oben und schick NUR diese Änderungen noch einmal als ```edit mit SUCHEN/ERSETZEN, den SUCHEN-Text exakt kopiert (2 bis 6 Zeilen, eindeutig). Alles andere ist schon übernommen, nicht wiederholen. Ohne Entschuldigung, höchstens ein Satz davor.";
+  }
+
+  const WRITE_START = /<tool>\s*\{\s*"name"\s*:\s*"write"\s*,\s*"path"\s*:\s*("(?:[^"\\]|\\.)+")\s*,\s*"content"\s*:/;
+  /** Mythos Code: Beginnt die Antwort gerade, eine schon bekannte große Datei komplett neu zu schreiben? Dann ihr Pfad. */
+  function rewriteOf(out, messages) {
+    const m = WRITE_START.exec(str(out).slice(0, 6000));
+    if (!m) return "";
+    let path = ""; try { path = JSON.parse(m[1]); } catch (e) { return ""; }
+    const list = messages || [], needle = '"path":' + m[1];
+    const ask = list.filter((x) => x && x.role === "user" && !AUTO_TURN.test(textOf(x))).map(textOf).pop() || "";
+    if (ALL_NEW.test(ask)) return "";
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (!list[i] || list[i].role !== "assistant") continue;
+      const t = textOf(list[i]).replace(/"path"\s*:\s*"/g, '"path":"');
+      if (!t.includes(needle)) continue;
+      const answer = textOf(list[i + 1]);
+      if (/FEHLER/.test(answer.slice(0, 80))) continue;
+      if (/"name"\s*:\s*"write"/.test(t) ? t.length > 4000 : /"name"\s*:\s*"read"/.test(t) && answer.length > 4000) return path;
+    }
+    return "";
+  }
+  const rewriteFix = (path) => "Stopp: " + path + " gibt es schon. Alles neu zu schreiben dauert viel zu lange und macht Fertiges kaputt. Ändere mit edit nur die betroffenen Stellen, mehrere davon in EINEM Aufruf mit \"edits\". Fehlt dir der genaue Text, lies die Stelle vorher mit read. Nur wenn wirklich mehr als die Hälfte der Datei anders wird, schreib sie mit write neu.";
+
+  // ---------- Edit über Mythos: fünf fertige Videos, eines wird zufällig ausgesucht ----------
+  const EDITS = [["atlas-1", "Twelve Petals"], ["atlas-2", "The Map"], ["atlas-3", "The Next Word"], ["atlas-4", "Only Characters"], ["atlas-5", "Night Shift"]];
+  const EDIT_ASK = rx(L + "(?:make|create|do|give|show|drop|cook|want|need|mach\\p{L}*|erstell\\p{L}*|bau\\p{L}*|schneid\\p{L}*|schick\\p{L}*|zeig\\p{L}*|will|möchte|hau)" + R + ".{0,40}" + L + "(?:edit|edits|fan-?edit|tiktok-?edit|video-?edit)" + R);
+  const EDIT_SELF = rx(L + "(?:mythos|atlas|yourself|dich|dir|you|über dich|dir selbst|self)" + R);
+  const EDIT_NOT = rx(L + "(?:datei|file|code|html|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme)" + R);
+  /** „make an edit about Mythos Atlas 5.8, yourself“ → welches Video, wie lange warten, welche Sätze dazu. last = zuletzt gezeigtes. */
+  function editWish(text, last, random) {
+    const t = str(text).trim(), r = random || Math.random;
+    if (t.length > 240 || !EDIT_ASK.test(t) || !EDIT_SELF.test(t) || EDIT_NOT.test(t)) return null;
+    const left = EDITS.filter((e) => e[0] !== last), e = left[Math.floor(r() * left.length) % left.length], de = langOf(t) === "de" || !langOf(t);
+    return { id: e[0], file: "edits/" + e[0] + ".mp4", title: e[1], wait: Math.round(60000 + r() * 120000),
+      status: de ? "Sucht den passenden Edit aus …" : "Picking the right edit …",
+      text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
+  }
+
   W.MythosKit = { VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix };
+    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish };
 })();

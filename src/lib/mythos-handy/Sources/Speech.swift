@@ -838,6 +838,7 @@ struct VoiceSettingsView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Stimme")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { if speaker.speakingId?.hasPrefix("probe") == true { speaker.stop() } }

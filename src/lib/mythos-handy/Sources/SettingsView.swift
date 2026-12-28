@@ -8,7 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject private var remote: RemoteStore
     @EnvironmentObject private var connectors: ConnectorStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AccentChoice.key) private var accentRaw = AccentChoice.olive.rawValue
+    @AppStorage(AccentChoice.key) private var accentRaw = AccentChoice.graphite.rawValue
     @AppStorage("mythos.haptics") private var haptics = true
     @AppStorage(Notifier.enabledKey) private var notifyLong = true
     @AppStorage(WeatherPrefs.locationKey) private var useLocation = false
@@ -100,7 +100,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { AppearanceView() } label: {
                         LabeledContent {
-                            Text(AccentChoice(rawValue: accentRaw)?.name ?? "Olivgrün")
+                            Text(AccentChoice(rawValue: accentRaw)?.name ?? "Graphit")
                         } label: { SettingLabel("Aussehen", "paintbrush") }
                     }
                     Toggle(isOn: $haptics) { SettingLabel("Vibrieren beim Antworten", "iphone.radiowaves.left.and.right") }
@@ -146,6 +146,7 @@ struct SettingsView: View {
                         .padding(.top, 10)
                 }
             }
+            .matteList()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Einstellungen")
             .navigationBarTitleDisplayMode(.inline)
@@ -297,6 +298,7 @@ struct ConnectorsView: View {
             }
             ConnectorDirectoryView(query: query, tokenFor: $tokenFor, manualInfo: $manualInfo)
         }
+        .matteList()
         .searchable(text: $query, prompt: "Connector suchen")
         .sheet(item: $tokenFor) { e in TokenSheet(entry: e).environmentObject(connectors) }
         .alert(manualInfo?.name ?? "", isPresented: Binding(get: { manualInfo != nil }, set: { if !$0 { manualInfo = nil } })) {
@@ -395,6 +397,7 @@ private struct AddConnectorView: View {
                     Text("Nur nötig, wenn der Anbieter einen Schlüssel statt einer Anmeldung verlangt.")
                 }
             }
+            .matteList()
             .navigationTitle("Connector hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -456,6 +459,7 @@ struct MemoriesView: View {
                 if !loading && items.isEmpty { Text("Noch keine Erinnerungen.") }
             }
         }
+        .matteList()
         .overlay { if loading { ProgressView() } }
         .navigationTitle("Erinnerungen")
         .navigationBarTitleDisplayMode(.inline)
@@ -521,6 +525,7 @@ struct InstructionsView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Anpassen")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

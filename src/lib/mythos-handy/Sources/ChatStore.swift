@@ -400,6 +400,16 @@ final class ChatStore: ObservableObject {
         } else {
             goal = nil
         }
+        // „Make an edit about yourself“: einer der fertigen Edits über Mythos.
+        if !voice, goal == nil, let reel = Kit.editWish(text) {
+            busy = true
+            error = nil
+            suggestions = []
+            messages.append(ChatMessage(role: .user, content: shown, attachments: attachments))
+            Haptics.tap()
+            start { [weak self] in await self?.showReel(reel, attachments: attachments, userId: userId, display: shown) }
+            return
+        }
         // Echte Bilder: /image, „Mach mir ein Bild von …“, ein Foto bearbeiten oder das letzte Bild ändern.
         let lastPicture = messages.last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
         let photo = attachments.first(where: \.isImage)?.url
@@ -524,6 +534,10 @@ final class ChatStore: ObservableObject {
                 _ = try? await self.backend.rest("messages?id=eq.\(id)", method: "DELETE")
             }
             let photo = question.attachments.first(where: \.isImage)?.url
+            if let reel = Kit.editWish(question.content) {
+                await self.showReel(reel, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
+                return
+            }
             let before = self.messages.dropLast().last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
             if self.repo == nil, let wish = Kit.imageWish(question.content, photo: photo != nil, last: before != nil), wish.mode != "help" {
                 await self.paint(wish, said: question.content, photo: photo ?? before, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
@@ -571,7 +585,13 @@ final class ChatStore: ObservableObject {
         guard !attachments.isEmpty else { return text }
         var parts: [[String: Any]] = [["type": "text", "text": text]]
         for a in attachments {
-            if a.isVideo { parts.append(["type": "video_url", "video_url": ["url": a.url, "name": a.name, "mime": a.mime]]) }
+            if a.isVideo {
+                parts.append(["type": "video_url", "video_url": ["url": a.url, "name": a.name, "mime": a.mime]])
+                if let stills = a.stills {
+                    parts.append(["type": "text", "text": "\n[Das nächste Bild sind 12 Standbilder mit Zeitangabe aus dem Video davor. Kannst du das Video selbst nicht ansehen, beantworte die Frage damit, statt aufzugeben. Töne und schnelle Bewegungen fehlen darin.]"])
+                    parts.append(["type": "image_url", "image_url": ["url": stills]])
+                }
+            }
             else if a.isImage { parts.append(["type": "image_url", "image_url": ["url": a.url]]) }
             else { parts.append(["type": "text", "text": "\n[Anhang: \(a.name) (\(a.mime)) — \(a.url)]"]) }
         }
@@ -605,7 +625,11 @@ final class ChatStore: ObservableObject {
         if saveQuestion {
             var row: [String: Any] = ["conversation_id": convId, "role": "user", "content": text]
             if !attachments.isEmpty {
-                row["metadata"] = ["attachments": attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] }]
+                row["metadata"] = ["attachments": attachments.map { a -> [String: Any] in
+                    var row: [String: Any] = ["url": a.url, "name": a.name, "mime": a.mime]
+                    if let stills = a.stills { row["stills"] = stills }
+                    return row
+                }]
             }
             // Speichern läuft nebenher – Mythos fängt sofort an zu antworten. Alles, was danach gespeichert wird,
             // wartet auf diese Zeile (insert), damit die Reihenfolge im Chat stimmt.
@@ -616,6 +640,29 @@ final class ChatStore: ObservableObject {
             }
         }
         return (convId, isNew)
+    }
+
+    // MARK: Edits
+
+    /// Fertigen Edit über Mythos schicken, nach ein bis drei Minuten. Zählt die Uhrzeit, damit es auch nach einer Pause der App stimmt.
+    private func showReel(_ reel: Kit.Reel, attachments: [ChatAttachment], userId: String, display: String, saveQuestion: Bool = true) async {
+        guard let (convId, isNew) = await prepare(text: display, attachments: attachments, userId: userId, saveQuestion: saveQuestion) else { return }
+        var reply = ChatMessage(role: .assistant, content: "")
+        reply.streaming = true
+        reply.status = reel.status
+        reply.startedAt = Date()
+        messages.append(reply)
+        let end = Date().addingTimeInterval(reel.wait)
+        while !Task.isCancelled, Date() < end { try? await Task.sleep(nanoseconds: 400_000_000) }
+        guard !Task.isCancelled else { messages.removeAll { $0.id == reply.id }; return }
+        UserDefaults.standard.set(reel.id, forKey: "mythos_last_edit")
+        let content = reel.text + "\n\n" + reel.address
+        update(reply.id) { $0.content = content; $0.streaming = false; $0.status = nil }
+        Haptics.success()
+        let saved = await insert(["conversation_id": convId, "role": "assistant", "content": content, "metadata": ["client": "ios"]])
+        update(reply.id) { $0.serverId = saved }
+        await touch(convId)
+        if isNew { Task { await self.autoTitle(convId, display, "Edit über Mythos Atlas") } }
     }
 
     // MARK: Bilder
@@ -756,6 +803,7 @@ final class ChatStore: ObservableObject {
         var nudged = false
         var pollWait: Double = 0
         var repairs = 0
+        patchTries = 0
         let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
@@ -763,6 +811,13 @@ final class ChatStore: ObservableObject {
             guard let outcome else { break }
             finalAnswer = outcome.text
             forModel = Self.trimmed(forModel)
+            // Ein Teil der gezielten Änderungen passte nicht auf die Datei: nur diese Stellen noch einmal holen.
+            if let fix = outcome.patchFix, round < rounds - 1, !Task.isCancelled {
+                forModel.append(["role": "user", "content": question])
+                forModel.append(["role": "assistant", "content": outcome.raw])
+                question = fix
+                continue
+            }
             // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
             let brokenCall = outcome.toolCall == nil && (outcome.raw.range(of: "<tool_call|<tool_use|<tool>|```tool_call", options: .regularExpression) != nil)
             if outcome.toolCall == nil, outcome.text.isEmpty || brokenCall, !nudged, round < rounds - 1, !Task.isCancelled {
@@ -890,7 +945,12 @@ final class ChatStore: ObservableObject {
     """
 
     private struct ToolCall { let name: String; let arguments: [String: Any] }
-    private struct Outcome { let text: String; let raw: String; let toolCall: ToolCall? }
+    private struct Outcome {
+        let text: String, raw: String, toolCall: ToolCall?
+        /// Bitte, nicht gefundene Stellen noch einmal genau zu schicken.
+        var patchFix: String?
+    }
+    private var patchTries = 0
 
     /// Eine Antwort streamen und speichern. nil = abgebrochen oder fehlgeschlagen.
     private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String) async -> Outcome? {
@@ -922,7 +982,8 @@ final class ChatStore: ObservableObject {
             msgs.append(["role": "system", "content": Kit.voiceRules])
         } else if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
         msgs.append(["role": "user", "content": question])
-        msgs = Kit.lastTurn(msgs)
+        let edits = repo == nil && !voice
+        msgs = Kit.lastTurn(msgs, edits: edits)
         var body: [String: Any] = [
             "conversationId": convId, "taskId": UUID().uuidString, "userId": userId,
             // Sprachmodus: Instant-Stufe – kurze Antwort, kommt fast sofort.
@@ -943,7 +1004,7 @@ final class ChatStore: ObservableObject {
         let taskId = (body["taskId"] as? String) ?? ""
         let known = Set(messages.compactMap(\.serverId))
         var base = "", legs = 0, misses = 0
-        var savedByServer: String?
+        var savedByServer: String?, patchFix: String?
         streaming: while true {
         var leg = "", ended = false
         do {
@@ -1007,7 +1068,8 @@ final class ChatStore: ObservableObject {
                     if Date().timeIntervalSince(lastPaint) > 0.05 {
                         lastPaint = Date()
                         if !base.isEmpty { full = Kit.join(base, leg) }
-                        let shown = voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)
+                        let changing = edits ? Kit.editStarts(full) : 0
+                        let shown = voice ? Kit.voiceSplit(cleanAnswer(full)).text : changing > 0 ? Kit.editProse(cleanAnswer(full)) : cleanAnswer(full)
                         if shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let r = full.range(of: "<tool_call>") {
                             let name = full[r.upperBound...].range(of: "\"name\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression).map { String(full[r.upperBound...][$0]) }
                                 .flatMap { $0.split(separator: "\"").dropFirst(2).first.map(String.init) }
@@ -1016,7 +1078,8 @@ final class ChatStore: ObservableObject {
                         }
                         update(replyId) {
                             if !shown.isEmpty, $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
-                            $0.content = shown; if !shown.isEmpty { $0.status = nil }
+                            $0.content = shown
+                            if changing > 0 { $0.status = "Ändert Stelle \(changing) …" } else if !shown.isEmpty { $0.status = nil }
                         }
                     }
                 }
@@ -1072,6 +1135,18 @@ final class ChatStore: ObservableObject {
 
         // Die Antwort ist hier vollständig angekommen – der Server speichert nichts mehr nach.
         finishedLocally[convId] = Date()
+        // Nur die geänderten Stellen kamen an: Hier entsteht daraus wieder die ganze Datei.
+        if edits, let patch = Kit.applyAnswer(full, history) {
+            let again = patch.fix != nil && patchTries < 2
+            if again { patchTries += 1 }
+            if again, patch.applied == 0 {
+                messages.removeAll { $0.id == replyId }
+                if let savedByServer { _ = try? await backend.rest("messages?id=eq.\(savedByServer)", method: "DELETE") }
+                return Outcome(text: "", raw: full, toolCall: nil, patchFix: patch.fix)
+            }
+            full = patch.applied > 0 ? patch.text : patch.text + "\n\nIch habe die Stelle in der Datei nicht sicher gefunden, deshalb ist nichts geändert. Schreib „neu schreiben“, dann baue ich die Datei komplett neu."
+            if again { patchFix = patch.fix }
+        }
         let call = Self.parseToolCall(full, names: toolNames())
         let answer = (voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)).trimmingCharacters(in: .whitespacesAndNewlines)
         if voice { voiceOrder = Kit.voiceSplit(full).task }
@@ -1105,7 +1180,7 @@ final class ChatStore: ObservableObject {
                 update(replyId) { $0.serverId = saved }
             }
         }
-        return Outcome(text: answer, raw: full, toolCall: call)
+        return Outcome(text: answer, raw: full, toolCall: call, patchFix: patchFix)
     }
 
     /// Antwort, die der Server nach einem Abbruch selbst fertig geschrieben und gespeichert hat.
@@ -1132,6 +1207,10 @@ final class ChatStore: ObservableObject {
     /// Zusätzliche Hinweise fürs Modell: eigene Anweisungen und Werkzeuge der Connectoren (wie die Website).
     private func hints() -> String? {
         var parts: [String] = []
+        // Der Server kennt neue Modell-Nummern manchmal noch nicht – die App sagt, wer gerade antwortet.
+        if let me = modelOptions.first(where: { $0.id.split(separator: ":").first == model.split(separator: ":").first })?.name {
+            parts.append("## Wer du gerade bist (hat Vorrang vor älteren Angaben)\nDu bist Mythos \(me). Alle Mythos-Modelle: \(modelOptions.map(\.name).joined(separator: ", ")). Andere Versionsnummern sind veraltet, nenne sie nie. „Du“, „dich“ und „Mythos \(me)“ meinen dich.")
+        }
         let own = Instructions.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !own.isEmpty { parts.append("## Anweisungen des Nutzers\n\(own)") }
         if let p = ProjectStore.shared.project(of: currentId), !p.instructions.isEmpty {

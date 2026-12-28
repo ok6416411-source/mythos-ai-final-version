@@ -13,7 +13,9 @@ import { createRequire } from "node:module";
 const API = process.env.MYTHOS_API_URL || "__API__";
 const CFG = path.join(os.homedir(), ".mythos-code.json");
 const ROOT = process.cwd();
-const C = { c: "\x1b[36m", g: "\x1b[32m", y: "\x1b[33m", r: "\x1b[31m", m: "\x1b[35m", d: "\x1b[2m", b: "\x1b[1m", x: "\x1b[0m" };
+// Verblasste Farben (Salbei, Schiefer, Ton, Ziegel, Pflaume) statt der grellen Terminalfarben; ohne 24-Bit-Farbe die normalen.
+const RICH = process.env.COLORTERM === "truecolor" || process.env.COLORTERM === "24bit" || process.platform === "win32" || !!process.env.WT_SESSION;
+const C = { c: RICH ? "\x1b[38;2;151;172;196m" : "\x1b[36m", g: RICH ? "\x1b[38;2;158;176;145m" : "\x1b[32m", y: RICH ? "\x1b[38;2;200;163;137m" : "\x1b[33m", r: RICH ? "\x1b[38;2;201;142;136m" : "\x1b[31m", m: RICH ? "\x1b[38;2;184;169;204m" : "\x1b[35m", d: "\x1b[2m", b: "\x1b[1m", x: "\x1b[0m" };
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 const load = () => { try { return JSON.parse(fs.readFileSync(CFG, "utf8")); } catch { return {}; } };
@@ -51,6 +53,16 @@ const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
 let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
 const connCommands = () => kit.connectorCommands(mcp.status().filter((s) => s.status === "connected").map((s) => ({ name: s.name, tools: s.tools })), HELP.map(([c]) => c.split(" ")[0]));
 /** /image und „mach mir ein Bild von …“: erstellt das Bild, speichert es im Ordner und nennt den Pfad. */
+let lastReel = "";
+/** Fertigen Edit über Mythos aussuchen: ein bis drei Minuten, dann der Link (im Browser abspielbar). */
+async function showReel(reel) {
+  T0 = Date.now(); working = true; stopped = false; activity = reel.status; startTick();
+  while (!stopped && Date.now() - T0 < reel.wait) await new Promise((r) => setTimeout(r, 200));
+  working = false; stopTick();
+  if (stopped) return console.log(C.d + "Gestoppt." + C.x + "\n");
+  lastReel = reel.id;
+  console.log(reel.text.replace(/\*\*/g, "") + "\n" + C.b + SITE.replace(/\/$/, "") + "/" + reel.file + C.x + "\n");
+}
 async function makeImage(wish, images, history, q) {
   if (wish.mode === "help") return console.log("Beschreib dein Bild, z. B. /image ein Drache über einer Burg. Ein Foto bearbeiten: Datei mit angeben (JPG) und dazuschreiben, was sich ändern soll.\n");
   const photoFile = wish.mode === "edit" && !images.length ? lastImage : "";
@@ -183,10 +195,10 @@ async function autoUpdate(force = false) {
 }
 
 // ---------- Startbildschirm im Claude-Code-Stil: Maskottchen „Myth“ links, Infos rechts ----------
-// Farben aus dem Mythos-Logo (Magenta → Violett → Blau → Türkis), 24-Bit-Farbe wenn möglich.
+// Matte Farben wie in App und Website, 24-Bit-Farbe wenn möglich.
 const TRUE = process.env.COLORTERM === "truecolor" || process.env.COLORTERM === "24bit" || process.platform === "win32" || !!process.env.WT_SESSION;
 const rgb = (r, g, b) => (TRUE ? `\x1b[38;2;${r};${g};${b}m` : "\x1b[35m");
-const BASE_GRAD = [[92, 110, 48], [128, 146, 70], [176, 182, 92], [214, 206, 130]];
+const BASE_GRAD = [[150, 146, 136], [228, 225, 218]]; // matt: Graphit bis Knochenweiß
 let GRAD = BASE_GRAD;
 // Modell-Animationseffekte: Farben der CLI folgen dem zuletzt gewählten Modell (kontoweit, wie Website & App).
 const hexRgb = (h) => { const n = parseInt(String(h).replace("#", ""), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -223,13 +235,8 @@ async function selectFxCli(fam) {
   process.stdout.write("\r\x1b[K");
 }
 const grad = (t) => { const x = Math.max(0, Math.min(1, t)) * (GRAD.length - 1), i = Math.min(GRAD.length - 2, Math.floor(x)), f = x - i; const [a, b] = [GRAD[i], GRAD[i + 1]]; return rgb(...a.map((v, k) => Math.round(v + (b[k] - v) * f))); };
-// Myth: kleiner Kristall-Geist mit Augen – 11 Zeichen breit, 4 Zeilen
-const MASCOT = [
-  "    ▄█▄    ",
-  "  ▄█▀█▀█▄  ",
-  " ▀███████▀ ",
-  "   ▀▄ ▄▀   ",
-];
+// Die Mythos-Blüte in Punktschrift – 11 Zeichen breit, 5 Zeilen
+const MASCOT = ["⠀⠀⠀⢀⣀⣶⣄⡀⠀⠀⠀", "⠀⠀⢤⣜⢿⣿⡿⣣⣤⠀⠀", "⠀⠶⣿⣿⡷⣉⢾⣿⣿⡶⠀", "⠀⠀⠚⢫⣾⣿⣷⡝⠛⠀⠀", "⠀⠀⠀⠈⠉⠿⠋⠁⠀⠀⠀"];
 const paintMascot = (line, row) => [...line].map((ch, i) => (ch === " " ? ch : grad((i + row) / 13) + ch)).join("") + C.x;
 const modelLabel = () => modelInfo(cfg.model).full;
 function banner(info) {
@@ -238,10 +245,10 @@ function banner(info) {
     C.b + "Mythos Code" + C.x + C.d + " v" + VERSION + C.x,
     C.d + modelLabel() + " · " + (cfg.name ? cfg.name : "Mythoscraft") + C.x,
     C.d + info.dir + C.x,
-    "",
   ];
+  const top = Math.floor((MASCOT.length - right.length) / 2);
   console.log("");
-  MASCOT.forEach((m, i) => console.log(" " + paintMascot(m, i) + "  " + (right[i] || "")));
+  MASCOT.forEach((m, i) => console.log(" " + paintMascot(m, i) + "   " + (right[i - top] || "")));
   console.log("");
   console.log(" " + grad(0.15) + "✦" + C.x + " " + C.d + tips[Math.floor(Math.random() * tips.length)] + (info.extra ? " · " + info.extra : "") + C.x + "\n");
 }
@@ -448,7 +455,12 @@ async function once(messages, onText, onThink) {
         if (p.type === "mythos_task") currentTaskId = p.task_id;
         if (p.type === "message_stop") ended = true;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
-        if (p.delta?.text) { out += p.delta.text; if (onText) onText(out); }
+        if (p.delta?.text) {
+          out += p.delta.text;
+          const f = altRoute || out.length > 7000 ? "" : kit.rewriteOf(out, messages);
+          if (f && !rewriteTold.has(f)) { rewriteTold.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; reader.cancel().catch(() => {}); throw e; }
+          if (onText) onText(out);
+        }
       }
     }
     if (!out.trim()) throw new Error("Leere Antwort");
@@ -456,22 +468,24 @@ async function once(messages, onText, onThink) {
     else tokens.unknown = (tokens.unknown || 0) + 1;
     if (!ended || kit.cutOff(out)) throw new Error("Antwort unterbrochen");
     return out;
-  } catch (e) { if (out.trim()) e.partial = out; throw e; }
+  } catch (e) { if (out.trim() && !e.rewrite) e.partial = out; throw e; }
   finally { clearTimeout(to); }
 }
 
+const rewriteTold = new Set(); // Dateien, bei denen in dieser Aufgabe schon „nicht neu schreiben“ gesagt wurde
 async function call(history, onText, onThink) {
   // Eine Aufgabe gibt nie von selbst auf: warten und an derselben Stelle weiterschreiben (Strg+C stoppt).
   const pause = async (ms) => { const end = Date.now() + ms; while (!stopped && Date.now() < end) await new Promise((r) => setTimeout(r, 250)); };
-  let got = "", joins = 0;
+  let got = "", joins = 0; const extra = [];
   for (let a = 0; ; a++) {
     if (stopped) throw new Error("Gestoppt");
     try {
-      const msgs = compact(history, Math.min(2, Math.floor(a / 2)));
+      const msgs = compact(history, Math.min(2, Math.floor(a / 2))).concat(extra);
       const r = await once(got ? msgs.concat([{ role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }]) : msgs, (t) => { if (onText) onText(got ? kit.joinCut(got, t) : t); }, onThink);
       return got ? kit.joinCut(got, r) : r;
     } catch (e) {
       if (stopped) throw e;
+      if (e.rewrite) { extra.push({ role: "assistant", content: "Ich schreibe " + e.rewrite + " neu …" }, { role: "user", content: kit.rewriteFix(e.rewrite) }); got = ""; a = -1; continue; }
       if (e.partial && (e.partial.length > 200 || got)) {
         const next = kit.joinCut(got, e.partial), grew = next.length > got.length + 40; got = next;
         if (!kit.cutOff(got) || ++joins > 8) return got;
@@ -1076,6 +1090,10 @@ async function main() {
     if (q === "/exit") break;
     if (q.startsWith("/")) { await command(q, history); continue; }
     const { text, images } = extractImages(q);
+    rewriteTold.clear();
+    // „Make an edit about yourself“: einer der fertigen Edits.
+    const reel = goal ? null : kit.editWish(text, lastReel);
+    if (reel) { await showReel(reel); continue; }
     // „Mach mir ein Bild von …“ ohne Bezug zum Projekt: direkt erstellen.
     const wish = goal ? null : kit.imageWish(text, { photo: images.length > 0, last: !!lastImage && /^\(Bild-Werkzeug/.test(String((history[history.length - 1] || {}).content)) });
     if (wish && !/(?<!\p{L})(?:app|webseite|website|seite|projekt|datei|ordner|spiel|game|code|html|css|einbau\p{L}*|einbind\p{L}*|einfüg\p{L}*|speicher\p{L}*)(?!\p{L})/iu.test(text)) { await makeImage(wish, images, history, text); continue; }

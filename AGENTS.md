@@ -17,3 +17,6 @@ Themes: colour themes are CSS data-theme overrides on <html> (src/lib/colorTheme
 - Agent runs never give up on their own: keep partial answers (`kit.joinCut`), wait out outages and limits, resume after a restart.
 - Voice: conversation uses `v1:instant` with `kit.VOICE_RULES`, speaks sentence by sentence and falls back to the device voice when the server voice is late; real work goes to the coding AI in the background (`kit.voiceTask`/`voiceSplit`).
 - Keep it plain: matte solid surfaces, no gradients or glow; rarely used areas live under „Mehr“, a bare „/“ lists only the featured commands.
+- Change requests touch only what changes: `kit.lastTurn(messages, {edits:true})` asks for ```edit blocks (SUCHEN/ERSETZEN), `kit.applyAnswer` rebuilds the whole file in the client (website, iPhone, voice jobs). Mythos Code/CLI stop a full `write` of a known large file once per task (`kit.rewriteOf`). Hide edit blocks from users (`kit.editProse`).
+- Finished edits about Mythos live in `public/edits/atlas-N.mp4` (+ `.jpg` poster); `kit.editWish` picks one after 1–3 minutes and always says it is a finished one.
+- Uploads never block typing: show percent, let the user send early (message waits for the upload), attach still images of videos for servers that cannot watch them.

@@ -24,6 +24,8 @@ const PICTURE_JOB = /(?<!\p{L})(?:app|web(?:seite|site)|homepage|seite|projekt|d
 
 /** Bild-Wunsch, eigener Skill oder Connector-Befehl? Dann hier erledigen → true. */
 function kitSubmit(c, q, att) {
+  const reel = c.goal ? null : kit.editWish(q, localStorage.getItem("mythos_last_edit") || "");
+  if (reel) { showReel(c, q, att || [], reel); return true; }
   const photo = ((att || []).find((a) => a.image) || {}).image, last = lastPicture(c);
   const wish = c.goal ? null : kit.imageWish(q, { photo: !!photo, last: !!last });
   if (wish && wish.mode === "help") { noteTo(c, "Beschreib dein Bild, zum Beispiel `/image ein Drache über einer Burg bei Sonnenuntergang`. Mit angehängtem Foto schreibst du dazu, was sich ändern soll."); return true; }
@@ -39,6 +41,20 @@ function startTask(c, q, att, content, opts) {
   const files = (att || []).filter((f) => !f.image);
   pushUser(c, q, content + (files.length ? "\n\nHochgeladene Dateien:\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : ""), { q, att: att || [] });
   runAgent(c, Object.assign({ fresh: true }, opts));
+}
+
+/** „Make an edit about yourself“: einer der fertigen Edits über Mythos, nach ein bis drei Minuten. */
+async function showReel(c, q, att, reel) {
+  if (runs.has(c.id)) return;
+  pushUser(c, q, q, { q, att });
+  const run = { id: "reel-" + c.id + "-" + Date.now(), chat: c, stopped: false, ctl: null, t0: Date.now(), stream: "", out: null, els: {}, phase: reel.status.replace(/ …$/, ""), activity: [], tok0: chatTokens(c), folder: c.folder };
+  runs.set(c.id, run); window.mythos.working(true); if (c === chat) setBusyUI(); renderSide(); paintRun(run);
+  while (!run.stopped && Date.now() - run.t0 < reel.wait) await new Promise((r) => setTimeout(r, 250));
+  runs.delete(c.id); clearRunEls(run); c.lastTook = fmt(Date.now() - run.t0);
+  if (run.stopped) { addTo(c, "done", "■ Gestoppt nach " + c.lastTook, { ms: Date.now() - run.t0, tok: 0 }); c.history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" }); }
+  else { const text = reel.text + "\n\n" + siteUrl("/" + reel.file); localStorage.setItem("mythos_last_edit", reel.id); addTo(c, "a", text); c.history.push({ role: "assistant", content: text }); }
+  window.mythos.working(runs.size > 0); if (c === chat) setBusyUI();
+  saveChat(c); renderSide(); if (!run.stopped) processQueue(c); else if (c === chat) renderQueue();
 }
 
 /** /image und „mach mir ein Bild von …“: Prompt schreiben, Bild erstellen oder bearbeiten, im Chat zeigen. */

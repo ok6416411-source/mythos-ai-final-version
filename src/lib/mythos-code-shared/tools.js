@@ -23,7 +23,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
   '<tool>{"name":"edit","path":"...","old":"exakter alter Text","new":"neuer Text"}</tool>  Datei gezielt ändern (bevorzugt! "old" muss genau einmal vorkommen, sonst "all":true). Mehrere Stellen derselben Datei in EINEM Aufruf: "edits":[{"old":"…","new":"…"},{"old":"…","new":"…"}]. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
-  '<tool>{"name":"write","path":"...","content":"..."}</tool>  Neue Datei anlegen oder komplett neu schreiben',
+  '<tool>{"name":"write","path":"...","content":"..."}</tool>  Neue Datei anlegen. Gibt es die Datei schon, ändere sie IMMER mit edit; write nur, wenn mehr als die Hälfte anders wird',
   '<tool>{"name":"search","pattern":"regex","path":".","glob":"*.ts","context":2}</tool>  Im Projekt suchen (path, glob, context optional; context = Zeilen davor/danach zeigen – oft reicht das statt read)',
   '<tool>{"name":"glob","pattern":"**/*.tsx"}</tool>  Dateien per Namensmuster finden (neueste zuerst)',
   '<tool>{"name":"ls","path":"."}</tool>  Ordner auflisten',

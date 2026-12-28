@@ -19,6 +19,14 @@
         const a = mk("a", "", label); a.href = "#"; a.title = url;
         a.onclick = (e) => { e.preventDefault(); if (/^https?:\/\//i.test(url)) openLink(url); };
         parent.appendChild(a);
+        // Videodatei: direkt im Chat abspielen.
+        if (/^https:\/\/[^?#]+\.(mp4|m4v|webm)(?:[?#]|$)/i.test(url)) {
+          const v = mk("video"); v.controls = true; v.preload = "metadata"; v.playsInline = true; v.src = url;
+          if (/\/edits\/atlas-\d\.mp4$/.test(url)) v.poster = url.replace(/mp4$/, "jpg");
+          v.onerror = () => v.remove();
+          v.style.cssText = "display:block;width:100%;max-width:640px;margin:8px 0;border-radius:14px;background:#000";
+          parent.appendChild(v);
+        }
         // Audiodatei (z. B. von Fish Audio): Player direkt darunter. Vorab lädt nur die Länge; ist die Datei weg, steht das da.
         if (/^https:\/\/[^?#]+\.(mp3|wav|m4a|aac|ogg|opus|flac)(?:[?#]|$)/i.test(url)) {
           const player = mk("audio"); player.controls = true; player.preload = "metadata"; player.src = url;

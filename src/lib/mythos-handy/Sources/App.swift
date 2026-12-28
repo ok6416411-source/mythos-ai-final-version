@@ -8,10 +8,11 @@ struct MythosHandyApp: App {
     @StateObject private var backend = Backend.shared
     @StateObject private var remote = RemoteStore()
     @AppStorage("mythos.appearance") private var appearance = "system"
-    @AppStorage(AccentChoice.key) private var accent = AccentChoice.olive.rawValue
+    @AppStorage(AccentChoice.key) private var accent = AccentChoice.graphite.rawValue
     @AppStorage(TextSizeChoice.key) private var textSize = TextSizeChoice.standard.rawValue
 
     init() {
+        AccentChoice.migrate()
         Notifier.shared.install()
         CrashReports.shared.install()
     }
@@ -22,8 +23,8 @@ struct MythosHandyApp: App {
                 .environmentObject(backend)
                 .environmentObject(remote)
                 // Akzentfarbe über die Umgebung: Theme.accent (= Color.accentColor) folgt der Wahl sofort überall.
-                .accentColor((AccentChoice(rawValue: accent) ?? .olive).color)
-                .tint((AccentChoice(rawValue: accent) ?? .olive).color)
+                .accentColor((AccentChoice(rawValue: accent) ?? .graphite).color)
+                .tint((AccentChoice(rawValue: accent) ?? .graphite).color)
                 .dynamicTypeSize((TextSizeChoice(rawValue: textSize) ?? .standard).size)
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
@@ -39,28 +40,25 @@ struct MythosHandyApp: App {
 enum Theme {
     /// Die gewählte Akzentfarbe (Einstellungen → Aussehen); kommt aus der Umgebung und wechselt live.
     static var accent: Color { Color.accentColor }
-    /// Schrift auf Akzentflächen: beim hellen Olivgrün im dunklen Modus dunkel, sonst weiß.
-    static let onAccent = Color(UIColor { trait in
-        let olive = (UserDefaults.standard.string(forKey: AccentChoice.key) ?? "olive") == "olive"
-        return olive && trait.userInterfaceStyle == .dark ? UIColor(rgb: 0x10120C) : .white
-    })
-    // Jede Fläche bekommt einen Hauch der gewählten Farbe und wechselt live mit. Helligkeit bleibt fast gleich – Text ist überall gut lesbar.
-    static var background: Color { tinted(baseBackground, 0.035) }
-    static var drawer: Color { tinted(baseDrawer, 0.06) }
-    static var surface: Color { tinted(baseSurface, 0.05) }
-    static var bubble: Color { tinted(baseBubble, 0.08) }
-    static var userBubble: Color { tinted(baseBubble, 0.2) }
-    static var codeBackground: Color { tinted(baseCode, 0.05) }
-    static var selected: Color { Color.accentColor.opacity(0.18) }
+    /// Schrift auf Akzentflächen: Die matten Farben sind dunkel hell und hell dunkel, die Schrift jeweils umgekehrt.
+    static let onAccent = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x171613) : UIColor(rgb: 0xFAF9F6) })
+    // Matte Flächen mit einem Hauch der gewählten Farbe; Helligkeit bleibt fast gleich, Text ist überall gut lesbar.
+    static var background: Color { tinted(baseBackground, 0.018) }
+    static var drawer: Color { tinted(baseDrawer, 0.02) }
+    static var surface: Color { tinted(baseSurface, 0.02) }
+    static var bubble: Color { tinted(baseBubble, 0.03) }
+    static var userBubble: Color { tinted(baseBubble, 0.05) }
+    static var codeBackground: Color { tinted(baseCode, 0.02) }
+    static var selected: Color { Color.accentColor.opacity(0.14) }
     private static func tinted(_ base: Color, _ amount: Double) -> Color {
         if #available(iOS 18.0, *) { return base.mix(with: .accentColor, by: amount) }
         return base
     }
-    private static let baseBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0B0B0B) : UIColor(rgb: 0xFBFBFB) })
-    private static let baseDrawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x141414) : UIColor(rgb: 0xF3F3F3) })
-    private static let baseSurface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1A1A1A) : .white })
-    private static let baseBubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x232323) : UIColor(rgb: 0xEEEEEE) })
-    private static let baseCode = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x131313) : UIColor(rgb: 0xF4F4F4) })
+    private static let baseBackground = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x131211) : UIColor(rgb: 0xF3F1EC) })
+    private static let baseDrawer = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x0F0E0D) : UIColor(rgb: 0xEAE7E0) })
+    private static let baseSurface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x1D1C1A) : UIColor(rgb: 0xFBFAF7) })
+    private static let baseBubble = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x282624) : UIColor(rgb: 0xE6E3DA) })
+    private static let baseCode = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x181715) : UIColor(rgb: 0xECE9E2) })
     static let border = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.09) : UIColor(white: 0, alpha: 0.08) })
     static let glassEdge = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.14) : UIColor(white: 1, alpha: 0.7) })
 }

@@ -1,4 +1,5 @@
 import { uploadFast } from "@/lib/fastUpload";
+import { STILLS_NOTE, videoStills } from "@/lib/videoStills";
 import { BookOpen, Settings2, ArrowDown, Keyboard } from "lucide-react";
 import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
@@ -43,7 +44,7 @@ import {
   Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Gift, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
-import { DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, ThinkingLine, TimelineRow, ToolRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
+import { Bloom, DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, ThinkingLine, TimelineRow, ToolRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
 import { useSubscription } from "@/hooks/useSubscription";
 import Paywall from "@/components/Paywall";
 import { toast } from "sonner";
@@ -88,7 +89,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type Persona = { id: string; name: string; avatar_emoji: string | null };
-type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean };
+type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean; /** 0–1 */ progress?: number; /** Standbilder eines Videos */ stills?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
 type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; music?: FunkPattern; song?: SongRequest; video?: VideoRequest; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
@@ -173,7 +174,7 @@ function expandPastes(text: string, atts?: Attachment[]): string {
 }
 
 /** Technische Markierungen aus einer Antwort entfernen, bevor sie angezeigt wird. */
-const forDisplay = (text: string) =>
+const forDisplay = (raw: string, text = kit.editStarts(raw) ? kit.editProse(raw) : raw) =>
   kit.hideOpenCall(kit.cleanReply(renameLegacyModels(text))).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").replace(/\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi, "").trimEnd();
 
 const Chat = () => {
@@ -382,8 +383,10 @@ const Chat = () => {
       const local = URL.createObjectURL(file);
       setAttachments(prev => [...prev, { url: local, name: file.name, mime: file.type, busy: true }]);
       try {
-        const up = await uploadFast(file, user.id);
-        setAttachments(prev => prev.map(a => a.url === local ? { url: up.url, name: file.name, mime: up.mime } : a));
+        const stills = file.type.startsWith("video/") ? videoStills(file).then(f => f ? uploadFast(f, user.id) : null).catch(() => null) : null;
+        const up = await uploadFast(file, user.id, p => setAttachments(prev => prev.map(a => a.url === local ? { ...a, progress: p } : a)));
+        const still = (await stills)?.url;
+        setAttachments(prev => prev.map(a => a.url === local ? { url: up.url, name: file.name, mime: up.mime, ...(still ? { stills: still } : {}) } : a));
       } catch {
         setAttachments(prev => prev.filter(a => a.url !== local));
         toast.error(`${file.name}: Hochladen fehlgeschlagen. Versuch es noch einmal.`);
@@ -544,7 +547,8 @@ const Chat = () => {
   const send = async (override?: string) => {
     let text = (override ?? input).trim();
     if (!text || sending || sendingRef.current || !user) return;
-    if (attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
+    const reel = kit.editWish(text, localStorage.getItem("mythos_last_edit") || "");
+    if (!reel && attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
     // Auto-detect generation commands
     const lowerText = text.toLowerCase();
     // „Dreh mir einen Kurzfilm über …“ → Filmstudio
@@ -805,6 +809,23 @@ const Chat = () => {
       loadConvs();
     }
 
+    // „Make an edit about yourself“: einer der fertigen Edits, nach ein bis drei Minuten.
+    if (reel) {
+      setAttachments([]);
+      const ctrl = new AbortController(); abortRef.current = ctrl; stopRef.current = false;
+      setMessages(prev => [...prev, { role: "assistant", content: "", status: reel.status }]);
+      await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: text });
+      await new Promise<void>(r => { const t = setTimeout(r, reel.wait); ctrl.signal.addEventListener("abort", () => { clearTimeout(t); r(); }); });
+      const content = ctrl.signal.aborted ? "" : `${reel.text}\n\n${window.location.origin}/${reel.file}`;
+      setMessages(prev => content ? [...prev.slice(0, -1), { role: "assistant", content }] : prev.slice(0, -1));
+      if (content) {
+        localStorage.setItem("mythos_last_edit", reel.id);
+        await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content });
+        await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+      }
+      loadConvs(); return;
+    }
+
     // /browser — echte Browser-Steuerung über die Mythos-Erweiterung
     const extMatch = text.match(/^\/browser\b\s*(.*)$/i);
     if (extMatch) {
@@ -901,7 +922,10 @@ const Chat = () => {
       if (!fileAtts.length) return txt;
       const parts: any[] = [{ type: "text", text: txt }];
       for (const a of fileAtts) {
-        if (a.mime.startsWith("video/")) parts.push({ type: "video_url", video_url: { url: a.url, name: a.name, mime: a.mime } });
+        if (a.mime.startsWith("video/")) {
+          parts.push({ type: "video_url", video_url: { url: a.url, name: a.name, mime: a.mime } });
+          if (a.stills) parts.push({ type: "text", text: STILLS_NOTE }, { type: "image_url", image_url: { url: a.stills } });
+        }
         else if (a.mime.startsWith("image/")) parts.push({ type: "image_url", image_url: { url: a.url } });
         else parts.push({ type: "text", text: `\n[Anhang: ${a.name} (${a.mime}) — ${a.url}]` });
       }
@@ -1234,6 +1258,8 @@ const Chat = () => {
     let final = "";
     let badTools = 0;
     let repairs = 0;
+    let patches = 0;
+    let patchFix = "";
     // Ziel-Modus: frühere Schritte merken, damit Wiederholungen und leere Ankündigungen auffallen.
     const stepsDone: string[] = [];
     let pictures = 0;
@@ -1250,7 +1276,7 @@ const Chat = () => {
       const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId);
       // Hinweise als eigene System-Nachricht direkt vor der letzten Nutzer-Nachricht – so bleiben Slash-Befehle unverändert.
       const apiMessages = hints && !/^\//.test(userText)
-        ? kit.lastTurn([...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]])
+        ? kit.lastTurn([...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]], { edits: true })
         : history;
       let res = await streamOnce(apiMessages, convId, "", goalModel);
       // Server meldet „Antwort fehlgeschlagen“ (Modell gerade überlastet o. Ä.): still nochmal versuchen –
@@ -1277,6 +1303,20 @@ const Chat = () => {
         if (next.aborted) { res.aborted = true; break; }
       }
       res.full = renameLegacyModels(res.full);
+      // Nur die geänderten Stellen kamen an: Hier entsteht daraus wieder die ganze Datei.
+      const patch = kit.applyAnswer(res.full, history);
+      if (patch) {
+        const again = !!patch.failed.length && patches < 2 && !res.aborted && !stopRef.current;
+        if (again && !patch.applied) {
+          patches++;
+          history.push({ role: "assistant", content: res.full }, { role: "user", content: kit.editFix(patch.failed) });
+          setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: "" }]);
+          continue;
+        }
+        res.full = patch.applied ? patch.text : patch.text + "\n\nIch habe die Stelle in der Datei nicht sicher gefunden, deshalb ist nichts geändert. Schreib „neu schreiben“, dann baue ich die Datei komplett neu.";
+        setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], content: res.full }]);
+        if (again) patchFix = kit.editFix(patch.failed);
+      }
       if (res.full || res.image || res.music || res.weather) {
         await supabase.from("messages").insert({
           conversation_id: convId, role: "assistant", content: res.full,
@@ -1286,6 +1326,16 @@ const Chat = () => {
       history.push({ role: "assistant", content: res.full });
       final = res.full;
       if (res.aborted || stopRef.current) { stopped(); break; }
+
+      // Ein Teil der Änderungen hat nicht gepasst: den Rest still nachholen, bevor irgendetwas geprüft wird.
+      if (patchFix) {
+        const fix = patchFix, meta = { auto: true, selfCheck: true };
+        patchFix = ""; patches++;
+        setMessages(prev => [...prev, { role: "user", content: fix, metadata: meta }, { role: "assistant", content: "" }]);
+        await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: fix, metadata: meta });
+        history.push({ role: "user", content: fix });
+        continue;
+      }
 
       const call = kit.findCall(res.full, names);
       // Eingebaute Werkzeuge: Skill nachladen oder ein echtes Bild erstellen.
@@ -1787,7 +1837,7 @@ const Chat = () => {
       <div className="fixed inset-x-0 flex overflow-hidden bg-background" style={{ height: "var(--app-h, 100dvh)", top: "var(--app-top, 0px)" }}>
         {/* Desktop sidebar */}
         <aside
-          className={`hidden md:flex shrink-0 flex-col h-full transition-[width] duration-200 ease-out border-r border-white/5 bg-sidebar text-sidebar-foreground ${
+          className={`hidden md:flex shrink-0 flex-col h-full transition-[width] duration-200 ease-out bg-sidebar text-sidebar-foreground ${
             sidebarCollapsed ? "w-0" : "w-[260px]"
           } overflow-hidden`}
         >
@@ -1821,7 +1871,7 @@ const Chat = () => {
             </div>
           )}
           {/* Top bar */}
-          <header className="shrink-0 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 border-b border-white/5 pt-[env(safe-area-inset-top)]">
+          <header className="shrink-0 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 h-14 pt-[env(safe-area-inset-top)]">
             {/* Sidebar toggle */}
             <Button variant="ghost" size="icon" className="md:hidden h-9 w-9" onClick={() => setMobileSidebar(true)} aria-label="Sidebar öffnen">
               <Menu className="h-5 w-5" />
@@ -1975,15 +2025,15 @@ const Chat = () => {
             followRef.current = shouldFollowChat(box.scrollTop, box.scrollHeight, box.clientHeight);
             const far = box.scrollHeight - box.scrollTop - box.clientHeight > 400;
             setShowJump(prev => prev === far ? prev : far);
-          }} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0">
+          }} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0 fade-edges">
             {messages.length === 0 && (loadingChat || (chatId && activeId !== chatId)) ? (
               <ChatSkeleton />
             ) : messages.length === 0 ? (
-              <div className="h-full flex flex-col justify-center px-4">
-                <div className="mx-auto w-full max-w-2xl">
-                  <LogoMark size="lg" className="mb-5" />
-                  <h1 className="!font-sans text-3xl md:text-4xl font-semibold tracking-tight mb-1.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
-                  <p className="text-muted-foreground text-[15px] mb-7">
+              <div className="relative h-full flex flex-col justify-center overflow-hidden px-4">
+                <Bloom open={input.trim().length / 36} className="left-1/2 top-1/2 w-[min(150vw,860px)] -translate-x-1/2 -translate-y-1/2" />
+                <div className="relative mx-auto w-full max-w-2xl">
+                  <h1 className="!font-sans text-[34px] leading-[1.08] md:text-[46px] font-medium !tracking-[-0.035em] mb-2.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
+                  <p className="text-muted-foreground text-base mb-9">
                     Womit kann ich helfen?
                   </p>
                   <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
@@ -2084,7 +2134,7 @@ const Chat = () => {
                             {/* Beschreibung als Text, darunter das Bild als Karte. */}
                             {!m.content && m.image?.prompt && <p>{m.image.prompt}</p>}
                             {(m.image || m.imagePending) && <ImageGeneration image={m.image} pending={m.imagePending} />}
-                            {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? "Schreibt …"} />}
+                            {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? (kit.editStarts(m.content) ? `Ändert Stelle ${kit.editStarts(m.content)} …` : "Schreibt …")} />}
                             {m.music && <FunkPlayer pattern={m.music} />}
                             {m.song && <SongPlayer request={m.song} />}
                             {m.video && <VideoPlayer request={m.video} />}
@@ -2171,15 +2221,16 @@ const Chat = () => {
               {attachments.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {attachments.map((a, i) => (
-                    <div key={i} className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs">
-                      <button type="button" onClick={() => openAttachment(a)} className="flex items-center gap-1.5" title="Ansehen">
+                    <div key={i} className="relative flex items-center gap-1.5 overflow-hidden rounded-lg border border-border bg-foreground/5 px-2 py-1 text-xs">
+                      {a.busy && <span aria-hidden className="absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-200" style={{ width: `${Math.round((a.progress ?? 0) * 100)}%` }} />}
+                      <button type="button" onClick={() => openAttachment(a)} className="relative flex items-center gap-1.5" title="Ansehen">
                         {a.mime.startsWith("video/") ? <span className="flex h-5 w-7 items-center justify-center rounded bg-black text-[10px] text-white"></span>
                           : a.mime.startsWith("image/") ? <img src={a.url} alt={a.name} className="h-5 w-5 rounded object-cover" />
                           : <Paperclip className="h-3 w-3" />}
                         <span className="max-w-[120px] truncate">{a.name}</span>
-                        {a.busy && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-label="Lädt hoch" />}
+                        {a.busy && <span role="status" className="tabular-nums text-muted-foreground">{(a.progress ?? 0) >= 1 ? "gleich fertig" : `${Math.round((a.progress ?? 0) * 100)} %`}</span>}
                       </button>
-                      <button onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))} aria-label="Entfernen">
+                      <button onClick={() => setAttachments(prev => prev.filter((_, j) => j !== i))} aria-label="Entfernen" className="relative">
                         <XIcon className="h-3 w-3 hover:text-destructive" />
                       </button>
                     </div>
@@ -2246,7 +2297,7 @@ const Chat = () => {
               <FileViewer file={viewAtt} onClose={() => setViewAtt(null)} />
               <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
 
-              <div className="chat-composer-box rounded-lg border border-input bg-card focus-within:border-foreground/25 transition-colors">
+              <div className="chat-composer-box rounded-lg border border-transparent bg-card focus-within:border-input transition-colors">
                 <Textarea ref={textareaRef}
                   value={input}
                   aria-label="Nachricht an Mythos"

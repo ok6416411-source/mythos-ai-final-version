@@ -1,6 +1,7 @@
 // Schlanke Markdown-Darstellung für Antworten: Überschriften, Absätze, Listen, Zitate, Code-Blöcke
 // und Tabellen. Inline-Formatierung (fett, kursiv, Code, Links) übernimmt AttributedString.
 import AVFoundation
+import AVKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -16,12 +17,16 @@ enum MDBlock: Hashable {
     case table([String], [[String]])
     case image(String, String)
     case audio(String, String)
+    case video(String)
     case rule
 }
 
 enum Markdown {
     /// Zeile, die nur aus einem Link auf eine Audiodatei besteht: „[Titel](https://….mp3)“ oder die nackte Adresse.
-    static func audioLink(_ line: String) -> (url: String, title: String)? {
+    static func audioLink(_ line: String) -> (url: String, title: String)? { mediaLink(line, types: "mp3|wav|m4a|aac|flac") }
+    static func videoLink(_ line: String) -> String? { mediaLink(line, types: "mp4|m4v|mov")?.url }
+
+    private static func mediaLink(_ line: String, types: String) -> (url: String, title: String)? {
         guard let start = line.range(of: "https://") else { return nil }
         var url = String(line[start.lowerBound...])
         var title = "Audio"
@@ -32,8 +37,8 @@ enum Markdown {
         } else if start.lowerBound != line.startIndex {
             return nil
         }
-        let audio = "^https://[^?#\\s()]+\\.(mp3|wav|m4a|aac|flac)([?#][^\\s()]*)?$"
-        guard url.range(of: audio, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        let media = "^https://[^?#\\s()]+\\.(\(types))([?#][^\\s()]*)?$"
+        guard url.range(of: media, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
         return (url, title)
     }
 
@@ -99,6 +104,11 @@ enum Markdown {
                 let alt = t.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
                 let url = t.drop(while: { $0 != "(" }).dropFirst().dropLast()
                 blocks.append(.image(String(url), String(alt)))
+                i += 1; continue
+            }
+            if let video = videoLink(trimmed) {
+                flush()
+                blocks.append(.video(video))
                 i += 1; continue
             }
             // Audiodatei in eigener Zeile (z. B. von Fish Audio): als Player zeigen statt nur als Link.
@@ -275,10 +285,39 @@ struct MarkdownView: View {
             WebImageView(url: url, alt: alt)
         case let .audio(url, title):
             AudioLinkView(url: url, title: title)
+        case let .video(url):
+            if let link = URL(string: url) {
+                VStack(alignment: .leading, spacing: 8) {
+                    InlineVideo(url: link)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    ShareLink(item: link) { Label("Teilen", systemImage: "square.and.arrow.up").font(.footnote) }
+                        .foregroundStyle(.secondary)
+                }
+            }
         case .rule:
             Divider()
         }
     }
+}
+
+/// Video aus dem Netz direkt im Chat, mit Vollbild. Hält an, sobald es verschwindet.
+struct InlineVideo: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        // Ton auch bei stummgeschaltetem iPhone – außer ein Gespräch läuft gerade.
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playAndRecord { try? session.setCategory(.playback) }
+        let screen = AVPlayerViewController()
+        screen.player = AVPlayer(url: url)
+        screen.updatesNowPlayingInfoCenter = false
+        return screen
+    }
+
+    func updateUIViewController(_ screen: AVPlayerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ screen: AVPlayerViewController, coordinator: ()) { screen.player?.pause() }
 }
 
 /// Audiodatei aus dem Netz mit Abspielen und Teilen. Geladen wird erst beim Antippen.

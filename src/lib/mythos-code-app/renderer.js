@@ -80,6 +80,7 @@ function activityPush(run, icon, text, tool) { icon = "•"; text = noEmoji(text
 // ---------- Arbeitsschritte: Symbol-Kachel, Satz, Detail (Texte und Symbole aus steps.js) ----------
 const stepEls = new WeakMap();
 function tile(icon, tone) { const x = el("span", "sic" + (tone ? " k-" + tone : "")); x.innerHTML = window.MythosSteps.iconSvg(icon); return x; }
+$("brandmark").innerHTML = window.MythosSteps.LOGO; // Logo in der Kopfzeile, einfarbig wie überall
 function markEl(live) { const x = el("span", "mlogo" + (live ? " live" : "")); x.innerHTML = window.MythosSteps.LOGO; return x; }
 function stepRow(text) {
   const s = window.MythosSteps.describe(text), d = el("div", "t tool st");
@@ -281,6 +282,9 @@ function fillSugg(box, again) {
   suggFor.items.forEach(([label, text]) => { const b = el("button", "chip", label); b.title = text; b.onclick = () => { $("inp").value = text; grow(); $("inp").focus(); }; box.appendChild(b); });
   const r = el("button", "chip icon", "↻"); r.title = "Andere Vorschläge"; r.onclick = () => fillSugg(box, true); box.appendChild(r);
 }
+/** Die Blüte auf dem Startbildschirm öffnet sich beim Tippen. */
+function bloom() { const b = document.querySelector("#col .bloom"); if (b) b.style.setProperty("--t", Math.min(1, $("inp").value.trim().length / 36).toFixed(3)); }
+$("inp").addEventListener("input", bloom);
 function renderChat() { follow = true;
   const col = $("col"); col.textContent = "";
   if (!chat.view.length && !isBusy(chat)) {
@@ -289,7 +293,8 @@ function renderChat() { follow = true;
     const hi = h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Hallo" : h < 22 ? "Guten Abend" : "Gute Nacht";
     e.querySelector("h2").textContent = first ? `${hi}, ${first}` : hi;
     fillSugg(e.querySelector(".sugg"));
-    col.appendChild(e);
+    const bl = e.querySelector(".bloom"); if (bl) bl.innerHTML = window.MythosSteps.LOGO;
+    col.appendChild(e); bloom();
   }
   chat.view.forEach(draw);
   const r = runOf(chat); if (r) { r.els = {}; paintRun(r); }
@@ -462,14 +467,14 @@ async function once(run, messages, system, onText, onThink) {
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         // Sichtbare Gedanken: kommen als eigener Block VOR der Antwort.
         
-        if (p.delta && p.delta.text) { out += p.delta.text; if (onText) onText(out); } } }
+        if (p.delta && p.delta.text) { out += p.delta.text; if (run.guard && out.length < 7000) { const f = kit.rewriteOf(out, messages); if (f && !run.guard.has(f)) { run.guard.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; rd.cancel().catch(() => {}); throw e; } } if (onText) onText(out); } } }
     if (!out.trim()) throw new Error("Leere Antwort");
     if (measured && measured.measured) { tok.in += measured.input_tokens || 0; tok.out += measured.output_tokens || 0; }
     else tok.unknown = (tok.unknown || 0) + 1;
     renderTokens();
     if (!ended || kit.cutOff(out)) { const e = new Error("Antwort unterbrochen"); e.cut = true; throw e; }
     return { text: out, think };
-  } catch (e) { if (out.trim()) e.partial = out; throw e; }
+  } catch (e) { if (out.trim() && !e.rewrite) e.partial = out; throw e; }
   finally { clearTimeout(to); }
 }
 /** Warten, bis die Zeit um ist, der Nutzer stoppt oder das Internet zurückkommt. */
@@ -479,14 +484,16 @@ async function pauseRun(run, ms) {
 }
 async function call(run, h, system, onText, onThink) {
   // Eine Aufgabe gibt nie von selbst auf: Netz weg, Server überlastet, Limit – warten und an derselben Stelle weiterschreiben.
-  const tries = run.id ? Infinity : 6; let got = "", joins = 0;
+  const tries = run.id ? Infinity : 6; let got = "", joins = 0; const extra = [];
+  if (run.id && !run.guard) run.guard = new Set(); // Dateien, bei denen schon einmal „nicht neu schreiben“ gesagt wurde
   for (let a = 0; a < tries; a++) {
     if (run.stopped) throw new Error("Gestoppt");
     try {
-      const msgs = compact(h, Math.min(2, Math.floor(a / 2))), r = await once(run, got ? msgs.concat([{ role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }]) : msgs, system, (t) => { if (onText) onText(got ? kit.joinCut(got, t) : t); }, onThink);
+      const msgs = compact(h, Math.min(2, Math.floor(a / 2))).concat(extra), r = await once(run, got ? msgs.concat([{ role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }]) : msgs, system, (t) => { if (onText) onText(got ? kit.joinCut(got, t) : t); }, onThink);
       return got ? { text: kit.joinCut(got, r.text), think: r.think } : r;
     } catch (e) {
       if (run.stopped) throw e;
+      if (e.rewrite) { extra.push({ role: "assistant", content: "Ich schreibe " + e.rewrite + " neu …" }, { role: "user", content: kit.rewriteFix(e.rewrite) }); got = ""; a = -1; continue; }
       if (e.partial && (e.partial.length > 200 || got)) {
         const next = kit.joinCut(got, e.partial), grew = next.length > got.length + 40; got = next;
         // Schon vollständig (nur das Ende-Zeichen fehlte) oder nach vielen Anläufen: mit dem arbeiten, was da ist.
@@ -1485,7 +1492,7 @@ const COMMANDS = [
   ["/tokens", "", "Gemessenen MythosAI-Verbrauch dieses Chats anzeigen"],
   ["/design", "hell|dunkel", "Helles oder dunkles Design"],
   ["/wetter", "[ort|aus]", "Wetter-Ort festlegen: Wetterfragen ohne Ort (auch aus Discord/Handy) nutzen ihn"],
-  ["/farbe", "[olive|terracotta|christmas|ocean|rose|violet]", "Farbdesign der App wählen (ohne Namen: Auswahl öffnen)"],
+  ["/farbe", "[graphit|olive|terracotta|christmas|ocean|rose|violet]", "Farbdesign der App wählen (ohne Namen: Auswahl öffnen)"],
   ["/umbenennen", "<name>", "Aktuellen Chat umbenennen"],
   ["/vollzugriff", "an|aus", "Vollzugriff ein- oder ausschalten"],
   ["/hilfe", "", "Alle Befehle anzeigen"],
@@ -3342,12 +3349,13 @@ window.addEventListener("unhandledrejection", (e) => showError((e.reason && e.re
 // ---------- Farbdesign: Fenster mit Vorschau, wirkt sofort in der ganzen App ----------
 (function themePanel() {
   const THEMES = [
-    { id: "olive", label: "Olivgrün", c1: "#6b7a3a", c3: "#c9bd6a", rgb: "107,122,58" },
-    { id: "terracotta", label: "Terrakotta", c1: "#d9653b", c3: "#f2b35e", rgb: "217,101,59" },
-    { id: "christmas", label: "Weihnachten", c1: "#c8323c", c3: "#2f7a45", rgb: "200,50,60" },
-    { id: "ocean", label: "Ozeanblau", c1: "#3a73d9", c3: "#58c6f0", rgb: "58,115,217" },
-    { id: "rose", label: "Rosé", c1: "#d9507a", c3: "#f4a07c", rgb: "217,80,122" },
-    { id: "violet", label: "Violett", c1: "#7c5cdb", c3: "#c8a6ff", rgb: "124,92,219" },
+    { id: "graphit", label: "Graphit", c1: "#6e695e", c3: "#6e695e", rgb: "110,105,94" },
+    { id: "olive", label: "Salbei", c1: "#7d946b", c3: "#7d946b", rgb: "125,148,107" },
+    { id: "terracotta", label: "Ton", c1: "#b67c63", c3: "#b67c63", rgb: "182,124,99" },
+    { id: "christmas", label: "Ziegel", c1: "#b35e56", c3: "#b35e56", rgb: "179,94,86" },
+    { id: "ocean", label: "Schiefer", c1: "#6b88a8", c3: "#6b88a8", rgb: "107,136,168" },
+    { id: "rose", label: "Altrosa", c1: "#b4798b", c3: "#b4798b", rgb: "180,121,139" },
+    { id: "violet", label: "Pflaume", c1: "#937fad", c3: "#937fad", rgb: "147,127,173" },
   ];
   window.MythosThemes = THEMES;
   const KEY = "mythos_color_theme";
@@ -3359,7 +3367,9 @@ window.addEventListener("unhandledrejection", (e) => showError((e.reason && e.re
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   };
-  let cur = "olive";
+  let cur = "graphit";
+  // Olivgrün war früher die Voreinstellung: einmal auf Graphit umstellen.
+  try { if (localStorage.getItem("mythos_look") !== "2") { localStorage.setItem("mythos_look", "2"); if (localStorage.getItem(KEY) === "olive") localStorage.removeItem(KEY); } } catch (e) { /* ignore */ }
   try { const v = localStorage.getItem(KEY); if (THEMES.some((t) => t.id === v)) cur = v; } catch (e) { /* ignore */ }
   const paint = () => {
     panel.querySelectorAll(".tp-card").forEach((c) => c.setAttribute("aria-checked", String(c.dataset.t === cur)));

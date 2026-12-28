@@ -730,6 +730,7 @@ struct RepoPickerView: View {
                     }
                 }
             }
+            .matteList()
             .modifier(RepoSearch(active: hasToken, text: $query))
             .navigationTitle(hasToken ? "Repo auswählen" : "GitHub verbinden")
             .navigationBarTitleDisplayMode(.inline)
@@ -801,6 +802,7 @@ struct RepoFilesView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle(path.isEmpty ? repo.name : (path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

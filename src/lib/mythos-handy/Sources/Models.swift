@@ -19,6 +19,8 @@ struct ChatAttachment: Codable, Equatable, Hashable, Identifiable {
     var url: String
     var name: String
     var mime: String
+    /// Standbilder eines Videos als ein Bild: hilft, wenn der Server das Video selbst nicht ansehen kann.
+    var stills: String?
     var id: String { url }
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }

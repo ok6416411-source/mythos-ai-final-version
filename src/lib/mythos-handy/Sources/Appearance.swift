@@ -3,24 +3,34 @@
 import SwiftUI
 
 enum AccentChoice: String, CaseIterable, Identifiable {
-    case olive, orange, red, blue, pink, violet
+    case graphite, olive, orange, red, blue, pink, violet
     static let key = "mythos.accent"
     var id: String { rawValue }
 
+    /// Olivgrün war früher die Voreinstellung: einmal auf das neue Graphit umstellen.
+    static func migrate() {
+        let defaults = UserDefaults.standard
+        guard defaults.integer(forKey: "mythos.look") < 2 else { return }
+        defaults.set(2, forKey: "mythos.look")
+        if defaults.string(forKey: key) == "olive" { defaults.removeObject(forKey: key) }
+    }
+
     var name: String {
         switch self {
-        case .olive: "Olivgrün"
-        case .orange: "Orange"
-        case .red: "Rot"
-        case .blue: "Blau"
-        case .pink: "Pink"
-        case .violet: "Violett"
+        case .graphite: "Graphit"
+        case .olive: "Salbei"
+        case .orange: "Ton"
+        case .red: "Ziegel"
+        case .blue: "Schiefer"
+        case .pink: "Altrosa"
+        case .violet: "Pflaume"
         }
     }
 
     /// Name derselben Farbe auf der Website und in Mythos Code (für den Konto-Abgleich).
     var webId: String {
         switch self {
+        case .graphite: "graphit"
         case .olive: "olive"
         case .orange: "terracotta"
         case .red: "christmas"
@@ -39,18 +49,19 @@ enum AccentChoice: String, CaseIterable, Identifiable {
             Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
         }
         switch self {
-        case .olive: return dyn(0x5F7436, 0x9BB561)
-        case .orange: return dyn(0xD9622B, 0xF07A3F)
-        case .red: return dyn(0xD12A35, 0xEF4450)
-        case .blue: return dyn(0x2F6FDB, 0x4C8DF0)
-        case .pink: return dyn(0xCF3E6E, 0xEC5C8B)
-        case .violet: return dyn(0x7445D6, 0x9B72F0)
+        case .graphite: return dyn(0x292724, 0xE5E2DC)
+        case .olive: return dyn(0x4C5C42, 0xA0B092)
+        case .orange: return dyn(0x884F3A, 0xC89C89)
+        case .red: return dyn(0x8F433D, 0xC98D87)
+        case .blue: return dyn(0x425B7B, 0x97ACC4)
+        case .pink: return dyn(0x88495C, 0xCB9FAC)
+        case .violet: return dyn(0x6A5686, 0xB8A8CC)
         }
     }
 
     /// Schrift auf der Farbe (für die Vorschau, die noch nicht übernommen ist).
     func onColor(_ scheme: ColorScheme) -> Color {
-        self == .olive && scheme == .dark ? Color(UIColor(rgb: 0x10120C)) : .white
+        scheme == .dark ? Color(UIColor(rgb: 0x171613)) : Color(UIColor(rgb: 0xFAF9F6))
     }
 }
 
@@ -100,12 +111,12 @@ enum TextSizeChoice: String, CaseIterable, Identifiable {
 
 struct AppearanceView: View {
     @AppStorage("mythos.appearance") private var savedMode = "system"
-    @AppStorage(AccentChoice.key) private var savedAccent = AccentChoice.olive.rawValue
+    @AppStorage(AccentChoice.key) private var savedAccent = AccentChoice.graphite.rawValue
     @AppStorage(TextSizeChoice.key) private var savedText = TextSizeChoice.standard.rawValue
     @Environment(\.colorScheme) private var systemScheme
 
     @State private var mode = "system"
-    @State private var accent = AccentChoice.olive
+    @State private var accent = AccentChoice.graphite
     @State private var text = TextSizeChoice.standard
     @State private var loaded = false
     @State private var saved = false
@@ -140,7 +151,7 @@ struct AppearanceView: View {
                             } label: {
                                 ZStack {
                                     Circle().fill(c.color.opacity(1)).environment(\.colorScheme, previewScheme)
-                                        .frame(width: 38, height: 38)
+                                        .frame(width: 33, height: 33)
                                     if accent == c {
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 15, weight: .bold))
@@ -184,7 +195,7 @@ struct AppearanceView: View {
             .padding(20)
             .padding(.bottom, 80)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Theme.background)
         .navigationTitle("Aussehen")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { pendingBar }
@@ -192,7 +203,7 @@ struct AppearanceView: View {
             guard !loaded else { return }
             loaded = true
             mode = savedMode
-            accent = AccentChoice(rawValue: savedAccent) ?? .olive
+            accent = AccentChoice(rawValue: savedAccent) ?? .graphite
             text = TextSizeChoice(rawValue: savedText) ?? .standard
         }
     }
@@ -239,7 +250,7 @@ struct AppearanceView: View {
             .background(Capsule().fill(Color(.secondarySystemFill)))
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
         .environment(\.colorScheme, previewScheme)
         .animation(.snappy, value: previewScheme)
         .animation(.snappy, value: text)
@@ -280,7 +291,7 @@ struct AppearanceView: View {
 
     private func tileBackground(_ on: Bool) -> some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(.secondarySystemGroupedBackground))
+            .fill(Theme.surface)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(on ? Theme.accent : .clear, lineWidth: 1.5)
@@ -307,7 +318,7 @@ struct AppearanceView: View {
                     Button("Verwerfen") {
                         withAnimation(.snappy) {
                             mode = savedMode
-                            accent = AccentChoice(rawValue: savedAccent) ?? .olive
+                            accent = AccentChoice(rawValue: savedAccent) ?? .graphite
                             text = TextSizeChoice(rawValue: savedText) ?? .standard
                         }
                     }

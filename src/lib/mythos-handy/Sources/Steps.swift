@@ -43,8 +43,43 @@ struct LogoPetal: Shape {
     }
 }
 
+/// Die große Mythos-Blüte hinter der Begrüßung: tonales Relief, das sich beim Tippen öffnet (`open` 0–1).
+struct BloomView: View {
+    var open: Double
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let t = min(1, max(0, open))
+        let base = scheme == .dark ? 0.034 : 0.042
+        ZStack {
+            ForEach(0..<12, id: \.self) { i in
+                let back = i % 3 == 0
+                let size: Double = back ? 0.9 + t * 0.16 : 0.8 + t * 0.2
+                let turn: Double = back ? 0 : (1 - t) * -14
+                let fill: Double = (base + t * 0.026) * (back ? 0.6 : 1)
+                ZStack {
+                    LogoPetal(index: i).fill(Color.primary.opacity(fill))
+                    LogoPetal(index: i).stroke(Color.primary.opacity(0.05 + t * 0.05), lineWidth: 0.7)
+                }
+                .scaleEffect(shown ? size : 0.3)
+                .rotationEffect(.degrees(shown ? turn : -60))
+                .opacity(shown ? 1 : 0)
+                .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.82).delay(Double(i) * 0.03), value: shown)
+                .animation(reduceMotion ? nil : .spring(response: 0.8, dampingFraction: 0.85).delay(Double(i) * 0.012), value: t)
+            }
+        }
+        .rotationEffect(.degrees(t * 22.5))
+        .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.9), value: t)
+        .onAppear { shown = true }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Mythos-Logo einfarbig in der Akzentfarbe. Solange gearbeitet wird, leuchten die Blätter nacheinander auf,
-/// das Logo atmet leicht und hat einen weichen Schein; danach steht es ruhig.
+/// das Logo atmet leicht; danach steht es ruhig.
 struct MythosMark: View {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

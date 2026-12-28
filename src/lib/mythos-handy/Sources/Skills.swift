@@ -182,6 +182,7 @@ struct SkillsView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Skills")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if closable { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } } }
@@ -211,6 +212,7 @@ struct SkillEditView: View {
             } header: { Text("Anleitung") } footer: { Text("Schritt für Schritt, was Mythos tun soll.") }
             if let error { Section { Text(error).foregroundStyle(.red) } }
         }
+        .matteList()
         .navigationTitle(skill.id.isEmpty ? "Neuer Skill" : "Skill bearbeiten")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -280,6 +282,7 @@ struct SkillImportView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Aus GitHub laden")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

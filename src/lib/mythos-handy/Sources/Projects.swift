@@ -136,6 +136,7 @@ struct ProjectsView: View {
                 }
             }
         }
+        .matteList()
         .overlay {
             if store.items.isEmpty {
                 ContentUnavailableView {
@@ -207,6 +208,7 @@ struct ProjectDetailView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle(project?.name ?? "Projekt")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("Bearbeiten") { editing = true } } }
@@ -230,6 +232,7 @@ struct ProjectEditView: View {
                 TextEditor(text: $project.instructions).frame(minHeight: 160)
             } header: { Text("Anweisungen") } footer: { Text("Gelten in jedem Chat dieses Projekts.") }
         }
+        .matteList()
         .navigationTitle(isNew ? "Neues Projekt" : "Projekt bearbeiten")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

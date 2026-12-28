@@ -37,7 +37,19 @@ type Kit = {
   gameKind(text: string): string;
   /** Erinnerung an die Spiele-Engine hinter der letzten Nutzer-Nachricht (nur bei Spielwünschen). */
   /** Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht. */
-  lastTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
+  lastTurn<T extends { role: string; content: unknown }>(messages: T[], opts?: { edits?: boolean }): T[];
+  parseEdits(text: string): { search: string; replace: string }[];
+  editStarts(text: string): number;
+  applyEdit(src: string, e: { search: string; replace: string }): string | null;
+  latestFiles(messages: { role: string; content: unknown }[]): { info: string; code: string }[];
+  editNote(messages: { role: string; content: unknown }[]): string;
+  /** Änderungs-Blöcke auf die Dateien im Chat anwenden (null = keine Blöcke in der Antwort). */
+  applyAnswer(answer: string, messages: { role: string; content: unknown }[]): { text: string; applied: number; failed: { search: string; replace: string }[] } | null;
+  editProse(text: string): string;
+  editFix(failed: { search: string; replace: string }[]): string;
+  rewriteOf(out: string, messages: { role: string; content: unknown }[]): string;
+  rewriteFix(path: string): string;
+  editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;
   langOf(text: string): string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;

@@ -30,8 +30,35 @@ enum Kit {
     static func gameWish(_ message: String) -> Bool { (call("gameWish", [message]) as? Bool) ?? false }
     static func gamePrompt(_ message: String) -> String { text("gamePrompt", [message]) }
     /// Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht (geht nur an das Modell, nicht in den Verlauf).
-    static func lastTurn(_ messages: [[String: Any]]) -> [[String: Any]] {
-        (call("lastTurn", [messages]) as? [[String: Any]]) ?? messages
+    /// `edits`: Will der Nutzer etwas an einer Datei aus dem Chat geändert haben, schreibt Mythos nur die betroffenen Stellen.
+    static func lastTurn(_ messages: [[String: Any]], edits: Bool = false) -> [[String: Any]] {
+        (call("lastTurn", [messages, ["edits": edits]]) as? [[String: Any]]) ?? messages
+    }
+
+    // MARK: Gezielte Änderungen (SUCHEN/ERSETZEN statt alles neu)
+
+    struct Patch { let text: String, applied: Int, fix: String? }
+
+    /// Änderungsblöcke in die letzte Fassung der Datei einsetzen. nil = die Antwort enthält keine.
+    static func applyAnswer(_ answer: String, _ messages: [[String: Any]]) -> Patch? {
+        guard answer.contains("<<<<<"), let d = dict("applyAnswer", [answer, messages]), let done = d["text"] as? String else { return nil }
+        let failed = (d["failed"] as? [Any]) ?? []
+        return Patch(text: done, applied: (d["applied"] as? NSNumber)?.intValue ?? 0, fix: failed.isEmpty ? nil : text("editFix", [failed]))
+    }
+    /// Wie viele Änderungsblöcke hat die (noch laufende) Antwort schon begonnen?
+    static func editStarts(_ answer: String) -> Int { answer.contains("<<<<<") ? ((call("editStarts", [answer]) as? NSNumber)?.intValue ?? 0) : 0 }
+    static func editProse(_ answer: String) -> String { answer.contains("<<<<<") ? ((call("editProse", [answer]) as? String) ?? answer) : answer }
+
+    // MARK: Edits über Mythos
+
+    struct Reel { let id: String, address: String, wait: Double, status: String, text: String }
+
+    /// „Make an edit about yourself“: einer der fertigen Edits, nie zweimal derselbe hintereinander.
+    static func editWish(_ message: String) -> Reel? {
+        let last = UserDefaults.standard.string(forKey: "mythos_last_edit") ?? ""
+        guard let d = dict("editWish", [message, last]), let id = d["id"] as? String, let file = d["file"] as? String, let said = d["text"] as? String else { return nil }
+        return Reel(id: id, address: Config.site.appendingPathComponent(file).absoluteString,
+                    wait: ((d["wait"] as? NSNumber)?.doubleValue ?? 60000) / 1000, status: (d["status"] as? String) ?? "Sucht den passenden Edit aus …", text: said)
     }
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?

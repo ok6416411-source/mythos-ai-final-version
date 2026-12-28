@@ -220,6 +220,7 @@ struct SearchChatsView: View {
                     Button(role: .destructive) { Task { await chat.delete(c) } } label: { Label("Löschen", systemImage: "trash") }
                 }
             }
+            .matteList()
             .listStyle(.plain)
             .overlay {
                 if results.isEmpty { ContentUnavailableView.search(text: query) }

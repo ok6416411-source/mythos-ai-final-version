@@ -139,7 +139,7 @@ export default function FunkPlayer({ pattern }: { pattern: FunkPattern }) {
   };
 
   return (
-    <div className="my-3 rounded-2xl border border-white/10 bg-gradient-to-br from-primary/10 via-background/40 to-accent/10 p-4 backdrop-blur-md">
+    <div className="my-3 rounded-2xl border border-white/10 bg-card p-4">
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="min-w-0">
           <div className="font-display text-base truncate">{pattern.title || "Funk Groove"}</div>

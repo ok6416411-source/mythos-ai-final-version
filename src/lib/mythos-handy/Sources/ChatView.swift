@@ -10,6 +10,7 @@ struct ChatView: View {
     /// Wird pro Chat gemerkt (Drafts), auch wenn die App geschlossen wird.
     @State private var draft = ""
     @State private var pending: [PendingAttachment] = []
+    @State private var waitingForUpload = false
     @State private var atBottom = true
     @State private var jumpRequest = 0
     /// Folgt die Ansicht der Antwort nach unten? Aus, sobald man selbst scrollt; wieder an, wenn man unten ist.
@@ -68,7 +69,7 @@ struct ChatView: View {
             .ownBottomEdge()
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
-                    EmptyChatView(name: firstName, repo: chat.repo) { starter in apply(starter) }
+                    EmptyChatView(name: firstName, repo: chat.repo, open: Double(draft.trimmingCharacters(in: .whitespacesAndNewlines).count) / 36) { starter in apply(starter) }
                         .transition(.opacity)
                 }
             }
@@ -101,7 +102,13 @@ struct ChatView: View {
         }
         // Einziger Besitzer der Tastatur-Ausweichung: SwiftUI schiebt die Eingabe mit.
         .bottomBar {
-            Composer(text: $draft, pending: $pending, focused: $focused, onSend: { send(draft) }, onVoice: { voiceMode = true })
+            Composer(text: $draft, pending: $pending, waiting: $waitingForUpload, focused: $focused, onSend: { send(draft) }, onVoice: { voiceMode = true })
+                .onChange(of: pending) { _, items in
+                    guard waitingForUpload else { return }
+                    if items.contains(where: { $0.failed != nil }) { waitingForUpload = false; return }
+                    if !items.contains(where: \.uploading), !chat.busy { waitingForUpload = false; send(draft) }
+                }
+                .onChange(of: chat.currentId) { _, _ in waitingForUpload = false }
                 // „Nach unten“ schwebt über der weichen Kante, ohne die Leiste höher zu machen.
                 .overlay(alignment: .top) {
                     if !atBottom && !chat.messages.isEmpty {
@@ -261,8 +268,15 @@ struct ChatView: View {
             draft = ""
             return
         }
+        guard !chat.busy else { return }
+        // Upload läuft noch: vormerken, die Nachricht geht danach von selbst raus (ein Edit über Mythos braucht die Datei nicht).
+        if pending.contains(where: \.uploading), Kit.editWish(t) == nil {
+            Haptics.tap()
+            withAnimation(.snappy) { waitingForUpload = true }
+            return
+        }
         let files = pending.compactMap(\.uploaded)
-        guard !chat.busy, !t.isEmpty || !files.isEmpty, pending.allSatisfy({ $0.ready || $0.failed != nil }) else { return }
+        guard !t.isEmpty || !files.isEmpty else { return }
         chat.send(t, attachments: files, display: display)
         draft = ""
         withAnimation(.snappy) { pending = [] }
@@ -351,6 +365,8 @@ struct Starter: Identifiable {
 struct EmptyChatView: View {
     let name: String
     var repo: RepoBinding? = nil
+    /// Wie weit die Blüte offen ist (0–1), wächst mit dem getippten Text.
+    var open: Double = 0
     let onPick: (Starter) -> Void
 
     private var greeting: String {
@@ -381,13 +397,9 @@ struct EmptyChatView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             VStack(alignment: .leading, spacing: 10) {
-                Image("Logo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(repo == nil ? greeting : "Code")
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.system(size: 38, weight: .medium))
+                    .tracking(-1.2)
                     .lineLimit(2)
                 if let repo {
                     Label(repo.fullName + " · " + (repo.directPush ? repo.defaultBranch : "eigener Branch"), systemImage: "arrow.triangle.branch")
@@ -423,6 +435,14 @@ struct EmptyChatView: View {
             .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { geo in
+                BloomView(open: open)
+                    .frame(width: geo.size.width * 1.45, height: geo.size.width * 1.45)
+                    .position(x: geo.size.width / 2, y: geo.size.height * 0.42)
+            }
+            .clipped()
+        }
     }
 }
 

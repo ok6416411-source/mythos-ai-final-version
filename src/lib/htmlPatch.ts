@@ -6,65 +6,19 @@
 //   neuer Text
 //   >>>>>>> ERSETZEN
 
+import { kit } from "@/lib/mythosKit";
+
 export type Edit = { search: string; replace: string };
 export type PatchResult = { html: string; applied: number; failed: Edit[] };
 
-const BLOCK_RE = /^[ \t]*<{5,9}[ \t]*(?:SUCHEN|SEARCH)?[ \t]*\r?\n([\s\S]*?)\r?\n?^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?^[ \t]*>{5,9}[ \t]*(?:ERSETZEN|REPLACE)?[ \t]*$/gm;
-
-/** Alle vollständigen Änderungs-Blöcke aus einer Antwort lesen. */
-export function parseEdits(text: string): Edit[] {
-  const out: Edit[] = [];
-  for (const m of String(text || "").matchAll(BLOCK_RE)) out.push({ search: m[1] ?? "", replace: m[2] ?? "" });
-  return out;
-}
-/** Enthält die Antwort (auch unfertige) Änderungs-Blöcke? */
-export const hasEditMarkers = (text: string) => /^[ \t]*<{5,9}[ \t]*(?:SUCHEN|SEARCH)\b/m.test(String(text || ""));
+// Lesen und Anwenden liegt im gemeinsamen Baukasten (agentkit.js), damit Chat, App-Builder und iPhone dasselbe tun.
+export const parseEdits = (text: string): Edit[] => kit.parseEdits(text);
 /** Wie viele Blöcke wurden schon begonnen (für die Live-Anzeige)? */
-export const countEditStarts = (text: string) => (String(text || "").match(/^[ \t]*<{5,9}[ \t]*(?:SUCHEN|SEARCH)\b/gm) || []).length;
-
-const indentOf = (l: string) => /^[ \t]*/.exec(l)![0];
-
-/** Eine Änderung anwenden: exakt, sonst zeilenweise ohne Rücksicht auf Einrückung/Leerraum am Rand. null = Stelle nicht (eindeutig) gefunden. */
-export function applyEdit(src: string, e: Edit): string | null {
-  const crlf = src.includes("\r\n");
-  const norm = (t: string) => (crlf ? t.replace(/\r?\n/g, "\r\n") : t.replace(/\r\n/g, "\n"));
-  const search = norm(e.search), replace = norm(e.replace);
-  // Leerer Such-Block: ans Ende vor </body> anfügen.
-  if (!search.trim()) {
-    const i = src.search(/<\/body>/i);
-    return i >= 0 ? src.slice(0, i) + replace + (crlf ? "\r\n" : "\n") + src.slice(i) : src + (crlf ? "\r\n" : "\n") + replace;
-  }
-  const first = src.indexOf(search);
-  if (first >= 0) {
-    if (src.indexOf(search, first + 1) >= 0) return null; // nicht eindeutig
-    // Löschen ganzer Zeilen: keine leere Zeile zurücklassen.
-    if (!replace.trim()) {
-      const a = src.lastIndexOf("\n", first - 1) + 1, end = first + search.length;
-      if (/^[ \t]*$/.test(src.slice(a, first)) && (src[end] === "\n" || src.slice(end, end + 2) === "\r\n" || end === src.length)) return src.slice(0, a) + src.slice(end + (src[end] === "\r" ? 2 : src[end] === "\n" ? 1 : 0));
-    }
-    // Begann der Such-Text mitten in der Einrückung, die Folgezeilen des neuen Textes genauso tief einrücken.
-    const ls = src.lastIndexOf("\n", first - 1) + 1, pre = src.slice(ls, first);
-    const rep = pre && /^[ \t]+$/.test(pre) && replace.includes("\n") ? replace.split("\n").map((l, i) => (i && l.trim() && !l.startsWith(pre) ? pre + l : l)).join("\n") : replace;
-    return src.slice(0, first) + rep + src.slice(first + search.length);
-  }
-  const nl = crlf ? "\r\n" : "\n";
-  const F = src.split(nl);
-  const O = search.split(nl); while (O.length && !O[0].trim()) O.shift(); while (O.length && !O[O.length - 1].trim()) O.pop();
-  if (!O.length) return null;
-  const key = O.map((l) => l.trim());
-  const hits: number[] = [];
-  for (let i = 0; i + key.length <= F.length; i++) {
-    let ok = true;
-    for (let k = 0; k < key.length; k++) if (F[i + k].trim() !== key[k]) { ok = false; break; }
-    if (ok) hits.push(i);
-  }
-  if (hits.length !== 1) return null;
-  const h = hits[0];
-  let N = replace.split(nl); while (N.length && !N[0].trim()) N.shift(); while (N.length && !N[N.length - 1].trim()) N.pop();
-  const oInd = indentOf(O.find((l) => l.trim()) || ""), fInd = indentOf(F[h]);
-  if (oInd !== fInd) N = N.map((l) => (!l.trim() ? l : l.startsWith(oInd) ? fInd + l.slice(oInd.length) : fInd + l.trimStart()));
-  return [...F.slice(0, h), ...N, ...F.slice(h + key.length)].join(nl);
-}
+export const countEditStarts = (text: string) => kit.editStarts(text);
+/** Enthält die Antwort (auch unfertige) Änderungs-Blöcke? */
+export const hasEditMarkers = (text: string) => kit.editStarts(text) > 0;
+/** Eine Änderung anwenden; null = Stelle nicht (eindeutig) gefunden. */
+export const applyEdit = (src: string, e: Edit): string | null => kit.applyEdit(src, e);
 
 /** Alle Änderungen der Reihe nach anwenden; was nicht passt, wird gesammelt (der Rest gilt trotzdem). */
 export function applyEdits(src: string, edits: Edit[]): PatchResult {

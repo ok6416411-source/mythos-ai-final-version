@@ -232,6 +232,7 @@ struct WidgetGuideSheet: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            .matteList()
             .navigationTitle("Widget hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
@@ -278,6 +279,7 @@ struct WidgetsListView: View {
                 }
             }
         }
+        .matteList()
         .navigationTitle("Meine Widgets")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

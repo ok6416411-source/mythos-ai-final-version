@@ -10,6 +10,8 @@ struct Composer: View {
     @ObservedObject private var skills = SkillStore.shared
     @Binding var text: String
     @Binding var pending: [PendingAttachment]
+    /// Schon abgeschickt, wartet nur noch auf den Upload.
+    @Binding var waiting: Bool
     var focused: FocusState<Bool>.Binding
     let onSend: () -> Void
     let onVoice: () -> Void
@@ -24,7 +26,7 @@ struct Composer: View {
     @State private var afterAdd: AddAction?
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var uploading: Bool { pending.contains { !$0.ready && $0.failed == nil } }
+    private var uploading: Bool { pending.contains(where: \.uploading) }
     private var slash: [SlashCommand] {
         SlashCommand.matches(for: text) { SlashCommand.own(skills: skills.active, connectors: chat.connectorCommands()) }
     }
@@ -61,6 +63,14 @@ struct Composer: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 10)
                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomLeading)))
+                if waiting {
+                    Text("Geht von selbst raus, sobald der Upload fertig ist. Du kannst weiterschreiben.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+                        .transition(.opacity)
+                }
             }
             if chat.webSearch || !connectors.mutedInChat.isEmpty {
                 chips
@@ -258,12 +268,11 @@ struct Composer: View {
         if chat.busy {
             circle("stop.fill", size: 14, filled: true, label: "Stoppen") { chat.stop() }
         } else if canSend || uploading {
-            circle("arrow.up", size: 17, filled: canSend, label: "Senden") {
+            // Während des Uploads schon abschicken: Die Nachricht wartet, nochmal antippen hält sie zurück.
+            circle(waiting ? "clock" : "arrow.up", size: 17, filled: !waiting, label: waiting ? "Wartet auf den Upload. Antippen zum Zurückhalten" : "Senden") {
                 dictation.stop()
-                onSend()
+                if waiting { waiting = false } else { onSend() }
             }
-            .overlay { if uploading { ProgressView().tint(Theme.onAccent) } }
-            .disabled(!canSend)
         } else {
             circle("waveform", size: 17, filled: true, label: "Sprachmodus") {
                 dictation.stop()
@@ -297,19 +306,12 @@ struct Composer: View {
                 if isVideo {
                     guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw APIError(message: "Video nicht lesbar.") }
                     defer { try? FileManager.default.removeItem(at: movie.url) }
-                    let file = await Uploader.shrinkVideo(movie.url)
-                    defer { if file != movie.url { try? FileManager.default.removeItem(at: file) } }
-                    let ext = file.pathExtension.lowercased()
-                    let mime = ext == "mp4" ? "video/mp4" : "video/quicktime"
-                    let data = try Data(contentsOf: file, options: .mappedIfSafe)
-                    let name = "video.\(ext.isEmpty ? "mov" : ext)"
-                    let uploaded = try await Uploader.upload(data, name: name, mime: mime)
-                    set(id) { $0.uploaded = uploaded; $0.mime = mime; $0.name = name }
+                    try await sendVideo(movie.url, id: id, name: "video")
                 } else {
                     guard let data = try await item.loadTransferable(type: Data.self),
                           let small = await Uploader.shrink(data) else { throw APIError(message: "Bild nicht lesbar.") }
                     set(id) { $0.preview = Uploader.thumbnail(small.image) }
-                    let uploaded = try await Uploader.upload(small.jpeg, name: "bild.jpg", mime: "image/jpeg")
+                    let uploaded = try await Uploader.upload(small.jpeg, name: "bild.jpg", mime: "image/jpeg", progress: progress(id))
                     set(id) { $0.uploaded = uploaded }
                 }
             } catch {
@@ -327,7 +329,7 @@ struct Composer: View {
         Task {
             do {
                 guard let jpeg = Uploader.jpeg(image) else { throw APIError(message: "Foto nicht lesbar.") }
-                let uploaded = try await Uploader.upload(jpeg, name: name, mime: "image/jpeg")
+                let uploaded = try await Uploader.upload(jpeg, name: name, mime: "image/jpeg", progress: progress(id))
                 set(id) { $0.uploaded = uploaded }
             } catch {
                 set(id) { $0.failed = error.localizedDescription }
@@ -345,6 +347,10 @@ struct Composer: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                if mime.hasPrefix("video/") {
+                    try await sendVideo(url, id: id, name: url.deletingPathExtension().lastPathComponent)
+                    return
+                }
                 var data = try Data(contentsOf: url, options: .mappedIfSafe)
                 var name = url.lastPathComponent
                 var type = mime
@@ -356,13 +362,35 @@ struct Composer: View {
                         name = (name as NSString).deletingPathExtension + ".jpg"
                     }
                 }
-                let uploaded = try await Uploader.upload(data, name: name, mime: type)
+                let uploaded = try await Uploader.upload(data, name: name, mime: type, progress: progress(id))
                 set(id) { $0.uploaded = uploaded }
             } catch {
                 set(id) { $0.failed = error.localizedDescription }
                 chat.error = (error as? APIError)?.message ?? "Datei konnte nicht gelesen werden."
             }
         }
+    }
+
+    /// Video verkleinern und hochladen; nebenher entstehen Vorschau und Standbilder.
+    private func sendVideo(_ url: URL, id: UUID, name: String) async throws {
+        let stills = Task { () -> String? in
+            guard let shots = await Uploader.stills(url) else { return nil }
+            set(id) { $0.preview = Uploader.thumbnail(shots.first) }
+            return try? await Uploader.upload(shots.sheet, name: "standbilder.jpg", mime: "image/jpeg").url
+        }
+        let file = await Uploader.shrinkVideo(url)
+        defer { if file != url { try? FileManager.default.removeItem(at: file) } }
+        let ext = file.pathExtension.lowercased()
+        let mime = ext == "mov" || ext.isEmpty ? "video/quicktime" : Uploader.mime(for: file)
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        let full = "\(name).\(ext.isEmpty ? "mov" : ext)"
+        var uploaded = try await Uploader.upload(data, name: full, mime: mime, progress: progress(id))
+        uploaded.stills = await stills.value
+        set(id) { $0.uploaded = uploaded; $0.mime = mime; $0.name = full }
+    }
+
+    private func progress(_ id: UUID) -> (Double) -> Void {
+        { share in DispatchQueue.main.async { set(id) { $0.progress = share } } }
     }
 
     private func set(_ id: UUID, _ change: (inout PendingAttachment) -> Void) {
