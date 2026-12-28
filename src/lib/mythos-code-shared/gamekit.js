@@ -144,6 +144,10 @@
     return self;
   }
 
+  // Erfundene Namen („zombie“, „underwater“) landen beim nächstbesten Design statt immer auf der Wiese.
+  var THEME_HINTS = [["night", /zombie|horror|spook|hallow|grusel|dark|friedhof|nacht/], ["ocean", /water|sea|wasser|meer|beach|strand/], ["snow", /ice|winter|christ|weihnacht|schnee|eis/], ["dungeon", /castle|cave|crypt|burg|höhle|verlies|medieval/], ["neon", /cyber|synth|retro|arcade|tron/], ["lava", /fire|hell|volcan|feuer|vulkan/], ["city", /road|street|urban|stadt|traffic|straße/], ["space", /galax|star|weltraum|cosmos|alien/], ["candy", /sweet|cute|süß|bakery/], ["forest", /jungle|wald|wood|dschungel/], ["desert", /sand|west|wüste|egypt/]];
+  function themeFor(n) { n = String(n || "").toLowerCase(); if (THEMES[n]) return THEMES[n]; var h = THEME_HINTS.filter(function (x) { return x[1].test(n); })[0]; return THEMES[h ? h[0] : "meadow"]; }
+
   // ---------- Hintergrund ----------
   function drawBackground(c, g, th) {
     var w = g.w, h = g.h, t = g.t, cx = g.cam.x - w / 2, cy = clamp((g.cam.y - h / 2) * .06, -h * .1, h * .1), i, k;
@@ -294,7 +298,7 @@
   }
 
   function build(cfg) {
-    var th = Object.assign({}, THEMES[cfg.theme] || THEMES.meadow, cfg.colors || {}), title = cfg.title || document.title || "Mythos", slug = "mythos-spiel:" + String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    var hero = null, heroGone = 0, th = Object.assign({}, themeFor(cfg.theme), cfg.colors || {}), title = cfg.title || document.title || "Mythos", slug = "mythos-spiel:" + String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-");
     if (!document.title) document.title = title;
     if (!document.querySelector("meta[name=viewport]")) { var mv = document.createElement("meta"); mv.name = "viewport"; mv.content = "width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"; document.head.appendChild(mv); }
     var st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
@@ -312,9 +316,9 @@
     // ---- Spielobjekt ----
     g = {
       w: 960, h: view, t: 0, time: 0, score: 0, lives: cfg.lives || 0, level: 1, best: store.best || 0, theme: th, themes: THEMES, touch: touch, save: store.save = store.save || {}, state: {}, cam: { x: 0, y: 0, zoom: 1, target: null, lerp: 6, ox: 0, oy: 0, bounds: null },
-      rnd: function (a, b) { if (a == null) return Math.random(); if (b == null) { b = a; a = 0; } return a + Math.random() * (b - a); }, int: function (a, b) { return Math.floor(a + Math.random() * (b - a + 1)); }, pick: function (a) { return a[Math.floor(Math.random() * a.length)]; }, chance: function (p) { return Math.random() < p; }, clamp: clamp, lerp: lerp, dist: function (a, b) { return a.three || b.three ? Math.hypot(a.x - b.x, (a.z || 0) - (b.z || 0)) : Math.hypot(a.x - b.x, a.y - b.y); }, angle: function (a, b) { return Math.atan2(b.y - a.y, b.x - a.x); }, ease: ease, shade: shade, alpha: alpha,
+      rnd: function (a, b) { if (a == null) return Math.random(); if (b == null) { b = a; a = 0; } return a + Math.random() * (b - a); }, int: function (a, b) { return Math.floor(a + Math.random() * (b - a + 1)); }, pick: function (a) { return a[Math.floor(Math.random() * a.length)]; }, chance: function (p) { return Math.random() < p; }, clamp: clamp, lerp: lerp, dist: function (a, b) { return a.three || b.three ? Math.hypot(a.x - b.x, (a.z || 0) - (b.z || 0)) : Math.hypot(a.x - b.x, a.y - b.y); }, angle: function (a, b) { if (a === b) { var aim = g.nearest(a, "enemy", 900); if (!aim) return a.face < 0 ? PI : 0; b = aim; } return Math.atan2(b.y - a.y, b.x - a.x); }, ease: ease, shade: shade, alpha: alpha,
       saveNow: persist, sfx: snd.play, tone: snd.tone, music: function (n) { cfg.music = n; snd.music(n); },
-      setTheme: function (n) { Object.assign(th, THEMES[n] || n); },
+      setTheme: function (n) { Object.assign(th, typeof n === "string" ? themeFor(n) : n); },
       input: { x: 0, y: 0, pointer: { x: 0, y: 0, down: false, pressed: false }, down: function (n) { return !!held[keyOf(n)]; }, pressed: function (n) { return !!hit[keyOf(n)]; }, consume: function (n) { hit[keyOf(n)] = 0; } },
       add: function (e) {
         e = Object.assign({ x: 0, y: 0, w: 40, h: 40, vx: 0, vy: 0, alive: true, age: 0, sx: 1, sy: 1, rot: 0, alpha: 1, z: 0, face: 1, id: ++seqId }, e); if (e.size) { e.w = e.h = e.size; }
@@ -382,7 +386,7 @@
 
     // ---- Fertige Steuerungen ----
     g.platformer = function (e, dt, o) { o = o || {}; var i = g.input, sp = o.speed || 270, ac = (e.grounded ? 2600 : 1700); if (i.x) { e.vx = clamp(e.vx + i.x * ac * dt, -sp, sp); e.face = i.x > 0 ? 1 : -1; } else e.vx *= Math.pow(e.grounded ? .0004 : .06, dt); e.coy = e.grounded ? .1 : (e.coy || 0) - dt; if (e.grounded) e.air = o.jumps ? o.jumps - 1 : 0; if (i.pressed("a") || hit.up) e.buf = .12; else e.buf = (e.buf || 0) - dt; if (e.buf > 0 && (e.coy > 0 || e.air > 0 || (o.wallJump && e.wall))) { if (e.coy <= 0 && !(o.wallJump && e.wall)) e.air--; if (e.coy <= 0 && o.wallJump && e.wall) e.vx = -e.wall * sp; e.vy = -(o.jump || 690); e.buf = 0; e.coy = 0; e.squash(.78, 1.25); g.sfx("jump"); g.burst(e.x, e.y + e.h / 2, { n: 5, color: "rgba(255,255,255,.8)", speed: 80, size: 6, gravity: 0, life: .3 }); } if (!i.down("a") && !held.up && e.vy < -240) e.vy = -240; e.gravity = e.gravity || 1900; };
-    g.topdown = function (e, dt, o) { o = o || {}; g.fromAbove = true; var i = g.input, sp = o.speed || 240, k = 1 - Math.pow(o.slide || .00001, dt); e.vx = lerp(e.vx, i.x * sp, k); e.vy = lerp(e.vy, i.y * sp, k); if (i.x) e.face = i.x > 0 ? 1 : -1; };
+    g.topdown = function (e, dt, o) { o = o || {}; g.fromAbove = true; if (swipe || cfg.move === "none") { cfg.move = "all"; swipe = false; wantJoy = cfg.joystick !== false; } var i = g.input, sp = o.speed || 240, k = 1 - Math.pow(o.slide || .00001, dt); e.vx = lerp(e.vx, i.x * sp, k); e.vy = lerp(e.vy, i.y * sp, k); if (i.x) e.face = i.x > 0 ? 1 : -1; };
     g.chase = function (e, target, sp, dt, turn) { if (!target) return; var a = g.angle(e, target), k = 1 - Math.pow(.02, (dt || .016) * (turn || 1)); e.vx = lerp(e.vx, Math.cos(a) * sp, k); e.vy = lerp(e.vy, Math.sin(a) * sp, k); e.face = e.vx >= 0 ? 1 : -1; };
     g.patrol = function (e, sp) { if (!e.dir) e.dir = e.face || -1; if (e.wall) e.dir = -e.wall; if (g.map && e.grounded) { var ch = g.tileAt(e.x + e.dir * (e.w / 2 + 4), e.y + e.h / 2 + 6); if (!isSolid(ch) && g.map.oneway.indexOf(ch) < 0 || ch === " ") e.dir *= -1; } e.vx = e.dir * (sp || 60); e.face = e.dir; };
     g.shoot = function (from, to, o) { o = o || {}; var a = typeof to === "number" ? to : g.angle(from, to), sp = o.speed || 620, b = g.add(Object.assign({ x: from.x + Math.cos(a) * (from.w || 0) * .5, y: from.y + Math.sin(a) * (from.h || 0) * .5, w: 22, h: 22, art: "bullet", tag: "bullet", vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, rot: a, life: 2, z: 5, round: true, damage: 1, noMap: false, breakOnWall: true }, o)); g.sfx(o.sound || "shoot"); return b; };
@@ -401,6 +405,8 @@
       }
       for (var n = 0; n < handlers.length; n++) { var H = handlers[n], A = [], Bq = []; for (i2 = 0; i2 < ents.length; i2++) { if (!ents[i2].alive) continue; if (ents[i2].tag === H[0]) A.push(ents[i2]); if (ents[i2].tag === H[1]) Bq.push(ents[i2]); } for (var a = 0; a < A.length; a++) for (var b2 = 0; b2 < Bq.length; b2++) if (A[a] !== Bq[b2] && A[a].alive && Bq[b2].alive && g.hit(A[a], Bq[b2])) { safe(H[2], A[a], Bq[b2], g); if (mode !== "play") return; } }
       var dead = false; for (i2 = 0; i2 < ents.length; i2++) if (!ents[i2].alive) { dead = true; break; } if (dead) ents = ents.filter(function (e) { if (!e.alive && e.three) K3.dead(e); return e.alive; });
+      // Held weg, aber niemand hat das Spiel beendet: nach kurzer Zeit ist Schluss statt ewig weiterzulaufen.
+      if (hero && !hero.alive && mode === "play") { if (ents.some(function (e) { return e.tag === "player"; })) hero = null; else if ((heroGone += dt) > 2.5) g.lose(); } if (!hero || hero.alive) { heroGone = 0; if (!hero) hero = ents.filter(function (e) { return e.tag === "player"; })[0] || null; }
       var cam = g.cam; if (cam.target) { var k = 1 - Math.exp(-cam.lerp * dt); cam.x = lerp(cam.x, cam.target.x + cam.ox + (cam.look ? cam.target.vx * .25 : 0), k); cam.y = lerp(cam.y, cam.target.y + cam.oy, k); } if (cam.bounds) { var vw = g.w / cam.zoom / 2, vh = g.h / cam.zoom / 2; cam.x = cam.bounds[2] - cam.bounds[0] < vw * 2 ? (cam.bounds[0] + cam.bounds[2]) / 2 : clamp(cam.x, cam.bounds[0] + vw, cam.bounds[2] - vw); cam.y = cam.bounds[3] - cam.bounds[1] < vh * 2 ? cam.bounds[3] - vh : clamp(cam.y, cam.bounds[1] + vh, cam.bounds[3] - vh); }
       fx(dt); clr(hit); i.pointer.pressed = false;
     }
@@ -445,7 +451,7 @@
     function screen(html) { ov.innerHTML = html; ov.classList.add("on"); var f = ov.querySelector(".b,.card"); if (f && !touch) setTimeout(function () { try { f.focus({ preventScroll: true }); } catch (e) { } }, 60); } function hide() { ov.classList.remove("on"); }
     function keysHtml() { var a = []; if (cfg.move !== "none") a.push("<span>" + (cfg.move === "x" ? "<kbd>←</kbd><kbd>→</kbd>" : swipe ? "<kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd>" : "<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>") + " " + L.move + "</span>"); actions.forEach(function (b) { a.push("<span><kbd>" + ({ a: DE ? "Leertaste" : "Space", b: "Shift", c: "E", d: "Q", fire: DE ? "Maus" : "Mouse" }[b.key]) + "</kbd> " + esc(b.label) + "</span>"); }); return touch ? (swipe ? '<div class="k">' + (DE ? "Wischen zum Steuern" : "Swipe to steer") + "</div>" : "") : '<div class="k">' + a.join("") + "</div>"; }
     function showTitle() { mode = "title"; g.over = false; hud.classList.remove("on"); tb.classList.remove("on"); g.cam.x = 0; g.cam.y = 0; g.cam.zoom = 1; if (K3 && K3.ready && ents.length === 0) load(); screen("<h1><span>" + esc(title) + "</span></h1>" + (cfg.tagline ? "<p>" + esc(cfg.tagline) + "</p>" : "") + '<button class="b" data-a="play">' + L.play + "</button>" + (cfg.help ? "<p>" + esc(cfg.help) + "</p>" : "") + keysHtml() + (g.best ? "<p>" + L.best + ": <b>" + Math.round(g.best).toLocaleString() + "</b></p>" : "")); }
-    function reset() { ents = []; if (K3) K3.reset(); parts = []; pops = []; rings = []; tweens = []; timers = []; handlers = []; g.map = null; g.scrollY = 0; g.fromAbove = !!cfg.fromAbove; g.cam.target = null; g.cam.bounds = null; g.cam.zoom = 1; g.cam.x = 0; g.cam.y = 0; g.cam.ox = g.cam.oy = 0; slowT = hs = shake = 0; clr(hit); }
+    function reset() { ents = []; if (K3) K3.reset(); parts = []; pops = []; rings = []; tweens = []; timers = []; handlers = []; hero = null; heroGone = 0; g.map = null; g.scrollY = 0; g.fromAbove = !!cfg.fromAbove; g.cam.target = null; g.cam.bounds = null; g.cam.zoom = 1; g.cam.x = 0; g.cam.y = 0; g.cam.ox = g.cam.oy = 0; slowT = hs = shake = 0; clr(hit); }
     function load() { reset(); if (cfg.start) safe(cfg.start, g); if (g.cam.target) { g.cam.x = g.cam.target.x + g.cam.ox; g.cam.y = g.cam.target.y + g.cam.oy; } g.time = g.time || 0; }
     var waiting = false;
     function begin() { if (K3 && !K3.ready) { if (waiting) return; waiting = true; screen("<h1><span>" + esc(title) + "</span></h1><p>" + (DE ? "Welt wird geladen …" : "Loading world …") + "</p>"); K3.load.then(function () { waiting = false; go(); }, function (e) { waiting = false; console.error("[MythosGame] 3D konnte nicht geladen werden: " + e); screen("<h1>" + esc(title) + "</h1><p>" + (DE ? "Die 3D-Grafik braucht Internet." : "3D graphics need an internet connection.") + '</p><button class="b" data-a="play">' + L.again + "</button>"); }); return; } go(); }
