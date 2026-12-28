@@ -4,7 +4,7 @@
 // {"name":…,"arguments":{…}} statt flacher Felder, echte Zeilenumbrüche in Strings oder abgeschnittenes JSON.
 // Nichts davon darf als Rohtext im Chat landen.
 
-const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video", "skill"];
+const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video", "skill", "image"];
 const TOOL_OPEN_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>/i;
 // Ein ganzer Block – auch nicht geschlossen (dann bis zum Textende).
 const TOOL_BLOCK_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi;
@@ -49,7 +49,12 @@ function parseToolBlock(out) {
   out = String(out || "");
   const text = stripToolBlocks(out).trim();
   const m = TOOL_OPEN_RE.exec(out);
-  if (!m) return { tool: null, error: "", text };
+  if (!m) {
+    // Manche Modelle vergessen die <tool>-Marke und schreiben nur das JSON – dann trotzdem ausführen statt anzeigen.
+    const kit = typeof globalThis !== "undefined" && globalThis.MythosKit, c = kit && kit.findCall(out, TOOL_NAMES.concat("mcp", "bild_erstellen"));
+    if (!c || !c.name) return { tool: null, error: "", text };
+    return Object.assign(parseToolBlock("<tool>" + out.slice(c.start, c.end).replace(/```[a-z_-]*/gi, "") + "</tool>"), { text: (out.slice(0, c.start) + out.slice(c.end)).trim() });
+  }
   let body = out.slice(m.index + m[0].length);
   const end = body.search(/<\/(?:tool_call|tool_use|tool)\s*>/i);
   if (end >= 0) body = body.slice(0, end);
@@ -73,6 +78,7 @@ function parseToolBlock(out) {
   const mm = t.name.match(/^mcp__(.+?)__(.+)$/);
   if (mm) { const { name, ...rest } = t; t = { name: "mcp", server: mm[1], tool: mm[2], args: rest.args || rest }; }
   t.name = t.name.trim();
+  if (t.name === "bild_erstellen") t.name = "image";
   if (!t.name) return { tool: null, error: "Im Werkzeug-Block fehlt \"name\".", text };
   // Abgeschnittene Aufrufe nicht ausführen (sonst z. B. halbe Dateien) – außer harmlose wie todo.
   if (!raw.complete && t.name !== "todo") return { tool: null, error: "Der Werkzeug-Aufruf " + t.name + " ist abgeschnitten.", text };

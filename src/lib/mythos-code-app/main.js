@@ -3,6 +3,8 @@ const fs = require("fs"); const path = require("path"); const http = require("ht
 const { McpManager, mcpPrompt, probe: mcpProbe, REDIRECT_PORT: MCP_REDIRECT_PORT } = require("./mcp.js");
 const { createConnSync } = require("./connsync.js");
 const blender = require("./blender.js");
+require("./agentkit.js"); // globalThis.MythosKit
+const kitnode = require("./kitnode.js");
 // Sprachmodus: mehrere Threads für die lokale Spracherkennung, falls keine Grafikkarte (WebGPU) nutzbar ist.
 app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
 
@@ -280,13 +282,38 @@ ipcMain.handle("skills:create", (_e, folder, name) => {
   shell.openPath(file);
   return { id: safe, file };
 });
+ipcMain.handle("skills:mine", () => kitnode.mySkills());
+ipcMain.handle("skills:save", (_e, list) => kitnode.addSkills(list));
+ipcMain.handle("skills:remove", (_e, id) => { kitnode.removeSkill(String(id)); return true; });
+ipcMain.handle("skills:github", (_e, input) => globalThis.MythosKit.githubSkills(String(input || "")));
+ipcMain.handle("skills:syncOut", (_e, state) => kitnode.syncOut(state));
+ipcMain.handle("skills:syncIn", (_e, remote, state) => kitnode.syncIn(remote, state));
+
+// Echte KI-Bilder (AI Create) – der Hauptprozess fragt an, Fotos werden vorher zu kleinem JPEG.
+function photoOf(img) {
+  if (!img || img.isEmpty()) return null;
+  const s = img.getSize(), k = Math.min(1, 1024 / Math.max(s.width, s.height)), side = (v) => Math.max(256, Math.round((v * k) / 16) * 16);
+  const r = img.resize({ width: side(s.width), height: side(s.height), quality: "best" }), z = r.getSize();
+  return { data: "data:image/jpeg;base64," + r.toJPEG(92).toString("base64"), width: z.width, height: z.height };
+}
+const IMAGES = new Map();
+ipcMain.handle("image:make", async (_e, o, id) => {
+  const photo = o.photo ? photoOf(nativeImage.createFromDataURL(o.photo)) : undefined;
+  if (o.photo && !photo) return { error: "failed", text: "Dieses Bildformat kann ich nicht öffnen. Nimm am besten JPG oder PNG." };
+  const ctl = new AbortController(); IMAGES.set(id, ctl);
+  try {
+    const r = await globalThis.MythosKit.createImage({ ...o, photo }, { signal: ctl.signal });
+    return r.image ? r : { error: r.error, text: globalThis.MythosKit.imageError(r, o.mode, o.prompt, o.said) };
+  } finally { IMAGES.delete(id); }
+});
+
 ipcMain.handle("prompts", () => ({ nudge: GOAL_NUDGE, summary: SUMMARY_PROMPT, review: REVIEW_PROMPT, memoryFile: MEMORY_FILE, models: MODELS, catalog: MODEL_CATALOG }));
 
 // Laufende Prozesse je Kennung – mehrere Aufgaben (und das Terminal) laufen parallel.
 const children = new Map();
 function killTree(p) { try { if (process.platform === "win32") exec("taskkill /pid " + p.pid + " /T /F"); else p.kill(); } catch {} }
 function killAll() { for (const p of children.values()) killTree(p); }
-ipcMain.handle("abort", (_e, id) => { const p = children.get(id); if (p) killTree(p); return true; });
+ipcMain.handle("abort", (_e, id) => { const p = children.get(id); if (p) killTree(p); if (IMAGES.has(id)) IMAGES.get(id).abort(); return true; });
 
 /** Befehl ausführen, Ausgabe live ans Fenster ({ id, chunk } auf `channel`). Ergebnis: { text, code }. */
 function runLive(cmd, cwd, id, channel, timeoutMs = 600000, env) {
@@ -348,6 +375,9 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
   else if (t.name === "run") {
     const x = await runLive(t.cmd, root, runId, "tool-output");
     r = { result: clipOutput(x.text + (x.code ? "\nExit: " + x.code : ""), 12000) || "(keine Ausgabe)", code: x.code };
+  } else if (t.name === "image") {
+    const ctl = new AbortController(); IMAGES.set(runId, ctl);
+    try { r = await kitnode.imageTool(t, { root, inside: insideRoot, signal: ctl.signal, photo: (file) => photoOf(nativeImage.createFromPath(file)) }); } finally { IMAGES.delete(runId); }
   } else if (isWebTool(t)) r = await webTool(t);
   else if (t.name === "mcp") { const x = await mcp.call(t.server, t.tool, t.args || {}); r = { result: String(x.output).slice(0, 20000), ...(x.images && x.images.length ? { image: x.images[0], images: x.images, shotNote: true } : {}) }; }
   else if (t.name === "browser") { const st = bridgeState(); if (!st.paired) r = { result: "FEHLER: Browser-Plugin nicht gekoppelt – der Nutzer muss es unter Anpassungen → Plugins mit dem Code koppeln." }; else { const item = { id: crypto.randomUUID(), task: String(t.task || "").slice(0, 1500), at: Date.now() }; browserBridge.stopped = false; const done = new Promise((res) => { browserBridge.pending.set(item.id, res); setTimeout(() => { if (browserBridge.pending.delete(item.id)) res({ kind: "error", text: "Zeitüberschreitung (5 Min)" }); }, 300000); }); browserBridge.tasks.push(item); bridgeEvent({ kind: "task", text: item.task, taskId: item.id }); const ev = await done; r = { result: (ev.kind === "done" ? "Browser-Ergebnis: " : "FEHLER: ") + String(ev.text || "").slice(0, 8000) }; } }

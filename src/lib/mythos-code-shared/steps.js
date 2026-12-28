@@ -65,6 +65,7 @@
     [/^Aufgabenliste\s*(.*)$/, "list", "Aufgabenliste aktualisiert"],
     [/^Mythos Cloud verbinden:\s*(.*)$/, "cloud", "Mythos Cloud verbunden"],
     [/^rendert Video:\s*(.*)$/, "film", "Video gerendert"],
+    [/^Bild:\s*([\s\S]*)$/, "image", "Bild erstellt"],
     [/^Skill\s+(.+)$/, "book", "Skill gelesen"],
   ];
   // Freie Schritt-Texte (Server der Website): nur das passende Symbol, der Text bleibt.
@@ -92,7 +93,7 @@
   };
   const NOW = {
     play: "Startet im Hintergrund:", stop: "Stoppt", globe: "Sucht im Internet:", link: "Liest", eye: "Sieht sich die Seite an:", flask: "Prüft das Projekt", folder: "Sucht Dateien:",
-    search: "Sucht im Code:", users: "Helfer arbeiten", list: "Aktualisiert die Aufgabenliste", cloud: "Verbindet Mythos Cloud", film: "Rendert das Video", rocket: "Veröffentlicht",
+    search: "Sucht im Code:", users: "Helfer arbeiten", list: "Aktualisiert die Aufgabenliste", cloud: "Verbindet Mythos Cloud", film: "Rendert das Video", image: "Erstellt ein Bild:", rocket: "Veröffentlicht",
   };
   /** Zusammenfassung mehrerer Schritte in der Reihenfolge ihres ersten Auftretens. */
   function summarize(texts) {

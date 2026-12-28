@@ -284,9 +284,12 @@
     const text = (head ? raw.slice(head[0].length) : raw).trim().slice(0, SKILL_MAX);
     const title = /^#\s+(.+)$/m.exec(text);
     const name = (tidy(field("name")) || tidy(fallback) || tidy(title && title[1])).slice(0, 60);
-    return name && text ? { id: slug(name) || "skill", name, description: (tidy(field("description")) || name).slice(0, 400), text } : null;
+    if (!name || !text) return null;
+    const s = { id: slug(name) || "skill", name, description: (tidy(field("description")) || name).slice(0, 400), text }, source = tidy(field("source")).slice(0, 200);
+    if (source) s.source = source; if (/^(?:false|no|off|aus)$/i.test(tidy(field("enabled")))) s.on = false;
+    return s;
   }
-  const skillFile = (s) => "---\nname: " + s.name + "\ndescription: " + str(s.description).replace(/\s+/g, " ") + "\n---\n\n" + str(s.text).trim() + "\n";
+  const skillFile = (s) => "---\nname: " + s.name + "\ndescription: " + str(s.description).replace(/\s+/g, " ") + (s.source ? "\nsource: " + s.source : "") + (s.on === false ? "\nenabled: false" : "") + "\n---\n\n" + str(s.text).trim() + "\n";
   /** „owner/repo“, GitHub-Link zu Repo, Ordner oder Datei → { owner, repo, ref, path } oder null. */
   function githubRef(input) {
     const s = str(input).trim().replace(/[?#].*$/, "").replace(/\/+$/, "");

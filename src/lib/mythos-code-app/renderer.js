@@ -421,7 +421,7 @@ const ANFORDERUNGS_CHECK = "Bevor du fertig bist: Geh den ursprünglichen Auftra
 function appCommandsPrompt() {
   return "DEINE APP-BEFEHLE (der Nutzer tippt sie in die Eingabe; du kannst sie selbst nicht ausführen, aber empfehlen, wenn sie passen. " +
     "Erfinde keine anderen Befehle):\n" + COMMANDS.map((c) => c[0] + (c[1] ? " " + c[1] : "") + " – " + c[2]).join("\n") +
-    "\nAuf der Website (" + CFG.site + ") gibt es außerdem den Chat mit Bildern (Nano Banana), Musik, Live-Anruf (/voice), Filmstudio, Cloud-PC, Räume und Downloads.";
+    "\nAuf der Website (" + CFG.site + ") gibt es außerdem den Chat mit Bildern, Musik, Live-Anruf (/voice), Filmstudio, Cloud-PC, Räume und Downloads.";
 }
 const shorten = (s, max) => s.length <= max ? s : s.slice(0, Math.floor(max * 0.7)) + "\n…[gekürzt]…\n" + s.slice(s.length - Math.floor(max * 0.3));
 const withImages = (m, content) => m.images && m.images.length
@@ -581,7 +581,7 @@ function renderTokens() {
 // Antwort live mitlesen: sichtbarer Text ohne <tool>-Block (auch nicht halb angefangen).
 const pb0 = (out) => /<tool(?:_call|_use)?[\s>]/i.test(String(out || ""));
 function visibleText(full) {
-  full = stripModus(full);
+  full = kit.hideOpenCall(stripModus(full), TOOL_NAMES);
   const k = full.search(/<tool(?:_call|_use)?[\s>]/i); if (k >= 0) return full.slice(0, k);
   // Halb angefangenes Tag am Ende („<to“, „<tool_ca“) noch nicht zeigen.
   const p = full.match(/<(?:t(?:o(?:o(?:l(?:_(?:c(?:a(?:l(?:l)?)?)?|u(?:s(?:e)?)?)?)?)?)?)?)?$/i);
@@ -639,6 +639,7 @@ async function send() { follow = true;
   submit(chat, item.q, item.att);
 }
 function submit(c, q, att, opts) {
+  if (kitSubmit(c, q, att || [])) return;
   if (q.startsWith("/")) return c === chat ? command(q) : noteTo(c, "Befehl übersprungen: " + q);
   // Eingefügte lange Texte: an der Stelle des Platzhalters „[Eingefügt #1]“ einsetzen (wie bei Claude).
   let content = q;
@@ -684,10 +685,11 @@ function toolLabel(t) {
   if (t.name === "todo") return "📋 Aufgabenliste";
   if (t.name === "cloud") return "☁ Mythos Cloud verbinden: " + (t.app || "App");
   if (t.name === "skill") return "📘 Skill " + ((findSkill(knownSkills, t.id || t.skill) || {}).name || t.id || "");
+  if (t.name === "image") return "Bild: " + String(t.prompt || t.path || "").slice(0, 160);
   if (t.name === "video") return "🎬 rendert Video: " + (t.path || "") + " → MP4";
   return "⚙ " + t.name + " " + (t.path || "");
 }
-const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name);
+const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name) || (t.name === "image" && !!t.path);
 /** Werkzeug-Ergebnis in den Verlauf; Screenshots nur in der neuesten Seitenprüfung mitschicken (spart Tokens). */
 function pushResult(hist, r, extra) {
   const text = "Werkzeug-Ergebnis:\n" + r.result + (extra || "");
@@ -741,10 +743,14 @@ async function runAgent(c, opts) {
   run.git = run.folder ? await window.mythos.git.info(run.folder).catch(() => null) : null;
   await loadRunSkills(run);
   if (question0(c)) autoSkills(run, c, question0(c));
+  const picked = opts && opts.skill && (findSkill(run.skillList, opts.skill) || findSkill(run.skillList, opts.skillName));
+  if (picked) { c.skills = addSkills(c.skills, [picked], true).list; skillStep(c, picked); }
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
   const goal = c.goal || "", max = goal ? Infinity : 400, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
   let pushOn = 0, autoNext = 0, reqChecked = false;
+  // Ziel-Modus: was seit dem letzten Anstoß wirklich passiert ist (Werkzeug, Bild) und was schon gesagt wurde.
+  const goalSeen = { tools: 0, image: false, before: [], weak: 0, claims: 0 };
   let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0, parked = null;
   const tracker = verifyTracker();
   const question = String((c.history.filter((m) => m.role === "user").pop() || {}).content || "");
@@ -838,10 +844,14 @@ async function runAgent(c, opts) {
           c.history.push({ role: "user", content: "Weiter: " + nextStep }); saveChat(c); continue;
         }
         // /goal: Mythos hat aufgehört, ohne das Ziel als erreicht zu melden -> weiter antreiben.
-        if (goal && !/ZIEL ERREICHT/.test(out)) {
+        const claims = goal && /ZIEL ERREICHT/.test(out), gc = goal ? kit.goalCheck(out.replace(/\[?ZIEL ERREICHT\]?/g, "[ZIEL ERREICHT]"), { step: c.goalStep || 1, before: goalSeen.before, image: goalSeen.image, tool: goalSeen.tools > 0 }) : null;
+        if (goal && (!claims || (gc.nudge && goalSeen.claims++ < 3))) {
           if (text) addTo(c, "a", text);
+          goalSeen.weak = gc.weak ? goalSeen.weak + 1 : 0; goalSeen.before = goalSeen.before.concat(out).slice(-4);
+          // Zehnmal hintereinander nur geredet: anhalten statt endlos Tokens zu verbrauchen.
+          if (goalSeen.weak >= 10) { noteTo(c, "🎯 Mythos kommt beim Ziel gerade nicht weiter. Sag kurz, was fehlt, oder mach mit /weiter weiter."); break; }
           if (++nudges % 40 === 0) noteTo(c, "🎯 Mythos hängt beim Ziel – versucht es weiter mit einem anderen Ansatz (Stopp mit Esc).");
-          c.history.push({ role: "user", content: prompts.nudge }); saveChat(c); continue;
+          c.history.push({ role: "user", content: kit.goalStep(goal, (c.goalStep || 0) + 1, gc) + "\n" + prompts.nudge }); goalSeen.tools = 0; goalSeen.image = false; saveChat(c); continue;
         }
         if (run.mode === "gross" && changed && !reqChecked && !goal) {
           reqChecked = true; interim(); activityPush(run, "☑", "Prüft, ob alle Anforderungen erfüllt sind");
@@ -880,7 +890,7 @@ async function runAgent(c, opts) {
         }
         finished = true; reached = !!goal; break;
       }
-      nudges = 0;
+      nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
       // Kaputte oder erfundene Aufrufe nie anzeigen, sondern dem Modell erklären, was es gibt.
       if (pb.error) { c.history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>; Zeilenumbrüche in Strings als \\n escapen." }); continue; }
       let t = pb.tool; const bad = t && t.name === "team" ? "" : toolProblem(t, toolExtra());
@@ -907,7 +917,7 @@ async function runAgent(c, opts) {
         if (t.name === "run" || t.name === "start" || t.name === "verify") addTo(c, "out", r.result.slice(-4000), { cmd: t.cmd || "Projektprüfung" });
         if (t.name === "start" || t.name === "serve") { const u = (String(r.result || "").match(/https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?[^\s"')<>]*/) || [])[0]; if (u) addTo(c, "link", u.replace("0.0.0.0", "localhost")); }
         if (t.name === "check") showCheck(c, r);
-        if (t.name === "mcp" && r.images) r.images.forEach((im) => addTo(c, "gimg", "", { src: "data:" + im.media_type + ";base64," + im.data }));
+        if ((t.name === "mcp" || t.name === "image") && r.images) { goalSeen.image = true; if (r.saved) changed = true; } if ((t.name === "mcp" || t.name === "image") && r.images) r.images.forEach((im) => addTo(c, "gimg", "", { src: "data:" + im.media_type + ";base64," + im.data }));
         if (r.bg && r.bg.url) noteTo(c, "▶ Läuft im Hintergrund: " + r.bg.url + " (" + t.cmd + ")");
         if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: t.path, d: r.diff }); if (!DOC_FILE_RE.test(String(t.path || ""))) changed = true; }
       }
@@ -1339,6 +1349,7 @@ function openPlusMenu() {
     b.append(ic, t); b.onclick = () => { closePlusMenu(); fn(); }; return b;
   };
   m.append(item("📎", "Dateien oder Bilder", "Auch per Drag & Drop oder Strg+V", pickAttachments));
+  m.append(item("📘", "Skills", mySkills.length ? mySkills.length + " eigene" : "Bring Mythos bei, wie du es haben willst", () => openSkills()));
   m.append(el("div", "pm-sec", "Connectoren"));
   if (!mcpStatus.length) m.append(el("div", "pm-empty", "Noch keine verbunden."));
   mcpStatus.slice(0, 8).forEach((s) => {
@@ -1399,11 +1410,12 @@ const COMMANDS = [
   ["/export", "", "Chat als Markdown-Datei speichern"],
   ["/befehle", "", "Eigene Befehle anzeigen (.mythos/commands)"],
   ["/befehl-neu", "<name>", "Eigenen Befehl anlegen"],
-  ["/skills", "", "Skills anzeigen: Fachanleitungen, die Mythos bei Bedarf lädt"],
-  ["/skill-neu", "<name>", "Eigenen Skill anlegen (.mythos/skills)"],
+  ["/skills", "[github-repo]", "Eigene Skills: schreiben, aus GitHub laden, ein- und ausschalten"],
+  ["/skill-neu", "<name>", "Skill nur für dieses Projekt anlegen (.mythos/skills)"],
   ["/tasten", "", "Tastenkürzel anzeigen"],
   ["/update", "", "Nach einer neuen Version von Mythos Code suchen"],
-  ["/image", "<motiv> [hd]", "Pixelbild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern"],
+  ["/image", "<beschreibung>", "KI-Bild erstellen – mit angehängtem Foto: das Foto bearbeiten"],
+  ["/pixelbild", "<motiv> [hd]", "Von Mythos selbst gezeichnetes Bild 1024×1024 (mit „hd“ 1920×1080) – als PNG oder P6 speichern"],
   ["/goal", "<ziel>", "Mythos arbeitet ohne Schrittlimit selbstständig, bis das Ziel erreicht ist (Stopp jederzeit) – danach Zusammenfassung"],
   ["/weiter", "", "Unterbrochene oder gestoppte Arbeit fortsetzen"],
   ["/neu", "", "Neuen Chat starten (auch während ein anderer arbeitet)"],
@@ -1593,6 +1605,7 @@ async function runRemoteText(text, from, onProgress) {
   const out = c.view.slice(startLen);
   const answer = out.filter((v) => v.cls === "a" || v.cls === "sum").map((v) => v.text);
   const notes = out.filter((v) => v.cls === "note" || v.cls === "done").map((v) => v.text);
+  if (out.some((v) => v.cls === "gimg")) answer.push("Das Bild ist fertig und liegt im Chat am PC.");
   const res = (answer.length ? answer.slice(-2).join("\n\n") + (notes.length ? "\n\n" + notes[notes.length - 1] : "") : notes.join("\n")).trim();
   return res || "(Mythos hat geantwortet, aber ohne Text, z. B. nur Dateien geändert. Auf dem PC nachsehen.)";
 }
@@ -1710,11 +1723,10 @@ async function dcCommand(arg) {
 async function command(q) {
   const cmd = q.split(/\s+/)[0].toLowerCase(), arg = q.slice(cmd.length).trim();
   if (cmd !== "/goal" && cmd !== "/ziel" && editing != null) { editing = null; renderEdit(); }
-  // Keine Bild-KI mehr: Grafiken zeichnet Mythos selbst als SVG.
-  // /image: Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080). Mythos zeichnet den Code, die App rechnet daraus PNG/P6.
-  if (cmd === "/bild" || cmd === "/image" || cmd === "/img") {
+  // /image macht kitSubmit (AI Create). /pixelbild: Bild in fester Größe (1024×1024, „hd“ 1920×1080). Mythos zeichnet den Code, die App rechnet daraus PNG/P6.
+  if (cmd === "/pixelbild" || cmd === "/pixel" || cmd === "/p6") {
     const px = window.MythosPixel && window.MythosPixel.command(q);
-    if (!px || !px.motif) return note("🖼 Beschreib dein Bild, z. B. `/image ein Drache über einer Burg` oder `/image hd Sonnenuntergang am Meer` (1920×1080). Speichern als PNG oder P6.");
+    if (!px || !px.motif) return note("🖼 Beschreib dein Bild, z. B. `/pixelbild ein Drache über einer Burg` oder `/pixelbild hd Sonnenuntergang am Meer` (1920×1080). Speichern als PNG oder P6.");
     pushUser(chat, "🖼 " + px.motif + " · " + px.w + "×" + px.h, window.MythosPixel.prompt(px.motif, px.w, px.h), { q: q, att: [] });
     return runAgent(chat, { fresh: true });
   }
@@ -1771,13 +1783,7 @@ async function command(q) {
   if (cmd === "/tasten") return note("⌨ Tastenkürzel:\n" + SHORTCUTS.map((s) => s[0] + " – " + s[1]).join("\n"));
   if (cmd === "/befehle") { await loadCustomCommands(); return note(customCommands.length ? "🧩 Eigene Befehle:\n" + customCommands.map((c) => c.name + " – " + c.desc).join("\n") + "\n\nNeuer Befehl: /befehl-neu <name>" : "🧩 Noch keine eigenen Befehle.\nLeg einen an mit /befehl-neu <name> – das ist eine Markdown-Datei in .mythos/commands/. Die erste Zeile ist die Beschreibung, der Rest die Anweisung an Mythos; $ARGUMENTS wird durch das ersetzt, was du hinter den Befehl schreibst."); }
   if (cmd === "/befehl-neu") { if (!arg) return note("So geht's: /befehl-neu <name>, z. B. /befehl-neu tests"); const r = await window.mythos.commands.create(cfg.folder || null, arg); await loadCustomCommands(); return note("🧩 Befehl " + r.name + " angelegt und geöffnet: " + r.file + "\nNach dem Speichern steht er sofort im Befehlsmenü."); }
-  if (cmd === "/skills") {
-    const r = { folder: cfg.folder || "", chat }; await loadRunSkills(r);
-    const on = new Set((chat.skills || []).map((x) => x.id)), line = (s) => (on.has(s.id) ? "● " : "○ ") + s.name + " – " + s.when;
-    const own = r.skillList.filter((s) => s.source), std = r.skillList.filter((s) => !s.source);
-    return note("📘 Skills lädt Mythos von selbst, wenn eine Aufgabe sie braucht (● = in diesem Chat geladen).\n\n" + std.map(line).join("\n") +
-      "\n\nDeine eigenen:\n" + (own.length ? own.map(line).join("\n") : "noch keine") + "\n\nNeuer Skill: /skill-neu <name> – oder schreib „Mach daraus einen Skill“.");
-  }
+  if (cmd === "/skills" || cmd === "/skill") return openSkills(arg);
   if (cmd === "/skill-neu") { if (!arg) return note("So geht's: /skill-neu <name>, z. B. /skill-neu Referate"); const r = await window.mythos.skills.create(cfg.folder || null, arg); return note("📘 Skill angelegt und geöffnet: " + r.file + "\nNach dem Speichern kennt Mythos ihn ab der nächsten Nachricht."); }
   if (cmd === "/weiter") return chat.history.length ? continueChat() : note("Hier gibt es noch nichts zum Weitermachen.");
   if (cmd === "/neu") return newChat();
@@ -1888,11 +1894,14 @@ async function command(q) {
     pushUser(chat, "🧩 " + cmd + (arg ? " " + arg : ""), fillCustom(own, arg), { q: cmd + (arg ? " " + arg : "") });
     return runAgent(chat, { fresh: true });
   }
+  if (!isBusy(chat) && kitSubmit(chat, q, [])) return;
   note("Unbekannter Befehl: " + cmd + " – /hilfe zeigt alle Befehle.");
 }
 function renderSlash() {
   const v = $("inp").value, box = $("slash");
-  const all = COMMANDS.concat(customCommands.map((c) => [c.name, "", "🧩 " + c.desc]));
+  // Oben das Wichtigste, dann deine eigenen Skills, Connectoren und Befehle, dann der Rest.
+  const top = ["/goal", "/image", "/skills"], first = (c) => top.includes(c[0]);
+  const all = COMMANDS.filter(first).sort((a, b) => top.indexOf(a[0]) - top.indexOf(b[0])).concat(kitSlash(v), customCommands.map((c) => [c.name, "", "🧩 " + c.desc]), COMMANDS.filter((c) => !first(c)));
   const list = /^\/\S*$/.test(v) ? all.filter((c) => c[0].startsWith(v.toLowerCase())) : [];
   box.textContent = ""; box.dataset.mode = list.length ? "slash" : ""; box.style.display = list.length ? "flex" : "none";
   if (!list.length) renderMention();
@@ -1936,27 +1945,6 @@ async function openArtifacts() {
   });
 }
 
-// ---------- /bild: Bild generieren (gleicher Dienst wie /image auf der Website) ----------
-async function generateImage(prompt) {
-  if (!prompt) return note("So geht's: /bild <beschreibung>\nBeispiel: /bild ein Logo für meine App, minimalistisch, violett");
-  const n = flash("🎨 Erstelle Bild: " + prompt + " …");
-  try {
-    const r = await (await post("image-gen", { prompt })).json();
-    if (!r.url) throw new Error(r.error || "kein Bild");
-    // Die App darf nur data:-Bilder anzeigen (Sicherheitsregel) -> Bild laden und umwandeln.
-    let src = r.url;
-    if (!/^data:/.test(src)) {
-      const blob = await (await fetch(src)).blob();
-      src = await readAs(blob, "readAsDataURL");
-      const small = await shrinkImage(blob.type || "image/png", String(src).split(",")[1]);
-      if (small) src = "data:" + small.media_type + ";base64," + small.data;
-    }
-    add("gimg", prompt, { src });
-    saveChat(chat);
-  } catch (e) { note("⚠ Bild fehlgeschlagen: " + e.message); }
-  finally { n.remove(); }
-}
-
 // ---------- Einstellungen: Modell + Aufwand (oben, wie bei Claude), Design, automatisch testen ----------
 // Modelle + Aufwände kommen aus dem gemeinsamen Katalog (prompts.catalog) – wie auf der Website.
 const LEGACY_MODEL = { "mythos-code": "code15:high", "mythos-v2": "v2:high", "mythos-sonnet": "v1:high", "mythos-lite": "pebble:normal" };
@@ -1986,9 +1974,11 @@ function setModel(id, quiet, origin) {
   if (!quiet) note("🧠 Modell: " + famName(c.fam) + " · " + effInfo(c.eff).label + " – gilt ab der nächsten Aufgabe.");
 }
 function setEffort(id) { const c = curModel(); setModel(c.fam.id + ":" + id, true); }
+/** Logo der Modellfamilie in ihrer Farbe. */
+function modelMark(fam) { const m = el("span", "mlg"); if (fam) { m.innerHTML = kit.modelLogo(fam.id, 18); m.style.setProperty("--ia", fam.theme.a); } return m; }
 function renderModelBtn() {
   const c = curModel(); const btn = $("modelBtn"); btn.textContent = "";
-  const gem = el("span", "mfx-gem"); if (c.fam) { gem.style.setProperty("--ia", c.fam.theme.a); gem.style.setProperty("--ib", c.fam.theme.b); }
+  const gem = modelMark(c.fam);
   btn.append(gem, el("b", "", famName(c.fam)), el("span", "eff", effInfo(c.eff).label), el("span", "car", "▾"));
 }
 function renderModelMenu() {
@@ -1997,7 +1987,7 @@ function renderModelMenu() {
     const b = el("button", "mm mfx-item" + (c.fam && f.id === c.fam.id ? " on" : ""));
     b.dataset.fx = f.theme.fx; b.style.setProperty("--ia", f.theme.a); b.style.setProperty("--ib", f.theme.b);
     const txt = el("span", "mmtx"); txt.append(el("span", "mt", famName(f) + (f.minTier === "pro" ? "  ·  Pro" : "")), el("span", "md", f.desc));
-    b.append(el("span", "mfx-gem"), txt);
+    b.append(modelMark(f), txt);
     b.onclick = (ev) => { const keep = f.efforts.find((x) => x.id === c.eff); setModel(f.id + ":" + (keep ? keep.id : (f.efforts.find((x) => x.id === "normal") || f.efforts[0]).id), true, { x: ev.clientX, y: ev.clientY }); renderModelMenu(); };
     box.appendChild(b);
   });
@@ -2844,6 +2834,7 @@ function updateTodos(holder, c, t, agent) {
 // ---------- Eigene Befehle ----------
 let customCommands = [];
 async function loadCustomCommands() {
+  loadMySkills();
   try { customCommands = await window.mythos.commands.list(cfg.folder || null); } catch (e) { customCommands = []; }
 }
 const fillCustom = (cmd, args) => (cmd.body.includes("$ARGUMENTS") ? cmd.body.split("$ARGUMENTS").join(args || "") : cmd.body + (args ? "\n\n" + args : ""));

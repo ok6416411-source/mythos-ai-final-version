@@ -455,13 +455,8 @@ body.mfx-on ::-webkit-scrollbar-thumb { background: var(--mfx-a); }
   background: linear-gradient(110deg, transparent 20%, color-mix(in srgb, var(--ia) 22%, transparent) 50%, transparent 80%); background-size: 250% 100%; }
 .mfx-item:hover::before, .mfx-item[data-highlighted]::before { opacity: 1; animation: mfx-sheen 1.4s linear infinite; }
 .mfx-item:hover, .mfx-item[data-highlighted] { transform: translateX(2px); box-shadow: inset 2px 0 0 var(--ia), 0 0 24px -10px var(--ia); }
-.mfx-gem { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; margin-top: 4px; background: linear-gradient(135deg, var(--ia), var(--ib)); box-shadow: 0 0 8px -1px var(--ia); transition: transform .3s cubic-bezier(.3,1.6,.5,1); }
-.mfx-item:hover .mfx-gem, .mfx-item[data-highlighted] .mfx-gem { transform: rotate(45deg) scale(1.35); }
-.mfx-item[data-fx="sparks"]:hover .mfx-gem { animation: mfx-twinkle .5s ease-in-out infinite alternate; }
-.mfx-item[data-fx="lightning"]:hover .mfx-gem { animation: mfx-zap .35s steps(2) infinite; }
-.mfx-item[data-fx="ember"]:hover .mfx-gem { animation: mfx-glow 1s ease-in-out infinite; }
-.mfx-item[data-fx="orbit"]:hover .mfx-gem { animation: mfx-spin 1.2s linear infinite; border-radius: 9999px; }
-.mfx-item[data-fx="ripple"]:hover .mfx-gem { animation: mfx-pulse 1s ease-out infinite; border-radius: 9999px; }
+.mlg svg { transition: transform .3s cubic-bezier(.3,1.6,.5,1) }
+.mfx-item:hover .mlg svg { transform: scale(1.12) }
 @keyframes mfx-sheen { to { background-position: -250% 0 } }
 @keyframes mfx-twinkle { from { filter: brightness(1) } to { filter: brightness(1.8); box-shadow: 0 0 14px 2px var(--ia) } }
 @keyframes mfx-zap { 0% { filter: brightness(2.2); box-shadow: 0 0 16px 3px var(--ia) } 100% { filter: brightness(1) } }
@@ -470,7 +465,10 @@ body.mfx-on ::-webkit-scrollbar-thumb { background: var(--mfx-a); }
 @media (prefers-reduced-motion: reduce) { .mfx-layer, .mfx-select { display: none } .mfx-item, .mfx-item * { animation: none !important } }
 
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
-#modelBtn .mfx-gem{margin:0 2px 0 0}
+.mlg{display:inline-flex;flex-shrink:0;width:18px;height:18px;color:var(--ia,var(--acc))}.mlg svg{width:100%;height:100%;display:block}#modelMenu .mm .mlg{width:24px;height:24px;margin-top:3px}
+.connect-modal .connect-box{background:#1b1c17}body.light .connect-modal .connect-box{background:#fbfbf8}.connect-head button:first-child{margin-left:0}.chip.primary,body.light .chip.primary{background:var(--acc);border-color:transparent;color:#fff}.chip:disabled{opacity:.5}.mcpdlg summary{font-family:inherit;cursor:pointer}
+body.light #modePill{color:#333}body.light .slash .c{color:var(--fg)}
+.sk-field{display:block;font-size:12.5px;color:var(--fg)}.sk-field>span{display:block;margin-bottom:5px}.sk-field textarea{min-height:190px;resize:vertical;line-height:1.5;font:inherit}.sk-row{display:flex;align-items:center;gap:8px;margin:0}.sk-t{flex:1;min-width:0}.sk-t .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sk-n{font-size:13px;font-weight:600}.sk-n .mcp-mono{font-weight:400}.sk-pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:11.5px;background:rgba(127,127,127,.12);border-radius:8px;padding:10px;margin:6px 0 0}
 #modelMenu .mm.mfx-item{flex-direction:row;align-items:flex-start;gap:9px}
 #modelMenu .mmtx{display:flex;flex-direction:column;gap:1px}
 #modelMenu .mmfx{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);padding:9px 10px 5px;border-top:1px solid var(--line);margin-top:4px;cursor:pointer}
@@ -798,5 +796,5 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
 </div>
 <div id="drop"><div class="glass">Dateien oder Bilder hier ablegen</div></div>
 <div id="updBar" style="display:none"><span id="updText"></span><button id="updBtn">Jetzt updaten</button><button id="updX" title="Später">✕</button></div>
-<div id="themePanel" class="glass" role="dialog" aria-label="Farbdesign"></div><script src="smartui.js"></script><script src="steps.js"></script><script src="markdown.js"></script><script src="voice.js"></script><script src="renderer.js"></script>
+<div id="themePanel" class="glass" role="dialog" aria-label="Farbdesign"></div><script src="agentkit.js"></script><script src="smartui.js"></script><script src="steps.js"></script><script src="markdown.js"></script><script src="voice.js"></script><script src="renderer.js"></script>
 </body></html>

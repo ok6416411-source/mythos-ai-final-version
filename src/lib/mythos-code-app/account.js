@@ -23,10 +23,14 @@ async function accountSync() {
       path: p, name: base(p), active: p === cfg.folder,
       chats: all.filter((c) => (c.folder || "") === p).slice(0, 8).map((c) => ({ id: c.id, title: String(c.title || "Chat").slice(0, 80), updated: c.updated })),
     }));
-    const r = await post("remote", { kind: "state_put", api_key: cfg.key, device_name: cfg.deviceName || "Windows-PC", projects: list, settings: localSettings() });
+    // Eigene Skills liegen als Dateien im Benutzerordner; der Hauptprozess merkt, ob sich etwas geändert hat.
+    const mine = await window.mythos.skills.syncOut(cfg.skillsSync).catch(() => null), settings = localSettings();
+    if (mine) { cfg.skillsSync = mine.state; if (mine.entry) settings.skills = mine.entry; }
+    const r = await post("remote", { kind: "state_put", api_key: cfg.key, device_name: cfg.deviceName || "Windows-PC", projects: list, settings });
     const j = await r.json().catch(() => null);
     const remote = (j && j.settings) || {}, at = cfg.settingsAt || {};
-    let changed = false;
+    let changed = !!mine;
+    if (mine) { const got = await window.mythos.skills.syncIn(remote.skills || null, cfg.skillsSync).catch(() => null); if (got) { cfg.skillsSync = got.state; if (got.changed) await loadMySkills(); } }
     if (remote.theme && remote.theme.at > (at.theme || 0) && /^(light|dark)$/.test(remote.theme.value) && remote.theme.value !== cfg.theme) { cfg.theme = remote.theme.value; at.theme = remote.theme.at; applyTheme(); changed = true; }
     if (remote.colorTheme && remote.colorTheme.at > (at.colorTheme || 0) && window.setColorTheme && window.MythosThemes.some((t) => t.id === remote.colorTheme.value)) {
       if (remote.colorTheme.value !== window.getColorTheme()) window.setColorTheme(remote.colorTheme.value, true);

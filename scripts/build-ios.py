@@ -66,7 +66,9 @@ def assemble(destination: Path, site: str):
             text = text.replace(key, value)
         path.write_text(text)
     # Intelligente Oberfläche: dieselbe smartui.js wie Website und Mythos Code, als Resource in der App.
-    shutil.copyfile(ROOT / "src/lib/mythos-code-shared/smartui.js", destination / "Resources/smartui.js")
+    # agentkit.js (Bilder, Ziel-Modus, Skills, Connector-Befehle) hängt mit in derselben Datei.
+    shared = ROOT / "src/lib/mythos-code-shared"
+    (destination / "Resources/smartui.js").write_text((shared / "smartui.js").read_text() + "\n" + (shared / "agentkit.js").read_text())
     # Connector-Verzeichnis wie auf der Website.
     (destination / "Resources/connectors.json").write_text(json.dumps(connector_catalog(), ensure_ascii=False))
     with Image.open(ROOT / "public/icon-512.png") as logo:

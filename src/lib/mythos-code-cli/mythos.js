@@ -44,6 +44,79 @@ function skillTool(t) {
   return "✓ Skill „" + s.name + "“ geladen – er steht jetzt unter GELADENE SKILLS. Mach mit der Aufgabe weiter.";
 }
 
+// ---------- KI-Bilder, eigene Skills, Connector-Befehle: gemeinsame Regeln aus agentkit ----------
+const kitRequire = createRequire(import.meta.url); kitRequire("./agentkit.cjs");
+const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
+let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
+const connCommands = () => kit.connectorCommands(mcp.status().filter((s) => s.status === "connected").map((s) => ({ name: s.name, tools: s.tools })), HELP.map(([c]) => c.split(" ")[0]));
+/** /image und „mach mir ein Bild von …“: erstellt das Bild, speichert es im Ordner und nennt den Pfad. */
+async function makeImage(wish, images, history, q) {
+  if (wish.mode === "help") return console.log("Beschreib dein Bild, z. B. /image ein Drache über einer Burg. Ein Foto bearbeiten: Datei mit angeben (JPG) und dazuschreiben, was sich ändern soll.\n");
+  const photoFile = wish.mode === "edit" && !images.length ? lastImage : "";
+  let photo;
+  if (wish.mode === "edit") {
+    const img = images[0] || { media_type: /\.jpg$/i.test(photoFile) ? "image/jpeg" : "", data: photoFile && fs.existsSync(photoFile) ? fs.readFileSync(photoFile).toString("base64") : "" };
+    const size = img.media_type === "image/jpeg" && img.data.length < 2.9e6 ? kitnode.jpegSize(Buffer.from(img.data, "base64")) : null;
+    if (!size) return console.log(C.y + "Im Terminal kann ich nur JPG-Bilder bis 2 MB bearbeiten. PNG und größere Fotos gehen in Mythos Code, auf der Website und im iPhone." + C.x + "\n");
+    photo = { data: "data:image/jpeg;base64," + img.data, width: size.width, height: size.height };
+  }
+  T0 = Date.now(); working = true; stopped = false; activity = wish.mode === "edit" ? "bearbeitet das Bild …" : "erstellt dein Bild …"; startTick();
+  const recent = history.slice(-6).map((m) => (m.role === "user" ? "Nutzer: " : "Mythos: ") + String(m.content).replace(TOOL_BLOCK_RE, "").slice(0, 400)).join("\n");
+  let written = "", text = "", note = "(Bild fehlgeschlagen.)"; const stop = new AbortController(), watch = setInterval(() => { if (stopped) stop.abort(); }, 200);
+  try {
+    altRoute = { system: "Gib nur den englischen Text aus." };
+    written = (await Promise.race([once([{ role: "user", content: kit.imagePromptAsk(wish, recent) }]).catch(() => ""), new Promise((r) => setTimeout(() => r(""), 9000))])) || "";
+    if (!written && ctl) ctl.abort();
+  } finally { altRoute = null; }
+  const prompt = kit.imagePromptFrom(written, wish), r = stopped ? { error: "aborted" } : await kit.createImage({ mode: wish.mode, prompt, width: wish.width, height: wish.height, photo }, { signal: stop.signal });
+  clearInterval(watch); working = false; activity = ""; stopTick();
+  if (r.image) {
+    const ext = /webp/.test(r.image.mimeType) ? "webp" : /jpe?g/.test(r.image.mimeType) ? "jpg" : "png";
+    lastImage = path.join(ROOT, "mythos-bild-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + "." + ext);
+    fs.writeFileSync(lastImage, Buffer.from(r.image.data.replace(/^data:[^,]*,/, ""), "base64"));
+    text = C.g + "✓ Bild gespeichert: " + lastImage + C.x; note = "(Bild-Werkzeug: Bild erstellt, gespeichert als " + path.basename(lastImage) + ". Prompt: " + prompt.slice(0, 600) + ")";
+  } else if (stopped || r.error === "aborted") { text = C.r + "■ Gestoppt" + C.x; note = "(Vom Nutzer gestoppt.)"; }
+  else { note = kit.imageError(r, wish.mode, prompt, wish.prompt).replace(/„\/pixelbild [^“]*“ schreiben, dann zeichne ich es selbst/, "sagen, dass ich es als SVG zeichnen soll"); text = C.y + note.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)") + C.x; }
+  history.push({ role: "user", content: q }, { role: "assistant", content: note });
+  console.log(text + "\n");
+}
+/** Eigene Skills mit dem Konto abgleichen (ändert nur ~/.mythos/skills). */
+async function syncSkills() {
+  if (!cfg.key) return;
+  const out = kitnode.syncOut(cfg.skillsSync);
+  const r = await fetch(API.replace(/\/v1-messages.*$/, "") + "/remote", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(6000),
+    body: JSON.stringify({ api_key: cfg.key, ...(out.entry ? { kind: "state_put", settings: { skills: out.entry } } : { kind: "state_get" }) }) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  if (!r) return; // offline: nächstes Mal
+  const next = kitnode.syncIn((r.settings || {}).skills || null, out.state).state;
+  if (JSON.stringify(next) !== JSON.stringify(cfg.skillsSync)) { cfg.skillsSync = next; save(cfg); }
+}
+/** /skills [github <repo> | an|aus|löschen <name>] */
+async function skillsCommand(arg) {
+  const [, verb, rest] = /^(github|laden|an|aus|löschen|loeschen)\s+(.+)$/i.exec(arg) || (/github\.com|^[\w.-]+\/[\w.-]+/i.test(arg) ? [0, "github", arg] : []);
+  if (verb && /github|laden/i.test(verb)) {
+    console.log(C.d + "Sucht auf GitHub …" + C.x);
+    const r = await kit.githubSkills(rest.trim());
+    if (!r.skills.length) return console.log(C.y + (r.error || "Dort liegt kein Skill (SKILL.md).") + C.x + "\n");
+    r.skills.forEach((s, i) => console.log("  " + C.c + String(i + 1).padStart(2) + C.x + "  " + s.name + C.d + "  " + s.description.slice(0, 90) + C.x));
+    console.log(C.d + "Ein Skill ist eine Anleitung, der Mythos folgt. Lade nur, was du kennst." + C.x);
+    const a = (await ask("Welche laden? (Nummern, „alle“ oder leer) ")).trim(); if (!a) return console.log("Nichts geladen.\n");
+    const pick = /^alle?s?$/i.test(a) ? r.skills : r.skills.filter((_s, i) => a.split(/[^0-9]+/).map(Number).includes(i + 1));
+    const e = pick.length ? kitnode.addSkills(pick) : "Keine gültige Nummer."; if (e) return console.log(C.y + e + C.x + "\n");
+    await syncSkills(); return console.log(C.g + "✓ Geladen: " + pick.map((s) => s.name + " (/" + s.id + ")").join(", ") + C.x + "\n");
+  }
+  if (verb) {
+    const s = kitnode.mySkills().find((x) => x.id === kit.slug(rest) || x.name.toLowerCase() === rest.trim().toLowerCase()); if (!s) return console.log("Diesen Skill gibt es nicht: " + rest + "\n");
+    if (/^l/i.test(verb)) kitnode.removeSkill(s.id); else { if (/aus/i.test(verb)) s.on = false; else delete s.on; kitnode.writeSkill(s); }
+    await syncSkills(); return console.log(C.g + "✓ " + s.name + (/^l/i.test(verb) ? " gelöscht" : /aus/i.test(verb) ? " ausgeschaltet" : " eingeschaltet") + C.x + "\n");
+  }
+  await syncSkills();
+  const on = new Set(skillsOn.map((x) => x.id)), mine = kitnode.mySkills();
+  console.log(C.d + "Mythos lädt sie von selbst, wenn eine Aufgabe sie braucht (● = gerade geladen)." + C.x);
+  console.log(loadSkills(ROOT).filter((s) => s.source !== "eigene").map((s) => "  " + (on.has(s.id) ? "● " : "○ ") + C.c + s.name.padEnd(20) + C.x + s.when + (s.source ? C.d + " (" + s.source + ")" + C.x : "")).join("\n"));
+  console.log("\n" + C.b + "Deine eigenen (auf allen Geräten)" + C.x + "\n" + (mine.length ? mine.map((s) => "  " + (s.on === false ? C.d + "aus " + C.x : "") + C.c + "/" + s.id + C.x + "  " + s.description).join("\n") : "  noch keine"));
+  console.log(C.d + "\nAus GitHub laden: /skills github <name/repo> · /skills an|aus|löschen <name> · neu: /skill-neu <name>" + C.x + "\n");
+}
+
 // ---------- Connectoren (MCP) am Konto: dieselben wie auf Website, iPhone und in Mythos Code ----------
 const nodeRequire = createRequire(import.meta.url);
 const { McpManager, mcpPrompt, setAppAccount } = nodeRequire("./mcp.cjs");
@@ -498,6 +571,7 @@ async function runTool(t) {
     : t.name === "fetch" ? "fetch " + t.url
     : t.name === "cloud" ? "cloud verbinden: " + (t.app || "App")
     : t.name === "mcp" ? t.server + " / " + t.tool
+    : t.name === "image" ? "bild: " + String(t.prompt || "").slice(0, 120)
     : t.name === "video" ? "video " + (t.path || "") + " → MP4"
     : t.name + " " + (t.path || "");
   say(C.y + "⚙  " + label + C.x);
@@ -511,7 +585,7 @@ async function runTool(t) {
     startTick();
     if (a !== "j" && a !== "y") return "Vom Nutzer abgelehnt (Sicherheitsnetz). Finde einen sichereren Weg.";
   }
-  if (["run", "start", "verify", "write", "edit", "cloud", "mcp"].includes(t.name) && !autoYes && !why) {
+  if (["run", "start", "verify", "write", "edit", "cloud", "mcp", "image"].includes(t.name) && !autoYes && !why) {
     stopTick();
     const a = (await ask(C.d + "   Erlauben? [j/N/a=immer] " + C.x)).trim().toLowerCase();
     startTick();
@@ -524,6 +598,12 @@ async function runTool(t) {
     return r.images && r.images.length ? { text: r.output.slice(0, 30000), image: r.images[0], images: r.images, shotNote: true } : r.output.slice(0, 30000);
   }
   if (t.name === "cloud") return cloudConnect(t);
+  if (t.name === "image") {
+    if (!t.path) t = { ...t, path: "mythos-bild-" + Date.now() + ".png" };
+    const r = await kitnode.imageTool(t, { root: ROOT, inside: insideRoot });
+    if (r.saved) { lastImage = path.resolve(ROOT, r.saved); goalSeen.image = true; say(C.g + "   ✓ " + r.saved + C.x); }
+    return r.result.replace(", der Nutzer sieht es schon im Chat", "");
+  }
   if (t.name === "publish") {
     const b = bundleSite(process.cwd(), t.path || ".");
     if (b.error) return "FEHLER: " + b.error;
@@ -546,9 +626,11 @@ async function runTool(t) {
 }
 
 // ---------- Eine Aufgabe (auch /goal) ----------
+// Ziel-Modus: was seit dem letzten Anstoß wirklich passiert ist und was schon gesagt wurde.
+let goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
 async function turnInner(history) {
   const max = goal ? 4000 : 60;
-  let nudges = 0;
+  let nudges = 0; goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
   const tracker = verifyTracker();
   const question = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
   if (!/^(?:Werkzeug-Ergebnis|Bevor du fertig)/.test(question)) autoSkills(question);
@@ -569,12 +651,15 @@ async function turnInner(history) {
       const nudge = tracker.nudge(out, question);
       if (nudge) { say(C.d + "🔎 Mythos prüft seine Arbeit …" + C.x); history.push({ role: "user", content: nudge + (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") + "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“ – ob es gut aussieht und funktioniert, siehst du am Screenshot und Tastatur-Test. Danach KEIN neuer langer Abschlussbericht, nur 1–3 Sätze, was sich geändert hat." }); continue; }
       if (tracker.pending()) { say(C.y + "⚠ Prüfungen noch offen – nicht fertig. Mit /weiter fortsetzen." + C.x); return "unverified"; }
-      if (!goal || /ZIEL ERREICHT/.test(out)) return goal ? "reached" : "done";
-      if (++nudges > 40) { say(C.y + "🎯 Mythos kommt beim Ziel nicht weiter – schau es dir bitte an (/weiter macht weiter)." + C.x); return "stuck"; }
-      history.push({ role: "user", content: GOAL_NUDGE });
+      if (!goal) return "done";
+      const gc = kit.goalCheck(out.replace(/\[?ZIEL ERREICHT\]?/g, "[ZIEL ERREICHT]"), { step: goalSeen.step, before: goalSeen.before, image: goalSeen.image, tool: goalSeen.tools > 0 });
+      if (/ZIEL ERREICHT/.test(out) && !(gc.nudge && goalSeen.claims++ < 3)) return "reached";
+      goalSeen.weak = gc.weak ? goalSeen.weak + 1 : 0; goalSeen.before = goalSeen.before.concat(out).slice(-4);
+      if (++nudges > 40 || goalSeen.weak >= 10) { say(C.y + "🎯 Mythos kommt beim Ziel nicht weiter – schau es dir bitte an (/weiter macht weiter)." + C.x); return "stuck"; }
+      history.push({ role: "user", content: kit.goalStep(goal, ++goalSeen.step, gc) + "\n" + GOAL_NUDGE }); goalSeen.tools = 0; goalSeen.image = false;
       continue;
     }
-    nudges = 0;
+    nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
     if (pb.error) { history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>." }); continue; }
     let t = pb.tool; const bad = toolProblem(t, mcpExtra());
     if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
@@ -708,8 +793,10 @@ const HELP = [
   ["/kompakt", "Langen Chat zusammenfassen und Tokens sparen"],
   ["@pfad/datei", "Datei in der Nachricht erwähnen – ihr Inhalt geht mit"],
   ["/befehle", "Eigene Befehle (.mythos/commands/*.md) anzeigen"],
-  ["/skills", "Skills anzeigen: Fachanleitungen, die Mythos bei Bedarf lädt"],
-  ["/skill-neu <name>", "Eigenen Skill anlegen (.mythos/skills)"],
+  ["/image <beschreibung>", "KI-Bild erstellen und hier speichern (mit JPG-Datei: das Foto bearbeiten)"],
+  ["/skills [github <repo>]", "Eigene Skills anzeigen, aus GitHub laden, an/aus/löschen – gelten auf allen Geräten"],
+  ["/skill-neu <name>", "Skill für dieses Projekt anlegen (.mythos/skills)"],
+  ["/<connector> <aufgabe>", "Direkt mit einem verbundenen Connector arbeiten, z. B. /notion Seiten von heute"],
   ["/hilfe", "Alle Befehle anzeigen"],
   ["/exit", "Beenden"],
 ];
@@ -910,11 +997,7 @@ async function command(q, history) {
     fs.writeFileSync(file, chatToMarkdown("Mythos-Chat – " + path.basename(ROOT), msgs));
     return console.log(C.g + "✓ Gespeichert: " + file + C.x + "\n");
   }
-  if (cmd === "/skills") {
-    const on = new Set(skillsOn.map((x) => x.id));
-    console.log(C.d + "Mythos lädt sie von selbst, wenn eine Aufgabe sie braucht (● = gerade geladen)." + C.x);
-    return console.log(loadSkills(ROOT).map((s) => "  " + (on.has(s.id) ? "● " : "○ ") + C.c + s.name.padEnd(20) + C.x + s.when + (s.source ? C.d + " (" + s.source + ")" + C.x : "")).join("\n") + "\n");
-  }
+  if (cmd === "/skills" || cmd === "/skill") return skillsCommand(arg);
   if (cmd === "/skill-neu") {
     if (!arg) return console.log("So geht's: /skill-neu <name>, z. B. /skill-neu Referate\n");
     const safe = arg.toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").replace(/^-+|-+$/g, "") || "mein-skill", dir = path.join(ROOT, ".mythos", "skills", safe), file = path.join(dir, "SKILL.md");
@@ -928,6 +1011,14 @@ async function command(q, history) {
   }
   const own = loadCommands(COMMAND_DIRS).find((c) => c.name === cmd);
   if (own) return turn(history, fillCommand(own, arg));
+  const { text: said, images } = extractImages(q), wish = kit.imageWish(said, { photo: images.length > 0 });
+  if (wish) return makeImage(wish, images, history, q);
+  const mine = kit.skillCommand(q, kitnode.mySkills());
+  if (mine) return turn(history, "Nutze dafür den Skill „" + mine.skill.name + "“:\n\n" + mine.skill.text + "\n\nAufgabe: " + (mine.task || "Frag kurz nach, falls dir etwas fehlt."));
+  const task = kit.connectorTask(q, connCommands());
+  if (task) return turn(history, task.prompt);
+  const near = connCommands().filter((c) => c.cmd.startsWith(cmd)).slice(0, 12);
+  if (near.length) return console.log(near.map((c) => "  " + C.c + c.cmd + C.x + "  " + c.desc).join("\n") + "\n");
   console.log("Unbekannter Befehl: " + cmd + " – /hilfe zeigt alle Befehle.\n");
 }
 
@@ -946,7 +1037,7 @@ async function main() {
   if (args[0] === "--version" || args[0] === "-v") { console.log(VERSION); process.exit(0); }
   await autoUpdate();
   const branch = gitBranch();
-  await Promise.race([Promise.all([pullFxCli(), syncInstructions(), syncConnectors(true).then(() => mcpReady(1500)).catch(() => {})]), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([Promise.all([pullFxCli(), syncInstructions(), syncSkills().catch(() => {}), syncConnectors(true).then(() => mcpReady(1500)).catch(() => {})]), new Promise((r) => setTimeout(r, 1500))]);
   banner({ dir: "📁 " + path.basename(ROOT) + (branch ? "  ⎇ " + branch : ""), extra: (cfg.name ? "angemeldet als " + cfg.name : "by Mythoscraft") + (readMemory(ROOT) ? " · Gedächtnis ✓" : "") + " · Strg+C stoppt" });
   const history = [];
   if (args.length) { const { text, images } = extractImages(args.join(" ")); await turn(history, text, images); }
@@ -956,6 +1047,9 @@ async function main() {
     if (q === "/exit") break;
     if (q.startsWith("/")) { await command(q, history); continue; }
     const { text, images } = extractImages(q);
+    // „Mach mir ein Bild von …“ ohne Bezug zum Projekt: direkt erstellen.
+    const wish = goal ? null : kit.imageWish(text, { photo: images.length > 0, last: !!lastImage && /^\(Bild-Werkzeug/.test(String((history[history.length - 1] || {}).content)) });
+    if (wish && !/(?<!\p{L})(?:app|webseite|website|seite|projekt|datei|ordner|spiel|game|code|html|css|einbau\p{L}*|einbind\p{L}*|einfüg\p{L}*|speicher\p{L}*)(?!\p{L})/iu.test(text)) { await makeImage(wish, images, history, text); continue; }
     if (images.length) console.log(C.d + "🖼 " + images.length + " Bild(er) angehängt" + C.x);
     const files = mentionedFiles(text);
     if (files.length) console.log(C.d + "📎 " + files.map((f) => f.name).join(", ") + C.x);

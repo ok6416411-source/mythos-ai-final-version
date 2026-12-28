@@ -90,6 +90,7 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
         r = await runTool(t, run.folder, s.id);
         if (t.name === "run" || t.name === "start" || t.name === "verify") addTo(c, "out", r.result.slice(-3000), { cmd: tag + (t.cmd || "Projektprüfung") });
         if (t.name === "check") showCheck(c, r);
+        if ((t.name === "mcp" || t.name === "image") && r.images) r.images.forEach((im) => addTo(c, "gimg", "", { src: "data:" + im.media_type + ";base64," + im.data }));
         if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: tag + t.path, d: r.diff }); s.changed = true; }
       }
       pushResult(hist, r);
