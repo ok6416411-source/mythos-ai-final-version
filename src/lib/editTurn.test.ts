@@ -63,6 +63,19 @@ describe("Gezielt ändern statt neu schreiben", () => {
   });
 });
 
+describe("Git-Konflikte sind keine Änderungen", () => {
+  it("lässt Beispiele stehen und versteckt halbe Blöcke", () => {
+    const git = "So sieht ein Konflikt aus:\n\n```\n<<<<<<< HEAD\nfarbe = rot\n=======\nfarbe = blau\n>>>>>>> feature\n```\n\nEntscheide dich.";
+    expect(kit.applyAnswer(git, [])).toBeNull();
+    expect(kit.editStarts(git)).toBe(0);
+    expect(kit.editProse(git)).toBe(git);
+    const half = "Ok.\n\n```edit\n<<<<<<< .hero\n.hero { pad";
+    expect(kit.editStarts(half)).toBe(1);
+    expect(kit.editProse(half)).toBe("Ok.");
+    expect(kit.editProse("Ok.\n\n```edit\n<<<<<<< SU")).toBe("Ok.");
+  });
+});
+
 describe("Mythos Code schreibt vorhandene Dateien nicht neu", () => {
   const big = "x".repeat(5000);
   const h = [

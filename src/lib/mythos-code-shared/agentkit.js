@@ -900,14 +900,18 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   }
 
   // ---------- Gezielt ändern: nur die betroffenen Stellen schicken, die Datei baut das Gerät selbst zusammen ----------
-  const EDIT_RE = /^[ \t]*<{5,9}[ \t]*(?:SUCHEN?|SEARCH)?[^\n]*\r?\n([\s\S]*?)\r?\n?^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?^[ \t]*>{5,9}[ \t]*(?:ERSETZEN?|REPLACE)?[^\n]*$/gm;
-  const EDIT_START = /^[ \t]*<{5,9}[ \t]*(?:SUCHEN?|SEARCH)?[ \t]*\r?$/gm;
+  const EDIT_RE = /^[ \t]*<{5,9}[ \t]*([^\n]*)\r?\n([\s\S]*?)\r?\n?^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?^[ \t]*>{5,9}[ \t]*([^\n]*)$/gm;
+  const EDIT_START = /^[ \t]*<{5,9}(?:[ \t]+([^\n]*))?\r?$/gm;
+  /** Änderungs-Block oder nur ein Beispiel für einen Git-Konflikt („<<<<<<< HEAD“)? */
+  const isEdit = (label, before) => { const l = str(label).trim(); return !l || /^(?:SUCH|SEARCH)/i.test(l) || /^```edit\b/.test((before.match(/^[ \t]*```[^\n]*$/gm) || []).pop() || ""); };
+  const isBlock = (m, text) => /^(?:ERSETZ|REPLACE)/i.test(m[4].trim()) || isEdit(m[1], text.slice(0, m.index));
   function parseEdits(text) {
     const out = [];
-    for (const m of str(text).matchAll(EDIT_RE)) out.push({ search: m[1] || "", replace: m[2] || "" });
+    for (const m of str(text).matchAll(EDIT_RE)) if (isBlock(m, str(text))) out.push({ search: m[2] || "", replace: m[3] || "" });
     return out;
   }
-  const editStarts = (text) => (str(text).match(EDIT_START) || []).length;
+  const startsIn = (t) => [...t.matchAll(EDIT_START)].filter((m) => isEdit(m[1], t.slice(0, m.index)));
+  const editStarts = (text) => startsIn(str(text)).length;
   const indentOf = (l) => /^[ \t]*/.exec(l)[0];
   /** Eine Änderung anwenden: exakt, dann ohne Rücksicht auf Einrückung, dann fast gleich (ein kleiner Abschreibfehler). null = nicht eindeutig gefunden. */
   function applyEdit(src, e) {
@@ -1010,9 +1014,10 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   }
   /** Antwort ohne die Änderungs-Blöcke (auch halbe, solange noch geschrieben wird). */
   function editProse(text) {
-    let t = str(text).replace(EDIT_RE, "\u0000");
-    const open = t.search(/^[ \t]*<{5,9}[ \t]*(?:S[A-Z]*)?[ \t]*\r?$/m);
-    if (open >= 0) t = t.slice(0, open);
+    const raw = str(text); let t = raw.replace(EDIT_RE, (all, a, b, c, d, at) => isBlock({ 1: a, 4: d, index: at }, raw) ? "\u0000" : all);
+    // Halber Block, solange noch geschrieben wird („<<<<<<< SU“): ab da nichts zeigen.
+    const open = startsIn(t)[0] || /^[ \t]*<{5,9}[ \t]*S[A-Z]*[ \t]*\r?$/m.exec(t);
+    if (open) t = t.slice(0, open.index);
     // Leere Hüllen (```edit … ```) mitnehmen, echte Codeblöcke stehen lassen.
     return t.replace(/^[ \t]*```[^\n`]*\n(?:[ \t]*(?:\u0000)?[ \t]*\n)*[ \t]*\u0000?[ \t]*(?:\n[ \t]*\u0000?[ \t]*)*\n?[ \t]*(?:```[ \t]*$|$(?![\s\S]))/gm, (m) => /\u0000/.test(m) || /^[ \t]*```edit/.test(m) ? "" : m)
       .replace(/\u0000/g, "").replace(/^[ \t]*```edit[ \t]*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
