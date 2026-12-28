@@ -57,6 +57,11 @@ describe("Bilder", () => {
   });
   it("nimmt bei unbrauchbarer Nebenantwort den Wunsch", () => {
     expect(K.imagePromptFrom("❌ Fehler beim Modell, bitte später", { prompt: "Fuchs" })).toBe("Fuchs");
+    expect(K.imagePromptFrom("Gliederung: 1. Was ist das?", { prompt: "Drache" })).toBe("Drache");
+    expect(K.imagePromptFrom('Birthday cake on a table with the text "Alles Gute für die Oma"', { prompt: "Torte" })).toContain("Birthday cake");
+    expect(K.goalNext("Fertig.\nNächster Schritt: Level 2 bauen")).toBe("Level 2 bauen");
+    expect(K.goalNext("Fertig.\nAls Nächstes werde ich den Hauptteil schreiben.")).toBe("den Hauptteil schreiben");
+    expect(K.goalNext("**Als Nächstes:** Töne einbauen")).toBe("Töne einbauen");
     expect(K.imagePromptFrom('"A red fox in fresh snow, morning light"', { prompt: "Fuchs" })).toBe("A red fox in fresh snow, morning light");
   });
 });

@@ -132,8 +132,11 @@
   }
   /** Antwort der Nebenanfrage prüfen; unbrauchbar → der ursprüngliche Wunsch. */
   function imagePromptFrom(answer, wish) {
-    const a = cleanReply(answer).replace(/^\s*(?:```\w*|prompt\s*:|["„“])+\s*/i, "").replace(/(?:```|["“”])+\s*$/, "").trim();
-    return a.length > 12 && a.length < 1900 && !/^(?:❌|entschuldigung|sorry|ich kann|i can(?:no|')t)/i.test(a) && !/\[\[/.test(a) ? a : str(wish.prompt).slice(0, 1900);
+    const a = cleanReply(answer).replace(/^\s*(?:```\w*|prompt\s*:)+\s*/i, "").replace(/```\s*$/, "").trim().replace(/^["„“]([\s\S]*)["“”]$/, "$1").trim();
+    // Nur ein echter englischer Satz zählt (Text in Anführungszeichen darf deutsch sein), sonst malt das Modell z. B. eine Fehlermeldung.
+    const bare = a.replace(/["„“”][^"„“”]*(?:["„“”]|$)/g, " ");
+    const english = /\b(?:a|an|the|of|with|and|on|at|to)\b/i.test(bare) && !/(?<!\p{L})(?:der|die|das|und|ist|ein|eine|einen|einem|nicht|ich|für)(?!\p{L})/iu.test(bare);
+    return english && a.length > 12 && a.length < 1900 && !/^(?:❌|entschuldigung|sorry|ich kann|i can(?:no|')t)/i.test(a) && !/\[\[/.test(a) ? a : str(wish.prompt).slice(0, 1900);
   }
   const rpc = (name, args) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
   /** Anfrage an AI Create. `photo` = data-URL (JPEG) mit Breite und Höhe, nur beim Bearbeiten. */
@@ -207,8 +210,13 @@
   const alike = (a, b) => { const x = words(a), y = words(b); if (x.size < 12 || y.size < 12) return 0; let n = 0; x.forEach((w) => { if (y.has(w)) n++; }); return n / Math.min(x.size, y.size); };
   /** Was ist laut Antwort als Nächstes dran? „Als Nächstes: …“, sonst der erste offene Punkt der Checkliste. */
   function goalNext(answer) {
-    const s = str(answer), m = /(?:^|\n)[\s*_>#-]*Als N(?:ä|ae)chstes[*_]*\s*:?[*_]*\s*([^\n]{4,300})/i.exec(s);
-    if (m) return m[1].replace(/[*_]+$/, "").trim();
+    const s = str(answer);
+    const m = /(?:^|\n)[\s*_>#-]*(?:Als n(?:ä|ae)chstes|(?:Der )?n(?:ä|ae)chster Schritt|Next(?: step)?)[*_]*\s*(?:(?::|ist)[*_]*\s*|(?=(?:werde|mache|baue|kommt|folgt|schreibe)\s))([^\n]{4,300})/i.exec(s);
+    if (m) {
+      // „Als Nächstes werde ich den Hauptteil schreiben.“ → „den Hauptteil schreiben“
+      const t = m[1].replace(/[*_]+$/, "").replace(/^(?:werde|mache|baue|schreibe)\s+ich\s+/i, "").replace(/^(?:kommt|folgt)\s+/i, "").replace(/[.\s]+$/, "").trim();
+      if (t.length > 3) return t;
+    }
     const w = /\[WEITER\s*[::-]\s*([^\]\n]{4,300})\]/i.exec(s); if (w) return w[1].trim();
     const open = /(?:^|\n)\s*[-*]\s*\[ \]\s*([^\n]{3,300})/.exec(s);
     return open ? open[1].trim() : "";
