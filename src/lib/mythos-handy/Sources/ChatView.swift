@@ -117,7 +117,7 @@ struct ChatView: View {
         .onAppear {
             if draft.isEmpty && !Demo.on { draft = Drafts.text(for: chat.currentId) }
             // Nur Vorschau-Modus: Anhang im Eingabefeld zeigen.
-            if Demo.on && Demo.screen == "slash" { draft = "/" }
+            if Demo.on && Demo.screen == "slash" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { draft = "/" } }
             if Demo.on && Demo.screen == "attach" && pending.isEmpty {
                 var a = PendingAttachment(name: "bild.jpg", mime: "image/jpeg")
                 a.preview = UIImage(named: "Logo")
@@ -371,7 +371,7 @@ struct EmptyChatView: View {
 
     private let chatStarters = [
         Starter(icon: "cloud.sun", title: "Wie wird das Wetter heute?", action: .send("Wie wird das Wetter heute?")),
-        Starter(icon: "paintpalette", title: "Erstelle eine Grafik", action: .fill("/grafik ")),
+        Starter(icon: "photo.artframe", title: "Erstelle ein Bild", action: .fill("/image ")),
         Starter(icon: "pencil.line", title: "Schreiben oder bearbeiten", action: .fill("Hilf mir, diesen Text zu verbessern: ")),
         Starter(icon: "globe", title: "Im Internet suchen", action: .search),
         Starter(icon: "graduationcap", title: "Etwas lernen", action: .fill("Erklär mir einfach: ")),
