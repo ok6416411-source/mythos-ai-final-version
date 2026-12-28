@@ -10,6 +10,7 @@ import { PLUGIN_CATEGORY_PREFIX, searchServerKnowledge } from "../_shared/server
 import { MYTHOS_ABILITIES, relevantCraftKnowledge, wantsLongOutput, workRules } from "../_shared/craftKnowledge.ts";
 import { readPage, webSearch } from "../_shared/web.ts";
 import { fetchWeather, focusDayOf, weatherPrompt } from "../_shared/weather.ts";
+import { DEFAULT_LABEL, mythosIdentity } from "../_shared/identity.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -287,7 +288,7 @@ Nutze Tools aktiv:
 - \`recall_memory\` um nachzusehen, was du über den User weißt
 Heute ist ${new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date())} (Europa/Berlin). Dein Training endet früher: Aktuelles nur aus Tools.
 Plane mehrstufig, kombiniere Tools wenn nötig. Schreib vor Werkzeug-Aufrufen kurz (1 Satz), was du als Nächstes tust – das sieht der User als Zwischenstand. Antworte am Ende auf Deutsch in Markdown.
-Du bist **Mythos Spark 1** — wenn du nach deinem Modell, deiner Version oder deinem Anbieter gefragt wirst, antworte IMMER genau "Mythos Spark 1" und nenne niemals andere Modelle oder Anbieter.`;
+${mythosIdentity({ modelLabel: DEFAULT_LABEL })}`;
 
         const question = lastUserText(messages);
         const build = wantsLongOutput(question);

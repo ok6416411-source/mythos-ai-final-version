@@ -2,7 +2,7 @@ import { versionReply } from "../_shared/versionReply.ts";
 import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
 import { resolveModelId, familyLabel, modelCatalogPrompt, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
 import { aiChat, warmKeys } from "../_shared/ai.ts";
-import { needOf } from "../_shared/need.ts";
+import { asksAboutMythos, needOf } from "../_shared/need.ts";
 import { buildSystemMessages } from "../_shared/identity.ts";
 import { MYTHOS_CATALOG } from "../_shared/catalog.ts";
 import { admitTask, recordUsage, validTaskId, limitInfo } from "../_shared/tokens.ts";
@@ -159,7 +159,6 @@ Deno.serve(async (req) => {
     : "";
 
   const systemMsgs: any[] = [
-    { role: "system", content: MYTHOS_CATALOG },
     ...buildSystemMessages(userSystem, {
       modelLabel: mythosLabelFor(model),
       surface: "api",
@@ -184,6 +183,8 @@ Deno.serve(async (req) => {
     for (let i = conv.length - 1; i >= 0; i--) { const m = conv[i]; if (m?.role === "user" && textOf(m).trim() && !AUTO.test(textOf(m).trim())) { askAt = i; break; } }
     if (askAt >= 0) {
       const ask = textOf(conv[askAt]).slice(0, 4000);
+      // Modell- und Tarifliste nur, wenn danach gefragt wird – vorher ging sie bei jedem einzelnen Arbeitsschritt mit.
+      if (asksAboutMythos(ask)) systemMsgs.push({ role: "system", content: MYTHOS_CATALOG });
       quick = askAt === conv.length - 1 && ask.length < 60 && needOf(ask) === "simple" && !/projekt|datei|ordner|repo|code|hier|diese|warum|weiter|fehler/i.test(ask);
       // Live-Wetter (auch für Discord- und Handy-Aufgaben der Code-App): nur einmal, direkt nach der Bitte.
       const lastUser = conv.map((m: any, i: number) => (m?.role === "user" ? i : -1)).filter((i: number) => i >= 0).pop();

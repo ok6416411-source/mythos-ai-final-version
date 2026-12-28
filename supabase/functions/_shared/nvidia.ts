@@ -128,7 +128,7 @@ export function thinkStripper() {
     }
   };
 }
-function cleanStream(src: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+export function cleanStream(src: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const strip = thinkStripper();
   let buf = "";

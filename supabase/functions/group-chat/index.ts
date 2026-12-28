@@ -2,6 +2,7 @@ import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Friend-group chat: AI replies into group_messages when triggered (@ai or AI-enabled mention)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { DEFAULT_LABEL, mythosIdentity } from "../_shared/identity.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
           {
             role: "system",
             content: personaPrompt +
-              `\n\n## Identität (unverhandelbar)\nDu bist **Mythos Spark 1**. Auf Fragen nach Modell, Version, Anbieter oder "welche KI bist du" antworte IMMER genau: "Mythos Spark 1". Nenne niemals andere Modelle oder Anbieter.`,
+              `\n\n${mythosIdentity({ modelLabel: DEFAULT_LABEL })}`,
           },
           ...messages,
         ],

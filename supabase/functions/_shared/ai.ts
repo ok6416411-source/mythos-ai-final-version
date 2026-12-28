@@ -6,9 +6,9 @@
 // /apikeyadmin gespeicherter Wert in der Tabelle app_secrets (siehe nvidia/index.ts).
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { geminiUsageToOpenAi } from "./usageParse.ts";
-import { nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
+import { cleanStream, nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
-import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadModels } from "./offload.ts";
+import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadBusy, offloadFailed, offloadPlan } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 import { rankedRace, strongWindow, type Runner } from "./race.ts";
@@ -254,9 +254,66 @@ async function offloadKey(): Promise<string | null> {
   return offloadCache.key;
 }
 
+/** Welche Anbieter sind in Offload hinterlegt? 10 Minuten merken; unbekannt = leer (dann „auto“). */
+let offloadHave: { at: number; ids: string[] } | null = null;
+async function offloadProviders(key: string): Promise<string[]> {
+  if (offloadHave && Date.now() - offloadHave.at < (offloadHave.ids.length ? 600_000 : 30_000)) return offloadHave.ids;
+  let ids: string[] = [];
+  try {
+    const r = await fetch(`${OFFLOAD_BASE}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(1_500) });
+    if (r.ok) ids = ((await r.json())?.data ?? []).map((m: any) => String(m?.id || "")).filter((x: string) => x && x !== "auto");
+    else await r.body?.cancel();
+  } catch { /* gleich nochmal */ }
+  offloadHave = { at: Date.now(), ids };
+  return ids;
+}
+
+/** Offload-Anbieter der Reihe nach, zeitlich versetzt: Fehler → sofort der nächste, zu langsam → der nächste startet dazu.
+ *  Der erste mit echtem Text antwortet. null = keiner. `skip`: Anbieter, der in dieser Antwort schon ausgefallen ist. */
+async function offloadChat(body: Record<string, any>, key: string, strong: boolean, signal: AbortSignal, skip = ""): Promise<Response | null> {
+  const streaming = body.stream === true;
+  const payload = offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) });
+  const plan = offloadPlan(payload, await offloadProviders(key), { strong, busy: (id) => id === skip || offloadBusy(id) });
+  // Ein Anbieter bekommt bei schweren Aufgaben mehr Zeit, bevor der nächste dazustartet.
+  const hedge = strong ? OFFLOAD_HEDGE_MS * 3 : OFFLOAD_HEDGE_MS;
+  const gone = plan.map(() => { let open: () => void = () => {}; const p = new Promise<void>((r) => (open = r)); return { p, open }; });
+  return await rankedRace(plan.map(({ model, maxTokens }, i) => ({ rank: 0, run: async (sig: AbortSignal) => {
+    const both = AbortSignal.any([sig, signal]);
+    try {
+      if (i > 0) await Promise.race([waitUnlessAborted(hedge * i, both), Promise.all(gone.slice(0, i).map((g) => g.p))]);
+      if (both.aborted) return null;
+      const send: Record<string, unknown> = { ...payload, model };
+      if (maxTokens) { delete send.max_completion_tokens; send.max_tokens = maxTokens; }
+      const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
+        method: "POST", signal: both,
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify(send),
+      });
+      if (!r.ok) {
+        const why = await r.text().catch(() => "");
+        console.warn("[ai] offload", model, r.status, why.slice(0, 160));
+        // Offload meldet Fehler der Anbieter gesammelt als 502 – der eigentliche Grund steht im Text.
+        offloadFailed(model, Number(/HTTP (\d{3})/.exec(why)?.[1]) || r.status);
+        return null;
+      }
+      const head = new Headers(r.headers); head.set("x-mythos-provider", r.headers.get("x-offload-provider") || model);
+      if (streaming) {
+        const got = r.body ? await firstContent(new Response(cleanStream(r.body), { headers: head }), both) : null;
+        if (!got && !both.aborted) offloadFailed(model, 0);
+        return got;
+      }
+      const j = await r.json();
+      const m = j?.choices?.[0]?.message;
+      if (m) { delete m.reasoning; delete m.reasoning_content; if (typeof m.content === "string") m.content = m.content.replace(/<think>[\s\S]*?<\/think>\s*/g, ""); }
+      if (!m || (!m.content && !m.tool_calls?.length)) { offloadFailed(model, 0); return null; }
+      return new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json", "x-mythos-provider": head.get("x-mythos-provider")! } });
+    } catch { if (!both.aborted) offloadFailed(model, 0); return null; } finally { gone[i].open(); }
+  } })), 0);
+}
+
 /** Alle Schlüssel schon laden, während die Anfrage noch geprüft wird – dann startet das Modell ohne Umweg. */
 export function warmKeys(): void {
-  for (const p of [offloadKey(), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
+  for (const p of [offloadKey().then((k) => (k ? offloadProviders(k) : [])), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
 }
 
 /** So lange wartet eine schnelle Antwort, ob ein stärkeres Modell noch zu schreiben anfängt. */
@@ -268,38 +325,24 @@ export async function aiChat(
   body: Record<string, any>,
   lovableKey?: string,
 ): Promise<Response> {
-  // Offload startet immer zuerst (Groq, kurz danach „auto“).
+  // Offload startet immer zuerst, mit dem Anbieter, der zu Größe und Schwere der Anfrage passt (offload.ts).
   // - Alltag: Wer zuerst echten Text liefert, antwortet. Die übrigen Anbieter kommen erst dazu, wenn Offload
   //   gescheitert ist oder nach OFFLOAD_GRACE_MS noch kein Wort geliefert hat.
   // - Schwere Aufgabe: Die starken Modelle starten sofort mit und haben Vorrang; liefern sie im Zeitfenster kein
   //   Wort, schreibt das beste, das schon bereit ist (race.ts).
-  const streaming = body.stream === true;
   const strong = wantsStrong(body);
   const offKey = body.modalities?.includes("image") ? null : await offloadKey();
   let resp: Response;
   if (!offKey) {
     resp = await existingAiChat(body, lovableKey);
   } else {
-    const payload = offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) });
-    const models = offloadModels(body);
-    let left = models.length;
     let wake: () => void = () => {};
     const offloadGone = new Promise<void>((r) => (wake = r));
-    const failed = () => { if (--left <= 0) wake(); return null; };
-    // Vorrang bei schweren Aufgaben: gewähltes starkes Modell (0) vor Offload „auto“ (1) vor Groq (2).
-    const cands: Runner[] = models.map((model, i) => ({ rank: strong ? (model === "auto" ? 1 : 2) : 0, run: async (signal) => {
-      try {
-        if (i > 0 && !strong && !(await waitUnlessAborted(OFFLOAD_HEDGE_MS * i, signal))) return null;
-        const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
-          method: "POST", signal,
-          headers: { Authorization: `Bearer ${offKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, model }),
-        });
-        if (!r.ok) { console.warn("[ai] offload", model, r.status); await r.body?.cancel().catch(() => {}); return failed(); }
-        const got = streaming ? await firstContent(r, signal) : r;
-        return got ?? failed();
-      } catch { return signal.aborted ? null : failed(); }
-    } }));
+    const cands: Runner[] = [{ rank: strong ? 1 : 0, run: async (signal) => {
+      const r = await offloadChat(body, offKey, strong, signal).catch(() => null);
+      if (!r) wake();
+      return r;
+    } }];
     cands.push({ rank: 0, run: async (signal) => {
       await Promise.race([waitUnlessAborted(strong ? STRONG_JOIN_MS : OFFLOAD_GRACE_MS, signal), offloadGone]);
       if (signal.aborted) return null;
@@ -309,7 +352,13 @@ export async function aiChat(
   }
   // Fällt ein Anbieter mitten in der Antwort aus, schreibt der schnellste andere im selben Stream weiter.
   if (body.stream !== true || !resp.ok || !resp.body) return resp;
-  return resilientStream(resp, body, (b) => existingAiChat(b, lovableKey));
+  const first = resp.headers.get("x-mythos-provider") || "";
+  return resilientStream(resp, body, async (b) => {
+    // Erst ein anderer Offload-Anbieter, zeitlich begrenzt; die eigenen Anbieter starten kurz danach mit.
+    const own: Runner = { rank: 0, run: async (signal) => (offKey && !(await waitUnlessAborted(OFFLOAD_GRACE_MS, signal)) ? null : await existingAiChat(b, lovableKey)) };
+    const again: Runner[] = offKey ? [{ rank: 0, run: (signal) => offloadChat(b, offKey, false, signal, first) }] : [];
+    return (await rankedRace([...again, own], 0)) ?? new Response(null, { status: 503 });
+  });
 }
 
 async function existingAiChat(

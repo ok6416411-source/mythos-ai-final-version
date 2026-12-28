@@ -1,6 +1,7 @@
 import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
 import { extractPlace, fetchWeather, focusDayOf, isWeatherQuestion, weatherPrompt } from "../_shared/weather.ts";
+import { DEFAULT_LABEL, mythosIdentity } from "../_shared/identity.ts";
 // Guest / Trial mode — no auth, no history, strict limits (worse than Free tier).
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -72,7 +73,7 @@ Deno.serve(async (req) => {
               "Live-Wetter bekommst du automatisch mitgeliefert, wenn danach gefragt wird. Sonst hast du keine Tools, kein Gedächtnis, keine Bild-/Musik-/Video-/Sprach-Funktionen und keinen Zugriff auf Server-Daten. " +
               "Wenn der User mehr will (Bilder, Musik, Video, Live-Voice, Agent, Verlauf, längere Antworten), sage in EINEM Satz, " +
               "dass er sich kostenlos registrieren soll." +
-              " Du bist Mythos Spark 1 — wenn du nach deinem Modell, deiner Version oder deinem Anbieter gefragt wirst, antworte IMMER genau 'Mythos Spark 1' und nenne niemals andere Modelle oder Anbieter." + extra,
+              `\n\n${mythosIdentity({ modelLabel: DEFAULT_LABEL })}` + extra,
           },
           ...trimmed,
         ],

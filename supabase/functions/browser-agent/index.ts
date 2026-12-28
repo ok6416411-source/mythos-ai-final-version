@@ -1,5 +1,6 @@
 import { versionReply } from "../_shared/versionReply.ts";
 import { aiFetch } from "../_shared/ai.ts";
+import { DEFAULT_LABEL, mythosIdentity } from "../_shared/identity.ts";
 // Browser-Agent: die KI surft wirklich (Suche + Seiten lesen) und streamt jeden Schritt,
 // damit das Frontend einen "Browser der KI" anzeigen kann.
 const corsHeaders = {
@@ -141,8 +142,7 @@ Vorgehen: erst suchen, dann 2–4 relevante Seiten wirklich öffnen und lesen, d
 Du kannst Folgefragen beantworten und dich an frühere Schritte dieser Sitzung erinnern.
 Antworte am Ende auf Deutsch in Markdown mit Quellen-Links am Ende.
 
-## Identität (unverhandelbar)
-Du bist **Mythos Spark 1**. Auf Fragen nach Modell, Version, Anbieter oder "welche KI bist du" antworte IMMER genau: "Mythos Spark 1". Nenne niemals andere Modelle oder Anbieter — auch nicht auf Nachfrage.`,
+${mythosIdentity({ modelLabel: DEFAULT_LABEL })}`,
           },
           ...(Array.isArray(history)
             ? history

@@ -9,15 +9,67 @@ export function offloadBody(body: Record<string, unknown>) {
   return out;
 }
 
-/** Offload zuerst mit Groq (schnellster Anbieter), kurz danach „auto“ (alle Anbieter mit Ausweich-Logik).
- *  Mit Bildern/Audio nur „auto“, weil Groq die nicht sicher kann. */
-export function offloadModels(body: Record<string, unknown>): string[] {
+// ---------- Welcher Anbieter für welche Anfrage? ----------
+// Offload Cloud kennt jeden Anbieter einzeln (Modellname „groq“, „gemini“ …). „auto“ nimmt sie in fester Reihenfolge
+// und wechselt nur bei Fehlern – so antwortete praktisch immer Groq, auch bei Anfragen, die dort gar nicht hineinpassen.
+// Mythos stellt die Reihenfolge deshalb selbst auf: nach Größe, Schwere und danach, wer gerade ausgelastet ist.
+// Antwortet einer nicht rechtzeitig, startet in derselben Anfrage der nächste dazu.
+
+/** Größte Anfrage in Tokens (Eingabe + Platz für die Antwort), die der Gratis-Zugang des Anbieters sicher schafft. */
+export const OFFLOAD_LIMITS: Record<string, number> = { groq: 6_500, cerebras: 30_000, openrouter: 60_000, nvidia: 60_000, mistral: 110_000, gemini: 900_000 };
+/** Kleine, schnelle Anfragen: wer am schnellsten schreibt. */
+const QUICK = ["groq", "cerebras", "gemini", "mistral", "openrouter", "nvidia"];
+/** Bauen, Code, lange Texte: wer viel lesen und lange schreiben kann. */
+const DEEP = ["gemini", "cerebras", "openrouter", "mistral", "nvidia", "groq"];
+
+/** Grobe Schätzung ohne Tokenizer: gut drei Zeichen je Token (Deutsch und Code), dazu die Werkzeug-Listen. */
+export function requestTokens(body: Record<string, unknown>): number {
+  const msgs = Array.isArray(body.messages) ? body.messages as Array<Record<string, unknown>> : [];
+  let chars = 0;
+  for (const m of msgs) {
+    if (typeof m?.content === "string") chars += m.content.length;
+    else if (Array.isArray(m?.content)) for (const c of m.content as Array<Record<string, unknown>>) chars += typeof c?.text === "string" ? c.text.length : 0;
+    if (m?.tool_calls) chars += JSON.stringify(m.tool_calls).length;
+  }
+  if (body.tools) chars += JSON.stringify(body.tools).length;
+  return Math.ceil(chars / 3.2);
+}
+
+export type OffloadTry = { model: string; maxTokens?: number };
+
+/** Reihenfolge der Anbieter für diese Anfrage. `have` = Anbieter mit Schlüssel (leer = unbekannt, dann nur „auto“). */
+export function offloadPlan(body: Record<string, unknown>, have: string[] = [], opts: { strong?: boolean; busy?: (id: string) => boolean } = {}): OffloadTry[] {
   const msgs = Array.isArray(body.messages) ? body.messages as Array<Record<string, unknown>> : [];
   const media = msgs.some((m) => Array.isArray(m?.content) && (m.content as Array<Record<string, unknown>>).some((c) => c && c.type !== "text"));
-  return media ? ["auto"] : ["groq", "auto"];
+  const known = have.filter((id) => id in OFFLOAD_LIMITS);
+  // Bilder und Videos versteht von den Gratis-Anbietern nur Gemini sicher.
+  if (media) return known.includes("gemini") ? [{ model: "gemini" }, { model: "auto" }] : [{ model: "auto" }];
+  if (!known.length) return [{ model: "auto" }];
+  const input = requestTokens(body);
+  const want = Number(body.max_tokens ?? body.max_completion_tokens) || 0;
+  const out: OffloadTry[] = [];
+  for (const id of opts.strong || input > 9_000 ? DEEP : QUICK) {
+    if (!known.includes(id) || opts.busy?.(id)) continue;
+    const room = OFFLOAD_LIMITS[id] - input;
+    // Schwere Aufgaben brauchen Platz für ganze Dateien, sonst bricht die Antwort mittendrin ab.
+    const need = opts.strong ? Math.min(want || 8_000, 8_000) : Math.min(want || 1_500, 1_500);
+    if (room < need) continue;
+    out.push(want && want > room ? { model: id, maxTokens: room } : { model: id });
+  }
+  // Alle ausgelastet oder zu klein: Offload selbst wählen lassen.
+  return out.length ? out.slice(0, 5) : [{ model: "auto" }];
 }
-/** So lange bekommt Groq allein, bevor „auto“ dazustartet. */
-export const OFFLOAD_HEDGE_MS = 900;
+
+/** Ausgelastete Anbieter (429, zu groß, Fehler) eine Weile überspringen, statt bei jeder Anfrage neu anzuklopfen. */
+const pause = new Map<string, number>();
+export const offloadBusy = (id: string, now = Date.now()) => (pause.get(id) ?? 0) > now;
+export function offloadFailed(id: string, status: number, now = Date.now()) {
+  if (id === "auto") return;
+  pause.set(id, now + (status === 429 ? 45_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
+}
+
+/** So lange bekommt ein Anbieter allein, bevor der nächste dazustartet. */
+export const OFFLOAD_HEDGE_MS = 1_200;
 /** So lange hat Offload Vorrang; liefert es bis dahin kein erstes Wort, starten die anderen Anbieter dazu. */
 export const OFFLOAD_GRACE_MS = 2_500;
 

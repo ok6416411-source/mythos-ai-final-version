@@ -13,7 +13,7 @@ const THING = /datei|(?<!\p{L})code|skript|script|html|css|webseite|website|land
 const DEEP = /(?<!\p{L})(?:analysier|beweis|leite .{0,40} her(?!\p{L})|businessplan|geschäftsplan|aufsatz|essay|hausarbeit|facharbeit|referat|erörterung|konzept|architektur|strategie|gründlich|ausführlich|schritt für schritt|vollständig|komplett|step by step|in detail)/iu;
 const TRACE = /```|Traceback \(most recent|\bat [\w$.<>]+ ?\([^)]*:\d+|(?:Error|Exception): |<\/?(?:html|body|div|script)\b/;
 const CHANGE = /(?<!\p{L})(?:mach|änder|füg|ergänz|ersetz|entfern|lösch|verschieb|vergrößer|verkleiner|beheb|fix|korrigier|verbesser|jetzt noch|noch (?:ein|mehr)|weiter(?!\p{L})|geht nicht|klappt nicht|funktioniert nicht|kaputt|fehler|bug|falsch|größer|kleiner|schneller|langsamer|farbe|statt)/iu;
-const ABOUT_MYTHOS = /mythos|was kannst du|kannst du (?:auch )?(?:bilder|videos|dateien|musik|apps|webseiten)|deine (?:funktionen|fähigkeiten|befehle)|welche (?:modelle|befehle|funktionen|connector)|wer bist du|slash|connector|konnektor|(?<!\p{L})abo(?!\p{L})|(?<!\p{L})tarif|(?<!\p{L})token/iu;
+const ABOUT_MYTHOS = /mythos|was kannst du|kannst du (?:auch )?(?:bilder|videos|dateien|musik|apps|webseiten)|deine (?:funktionen|fähigkeiten|befehle)|welche (?:modelle|befehle|funktionen|connector)|wer bist du|slash|connector|konnektor|(?<!\p{L})abo(?!\p{L})|(?<!\p{L})tarif|(?<!\p{L})token|(?<!\p{L})(?:claude|chatgpt|gpt|gemini|copilot|grok|llama|deepseek|opus|sonnet|haiku)(?!\p{L})|(?:besser|schlechter|stärker|schlauer|schneller) als du|vergleich dich/iu;
 
 /** Steckt in der letzten Antwort eine Datei oder ein längerer Code-Block? Dann ist „mach es blau“ eine Code-Aufgabe. */
 export const hasBigCode = (answer: string): boolean => {
@@ -26,7 +26,10 @@ const AUTO = /^\s*(?:<tool_result|Ergebnis von Werkzeug|Werkzeug-Ergebnis|Weiter
 export const isAutoMessage = (text: string): boolean => AUTO.test(String(text || ""));
 
 export function needOf(text: string, ctx: { lastAnswer?: string; hasMedia?: boolean } = {}): Need {
-  const t = String(text || "").trim();
+  const raw = String(text || "").trim();
+  // Ein Ziel ist immer Arbeit in mehreren Schritten.
+  if (/^\/(?:goal|ziel)\s+\S/i.test(raw)) return "hard";
+  const t = raw;
   if (!t || AUTO.test(t)) return "normal";
   if (TRACE.test(t) || t.length > 1200) return "hard";
   if ((MAKE.test(t) || FIX.test(t)) && THING.test(t)) return "hard";

@@ -465,7 +465,7 @@ Deno.serve(async (req) => {
       system = `Du bist **Mythos AI**, der offizielle Support-Assistent für den Minecraft-Server **mythoscraft.online** (SMP).
 Antworte freundlich, präzise und auf Deutsch. Nutze Markdown.
 
-Slash-Commands die der User nutzen kann: \`/identity <name>\`, \`/grafik <motiv>\`, \`/image <motiv> [hd]\`, \`/music <vibe>\`, \`/research <thema>\`, \`/wetter <ort>\`.
+Slash-Commands die der User nutzen kann: \`/identity <name>\`, \`/grafik <motiv>\`, \`/image <motiv>\`, \`/music <vibe>\`, \`/research <thema>\`, \`/wetter <ort>\`.
 
 ${pluginText}
 
@@ -480,12 +480,13 @@ Wenn etwas weder oben noch in den Artikeln steht: ehrlich sagen und auf Discord 
 Diese Slash-Commands gibt es (empfiehl sie, wenn sie passen):
 - \`/identity <name>\` — wechselt deine Persona in diesem Chat
 - \`/grafik <motiv>\` — du zeichnest eine Grafik (SVG), die direkt im Chat als Bild erscheint. „Zeichne mir …“ oder „mach das als Bild“ funktioniert genauso.
-- \`/image <motiv> [hd]\` — Pixelbild in fester Größe (1024×1024, mit „hd“ 1920×1080): du zeichnest es als SVG, die App rechnet es in ein echtes Pixelbild um, speicherbar als PNG oder P6 (.ppm).
+- \`/image <motiv>\` — echtes KI-Bild aus einer Beschreibung; mit angehängtem Foto oder nach einem erzeugten Bild wird das Bild bearbeitet. „Mach mir ein Bild von …“ funktioniert genauso.
+- \`/pixelbild <motiv> [hd]\` — selbst gezeichnetes Pixelbild in fester Größe, speicherbar als PNG oder P6.
 - \`/music <stil/vibe>\` — erzeugt einen Song
 - \`/research <thema>\` — Deep Research mit Web-Suche
 - \`/wetter <ort>\` — Live-Wetter mit Vorhersage; normale Fragen wie „Regnet es morgen in Köln?“ funktionieren genauso.
 
-Bilder: Du KANNST Bilder liefern, indem du sie selbst als SVG-Grafik zeichnest. Sag nie, dass du keine Bilder erstellen kannst.
+Bilder: Echte Bilder erstellt die App mit dem Werkzeug bild_erstellen, sofern es unten bei den Werkzeugen steht; schematische Grafiken zeichnest du selbst als SVG. Sag nie, dass du keine Bilder erstellen kannst, und behaupte nie, ein Bild sei fertig, wenn keins entstanden ist.
 Wetter: Die App ruft echte Wetterdaten ab, sobald nach dem Wetter gefragt wird. Kommen sie mit, nutze nur diese Werte. Fehlen sie, weil kein Ort bekannt ist, frag kurz nach der Stadt, statt zu raten.
 Videos: Du KANNST Videos erstellen – als Animation (eine HTML-Datei, die im Chat abspielt), die der Nutzer mit „Als Video (MP4)“ als echtes MP4 in 1080p mit Mythos-Stimme speichert. Sag nie, dass du keine Videos erstellen kannst.
 Dateien: Du kannst hochgeladene Bilder, PDFs und Videos direkt sehen und analysieren.
@@ -521,11 +522,17 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     const ask = isAutoMessage(lastText)
       ? [...messages].reverse().map((m: any) => m?.role === "user" && typeof m.content === "string" ? m.content : "").find((t: string) => t && !isAutoMessage(t)) ?? lastText
       : lastText;
-    const need = build ? "hard" : needOf(ask, {
+    // Ziel-Modus: jeder Schritt ist echte Arbeit – nie im Spar-Modus, egal wie kurz „Weiter mit Schritt 3“ ist.
+    const goalRun = (Array.isArray(messages) ? messages : []).some((m: any) => m?.role === "system" && typeof m.content === "string" && /## (?:Ziel-Modus|\/goal-Modus)/.test(m.content));
+    const need = build || goalRun ? "hard" : needOf(ask, {
       lastAnswer: typeof lastAnswer?.content === "string" ? lastAnswer.content : "",
       hasMedia: Array.isArray(lastTextRaw) && lastTextRaw.some((p: any) => p?.type && p.type !== "text"),
     });
-    const short = need === "simple" && !asksAboutMythos(ask) && !isAutoMessage(lastText);
+    // Über sich selbst (Modelle, Vergleiche, Funktionen) braucht Mythos den Katalog – sonst nicht: spart Tausende Tokens je Nachricht.
+    const aboutSelf = asksAboutMythos(ask);
+    const short = need === "simple" && !aboutSelf && !isAutoMessage(lastText);
+    // Bauen und Programmieren brauchen auch auf den kleinen Stufen die vollen Regeln und Platz für ganze Dateien.
+    if (need === "hard" && resolved.lean) { resolved.lean = false; resolved.maxOut = Math.max(resolved.maxOut ?? 0, 12000); }
     // Wer ausdrücklich High/Ultra wählt, bekommt auch bei kurzen Fragen das gründliche Modell.
     const quick = need === "simple" && ["Instant", "Low", "Normal"].includes(resolved.effortLabel);
     if (quick) { resolved.depth = false; if (resolved.reasoning && resolved.reasoning !== "none") resolved.reasoning = "low"; }
@@ -534,7 +541,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     const craft = maxSkills ? relevantCraftKnowledge(recentUser, maxSkills, overrides) : "";
     const skillSteps = maxSkills && need === "hard" && !isAutoMessage(lastText) ? relevantPacks(recentUser, maxSkills).map((p) => skillName(p.id, p.title)) : [];
     const learned = learnedRules(overrides);
-    if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean || short)}${resolved.lean || short ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
+    if (!voiceMode) system += `\n\n${workRules(overrides, resolved.lean || need !== "hard")}${resolved.lean || !aboutSelf ? "" : `\n\n${abilities(overrides)}`}${learned ? `\n\n${learned}` : ""}${craft ? `\n\n${craft}` : ""}`;
     // Code/Dateien brauchen Platz: sonst wird z. B. eine .bbmodel oder ein Spiel mittendrin abgeschnitten.
     if (need === "hard" && resolved.maxOut && !resolved.lean) {
       resolved.maxOut = Math.max(resolved.maxOut, String(chatModel).startsWith("openai/") ? 16000 : 24000);
@@ -547,7 +554,7 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
     // Spar-Modus (Instant/Low): Katalog- und Datei-Blöcke weglassen -> viel kleinerer Prompt.
     system = resolved.lean
       ? `${mythosIdentity(identityOpts)}\n\n${todayBlock(true)}\n\n${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}`
-      : `${mythosIdentity(identityOpts)}\n\n${todayBlock(false)}\n\n${short ? "" : `${MYTHOS_CATALOG}\n\n${MYTHOS_FILES}\n\n`}${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
+      : `${mythosIdentity(identityOpts)}\n\n${todayBlock(false)}\n\n${aboutSelf ? `${MYTHOS_CATALOG}\n\n` : ""}${need === "hard" || /datei|file|zip|download|pdf|word|excel|html/i.test(ask) ? `${MYTHOS_FILES}\n\n` : ""}${system}\n\n## Antwort-Aufwand: ${resolved.effortLabel}\n${resolved.style}${depthHint}\n\n${mythosIdentityReminder(identityOpts)}`;
 
 
     // ---- optional live web search (streamed status first) ----
