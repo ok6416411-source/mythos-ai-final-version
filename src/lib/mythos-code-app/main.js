@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, nativeImage, powerSaveBlocker, session, desktopCapturer, safeStorage } = require("electron");
-const fs = require("fs"); const path = require("path"); const http = require("http"); const crypto = require("crypto"); const { exec, execFile, spawn, execFileSync } = require("child_process");
+const fs = require("fs"); const path = require("path"); const http = require("http"); const os = require("os"); const crypto = require("crypto"); const { exec, execFile, spawn, execFileSync } = require("child_process");
 const { McpManager, mcpPrompt, probe: mcpProbe, REDIRECT_PORT: MCP_REDIRECT_PORT } = require("./mcp.js");
 const { createConnSync } = require("./connsync.js");
 const blender = require("./blender.js"), bild3d = require("./bild3d.js"), locals = { blender, bild3d };
@@ -402,7 +402,7 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
 
 // ---------- start/logs/stop/serve/verify/check – check rendert die Seite zusätzlich in einem unsichtbaren Fenster ----------
 async function appDevTool(t, root, runId) {
-  const r = await devTool(t, root, { github: t.name === "github" ? readGithub() : "", onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p), page: electronPage });
+  const r = await devTool(t, root, { github: t.name === "github" ? readGithub() : "", onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p) });
   if (t.name === "verify") children.delete(runId);
   if (t.name === "check" && wantsRender(r)) {
     const rv = await renderCheck(r.url, { keys: t.keys, steps: t.steps }).catch((e) => { logError(e); return null; });

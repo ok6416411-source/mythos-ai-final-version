@@ -257,10 +257,32 @@
   // Wer selbst baut, prüft gern nur, was schon klappt. Deshalb schreibt ein frischer Durchgang die Prüffälle allein aus dem Auftrag.
   const TEST_DIR = ".mythos/pruefung/";
   const TEST_SYSTEM = "Du bist Tester. Du hast nichts gebaut und glaubst nichts: Du schreibst aus dem Auftrag echte Prüfungen, die Fehler finden. Du änderst nie den Code des Projekts.";
-  /** o = { wish, files: [{path,text}], list } → Auftrag an den Tester */
+  /** Auftrag in kleine Pakete aus einzelnen Regeln teilen: Wer nur zwei, drei Sätze prüft, übersieht keinen. */
+  function ruleParts(wish, max) {
+    const units = []; let head = "";
+    for (const raw of str(wish).slice(0, 12000).split("\n")) {
+      const line = raw.trim(); if (!line) continue;
+      const top = /^(?:[-*•]|\d+[.)]|#+)\s/.test(line); if (top) head = line.slice(0, 90);
+      const parts = line.replace(/(z|d|u|o)\.\s?(B|h|a|ä)\./gi, "$1.$2.").split(/(?<!\d\.)(?<=[.!?;])\s+(?=[\p{Lu}"„(])/u).filter((x) => x.trim().length > 3);
+      for (const x of parts) units.push({ head: top ? "" : head, text: x.trim() });
+    }
+    const many = Math.max(1, Math.min(max || 6, Math.ceil(units.reduce((a, u) => a + u.text.length, 0) / 420))), size = units.reduce((a, u) => a + u.text.length, 0) / many, out = [];
+    let cur = "", last = "";
+    for (const u of units) { if (cur && cur.length >= size && out.length < many - 1) { out.push(cur.trim()); cur = ""; last = ""; } if (u.head && u.head !== last && !cur) cur += "(aus: " + u.head + ")\n"; last = u.head; cur += "- " + u.text.replace(/^[-*•]\s*/, "") + "\n"; }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  /** o = { wish, files: [{path,text}], list, part } → Auftrag an den Tester; part = nur diese Sätze prüfen */
   function testAsk(o) {
     let room = 22000;
     const files = (o.files || []).map((f) => { const t = str(f.text), n = Math.min(t.length, 8000, room); room -= n; return n > 300 || n === t.length ? "### " + f.path + "\n" + t.slice(0, n) + (n < t.length ? "\n…" : "") : "### " + f.path + " (nicht gezeigt)"; }).join("\n\n");
+    if (o.part) return "GANZER AUFTRAG (zum Verstehen):\n" + str(o.wish).slice(0, 9000) + "\n\nCODE (nur, damit du Namen und Aufruf kennst; was richtig ist, steht allein im Auftrag):\n" + files +
+      "\n\nDEIN TEIL – prüfe NUR diese Sätze, die Module mit eigener Logik betreffen, aber jeden davon genau:\n" + o.part +
+      "\n\nGeh Satz für Satz vor. Schreib zuerst je Prüfung eine kurze Zeile: welcher Satz, kleinste Eingabe, die ihn auslöst, Rechnung Schritt für Schritt, Ergebnis. Beachte dabei auch die übrigen Regeln des Auftrags, die auf dieselbe Eingabe wirken. Such den Fall, den man leicht falsch liest, und die Grenze (genau der Wert, eins darunter, eins darüber).\nDanach ein JSON-Block je Modul:\n" +
+      '```json\n{"module":"rechner.js","cases":[["rechne(\'1+2*3\')",7],["rechne(\'\')","!"],["liste([3,1,2]).every((x,i,a)=>!i||a[i-1]<=x)",true]]}\n```\n' +
+      "- cases: 6 bis 14 Fälle. Ausdruck mit den exportierten Namen, dahinter der erwartete Wert. \"!\" heißt: muss einen Fehler werfen. Nimm aus großen Ergebnissen nur das Feld, um das es geht, z. B. tabelle(…).find(z=>z.name==='A').punkte.\n" +
+      "- Sätze mit „genau einmal“, „höchstens“, „nie“, „jeder“, „so wenige wie möglich“, „sortiert“ gelten für ALLE Eingaben: Schreib einen Ausdruck, der die Regel für mehrere Größen nachrechnet (kleine und große, gerade und ungerade) und true ergibt.\n" +
+      "- Nur gültiges JSON: in den Ausdrücken einfache Anführungszeichen, keine Kommentare. Bist du bei einem Wert unsicher, lass den Fall weg. Prüfe nur, was der Auftrag verlangt, keine Wortlaute von Meldungen. Betrifft dein Teil keine Logik in einem Modul (nur Aussehen oder Bedienung), antworte mit KEINE.";
     return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + (o.list && o.list.length ? "\n\nDATEIEN IM PROJEKT:\n" + o.list.slice(0, 80).join("\n") : "") + "\n\nCODE (nur, damit du Namen und Aufruf kennst – was richtig ist, steht allein im Auftrag):\n" + files +
       "\n\nSchreibe jetzt die Prüffälle. Antworte NUR mit JSON-Blöcken in dieser Form, je Modul mit eigener Logik ein Block, höchstens fünf (Teile, die nicht passen, weglassen):\n" +
       '```json\n{"module":"rechner.js",\n "cases":[["rechne(\'1+2*3\')",7],["rechne(\'(1+2)*3\')",9],["rechne(\'\')","!"],["rechne(\'1/0\')","!position"]],\n "cmds":[["node zaehlen.js text.txt","12 Wörter"]],\n "page":"index.html","steps":[{"fill":"7*6","in":"Aufgabe"},{"key":"enter"},{"see":"42"},{"reload":true},{"see":"7*6"}]}\n```\n' +
@@ -308,9 +330,29 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
 `;
   const insidePath = (p) => { p = str(p).replace(/\\/g, "/").replace(/^\.\//, ""); return p && /^(?!\/|[A-Za-z]:)[\w.@ ()äöüÄÖÜß/-]+$/.test(p) && !/(?:^|\/)\.\.(?:\/|$)/.test(p) ? p : ""; };
   /** Antwort des Testers → Werkzeug-Aufrufe. Das Prüfprogramm kommt von hier, vom Modell nur Fälle und Werte. dir = Projektordner. */
+  /** JSON, wie Modelle es wirklich schreiben: Kommas am Ende, Schlüssel ohne Anführungszeichen, Kommentare. */
+  function looseJson(raw) {
+    try { return JSON.parse(raw); } catch { /* gleich nachsichtiger */ }
+    return JSON.parse(raw.replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/|([{,]\s*)([A-Za-z_$][\w$]*)(\s*:)|,(\s*[\]}])/g, (m, a, k, c, e) => (k ? a + '"' + k + '"' + c : e !== undefined ? e : m[0] === "/" ? "" : m)));
+  }
+  /** Prüffälle einzeln einsammeln: ["ausdruck", wert] */
+  function eachCase(raw) {
+    const out = [], re = /\[\s*"(?:[^"\\\n]|\\.)*"\s*,/g; let m;
+    while ((m = re.exec(raw)) && out.length < 80) {
+      let depth = 0, i = m.index, inStr = false;
+      for (; i < raw.length; i++) { const c = raw[i]; if (inStr) { if (c === "\\") i++; else if (c === '"') inStr = false; continue; } if (c === '"') inStr = true; else if (c === "[" || c === "{") depth++; else if ((c === "]" || c === "}") && --depth === 0) break; }
+      if (i >= raw.length) continue;
+      try { const x = looseJson(raw.slice(m.index, i + 1)); if (Array.isArray(x) && x.length === 2 && /[(.]/.test(x[0])) { out.push(x); re.lastIndex = i; } } catch { /* nächster */ }
+    }
+    return out;
+  }
   function testPlan(text, dir) {
     const src = str(text), blocks = src.match(/```(?:json)?\s*([\s\S]*?)```/g) || [src.slice(src.indexOf("{"), src.lastIndexOf("}") + 1)], plans = [];
-    for (const b of blocks) { try { const x = JSON.parse(b.replace(/^```(?:json)?\s*|```$/g, "").replace(/,\s*([\]}])/g, "$1")); for (const y of Array.isArray(x) ? x : [x]) if (y && typeof y === "object" && !Array.isArray(y)) plans.push(y); } catch { /* nächster Block */ } }
+    for (const b of blocks) {
+      const raw = b.replace(/^```(?:json|js|javascript)?\s*|```$/g, "");
+      try { const x = looseJson(raw); for (const y of Array.isArray(x) ? x : [x]) if (y && typeof y === "object" && !Array.isArray(y)) plans.push(y); }
+      catch { const mod = /"module"\s*:\s*"([^"]+)"/.exec(raw), cases = mod ? eachCase(raw) : []; if (cases.length) plans.push({ module: mod[1], cases }); } // Ein kaputter Fall kostet nicht alle anderen.
+    }
     const base = dir && insidePath(dir) ? insidePath(dir).replace(/\/$/, "") + "/" : "", inDir = (x) => { x = insidePath(x); return x && base && x.indexOf(base) === 0 ? x.slice(base.length) : x; }, out = [], pages = []; let no = 0;
     for (const p of plans.slice(0, 6)) {
       const mod = inDir(p.module), cases = (Array.isArray(p.cases) ? p.cases : []).filter((c) => Array.isArray(c) && c.length === 2 && typeof c[0] === "string" && c[0].length < 600 && !/\b(?:process|require|import|child_process|exec\w*|spawn\w*|unlink\w*|rm\w*Sync|os\.|subprocess|__import__|open)\b/.test(c[0])).slice(0, 60);
@@ -2245,7 +2287,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

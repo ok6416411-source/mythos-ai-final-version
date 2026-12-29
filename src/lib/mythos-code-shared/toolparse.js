@@ -46,6 +46,7 @@ function jsonObjectAt(s) {
 // ---------- Dateien roh schreiben ----------
 // <tool name="write" path="a.js"> … Inhalt genau so, wie er in der Datei stehen soll … </tool>
 // Code als JSON-Text zu verpacken kostete ganze Dateien (ein ungeschütztes " genügte) und machte aus '\n' im Code echte Umbrüche.
+const RAW_HINT = "Schick ihn noch einmal vollständig. Dateien schreibst du roh, ohne JSON: <tool name=\"write\" path=\"datei.js\">, darunter der Inhalt, dann </tool>. Änderungen: <tool name=\"edit\" path=\"datei.js\"> mit <<<<<<< ALT, =======, >>>>>>> NEU. Alle anderen Werkzeuge als gültiges JSON in <tool>…</tool>";
 const RAW_EDIT_RE = /^[ \t]*<{5,9}[^\n]*\n([\s\S]*?)^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)^[ \t]*>{5,9}[^\n]*$/gm;
 const tagAttr = (tag, key) => { const m = new RegExp("\\b" + key + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "i").exec(tag); return m ? (m[1] !== undefined ? m[1] : m[2]) : ""; };
 /** Echte Umbrüche im JSON-Text heißen: Das Modell hat den Code roh hineingeschrieben. Dann gehören \n und \d zum Code. */

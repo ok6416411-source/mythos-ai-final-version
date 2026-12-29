@@ -62,7 +62,7 @@ const TOOL_PARSE = TOOL_PARSE_RAW + "\n" + SKILLS_JS;
 const SHARED_TOOLS = fill(SHARED_TOOLS_RAW, { "/*@@SKILLS@@*/ []": skillsJson(), "// @@TOOL_PARSE@@": TOOL_PARSE, "/*@@MODEL_CATALOG@@*/ { families: [], efforts: {} }": modelCatalogJson(), "/*@@PLAYBOOK@@*/ \"\"": JSON.stringify(MYTHOS_PLAYBOOK) });
 
 export const CLI_PKG = "mythos-code";
-export const CLI_VERSION = "1.24.0"; // in GitHub Actions automatisch 1.24.<Build-Nummer>
+export const CLI_VERSION = "1.24.1"; // in GitHub Actions automatisch 1.24.<Build-Nummer>
 /** Version für die ZIP von der Website (zum selbst `npm publish`en): jede ZIP bekommt eine neue,
  *  höhere Nummer (Minuten seit 2026), damit npm nie „Version existiert schon“ meldet und alle Nutzer
  *  beim nächsten Start automatisch updaten. */
@@ -164,7 +164,7 @@ Voraussetzung: [Node.js](https://nodejs.org) ab Version 18.
 export const APP_PKG = "mythos-code-app";
 export const APP_DOWNLOAD_SETTING = "codeprogram_download_url";
 export const APP_UPDATE_SETTING = "codeprogram_update";
-export const APP_VERSION = "2.32.0"; // in GitHub Actions automatisch 2.32.<Build-Nummer>
+export const APP_VERSION = "2.32.1"; // in GitHub Actions automatisch 2.32.<Build-Nummer>
 
 /** Google-Drive-Freigabelink -> direkter Download-Link (andere https-Links bleiben unverändert). */
 export function toDirectDownloadUrl(input: string): string | null {
