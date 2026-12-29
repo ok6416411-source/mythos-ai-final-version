@@ -8,8 +8,6 @@ const fs = require("fs"), os = require("os"), path = require("path"), { spawn } 
 const HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-# Ohne diese Bausteine sind klassische Win32-Knoepfe und -Felder nur namenlose Flaechen.
-try { $prov = [Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($prov.GetName()) } catch {}
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class MyWin {
@@ -54,6 +52,8 @@ $in = New-Object IO.StreamReader([Console]::OpenStandardInput(), $utf)
 $out = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), $utf); $out.AutoFlush = $true
 $A = [Windows.Automation.AutomationElement]
 $CT = [Windows.Automation.ControlType]
+# Ohne diese Bausteine sind klassische Win32-Knoepfe und -Felder nur namenlose Flaechen. Wirkt erst nach der ersten Abfrage.
+try { [void]$A::RootElement.FindFirst('Children', [Windows.Automation.Condition]::TrueCondition); $prov = [Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($prov.GetName()) } catch {}
 $script:els = @(); $script:win = [IntPtr]::Zero
 $own = [int]$env:MYTHOS_PC_OWN
 
@@ -138,11 +138,6 @@ function Keys($list) {
 function Do-It($m) {
   switch ($m.do) {
     'ping' { return @{ ok = $true } }
-    'diag' {
-      $h = Pick $m.app; $root = $A::FromHandle($h); $o = @()
-      foreach ($v in 'Raw', 'Control', 'Content') { $cond = [Windows.Automation.Automation]::"$($v)ViewCondition"; try { $f = $root.FindAll('Descendants', $cond); $o += "$v $($f.Count): " + ((@($f) | Select-Object -First 12 | ForEach-Object { $_.Current.ControlType.ProgrammaticName + '=' + $_.Current.Name + ' off=' + $_.Current.IsOffscreen + ' ' + $_.Current.BoundingRectangle }) -join ' | ') } catch { $o += "$v Fehler " + $_ } }
-      return @{ text = ($o -join [Environment]::NewLine); apt = [string][Threading.Thread]::CurrentThread.GetApartmentState() }
-    }
     'windows' { return @{ windows = (Wins) } }
     'see' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = (Wins) } }; return (See $h) }
     'front' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = (Wins) } }; [MyWin]::Front($h); return (See $h) }

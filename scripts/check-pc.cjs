@@ -19,7 +19,6 @@ $f.Controls.AddRange(@($t, $p, $c, $b, $k, $l)); $f.TopMost = $true; [void]$f.Sh
   fs.writeFileSync("form.ps1", FORM);
   const child = require("child_process").spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "form.ps1"], { windowsHide: false });
   let r; for (let i = 0; i < 20; i++) { r = await step({ do: "see", app: "Testfenster" }); if (/Begruessen/.test(r.result)) break; await new Promise((q) => setTimeout(q, 700)); }
-  console.log(JSON.stringify(await pc.send({ do: "diag", app: "Testfenster" }), null, 1));
   console.log(r.result); ok("Fenster gelesen", /Knopf „Begruessen“/.test(r.result) && /Feld „Name“/.test(r.result), r.result);
   const cur = () => execSync('powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $p=[Windows.Forms.Cursor]::Position; \'\' + $p.X + \',\' + $p.Y"').toString().trim(), m0 = cur();
   r = await step({ do: "type", on: "Name", text: "Müller & Söhne (100 %)" }); ok("Text mit Umlauten", /Müller & Söhne \(100 %\)/.test(r.result), r.result);
@@ -32,6 +31,8 @@ $f.Controls.AddRange(@($t, $p, $c, $b, $k, $l)); $f.TopMost = $true; [void]$f.Sh
   r = await step({ do: "shot", app: "Testfenster" }); ok("Bild", r.image && r.image.data.length > 2000, r.result); if (r.image) fs.writeFileSync("pc.jpg", Buffer.from(r.image.data, "base64"));
   child.kill();
   fs.writeFileSync("notiz.txt", ""); r = await step({ do: "open", app: "Notepad" }); console.log(r.result.slice(0, 700)); ok("Editor geöffnet", /✓/.test(r.result), r.result);
+  r = await step({ do: "type", on: "Text Editor", text: "Mythos war hier.\nZeile zwei: äöü ß €" }); console.log(r.result); ok("im Editor geschrieben", /Mythos war hier/.test(r.result) && /äöü ß €/.test(r.result), r.result);
+  r = await step({ do: "click", on: "File" }); ok("Menü geöffnet", /Save/.test(r.result), r.result); r = await step({ do: "key", keys: "Esc" });
   r = await step({ do: "windows" }); ok("Fensterliste", /„/.test(r.result), r.result); console.log(r.result);
   r = await step({ do: "key", keys: "Strg+Umschalt+Entf" }); ok("Tastenkombination angenommen", !/FEHLER/.test(r.result) || /Stand jetzt/.test(r.result), r.result);
   pc.stop(); console.log(bad ? bad + " Punkte fehlen" : "Alles in Ordnung"); process.exit(bad ? 1 : 0);
