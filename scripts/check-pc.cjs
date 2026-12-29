@@ -1,5 +1,7 @@
 // Prüft die PC-Steuerung an echten Windows-Programmen: öffnen, lesen, schreiben, Tasten, Menü, klicken, Bild. Läuft nur unter Windows.
-const { createPc } = require("../src/lib/mythos-code-app/pc.js"), fs = require("fs"), { execSync } = require("child_process");
+const fs = require("fs"), path = require("path"), os = require("os"), { execSync } = require("child_process");
+const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pc-")), "pc.cjs"); fs.copyFileSync(path.join(__dirname, "../src/lib/mythos-code-app/pc.js"), copy);
+const { createPc } = require(copy);
 const points = [], pc = createPc({ onPoint: (p) => points.push(p) });
 let bad = 0; const ok = (n, v, more) => { if (!v) bad++; console.log((v ? "OK   " : "FEHLT ") + n + (v ? "" : "\n" + String(more || "").slice(0, 1800))); };
 const step = async (t) => { const a = Date.now(), r = await pc.tool(t); console.log("  " + JSON.stringify(t) + " " + (Date.now() - a) + " ms"); return r; };
