@@ -897,6 +897,13 @@ const Chat = () => {
     const history: ApiMsg[] = messages.filter(m => !(m as any).ad).map(toApi);
     history.push({ role: "user", content: userContentForAI });
     skillRef.current = ownSkill?.skill.name ?? null;
+    const model3d = !goalText && convId && !ownSkill && !viaConnector ? kit.modelAnswer(text, kit.gamePics(history)) : null;
+    if (model3d && convId) {
+      setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: model3d }]);
+      await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content: model3d });
+      await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+      loadConvs(); autoTitle(convId, text, "Bild als 3D-Figur").catch(() => {}); return;
+    }
     if (wish && convId && !goalText) { await runImage(convId, wish, wish.mode === "edit" ? photoAtt?.url || lastPicture?.url : undefined); return; }
       if (convId) await runAgent(convId, history, ownSkill || viaConnector ? String(ownSkill?.task || viaConnector?.prompt || "Los geht's") : text, goalText);
     } catch (e) {

@@ -69,6 +69,8 @@ type Kit = {
   editBackup(url: string): string;
   rewriteOf(out: string, messages: { role: string; content: unknown }[]): string;
   rewriteFix(path: string): string;
+  /** „Mach das Bild zu 3D“: fertige Antwort samt Datei (pics: Bildadressen, das neueste zuletzt) oder null. */
+  modelAnswer(text: string, pics: string[]): string | null;
   editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;
   langOf(text: string): string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];

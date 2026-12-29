@@ -92,6 +92,11 @@ enum Kit {
         return Reel(id: id, address: Config.site.appendingPathComponent(file).absoluteString,
                     wait: ((d["wait"] as? NSNumber)?.doubleValue ?? 60000) / 1000, status: (d["status"] as? String) ?? "Sucht den passenden Edit aus …", text: said)
     }
+    /// „Mach das Bild zu 3D“: fertige Antwort samt Seite, ohne dass ein Modell sie schreiben muss.
+    static func modelReel(_ message: String, photo: String?) -> Reel? {
+        guard let photo, let said = call("modelAnswer", [message, [photo]]) as? String, !said.isEmpty else { return nil }
+        return Reel(id: "", address: "", wait: 1.2, status: "Baut die 3D-Figur …", text: said)
+    }
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?
     static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }

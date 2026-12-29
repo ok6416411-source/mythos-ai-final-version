@@ -410,7 +410,7 @@ Form (genau eine Datei, komplett bis </html>, meist 60–180 Zeilen):
 MythosGame({ title, tagline, theme, … start(g){…}, update(g,dt){…} });
 </script></body></html>
 \`\`\`
-**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · cast:["hero","slime"] (Bilder am Titel) · sortY:true, fromAbove:true (Draufsicht mit Boden statt Himmel; g.scrollY += … rollt ihn) · three:true (3D) · status(g) → kurzer Text oben.
+**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · look (Gesamtstil; nimm einen, der zum Wunsch passt, nicht immer denselben): arcade (bunt, runde Comicfiguren), comic (Banner, dicke Ränder), poster (riesige Schrift, flächig), clean (hell, modern, ruhig), elegant (dunkel, Serifen, edel), pixel (echte Pixelgrafik), neon (leuchtende Umrisse), terminal (Hacker-Konsole), paper (Skizze auf Papier) · colors:{accent:"#…",top:"#…",ground:"#…",sky:["#…","#…"]} eigene Farben · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · sortY:true, fromAbove:true (Draufsicht mit Boden statt Himmel; g.scrollY += … rollt ihn) · three:true (3D) · status(g) → kurzer Text oben.
 **Funktionen:** start(g) baut jedes Level auf (läuft bei Start, Nochmal und neuem Level; g.level ab 1; Zustand nur in g.state), update(g,dt) jede 1/60 s, draw(g,c) vor/über den Figuren, drawBack(g,c) dahinter (c = Canvas-Kontext), bump(g,ch,x,y) Kopf gegen Block, tap(g,x,y) Klick in der Welt.
 **Koordinaten:** x,y = Mitte des Objekts. Ohne Kachel-Level liegt 0/0 in der Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2 (g.h = 540, y nach unten). Geschwindigkeit in Pixel pro Sekunde.
 **Figuren:** e = g.add({tag, art, x, y, w, h oder size, vx, vy, gravity, hp, invTime, life, round, color, keepIn, bounce, noMap, z, update(e,dt){}, onDeath(e){}}). e.kill(), e.hurt(n, von), e.squash(1.3,.7), e.inv, e.grounded, e.wall.
@@ -447,6 +447,100 @@ Zu Fuß durch die Landschaft: g.world.landscape({size:900,mountains:90,…}), da
 Schon eingebaut und immer an, darum nicht selbst schreiben: Instancing, LOD und Clipmaps, Frustum Culling, Erosion, Texture Splatting, Luftperspektive (Rayleigh), Wolken, Umgebungslicht, Lichtstrahlen, Bewegungsunschärfe, Farbkorrektur, Partikel, Kondensstreifen, Dampfkegel, Magnus-Effekt, Stoffnetz, mitdenkender Torwart. Die Auflösung passt sich dem Gerät an.`;
   const page = (title, code) => "```datei:spiel.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\n" + code + "\n</script></body></html>\n```";
   const GAME_EXAMPLES = {
+    puzzleRay: page("Lichtpost", `// Spiegel drehen, bis der Strahl alle Kristalle trifft. Ein Prisma teilt den Strahl, Mauern stoppen ihn.
+const strahl = (s, data) => MythosGame.ray({ cols: data.n, rows: data.n }, data.laser, (x, y, dir) => {
+  const i = y * data.n + x, k = data.spiegel.indexOf(i);
+  if (k >= 0) return MythosGame.mirror(dir, s.lage[k] ? "/" : "\\\\");
+  if (data.prismen.includes(i)) return [(dir + 1) % 4, (dir + 3) % 4];
+  if (data.mauern.includes(i) || i === data.laser.y * data.n + data.laser.x) return false;
+});
+MythosGame({
+  title: "Lichtpost", tagline: "Bring das Licht zu jedem Kristall.", theme: "night", music: "chill", move: "none",
+  puzzle: {
+    count: 8,
+    make(nr, r) {
+      const n = nr < 3 ? 5 : nr < 6 ? 6 : 7, laser = { x: 0, y: r.int(0, n - 1), dir: 0 };
+      const frei = r.shuffle([...Array(n * n).keys()].filter(i => i !== laser.y * n + laser.x));
+      return { n, laser, spiegel: frei.splice(0, Math.min(10, nr + 5)), prismen: frei.splice(0, nr < 3 ? 0 : nr < 6 ? 1 : 2), mauern: frei.splice(0, nr), start: r.int(0, 1023) };
+    },
+    goals: nr => 1 + Math.floor(nr / 2),
+    setup: data => ({ lage: data.spiegel.map((_, k) => data.start >> k & 1) }),
+    moves: s => s.lage.map((_, k) => k),
+    play(s, k) { s.lage[k] = s.lage[k] ? 0 : 1; },
+    reach: strahl
+  },
+  tap(g, x, y) { const n = g.data.n, b = g.board(n, n), k = g.data.spiegel.indexOf(b.row(y) * n + b.col(x)); if (b.inside(b.col(x), b.row(y)) && k >= 0) g.play(k); },
+  draw(g, c) {
+    const d = g.data, n = d.n, b = g.board(n, n), z = b.size, w = strahl(g.state, d), X = i => b.x(i % n), Y = i => b.y(Math.floor(i / n)); b.draw();
+    d.mauern.forEach(i => g.draw("wall", X(i), Y(i), z, z));
+    g.beam(b, w.lines, "#7df9ff");
+    d.goals.forEach(([x, y]) => g.draw("crystal", b.x(x), b.y(y), z * .9, z * .9, { on: w.has(x, y), color: "#ffd166" }));
+    d.spiegel.forEach((i, k) => g.draw("mirror", X(i), Y(i), z, z, { rot: g.state.lage[k] ? 0 : Math.PI / 2 }));
+    d.prismen.forEach(i => g.draw("prism", X(i), Y(i), z * .9, z * .9));
+    g.draw("laser", b.x(d.laser.x), b.y(d.laser.y), z, z, { rot: d.laser.dir * Math.PI / 2, color: "#7df9ff" });
+  }
+});`),
+    puzzleFlow: page("Wasserwerk", `// Rohre drehen, bis das Wasser alle Blumen erreicht. Verschraubte Rohre (dunkel hinterlegt) sitzen fest.
+const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
+const offen = (s, data, x, y) => { const i = y * data.n + x, k = data.dreh.indexOf(i); return data.rohre[i].map(d => (d + (k < 0 ? 0 : s.rot[k])) % 4); };
+const fluss = (s, data) => MythosGame.flow({ cols: data.n, rows: data.n }, data.quelle, (x, y) => offen(s, data, x, y));
+MythosGame({
+  title: "Wasserwerk", tagline: "Lass jede Blume trinken.", theme: "meadow", music: "chill", move: "none",
+  puzzle: {
+    count: 8,
+    // Gelöst: ein zufälliger Baum aus Rohren verbindet alle Felder mit der Quelle.
+    make(nr, r) {
+      const n = nr < 3 ? 3 : nr < 6 ? 4 : 5, rohre = Array.from({ length: n * n }, () => []), quelle = [r.int(0, n - 1), 0], da = [quelle];
+      while (da.length < n * n) {
+        const [x, y] = r.pick(da.slice(-4)) , wege = [0, 1, 2, 3].map(d => [x + DX[d], y + DY[d], d]).filter(([a, b]) => a >= 0 && b >= 0 && a < n && b < n && !rohre[b * n + a].length && !(a === quelle[0] && b === quelle[1]));
+        if (!wege.length) { da.unshift(da.pop()); continue; }
+        const [a, b, d] = r.pick(wege); rohre[y * n + x].push(d); rohre[b * n + a].push((d + 2) % 4); da.push([a, b]);
+      }
+      return { n, quelle, rohre, dreh: r.some(rohre.map((o, i) => i).filter(i => rohre[i].length < 4), Math.min(6, nr + 2)) };
+    },
+    goals: nr => 1 + Math.floor(nr / 2),
+    setup: data => ({ rot: data.dreh.map(() => 0) }),
+    moves: s => s.rot.map((_, k) => k),
+    play(s, k) { s.rot[k] = (s.rot[k] + 1) % 4; },
+    reach: fluss
+  },
+  tap(g, x, y) { const n = g.data.n, b = g.board(n, n), k = g.data.dreh.indexOf(b.row(y) * n + b.col(x)); if (b.inside(b.col(x), b.row(y)) && k >= 0) g.play(k); },
+  draw(g, c) {
+    const d = g.data, n = d.n, b = g.board(n, n), z = b.size, w = fluss(g.state, d); b.draw();
+    d.rohre.forEach((_, i) => {
+      const x = i % n, y = Math.floor(i / n);
+      if (!d.dreh.includes(i)) { c.fillStyle = "rgba(10,20,35,.45)"; c.fillRect(b.x(x) - z * .47, b.y(y) - z * .47, z * .94, z * .94); }
+      g.draw("pipe", b.x(x), b.y(y), z, z, { open: offen(g.state, d, x, y), on: w.has(x, y) });
+    });
+    d.goals.forEach(([x, y]) => g.draw(w.has(x, y) ? "🌻" : "🥀", b.x(x), b.y(y), z * .56, z * .56));
+    g.draw("🚰", b.x(d.quelle[0]), b.y(d.quelle[1]), z * .6, z * .6);
+  }
+});`),
+    puzzle: page("Nachtlichter", `// Ein Fenster antippen schaltet es und seine Nachbarn um. Ziel: alle Lichter aus.
+const nachbarn = (i, n) => { const c = i % n, r = Math.floor(i / n); return [[c, r], [c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].filter(([x, y]) => x >= 0 && y >= 0 && x < n && y < n).map(([x, y]) => y * n + x); };
+const druck = (an, i, data) => nachbarn(i, data.n).forEach(k => { if (!data.fest.includes(k)) an[k] = an[k] ? 0 : 1; });
+MythosGame({
+  title: "Nachtlichter", tagline: "Schalte alle Fenster aus.", theme: "city", music: "chill", move: "none",
+  puzzle: {
+    count: 8,
+    // Gelöst = alles dunkel. „fest“ sind blinde Fenster, die sich nie ändern. Verdrehen übernimmt die Engine.
+    make(nr, r) { const n = nr < 3 ? 3 : 4; return { n, fest: r.some(n * n, Math.min(4, Math.floor(nr / 2))) }; },
+    setup: data => ({ an: Array(data.n * data.n).fill(0) }),
+    moves: (s, data) => s.an.map((_, i) => i).filter(i => !data.fest.includes(i)),
+    play(s, i, data) { if (data.fest.includes(i)) return false; druck(s.an, i, data); },
+    won: s => s.an.every(x => !x)
+  },
+  tap(g, x, y) { const n = g.data.n, b = g.board(n, n), c = b.col(x), r = b.row(y); if (b.inside(c, r)) g.play(r * n + c); },
+  draw(g, c) {
+    const { n, fest } = g.data, b = g.board(n, n), z = b.size; b.draw();
+    g.state.an.forEach((an, i) => {
+      const x = b.x(i % n), y = b.y(Math.floor(i / n)), k = z * .4;
+      c.fillStyle = fest.includes(i) ? "#5b5f73" : an ? "#ffd166" : "#28304d"; c.beginPath(); c.roundRect(x - k, y - k, k * 2, k * 2, z * .14); c.fill();
+      if (an) { c.globalAlpha = .25 + .1 * Math.sin(g.time * 3 + i); c.beginPath(); c.arc(x, y, z * .52, 0, 7); c.fill(); c.globalAlpha = 1; }
+      c.strokeStyle = "rgba(10,12,30,.45)"; c.lineWidth = z * .05; c.beginPath(); c.moveTo(x, y - k); c.lineTo(x, y + k); c.moveTo(x - k, y); c.lineTo(x + k, y); c.stroke();
+    });
+  }
+});`),
     jet: page("Himmelsjäger", `MythosGame({
   title: "Himmelsjäger", tagline: "Hol die Gegner vom Himmel, bevor sie dich holen.", theme: "meadow", three: true, music: "epic", buttons: ["Rakete", "Turbo", "Rolle"],
   status: g => "Welle " + g.wave + " · Gegner " + g.count("enemy"),
@@ -889,7 +983,7 @@ MythosGame({
   const VISTA_KINDS = [["kick", /freisto|elfmeter|torwart|torschie|torschuss|free.?kick|penalty|fu(?:ß|ss)ball|\bfootball|\bsoccer|\bfifa/], ["ski", /\bski|snowboard|slalom|abfahrt|\bpiste/], ["race", /(?:auto|street|straßen|strassen|car|formel|kart|rallye|sport(?:wagen)?|motorsport)[- ]?.{0,14}(?:renn|racing|race)|renn(?:spiel|wagen|auto|strecke|en fahren)|racing|\bdrift|need for speed|\bforza|gran turismo|mario ?kart|asphalt \d|formel ?1|formula ?1/], ["jet", /\bjets?\b|kampf-?jet|flugzeug|düsenj|top ?gun|flug-?sim|flight ?sim|air ?plane|aircraft|dog-?fight|luftkampf|ace combat|\bpilot/]];
   const VISTA_NOT = /\b2-?d\b|von oben|top.?down|draufsicht|retro|pixel|text-?adventure|flappy|doodle|quiz|manager|tycoon|klicker|clicker|memory|puzzle|karten|tipp-?kick|kicker\b|seitlich/;
   const isVista = (kind) => VISTA_KINDS.some((k) => k[0] === kind);
-  const GAME_KINDS = [["swing", /stickman|haken(?!kreuz)|schwing|\bswing|spider-?man|spinnen.?mensch|lian[ea]|pendel|hook/], ["sling", /angry ?birds|schleuder|slingshot|katapult|umwerfen|umschie/], ["platform", /jump.{0,6}run|mario|sonic|platt?former|(?:münz|coin|stern|sammel).{0,60}(?:ausweich|gegner|sammel|spring)/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
+  const GAME_KINDS = [["puzzle", /^(?!.*(?:snake|schlange|tetris|2048|memory|sudoku|kreuzwort|jigsaw|match.?3|schach|pac.?man))(?=[\s\S]*(?:r(?:ä|ae)tsel|knobel|denkspiel|logikspiel|puzzle|sokoban|rush.?hour|kisten.{0,12}schieb|schiebe|rohr|pipes?\b|leitung|spiegel|prisma|laser.{0,40}(?:lenk|kristall|spiegel)|lights? ?out|lichter aus|entwirr|zugzähler|lösbar|solvable|brain))/], ["swing", /stickman|haken(?!kreuz)|schwing|\bswing|spider-?man|spinnen.?mensch|lian[ea]|pendel|hook/], ["sling", /angry ?birds|schleuder|slingshot|katapult|umwerfen|umschie/], ["platform", /jump.{0,6}run|mario|sonic|platt?former|(?:münz|coin|stern|sammel).{0,60}(?:ausweich|gegner|sammel|spring)/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
       ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma|restaurant.*(?:auf|bau)|pizzeria/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
       ["cards", /memory|paare|karten|quiz|binär|wort|hangman|galgen|tic.?tac|vier gewinnt|schach|minesweeper|sudoku|rechen|lern/], ["runner", /endless|runner|\brun\b|subway|dino|dachl|geometry|temple/],
       ["board", /snake|schlange|2048|raster|brett|match|pac.?man|labyrinth|sokoban|frogger|puzzle/], ["shmup", /space ?invader|galaga|asteroid|raumschiff|weltraum.*(?:schie|ball|kampf)|shoot.?em|shmup|weltraum|space/],
@@ -967,6 +1061,17 @@ MythosGame({
     if (game) return "";
     if (form3d === "") return "(Dafür gibt es den kostenlosen Connector „Bild zu 3D“, er ist hier noch nicht verbunden: Connectoren → „Bild zu 3D“ → Verbinden, im Terminal /connectoren bild3d. Er lädt einmalig rund 545 MB und baut dann ohne Limit echte Modelle samt Rückseite auf diesem PC. Sag das in zwei Sätzen und bau kein Ersatz-Modell aus Code.)";
     return "(Echte 3D-Modelle samt Rückseite baut Mythos Code am PC kostenlos: dort Connectoren → „Bild zu 3D“ → Verbinden, dann Bild schicken. Hier geht nur eine einfache Figur, die vorne wie das Bild aussieht: eine HTML-Datei mit <script src=\"" + GAME_FILE + "\"></script><script>MythosGame.model({ title: \"…\", image: \"mythos-bild-" + n + "\" })</script>, drehbar und als 3D-Datei speicherbar. Bau genau diese Seite und sag ehrlich in einem Satz dazu, dass die Rückseite nur geschätzt flach ist und das richtige Modell in Mythos Code entsteht.)";
+  }
+  /** Website und iPhone: „Mach das Bild zu 3D“ ist sofort fertig – die Seite steht fest, kein Modell muss sie schreiben (schwache bauten sonst Kugeln statt des Bildes).
+      Gibt den ganzen Antworttext samt Datei zurück oder null. pics: Bildadressen im Gespräch, das neueste zuletzt. */
+  function modelAnswer(text, pics) {
+    const t = str(text); if (/^\s*\//.test(t) || !modelWish(t, pics) || gameWish(t)) return null;
+    const en = langOf(t) === "en", src = str(pics[pics.length - 1]).replace(/["<>\\]/g, ""), title = en ? "3D model" : "3D-Modell";
+    return (en ? "Here is your picture as a 3D figure. Drag to turn it, pinch to zoom, and the slider changes the depth. **Save 3D file** gives you a GLB for Blender or 3D printing."
+      : "Hier ist dein Bild als 3D-Figur. Wischen dreht sie, mit zwei Fingern zoomst du, und der Regler ändert die Tiefe. **3D-Datei speichern** gibt dir eine GLB für Blender oder den 3D-Druck.")
+      + "\n\n```datei:3d-modell.html\n<!doctype html><html lang=\"" + (en ? "en" : "de") + "\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\nMythosGame.model({ title: \"" + title + "\", image: \"" + src + "\" });\n</script></body></html>\n```\n\n"
+      + (en ? "The back is only estimated from the outline. A full model with real sides and back is made for free on your PC in Mythos Code: Connectors → “Bild zu 3D”."
+      : "Die Rückseite ist hier nur aus dem Umriss geschätzt. Ein volles Modell mit echten Seiten und Rückseite baut Mythos Code kostenlos am PC: Connectoren → „Bild zu 3D“.");
   }
   /** Platzhalter „mythos-bild-n“ in Werkzeug-Angaben durch die echten Bilder ersetzen. */
   const fillArgs = (v, pics) => (typeof v === "string" ? (/^mythos-bild-(\d+)(?:\.\w+)?$/.test(v) && pics && pics.length ? pics[+/\d+/.exec(v)[0] - 1] || pics[pics.length - 1] : v) : Array.isArray(v) ? v.map((x) => fillArgs(x, pics)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillArgs(x, pics)])) : v);
@@ -1174,9 +1279,34 @@ MythosGame({
     out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + GAME_NUDGE : m.content.concat({ type: "text", text: GAME_NUDGE }) });
     return out;
   }
+  const GAME_PUZZLE = `
+
+**Rätsel-Modus (für dieses Spiel benutzen):** Einstellung puzzle:{ count:8, make, setup, moves, play, won }. Die Engine macht daraus von selbst: Levelauswahl, Zugzähler, Bestwert je Level, Rückgängig, Neustart, Tipp-Knopf, „Geschafft“-Bildschirm. Davon baust du NICHTS selbst.
+- **make(nr, r)** → ein zufälliges Level im **GELÖSTEN** Zustand als reine Daten (nr ab 1: größer und voller). Die Engine verdreht es danach selbst mit zufälligen Zügen aus moves/play, löst es zur Probe und nimmt nur Level mit passend vielen Zügen. Verdrehe also nichts selbst und schreib keine Level von Hand. r.int(a,b) · r.pick(liste) · r.chance(p) · r.shuffle(liste) · r.some(liste oder anzahl, n) = n verschiedene. Kein Math.random.
+  Reihenfolge: 1. Teile auf verschiedene freie Felder würfeln, jedes mit zufälliger Stellung. 2. Mit derselben Rechen-Funktion wie in won ausrechnen, welche Felder erreicht werden. 3. Ziele auf erreichte freie Felder legen, am besten weit hinten im Weg (nach mehreren Teilen), Hindernisse auf nicht erreichte. Trifft der Weg weniger als nr + 1 bewegliche Teile (höchstens 6 verlangen), return null – die Engine würfelt neu. Ab Level 1 mindestens 3 bewegliche Teile.
+- **Laser, Rohre, Leitungen, Rutschen, Billard – alles mit „Weg trifft Ziele“:** statt won schreibst du reach: (s, data) => MythosGame.ray(…) oder MythosGame.flow(…) und goals: nr => anzahl. make würfelt dann nur Startpunkt und Teile (mindestens nr + 4 bewegliche, verschiedene Felder, zufällige Stellung), KEINE Ziele. Die Engine legt die Ziele selbst auf den Weg: data.goals = [[x,y],…]. Gewonnen ist, wenn alle getroffen sind. In draw: const w = reach-Funktion(g.state, g.data), jedes Ziel mit on: w.has(x, y).
+- setup(data, nr) → Anfangszustand s: nur, was sich durch Züge ändert (Zahlen, Texte, Listen, Objekte; keine Funktionen, keine Figuren). Festes bleibt in data. s immer in derselben Form halten (Winkel mit % begrenzen), sonst findet die Probe kein Ende.
+- moves(s, data) → Liste ALLER Züge, die gerade gehen (Zahlen, Texte oder kleine Listen).
+- play(s, zug, data) → ändert s nach den Regeln. return false, wenn der Zug nicht geht.
+- won(s, data) → true, wenn gelöst.
+- Im Spiel: g.state = s, g.data = data des Levels. In tap(g,x,y) das Feld bestimmen und g.play(zug) aufrufen; bei Pfeilsteuerung in update mit g.input.pressed("left") …. Nie g.state selbst ändern, nie g.win/g.nextLevel aufrufen.
+- Abgeleitetes (Strahlen, Wasserfluss, Wege, erreichte Ziele) NICHT speichern, sondern in EINER Funktion oben im Skript berechnen, z. B. const fluss = (s, data) => {…}, und dieselbe Funktion in make, won UND draw benutzen. So stimmen Bild und Regeln immer überein. Schleifen darin mit einer besucht-Liste begrenzen.
+- **Fertige Raster-Helfer** (immer benutzen, nie selbst nachbauen; Richtungen 0 rechts, 1 runter, 2 links, 3 hoch):
+  MythosGame.ray({cols,rows}, {x,y,dir}, (x,y,dir) => …) verfolgt Strahl, Kugel oder Rutschen ab dem Startfeld. Die Funktion sagt, was auf dem Feld passiert: nichts = weiter, false = Ende, Zahl = neue Richtung, [a,b] = teilt sich. Ergebnis w: w.hit = [[x,y],…] erreichte Felder in Reihenfolge, w.has(x,y), w.lines = [[x1,y1,x2,y2],…] zum Zeichnen mit b.x(x1), b.y(y1).
+  MythosGame.mirror(dir, "/" oder "\\\\") = Richtung nach dem Spiegel. MythosGame.flow({cols,rows}, [x,y], (x,y) => [offene Richtungen]) = verbundene Rohre/Leitungen, mit hit und has(x,y).
+- Zeichnen: b = g.board(spalten, zeilen) in draw UND tap gleich aufrufen, b.draw(), z = b.size, dann die Teile mit g.draw(art, b.x(c), b.y(r), z, z, {rot, color, on, open}). Fertige schöne Rätsel-Teile: mirror (steht wie „/“; für „\\\\“ rot: Math.PI/2) · laser (zeigt nach rechts, rot: dir*Math.PI/2) · prism · crystal {on} · wall · pipe {open:[Richtungen], on} · lamp {on} · crate · key · door · gem · flag – oder Emoji. on:true leuchtet = erreicht/gelöst. g.beam(b, w.lines, farbe) zeichnet den leuchtenden Strahl mit laufenden Lichtpunkten. Reihenfolge: Feld, Strahl, Teile. Eigenes mit c.*; was sich dreht, muss man an der Stellung sehen.`;
+  /** Nur die Abschnitte, die ein Rätselspiel braucht: ohne Gegner, Physik, Wellen und Laden. */
+  const puzzleApi = () => GAME_API.split("\n").filter((l) => !/^\*\*(?:Bewegung|Echte Physik|Kachel-Level|Wellen|Laden|Suchen|Gut wird es|Ablauf|Funktionen|Eigene Bilder)/.test(l)).join("\n");
   /** `edit`: Das Spiel gibt es schon und es soll nur etwas daran anders werden. Dann reicht die Funktionsliste ohne Beispielspiel. */
+  /** Rätsel mit Strahl oder Leitungen bekommen das passende Grundgerüst, alle anderen das Beispiel für die Form. */
+  function puzzleExample(t) {
+    const flow = /rohr|wasser|leitung|pipe|plumb|pumpe|fluss|kabel|strom(?!b)|schaltkreis|circuit|\bflow\b/i.test(t), ray = /laser|strahl|spiegel|prisma|prism\b|mirror|\bbeam|lichtweg|reflekt|reflect/i.test(t);
+    return ray || flow ? "\n\nGetestetes Grundspiel dieser Art. Übernimm reach, make, setup, moves und play genau in dieser Form; ändere Titel, Thema, Farben, Aussehen und füge die gewünschten Teile dazu:\n" + GAME_EXAMPLES[ray ? "puzzleRay" : "puzzleFlow"]
+      : "\n\nGetestetes Beispiel für die Form (anderes Rätsel – übernimm den Aufbau, nicht die Regeln):\n" + GAME_EXAMPLES.puzzle;
+  }
   function gamePrompt(text, all, edit) {
     const kind = gameKind(text), d3 = kind === "three", big = isVista(kind);
+    if (kind === "puzzle" || /\bpuzzle:/.test(str(text))) return puzzleApi() + GAME_PUZZLE + (edit ? "" : puzzleExample(str(text)));
     if (edit) return GAME_API + (d3 || big ? GAME_3D : "") + (big ? GAME_VISTA : "");
     return GAME_API + (d3 || all ? GAME_3D : "") + (big || d3 || all ? GAME_VISTA : "") + "\n\nGetestetes Grundspiel dieser Art. Nimm es als Grundgerüst: Aufbau, Steuerung und Zeichnen so übernehmen, wo sie zum Wunsch passen, dann Titel, Thema, Figuren und Regeln nach dem Wunsch ändern und mindestens zwei eigene Ideen einbauen. Passt es nicht zum Wunsch, nutze nur den Stil. Ruf nur Funktionen auf, die oben stehen:\n" + GAME_EXAMPLES[kind];
   }
@@ -1184,9 +1314,28 @@ MythosGame({
   const noEmoji = (text) => str(text).split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => i % 2 ? p : p.replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "")).join("");
   const usesGame = (html) => GAME_TAG.test(str(html));
   /** Engine fest in die Seite einsetzen: danach läuft die Datei überall allein. */
+  /** In jede while/for/do-Schleife eines Spiels einen Wächter setzen (Texte und Kommentare bleiben unberührt). */
+  function guardLoops(code) {
+    const s = str(code), G = "MythosGame.loop();"; let out = "", i = 0;
+    const skip = (k) => { // Ende von Text, Kommentar oder Vorlagentext ab k, sonst k
+      const c = s[k]; if (c === "/" && s[k + 1] === "/") { const e = s.indexOf("\n", k); return e < 0 ? s.length : e; }
+      if (c === "/" && s[k + 1] === "*") { const e = s.indexOf("*/", k + 2); return e < 0 ? s.length : e + 2; }
+      if (c === '"' || c === "'" || c === "`") { let e = k + 1; while (e < s.length && s[e] !== c) e += s[e] === "\\" ? 2 : 1; return Math.min(s.length, e + 1); }
+      return k;
+    };
+    while (i < s.length) {
+      const e = skip(i); if (e > i) { out += s.slice(i, e); i = e; continue; }
+      const m = /[\w$.]/.test(s[i - 1] || "") ? null : /^(?:(?:while|for)\s*\(|do\s*\{)/.exec(s.slice(i, i + 24)); if (!m) { out += s[i++]; continue; }
+      let k = i + m[0].length; if (m[0][0] === "d") { out += s.slice(i, k) + G; i = k; continue; }
+      for (let d = 1; k < s.length && d; ) { const q = skip(k); if (q > k) { k = q; continue; } if (s[k] === "(") d++; else if (s[k] === ")") d--; k++; }
+      const b = /^\s*\{/.exec(s.slice(k, k + 200)); if (b) { k += b[0].length; out += s.slice(i, k) + G; } else out += s.slice(i, k); i = k;
+    }
+    if (out === s) return s; try { new Function(out); return out; } catch (e) { return e && e.name === "EvalError" ? out : s; } // EvalError: Prüfen ist hier gesperrt (Sicherheitsregeln), der Text ist trotzdem in Ordnung
+  }
   function inlineGame(html, engine) {
-    const s = str(html);
+    let s = str(html);
     if (!engine || !GAME_TAG.test(s)) return s;
+    s = s.replace(/(<script>)([\s\S]*?)(<\/script>)/gi, (_, a, code, z) => a + (/\b(?:while|for|do)\b/.test(code) && /MythosGame\s*\(/.test(s) ? guardLoops(code) : code) + z);
     // Die großen 3D-Welten (rund 120 KB) nur mitgeben, wenn die Seite sie benutzt
     if (!/\blandscape\b|\bfreekick\b|\benemyPlane\b|\bg\.(?:plane|car|skier)\b/.test(s)) engine = engine.replace(/\/\*VISTA\*\/[\s\S]*?\/\*ENDVISTA\*\//, "");
     const code = "<script>\n" + engine.replace(/<\/script/gi, "<\\/script") + "\n</script>";
@@ -1204,6 +1353,7 @@ var same=function(a,b){return a.length===b.length&&a.every(function(d,k){var n=0
 var key=function(t,k,c,n){var e=new KeyboardEvent(t,{key:k,code:c,bubbles:true,cancelable:true});try{Object.defineProperty(e,"keyCode",{get:function(){return n}})}catch(x){}(document.activeElement||document.body).dispatchEvent(e)};
 var engine=function(G){G.start();var n=0,wait=setInterval(function(){var s=G.state();if(s.mode==="title"&&n++<60)return;clearInterval(wait);
 if(s.mode==="title"){add("Das Spiel startet nach „Spielen“ nicht.");return fin()}
+if(G.check&&s.mode==="play"){try{G.check().forEach(add)}catch(e){add(e.message||e)}}
 var ends=0,moved=0,ents=0,seen=0,keys=["a","right","up","a","left","down","fire","b"],i=0;for(i=0;i<16&&!E.length;i++){var k=keys[i%8];G.hold(k,1);G.run(.7);G.hold(k,0);var m=G.state();ents=Math.max(ents,m.entities);seen=Math.max(seen,m.visible);if(m.mode==="choose"){var o=document.querySelector("#mg [data-a],#mg button");if(o)o.click()}if(m.mode==="over"){if(m.time<.4)ends++;G.start()}}
 if(ents>1&&!seen)add("Alle Figuren liegen außerhalb des Bildes. Ohne Kachel-Level ist 0/0 die Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2.");if(ends>2)add("Das Spiel ist direkt nach dem Start sofort vorbei (unter 0,4 Sekunden). Der Anfang muss spielbar sein.");
 setTimeout(function(){if(flat(hash()))add("Im Spiel ist nur eine einfarbige Fläche zu sehen.");fin()},500)},150)};
@@ -1439,7 +1589,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

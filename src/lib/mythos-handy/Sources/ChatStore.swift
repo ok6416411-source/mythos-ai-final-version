@@ -416,6 +416,16 @@ final class ChatStore: ObservableObject {
         // Echte Bilder: /image, „Mach mir ein Bild von …“, ein Foto bearbeiten oder das letzte Bild ändern.
         let lastPicture = messages.last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
         let photo = attachments.first(where: \.isImage)?.url
+        let seen = photo ?? messages.last { $0.role == .user && $0.attachments.contains(where: \.isImage) }?.attachments.last(where: \.isImage)?.url
+        if !voice, goal == nil, repo == nil, let figure = Kit.modelReel(text, photo: seen) {
+            busy = true
+            error = nil
+            suggestions = []
+            messages.append(ChatMessage(role: .user, content: shown, attachments: attachments))
+            Haptics.tap()
+            start { [weak self] in await self?.showReel(figure, attachments: attachments, userId: userId, display: shown) }
+            return
+        }
         let wish = voice || goal != nil || webSearch || (repo != nil && !text.hasPrefix("/")) ? nil : Kit.imageWish(text, photo: photo != nil, last: lastPicture != nil)
         if let wish, wish.mode == "help" {
             localReply("Beschreib, was auf dem Bild sein soll:\n```\n/image ein Leuchtturm bei Sonnenuntergang, Ölgemälde\n```\nMit einem angehängten Foto bearbeite ich das Foto: `/image Hintergrund durch einen Strand ersetzen`. Du kannst es auch einfach normal schreiben.")
@@ -553,6 +563,10 @@ final class ChatStore: ObservableObject {
                 await self.showReel(reel, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
                 return
             }
+            if self.repo == nil, let figure = Kit.modelReel(question.content, photo: photo) {
+                await self.showReel(figure, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
+                return
+            }
             let before = self.messages.dropLast().last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
             if self.repo == nil, let wish = Kit.imageWish(question.content, photo: photo != nil, last: before != nil), wish.mode != "help" {
                 await self.paint(wish, said: question.content, photo: photo ?? before, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
@@ -670,14 +684,14 @@ final class ChatStore: ObservableObject {
         let end = Date().addingTimeInterval(reel.wait)
         while !Task.isCancelled, Date() < end { try? await Task.sleep(nanoseconds: 400_000_000) }
         guard !Task.isCancelled else { messages.removeAll { $0.id == reply.id }; return }
-        UserDefaults.standard.set(reel.id, forKey: "mythos_last_edit")
-        let content = reel.text + "\n\n" + reel.address
+        if !reel.id.isEmpty { UserDefaults.standard.set(reel.id, forKey: "mythos_last_edit") }
+        let content = reel.address.isEmpty ? reel.text : reel.text + "\n\n" + reel.address
         update(reply.id) { $0.content = content; $0.streaming = false; $0.status = nil }
         Haptics.success()
         let saved = await insert(["conversation_id": convId, "role": "assistant", "content": content, "metadata": ["client": "ios"]])
         update(reply.id) { $0.serverId = saved }
         await touch(convId)
-        if isNew { Task { await self.autoTitle(convId, display, "Edit über Mythos Atlas") } }
+        if isNew { Task { await self.autoTitle(convId, display, reel.id.isEmpty ? "Bild als 3D-Figur" : "Edit über Mythos Atlas") } }
     }
 
     // MARK: Bilder
