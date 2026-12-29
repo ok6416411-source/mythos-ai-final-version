@@ -22,7 +22,7 @@ export const SLASH_COMMANDS = [
   { cmd: "/agent",     args: "<aufgabe>",       icon: Globe,     desc: "Browser-Agent: KI surft live — du siehst jeden Klick (Pro)" },
   { cmd: "/browser",   args: "[anweisung]",     icon: Puzzle,    desc: "Deinen echten Browser steuern per Mythos-Erweiterung (Pro)" },
   { cmd: "/research",  args: "<thema>",         icon: Globe,     desc: "Deep Research mit Web-Suche" },
-  { cmd: "/animation", args: "<produkt/idee>",  icon: Film,      desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat (auch: „Mach eine Hero-Animation für …“)" },
+  { cmd: "/animation", args: "<produkt/idee>",  icon: Film,      desc: "Animation oder Video mit Musik: Countdown, Gruß, Werbeclip – als MP4 speichern (auch: „Mach ein Silvester-Video“)" },
   { cmd: "/wetter",    args: "[ort]",           icon: CloudSun,  desc: "Live-Wetter mit 7-Tage-Vorhersage (auch einfach: „Regnet es morgen in Köln?“)" },
   { cmd: "/translate", args: "<sprache> [text]",icon: Languages, desc: "Übersetzen (letzte AI-Antwort wenn ohne Text)" },
   { cmd: "/summarize", args: "",                icon: FileText,  desc: "Konversation zusammenfassen" },

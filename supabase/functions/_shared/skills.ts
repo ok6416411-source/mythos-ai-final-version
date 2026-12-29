@@ -99,6 +99,11 @@ Schreib nur hinein, was sich in der Arbeit bewährt hat, keine Passwörter oder 
 
 const GAME_PC = `SPIELE AM PC: Leg die HTML-Datei mit write an (nicht in den Chat schreiben) und binde <script src="mythos-spiel.js"></script> ein – Mythos Code legt die Engine von selbst daneben, du schreibst sie nie. Danach check: Es drückt Start und spielt. Fertig ist es erst, wenn man es IM SPIEL sieht und alles drin ist, was der Nutzer genannt hat. Nur wenn er ausdrücklich etwas anderes will (Python, Unity, eigenes Projekt mit anderer Technik) oder das Projekt schon eine andere Engine nutzt, arbeitest du ohne sie.`;
 
+const FILM_PC = `FILME AM PC: Leg die HTML-Datei mit write an (nicht in den Chat schreiben) und binde <script src="mythos-film.js"></script> ein – Mythos Code legt die Engine von selbst daneben, du schreibst sie nie. Danach check und die Bilder ansehen. Sag am Ende: Datei öffnen, Knopf „Als Video“ speichert sie als MP4.`;
+
+const SITE_PC = `WEBSITES AM PC: Leg index.html mit write an (nicht in den Chat schreiben) und binde <script src="mythos-web.js"></script> ein – Mythos Code legt den Baukasten von selbst daneben, du schreibst ihn nie. Danach check: Es meldet leere Blöcke, tote Links und Fehler. Gibt es im Ordner schon ein Projekt mit eigener Technik (package.json, React, PHP …) oder will der Nutzer ausdrücklich eine andere, arbeitest du damit und ohne Baukasten.
+Backend: publish stellt die Seite online, Bestellungen, Termine und Anfragen landen dann privat unter „Verwaltung“. Die Schritte mit Supabase oder Stripe gelten nur, wenn dieser Connector unter CONNECTOREN als verbunden steht. Wäre er für die Seite nützlich (Login, Daten auf mehreren Geräten, echte Zahlungen) und ist nicht verbunden: am Ende ein Satz, dass der Nutzer ihn mit /connectoren verbinden kann und du ihn dann einrichtest.`;
+
 const THREE_PC = `3D: Ein 3D-Wunsch ist NIE ein einzelner Würfel. Three.js mit importmap (three@0.169.0), 25–60 Teile in Gruppen, passende Materialien, Umgebungslicht, Schatten, Nebel und Bewegung. Danach mit check ansehen.`;
 
 /** Angaben zu den Wissenspaketen aus craftKnowledge.ts: wann, wie wichtig, Zusatz für den PC. */
@@ -141,6 +146,8 @@ Damit Skripte auf jedem Blender laufen (auch auf Deutsch):
 
 const PC_SKILLS: Skill[] = [
   { id: "blender", name: "Blender", when: "3D direkt im offenen Blender bauen, rendern, exportieren", weight: 4, text: "", pc: BLENDER, test: /blender|(?<!\p{L})bpy(?!\p{L})/iu },
+  { id: "site", name: "Websites und Web-Apps", when: "neue Website, Shop, Buchung, Verwaltung, Planer, Dashboard", weight: 4, text: "", pc: SITE_PC, test: /mythos-web\.js/iu },
+  { id: "film", name: "Filme und Animationen", when: "Video, Animation, Countdown, Videogruß als MP4", weight: 4, text: "", pc: FILM_PC, test: /mythos-film\.js/iu },
   { id: "computer", name: "Computer", when: "Programme öffnen, Dateien auf dem PC finden, aufräumen", weight: 3, text: "", pc: COMPUTER,
     test: /(?<!\p{L})(?:öffne|starte|mach (?:mal )?.{0,40} auf(?!\p{L})|führ .{0,40} aus(?!\p{L}))|wo (?:ist|liegt|finde ich)|festplatte|laufwerk|speicherplatz|(?<!\p{L})(?:c|d):\\|downloads|papierkorb|aufräum|desktop|auf meinem (?:pc|rechner|computer)/iu },
   { id: "webstart", name: "Webseiten starten", when: "Seite lokal starten, weiße Seite, „Cannot GET /“, Vite", weight: 1.5, text: "", pc: WEBSITES,

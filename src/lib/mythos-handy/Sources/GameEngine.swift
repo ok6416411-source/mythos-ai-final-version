@@ -1,20 +1,26 @@
-// Spiele: Mythos schreibt nur Regeln und Inhalt und bindet mythos-spiel.js ein. Hier wird die fertige Engine
-// (mythos-code-shared/gamekit.js, liegt als Resource bei) eingesetzt – fürs Spielen, Kopieren und Teilen.
+// Spiele, Filme, Websites: Mythos schreibt nur Regeln und Inhalt und bindet mythos-spiel.js, mythos-film.js oder
+// mythos-web.js ein. Hier wird die fertige Engine (mythos-code-shared, liegt als Resource bei) eingesetzt – fürs
+// Öffnen, Kopieren und Teilen.
 // PageTest startet eine fertige Seite unsichtbar, drückt Start und Tasten und meldet Probleme, bevor du sie öffnest.
 import Foundation
 import UIKit
 import WebKit
 
 enum GameEngine {
-    static let source: String = Bundle.main.url(forResource: "gamekit", withExtension: "js")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    private static func resource(_ name: String) -> String {
+        Bundle.main.url(forResource: name, withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }
+    private static let game = resource("gamekit")
+    private static let film = resource("musikkit") + "\n" + resource("filmkit")
+    private static let site = resource("sitekit")
     private static let cache = NSCache<NSString, NSString>()
 
-    /// Text oder Datei vollständig machen (ohne Spiel unverändert).
+    /// Text oder Datei vollständig machen (ohne Engine unverändert).
     static func complete(_ text: String) -> String {
-        guard text.contains("mythos-spiel.js"), !source.isEmpty else { return text }
+        let usesFilm = text.contains("mythos-film.js"), usesSite = text.contains("mythos-web.js")
+        guard usesFilm || usesSite || text.contains("mythos-spiel.js") else { return text }
         if let done = cache.object(forKey: text as NSString) { return done as String }
-        guard let full = Kit.call("inlineGame", [text, source]) as? String else { return text }
+        guard let full = Kit.call("inlineGame", [text, game, usesFilm ? film : "", usesSite ? site : ""]) as? String else { return text }
         cache.setObject(full as NSString, forKey: text as NSString)
         return full
     }

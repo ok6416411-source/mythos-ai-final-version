@@ -18,7 +18,7 @@ struct SlashCommand: Identifiable, Hashable {
         SlashCommand(cmd: "/grafik", args: "<motiv>", icon: "paintpalette", desc: "Grafik zeichnen lassen – erscheint direkt als Bild"),
         SlashCommand(cmd: "/pixelbild", args: "<motiv> [hd]", icon: "square.grid.3x3.fill", desc: "Pixelbild 1024×1024 (hd: 1920×1080) – als PNG oder P6 sichern"),
         SlashCommand(cmd: "/widget", args: "<wunsch>", icon: "rectangle.3.group", desc: "Eigenes Widget für den Home-Bildschirm entwerfen lassen"),
-        SlashCommand(cmd: "/animation", args: "<produkt/idee>", icon: "wand.and.stars", desc: "SaaS-Animation im Stripe/Linear-Stil – spielt direkt im Chat"),
+        SlashCommand(cmd: "/animation", args: "<produkt/idee>", icon: "wand.and.stars", desc: "Animation oder Video mit Musik: Countdown, Gruß, Werbeclip – als MP4 sichern"),
         SlashCommand(cmd: "/goal", args: "<ziel>", icon: "target", desc: "Ziel setzen – Mythos arbeitet Schritt für Schritt selbstständig"),
         SlashCommand(cmd: "/research", args: "<thema>", icon: "doc.text.magnifyingglass", desc: "Gründliche Recherche mit Websuche"),
         SlashCommand(cmd: "/wetter", args: "[ort]", icon: "cloud.sun", desc: "Live-Wetter mit 7-Tage-Vorhersage"),
@@ -70,7 +70,7 @@ struct SlashCommand: Identifiable, Hashable {
         let mine = own.filter { !$0.cmd.contains(":") }
         return "**Befehle in der App**\n\n" + all.map { "- `\($0.cmd)\($0.args.isEmpty ? "" : " " + $0.args)` – \($0.desc)" }.joined(separator: "\n")
             + (mine.isEmpty ? "" : "\n\n**Deine Skills und Connectoren**\n\n" + mine.map { "- `\($0.cmd)` – \($0.desc)" }.joined(separator: "\n"))
-            + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste. Du musst die Befehle aber nicht tippen: Schreib einfach normal, z. B. „Erstelle mir ein Widget mit …“, „Mach eine SaaS-Animation für meine App“, „Recherchiere gründlich zu …“ oder „Öffne die Einstellungen“ – Mythos erkennt das selbst."
+            + "\n\nTipp einfach `/` ins Eingabefeld, dann erscheint die Liste. Du musst die Befehle aber nicht tippen: Schreib einfach normal, z. B. „Erstelle mir ein Widget mit …“, „Mach ein Silvester-Video“, „Bau mir eine Website für …“, „Recherchiere gründlich zu …“ oder „Öffne die Einstellungen“ – Mythos erkennt das selbst."
     }
 }
 

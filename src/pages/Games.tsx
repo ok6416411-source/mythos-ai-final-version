@@ -164,7 +164,7 @@ export default function Games() {
             </DialogHeader>
             {playing && (
               <iframe ref={iframeRef} title={playing.title} srcDoc={withGame(playing.html)}
-                sandbox="allow-scripts allow-pointer-lock"
+                sandbox="allow-scripts allow-pointer-lock allow-downloads"
                 className="w-full flex-1 bg-black" style={{ height: "calc(85vh - 49px)" }} />
             )}
           </DialogContent>

@@ -9,6 +9,7 @@ import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
 import { generateImage } from "../_shared/image.ts";
 import { webSearch, readPage, safeUrl, commonsMedia, pexelsMedia, type Media } from "../_shared/web.ts";
 import { publishApp } from "../_shared/apps.ts";
+import { addEntry, busyTimes, dropInbox, listEntries, markEntry, tooFast } from "../_shared/inbox.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -143,6 +144,23 @@ Deno.serve(async (req) => {
       await put(path, data);
       return json({ ok: true, rev: data.rev });
     }
+    // Privater Eingang veröffentlichter Seiten: Besucher senden, nur der Besitzer liest.
+    if (kind === "app_inbox_add" || kind === "app_busy" || kind === "app_inbox_list" || kind === "app_inbox_mark") {
+      const slug = cleanSlug(body.slug), app = slugProblem(slug) ? null : await get<AppEntry>(appPath(slug));
+      if (!app) return json({ error: "Diese App gibt es nicht." }, 404);
+      const box = admin.storage.from(BUCKET) as unknown as Parameters<typeof addEntry>[0];
+      let r;
+      if (kind === "app_busy") r = await busyTimes(box, slug, app.user_id);
+      else if (kind === "app_inbox_add") {
+        const who = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "?";
+        if (tooFast(slug + "|" + who)) return json({ error: "Zu viele Einsendungen. Bitte warte eine Minute." }, 429);
+        r = await addEntry(box, slug, app.user_id, body.type, body.value);
+      } else {
+        if (!user || user.id !== app.user_id) return json({ error: "Nur der Besitzer dieser Seite kann den Eingang öffnen.", owner: false }, 403);
+        r = kind === "app_inbox_list" ? await listEntries(box, slug, app.user_id) : await markEntry(box, slug, app.user_id, body.id, body.done);
+      }
+      return json(r.body, r.status);
+    }
     // Öffentlich: veröffentlichte App ansehen (ohne Login).
     if (kind === "app_get") {
       const slug = cleanSlug(body.slug);
@@ -206,6 +224,7 @@ Deno.serve(async (req) => {
       const app = slugProblem(slug) ? null : await get<AppEntry>(appPath(slug));
       if (!app || app.user_id !== user.id) return json({ error: "Diese App gehört dir nicht." }, 403);
       await admin.storage.from(BUCKET).remove([appPath(slug)]);
+      await dropInbox(admin.storage.from(BUCKET) as unknown as Parameters<typeof addEntry>[0], slug, user.id).catch(() => {});
       const mine = (await get<MyApp[]>(myAppsPath(user.id))) || [];
       await put(myAppsPath(user.id), mine.filter((m) => m.slug !== slug));
       return json({ ok: true });

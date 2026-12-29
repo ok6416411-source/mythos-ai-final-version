@@ -54,7 +54,7 @@ export default function LivePreview({ item, prompt, onClose }: { item: PreviewIt
         ) : item.kind === "bbmodel" ? (
           <Suspense fallback={<div className="h-full animate-pulse bg-white/[0.03]" />}><BBModelViewer json={item.content} /></Suspense>
         ) : (
-          <iframe key={item.key + nonce} title="Live-Vorschau" srcDoc={doc} sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals" allow="fullscreen; autoplay; gamepad" className="h-full w-full border-0 bg-white" />
+          <iframe key={item.key + nonce} title="Live-Vorschau" srcDoc={doc} sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals allow-downloads" allow="fullscreen; autoplay; gamepad" className="h-full w-full border-0 bg-white" />
         )}
       </div>
     </aside>

@@ -43,7 +43,7 @@ export default function AppPreview({ app, onClose, canPublish = true }: Props) {
             </div>
           </div>
           {app && (
-            <iframe title={app.title} srcDoc={safeHtml(app.html)} sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
+            <iframe title={app.title} srcDoc={safeHtml(app.html)} sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock allow-popups allow-downloads"
               className="w-full flex-1 bg-white" />
           )}
         </DialogContent>

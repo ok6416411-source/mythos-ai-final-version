@@ -16,6 +16,13 @@ function matchSkills(all, text, max) {
   }
   scored.sort((a, b) => b.n - a.n);
   // Eine Werbe-Animation ist kein Minecraft-Skin, auch wenn „Animation“ im Text steht.
+  // Film und neue Website: die Engine-Anleitung zuerst, allgemeine Web- und Design-Regeln widersprechen ihr.
+  const kit = gameKitOf(), eng = kit.filmWish && kit.filmWish(t) ? "film" : kit.siteWish && kit.siteWish(t) ? "site" : "", es = eng && (all || []).find((s) => s.id === eng);
+  if (es) {
+    const drop = eng === "film" ? ["saas", "skin", "graphics", "design", "web", "app", "3d"] : ["web", "design", "app", "saas", "fullstack", "pydata", "webstart"];
+    for (let i = scored.length - 1; i >= 0; i--) if (scored[i].s.id === eng || drop.includes(scored[i].s.id)) scored.splice(i, 1);
+    scored.unshift({ s: es, n: 99 });
+  }
   const ids = new Set(scored.map((x) => x.s.id));
   // Browserspiele: nur EINE Spiele-Anleitung (Engine); 3D-/Web-Regeln von Hand widersprechen ihr.
   const game = ids.has("plugin") || ids.has("packs") ? "" : ids.has("game2d") ? "game2d" : ids.has("game") ? "game" : "";
@@ -32,17 +39,21 @@ function matchSkills(all, text, max) {
 
 const findSkill = (all, id) => { const k = String(id || "").trim().toLowerCase(); return (all || []).find((s) => s.id === k) || (all || []).find((s) => s.name.toLowerCase() === k) || null; };
 
-const GAME_SKILLS = ["game", "game2d"], gameKitOf = () => globalThis.MythosKit || {};
+const GAME_SKILLS = ["game", "game2d"], ENGINE_SKILLS = GAME_SKILLS.concat("film", "site"), gameKitOf = () => globalThis.MythosKit || {};
 /** Neue Auswahl zu den schon geladenen: neue zuerst, höchstens fünf. → { list, added } */
 function addSkills(loaded, skills, full, ask) {
   const old = Array.isArray(loaded) ? loaded : [], added = [];
-  const list = skills.map((s) => { const o = old.find((x) => x.id === s.id); if (!o || (full && !o.full)) added.push(s); const q = GAME_SKILLS.includes(s.id) ? (gameKitOf().gameWish(ask || "") || !(o && o.q) ? String(ask || (o && o.q) || "").slice(0, 600) : o.q) : ""; return Object.assign({ id: s.id, full: !!(full || (o && o.full)) }, q ? { q } : {}); });
+  const list = skills.map((s) => { const o = old.find((x) => x.id === s.id); if (!o || (full && !o.full)) added.push(s); const q = ENGINE_SKILLS.includes(s.id) ? ((s.id === "film" ? gameKitOf().filmWish : s.id === "site" ? gameKitOf().siteWish : gameKitOf().gameWish)(ask || "") || !(o && o.q) ? String(ask || (o && o.q) || "").slice(0, 600) : o.q) : ""; return Object.assign({ id: s.id, full: !!(full || (o && o.full)) }, q ? { q } : {}); });
   return { list: list.concat(old.filter((o) => !list.some((x) => x.id === o.id))).slice(0, 5), added };
 }
 
 /** Text eines Skills. craft = false: der Server schickt das Fachwissen noch selbst mit, dann nur der PC-Teil. */
 function skillText(s, full, craft, ask) {
   // Spiele: die Anleitung zur Engine geht immer mit, passend zum Genre – auch wenn der Server sein eigenes Fachwissen schickt.
+  const k = gameKitOf();
+  if (s.id === "film" && k.filmPrompt) return k.filmPrompt() + "\n\n" + s.pc;
+  // Backend: Ob ein Connector verbunden ist, steht in der Connector-Liste der Anleitung.
+  if (s.id === "site" && k.sitePrompt) return k.sitePrompt(ask || "", false, "", [{ name: "supabase" }, { name: "stripe" }]) + "\n\n" + s.pc;
   if (GAME_SKILLS.includes(s.id) && gameKitOf().gamePrompt) return gameKitOf().gamePrompt(ask || "") + (s.pc ? "\n\n" + s.pc : "");
   const body = [s.pc, full || craft ? s.text : ""].filter(Boolean).join("\n\n");
   return body + (body && s.dir ? "\n(Ordner dieses Skills: " + s.dir + ")" : "");

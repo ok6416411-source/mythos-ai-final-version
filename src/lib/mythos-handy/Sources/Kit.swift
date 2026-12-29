@@ -31,6 +31,21 @@ enum Kit {
     static func gameWish(_ message: String) -> Bool { (call("gameWish", [message]) as? Bool) ?? false }
     static func gamePrompt(_ message: String, edit: Bool = false) -> String { text("gamePrompt", [message, false, edit]) }
 
+    /// Engine-Anleitung für Film, Website oder Spiel, auch bei Änderungen an einer Datei aus dem Chat. Leer, wenn keine passt.
+    static func enginePrompt(_ message: String, before: String, edit: Bool = false, connected: [String] = []) -> String {
+        text("enginePrompt", [message, before, false, edit, connected.map { ["name": $0] }])
+    }
+
+    struct SiteService: Identifiable { let id: String; let name: String; let why: String; let connected: Bool; let ask: String }
+    /// Dienste, die einer gerade gebauten Website helfen würden (höchstens zwei).
+    static func siteServices(_ message: String, connected: [String], html: String) -> [SiteService] {
+        guard html.contains("mythos-web.js"), let l = call("siteServices", [message, connected.map { ["name": $0] }, (call("langOf", [message]) as? String) ?? "de", html]) as? [[String: Any]] else { return [] }
+        return l.compactMap { d in
+            guard let id = d["id"] as? String, let name = d["name"] as? String else { return nil }
+            return SiteService(id: id, name: name, why: (d["why"] as? String) ?? "", connected: (d["connected"] as? Bool) ?? false, ask: (d["ask"] as? String) ?? "")
+        }
+    }
+
     // MARK: Anleitung nach Bedarf
 
     /// „Baut dein cooles Snake-Puzzle …“ – leer, wenn nichts gebaut werden soll.

@@ -3,6 +3,7 @@
 // Projekte liegen im Browser und werden mit dem Konto abgeglichen; veröffentlichte Apps stehen unter /build/<name>.
 import { uploadFast } from "@/lib/fastUpload";
 import { withGame } from "@/lib/gameEngine";
+import { getMcpServers } from "@/lib/chatPrefs";
 import { kit } from "@/lib/mythosKit";
 import { authHeader } from "@/lib/authHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -257,8 +258,9 @@ export default function Build() {
     // sonst kommen nur ein paar Zeilen dazu, obwohl viel versprochen wird.
     const big = !!base && isBigChange(prompt);
     const rewriteFor = (h: string) => `\n\nGROSSER UMBAU: Der Nutzer will deutlich mehr bzw. etwas grundlegend Neues. Schreib die KOMPLETTE index.html neu (ein \`\`\`html-Codeblock, keine SUCHEN/ERSETZEN-Blöcke). Behalte alles Gute der aktuellen Datei (Inhalte, Texte, Funktionen, Medien-Adressen) und baue darauf auf. „Mehr“ heißt wirklich mehr: mindestens 4 neue, vollständig ausgearbeitete Abschnitte/Funktionen mit echtem Inhalt (keine Platzhalter, kein Lorem ipsum), dazu passendes CSS und JavaScript – die Datei wird dadurch deutlich länger als vorher (aktuell ${h.split("\n").length} Zeilen). Zähle in deinem Satz nur auf, was du WIRKLICH eingebaut hast.\n\nAktuelle index.html:\n\`\`\`html\n${h}\n\`\`\``;
-    // Spiele laufen auf der fertigen Engine (auch bei Änderungen an einem solchen Spiel).
-    const game = kit.usesGame(base || "") || (!base && kit.gameWish(prompt)) ? "\n\n" + kit.gamePrompt(prompt + (/three:\s*true/.test(base || "") ? " 3d" : "")).replace(/```datei:spiel\.html/g, "```html") : "";
+    // Spiele, Filme und Websites laufen auf der fertigen Engine (auch bei Änderungen an einer solchen Datei).
+    const engine = kit.enginePrompt(prompt, base || "", false, false, getMcpServers().filter((c) => c.enabled));
+    const game = engine ? "\n\n" + engine.replace(/```datei:[\w-]+\.html/g, "```html") : "";
     const messages: { role: string; content: unknown }[] = [{ role: "system", content: (big ? SYSTEM + rewriteFor(base) : base ? sysFor(base) : SYSTEM + ctx) + game }, ...history];
     // Bei Änderungs-Blöcken: abgeschnitten = offener Codeblock oder ein angefangener, nicht beendeter Block.
     const cut = (t: string) => (hasEditMarkers(t) ? ((t.match(/^\s*```/gm) || []).length % 2 === 1 || countEditStarts(t) > parseEdits(t).length) : looksCut(t));
@@ -587,7 +589,7 @@ export default function Build() {
           key={reloadKey}
           title="Vorschau"
           srcDoc={withShim(previewHtml)}
-          sandbox="allow-scripts allow-forms allow-modals allow-popups"
+          sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
           className={`h-full border-0 bg-white ${device === "phone" ? "w-[390px] max-w-full rounded-[28px] border-[6px] border-black lg:h-[780px]" : "w-full lg:rounded-xl"}`}
         />
       ) : (

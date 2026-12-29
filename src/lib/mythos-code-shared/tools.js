@@ -539,8 +539,9 @@ function insideRoot(root, p) {
 }
 
 /** read/write/edit/search/ls ausführen. `run` macht jede Oberfläche selbst (Live-Ausgabe). */
-/** Spiele-Engine: Bindet eine HTML-Datei mythos-spiel.js ein, liegt die Engine von selbst daneben. gameEngine.file setzen App und CLI. */
-const gameEngine = { file: "" };
+/** Engines: Bindet eine HTML-Datei mythos-spiel.js, mythos-film.js oder mythos-web.js ein, liegt sie von selbst daneben. Die Pfade setzen App und CLI. */
+const gameEngine = { file: "", film: "", music: "", site: "" };
+const ENGINE_FILES = ["mythos-spiel.js", "mythos-film.js", "mythos-web.js"];
 /** Bilder fürs Spiel: angehängte (mythos-bild-n) und Dateien aus dem Projekt stehen als erste Zeile in der Engine, dann klappen Freistellen und 3D auch ohne Server. */
 function gamePictures(to, dir, content, pics) {
   const had = /^window\.__mythosPics=(\{.*\});\n/.exec(readText(to) || ""), all = {}; let old = {}; try { old = had ? JSON.parse(had[1]) : {}; } catch { /* neu anlegen */ }
@@ -552,9 +553,19 @@ function gamePictures(to, dir, content, pics) {
   return Object.keys(all).length ? "window.__mythosPics=" + JSON.stringify(all) + ";\n" : "";
 }
 function placeEngine(file, content, pics) {
-  if (!gameEngine.file || !/\.html?$/i.test(file) || !/<script[^>]+mythos-spiel\.js/i.test(content || "")) return "";
-  const to = path.join(path.dirname(file), "mythos-spiel.js");
-  try { const src = gamePictures(to, path.dirname(file), content, pics) + fs.readFileSync(gameEngine.file, "utf8"); if (readText(to) !== src) fs.writeFileSync(to, src); return "\nDie Engine mythos-spiel.js liegt daneben."; } catch { return ""; }
+  if (!gameEngine.file || !/\.html?$/i.test(file)) return "";
+  const dir = path.dirname(file), read = (f) => fs.readFileSync(f, "utf8"); let out = "";
+  const make = {
+    "mythos-spiel.js": (to) => gamePictures(to, dir, content, pics) + read(gameEngine.file),
+    "mythos-film.js": () => read(gameEngine.music) + "\n" + read(gameEngine.film),
+    "mythos-web.js": () => read(gameEngine.site),
+  };
+  for (const name of ENGINE_FILES) {
+    if (!new RegExp("<script[^>]+" + name.replace(".", "\\."), "i").test(content || "")) continue;
+    const to = path.join(dir, name);
+    try { const src = make[name](to); if (readText(to) !== src) fs.writeFileSync(to, src); out += "\n" + (name === "mythos-web.js" ? "Der Baukasten " : "Die Engine ") + name + " liegt daneben."; } catch { /* Engine fehlt in dieser Installation */ }
+  }
+  return out;
 }
 function fileTool(t, root) {
   const P = (p) => path.resolve(root, p || ".");
@@ -575,7 +586,7 @@ function fileTool(t, root) {
     if (t.name === "write") {
       const file = P(t.path), before = readText(file), content = String(t.content ?? "");
       if (!t.path) return { result: 'FEHLER: "path" fehlt.' };
-      if (gameEngine.file && path.basename(file) === "mythos-spiel.js") return { result: "Nicht nötig: Die Engine mythos-spiel.js legt Mythos Code selbst an, sobald eine HTML-Datei sie einbindet. Schreib nur dein Spiel." };
+      if (gameEngine.file && ENGINE_FILES.includes(path.basename(file))) return { result: "Nicht nötig: " + path.basename(file) + " legt Mythos Code selbst an, sobald eine HTML-Datei sie einbindet. Schreib nur deine Seite." };
       // Schutz vor versehentlichem Kahlschlag: große bestehende Datei durch einen Bruchteil ersetzt.
       if (before != null && before.length > 4000 && content.length < before.length * 0.35 && !t.force && /\.\.\.|…|rest (?:bleibt|unverändert)|unchanged|existing code/i.test(content))
         return { result: "FEHLER: Das sieht nach einer gekürzten Datei mit Platzhaltern aus (" + content.length + " statt " + before.length + " Zeichen). Schreibe die Datei VOLLSTÄNDIG oder ändere gezielt mit edit." };

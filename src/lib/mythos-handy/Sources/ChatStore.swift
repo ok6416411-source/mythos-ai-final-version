@@ -1349,14 +1349,13 @@ final class ChatStore: ObservableObject {
             parts.append(Kit.goalPrompt(g.text, step: g.step, max: Self.goalMaxSteps))
         }
         parts.append(need("files"))
-        // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
-        let game = before.contains("mythos-spiel.js")
-        if repo == nil, game || Kit.gameWish(askText) {
-            parts.append(Kit.gamePrompt(askText + (game && before.range(of: "three:\\s*true", options: .regularExpression) != nil ? " 3d" : ""), edit: edit))
+        // Spiele, Filme, Websites: fertige Engine statt alles selbst zu schreiben – auch bei Änderungen an einer Datei aus diesem Chat.
+        if repo == nil {
+            parts.append(Kit.enginePrompt(askText, before: before, edit: edit, connected: (connectors?.items ?? []).filter { $0.enabled }.map { $0.name }))
         }
         parts.append(need("ui"))
         parts.append(need("work"))
-        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst echte iPhone-Home-Bildschirm-Widgets entwerfen – ausschließlich als Codeblock ```mythos-widget (JSON), niemals als HTML-Datei oder mythos-ui; die App zeigt daraus eine Vorschau mit „Zum Home-Bildschirm hinzufügen“ und eine Anleitung. Widgets können Checklisten abhaken, Zähler mit −/+ haben und 2048 spielen. Außerdem baust du SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")
+        parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst echte iPhone-Home-Bildschirm-Widgets entwerfen – ausschließlich als Codeblock ```mythos-widget (JSON), niemals als HTML-Datei oder mythos-ui; die App zeigt daraus eine Vorschau mit „Zum Home-Bildschirm hinzufügen“ und eine Anleitung. Widgets können Checklisten abhaken, Zähler mit −/+ haben und 2048 spielen. Außerdem baust du Animationen und Videos mit Musik, Websites und Web-Apps als fertige HTML-Datei; die App öffnet sie im Vollbild und sichert Videos in Fotos. Befehle muss er nicht tippen, normale Sätze reichen.")
         return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 

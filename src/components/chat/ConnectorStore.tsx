@@ -28,10 +28,12 @@ type Props = {
   onCustom: (initial: { name: string; url: string }) => void;
   /** „Eigenen Connector hinzufügen“ */
   onBlank: () => void;
+  /** Gleich danach suchen, z. B. „Supabase“ aus einem Vorschlag. */
+  query?: string;
 };
 
 /** Connector-Verzeichnis wie bei Claude/ChatGPT: Karten mit Suche, Kategorien und „Verbinden“. */
-export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onCustom, onBlank }: Props) {
+export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onCustom, onBlank, query }: Props) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<ConnectorCategory | "Alle">("Alle");
   const [tokenFor, setTokenFor] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
 
   const [apps, setApps] = useState<string[]>([]);
 
-  useEffect(() => { if (open) { setQ(""); setCat("Alle"); setTokenFor(null); setToken(""); setErr(""); void availableApps().then(setApps); } }, [open]);
+  useEffect(() => { if (open) { setQ(query || ""); setCat("Alle"); setTokenFor(null); setToken(""); setErr(""); void availableApps().then(setApps); } }, [open, query]);
   /** Anbieter ohne Registrierung, für die ein Admin die Mythos-App freigeschaltet hat: ein Klick wie bei Claude. */
   const viaApp = (c: CatalogEntry) => !!c.app && apps.some(u => sameUrl(u, c.url));
 

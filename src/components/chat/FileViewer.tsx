@@ -32,7 +32,9 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
   const canPreview = !!file && !file.url && previewable(name);
   const isHtml = !!file && !file.base64 && !file.url && /^html?$/.test(e);
   // Vorschau: localStorage + mythosDB funktionieren (Daten bleiben auf diesem Gerät, je Datei).
-  useAppBridge(frameRef, { localKey: isHtml ? name : null });
+  const seedKey = isHtml ? `${(/<title>([^<]{1,80})/i.exec(file!.content) || [])[1] || ""}|${name}` : null;
+  useAppBridge(frameRef, { localKey: isHtml ? name : null, seedKey });
+  const doc = useMemo(() => (file && isHtml ? withAppRuntime(withVoiceBridge(file.content), seedKey) : file?.content ?? ""), [file, isHtml, seedKey]);
   useEffect(() => { setPublished(null); }, [file]);
 
   /** Wirklich veröffentlichen: eigene Adresse /build/<name>, mit gemeinsamem Speicher für alle Besucher. */
@@ -128,7 +130,7 @@ export default function FileViewer({ file, onClose }: { file: ViewFile | null; o
             ) : e === "md" ? (
               <pre className="whitespace-pre-wrap p-5 font-sans text-sm leading-relaxed">{file.content}</pre>
             ) : (
-              <iframe ref={frameRef} title={name} srcDoc={withAppRuntime(withVoiceBridge(file.content))} allow="autoplay" className="h-full w-full border-0 bg-white"
+              <iframe ref={frameRef} title={name} srcDoc={doc} allow="autoplay" className="h-full w-full border-0 bg-white"
                 sandbox="allow-scripts allow-downloads allow-forms allow-modals allow-popups allow-pointer-lock" />
             )
           ) : file?.base64 ? (

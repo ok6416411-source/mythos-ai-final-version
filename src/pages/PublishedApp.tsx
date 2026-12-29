@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAppBridge, withAppRuntime } from "@/lib/appRuntime";
@@ -25,6 +25,8 @@ export default function PublishedApp() {
     return () => { dead = true; };
   }, [slug]);
 
+  const doc = useMemo(() => (html == null ? "" : withAppRuntime(html, slug)), [html, slug]);
+
   if (err) return (
     <div className="grid h-[100dvh] place-items-center bg-[#0b0d12] px-6 text-center text-white">
       <div>
@@ -37,7 +39,7 @@ export default function PublishedApp() {
   if (html == null) return <div className="h-[100dvh] animate-pulse bg-[#0b0d12]" aria-busy="true" />;
   return (
     <div className="relative h-[100dvh] bg-white">
-      <iframe ref={frameRef} title={document.title} srcDoc={withAppRuntime(html)} sandbox="allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads" allow="fullscreen; autoplay; gamepad; clipboard-write" className="h-full w-full border-0" />
+      <iframe ref={frameRef} title={document.title} srcDoc={doc} sandbox="allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads" allow="fullscreen; autoplay; gamepad; clipboard-write" className="h-full w-full border-0" />
       <Link to="/build" className="absolute bottom-2 right-2 rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur hover:text-white">Mit Mythos gebaut</Link>
     </div>
   );

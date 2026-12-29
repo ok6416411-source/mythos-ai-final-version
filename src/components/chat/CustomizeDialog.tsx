@@ -21,10 +21,10 @@ import McpConnectorDialog from "@/components/chat/McpConnectorDialog";
 import SkillsPanel from "@/components/chat/SkillsPanel";
 import ConnectorStore from "@/components/chat/ConnectorStore";
 
-type Props = { open: boolean; onOpenChange: (o: boolean) => void; /** Beim Öffnen gleich das Connector-Verzeichnis zeigen. */ openStore?: boolean; /** Reiter, mit dem der Dialog aufgeht. */ tab?: "connectors" | "skills" };
+type Props = { open: boolean; onOpenChange: (o: boolean) => void; /** Beim Öffnen gleich das Connector-Verzeichnis zeigen. */ openStore?: boolean; /** Suchwort für das Verzeichnis. */ storeQuery?: string; /** Reiter, mit dem der Dialog aufgeht. */ tab?: "connectors" | "skills" };
 
 /** "Anpassungen" wie bei Claude: Connectoren (MCP), eigene Anweisungen, Personas & Erinnerungen. */
-export default function CustomizeDialog({ open, onOpenChange, openStore, tab = "connectors" }: Props) {
+export default function CustomizeDialog({ open, onOpenChange, openStore, storeQuery, tab = "connectors" }: Props) {
   const nav = useNavigate();
   const [servers, setServers] = useState<McpServer[]>([]);
   const [tools, setTools] = useState<Record<string, string[] | "err" | "auth" | "load">>({});
@@ -183,7 +183,7 @@ export default function CustomizeDialog({ open, onOpenChange, openStore, tab = "
           </TabsContent>
         </Tabs>
       </DialogContent>
-      <ConnectorStore open={store} onOpenChange={setStore} servers={servers}
+      <ConnectorStore open={store} query={storeQuery} onOpenChange={setStore} servers={servers}
         onAdd={(s) => { setStore(false); add(s); }}
         onCustom={(init) => { setStore(false); setPrefill(init); setAdding(true); }}
         onBlank={() => { setStore(false); setPrefill(null); setAdding(true); }} />

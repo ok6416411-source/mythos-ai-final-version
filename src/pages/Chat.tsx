@@ -76,6 +76,7 @@ import LivePreview from "@/components/preview/LivePreview";
 import { latestPreview } from "@/lib/livePreview";
 import UsageDialog from "@/components/UsageDialog";
 import FeedbackButtons from "@/components/chat/FeedbackButtons";
+import SiteServices from "@/components/chat/SiteServices";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
 import { filesOfChat, prepareFile } from "@/lib/chatFileParts";
 import { MAX_REPAIRS, checkAnswer, repairPrompt } from "@/lib/selfCheck";
@@ -301,6 +302,7 @@ const Chat = () => {
   const [customizeTab, setCustomizeTab] = useState<"connectors" | "skills">("connectors");
   const [dialog, setDialog] = useState<null | "projects" | "artifacts" | "customize">(null);
   const [customizeStore, setCustomizeStore] = useState(false);
+  const [storeQuery, setStoreQuery] = useState("");
   const [mcpList, setMcpList] = useState<McpServer[]>(() => getMcpServers());
   const toggleMcp = (id: string, enabled: boolean) => { const next = getMcpServers().map(x => x.id === id ? { ...x, enabled } : x); setMcpServers(next); setMcpList(next); };
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1204,8 +1206,8 @@ const Chat = () => {
     parts.push(need.tools);
     if (need.servers) parts.push(connectorsHint());
     parts.push(need.files);
-    // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
-    if (kit.gameWish(ask) || kit.usesGame(before)) parts.push(kit.gamePrompt(ask + (kit.usesGame(before) && /three:\s*true/.test(before) ? " 3d" : ""), false, edit));
+    // Spiele, Filme, Websites: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einer Datei aus diesem Chat.
+    parts.push(kit.enginePrompt(ask, before, false, edit, getMcpServers().filter(s => s.enabled)));
     parts.push(need.ui, need.work);
     const status = checklistStatusPrompt(pinnedRef.current, convId);
     if (status) parts.push(status);
@@ -2138,6 +2140,11 @@ const Chat = () => {
                             )}
                           </div>
                           {m.metadata?.mythos_usage && <div className="mt-2 text-xs text-muted-foreground">{m.metadata.mythos_usage.measured ? `${Number(m.metadata.mythos_usage.total_tokens).toLocaleString("de-DE")} MythosAI Tokens · ${Number(m.metadata.mythos_usage.input_tokens).toLocaleString("de-DE")} Eingabe · ${Number(m.metadata.mythos_usage.output_tokens).toLocaleString("de-DE")} Ausgabe` : "MythosAI Tokens: Anbieterwerte nicht verfügbar"}</div>}
+                          {!sending && i === messages.length - 1 && kit.usesSite(m.content) && (
+                            <SiteServices key={m.id} answer={m.content} connected={mcpList.filter(s => s.enabled)}
+                              ask={messages.filter(x => x.role === "user").slice(-6).map(x => x.content).join("\n")}
+                              onConnect={(name) => { setStoreQuery(name); setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }} />
+                          )}
                           {forDisplay(m.content) && !(sending && i === messages.length - 1) && (
                             <div className="flex items-center gap-0.5 mt-2 -ml-1.5 text-muted-foreground">
                               <span className="px-1.5 text-xs">{relTime(m.created_at)}</span>
@@ -2423,7 +2430,7 @@ const Chat = () => {
           onOpenProject={(id) => { setProjectId(id); newChat(); }}
         />
         <ArtifactsDialog open={dialog === "artifacts"} onOpenChange={(o) => setDialog(o ? "artifacts" : null)} onOpenChat={openChat} />
-        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => { setDialog(o ? "customize" : null); if (!o) { setCustomizeStore(false); setMcpList(getMcpServers()); } }} openStore={customizeStore} tab={customizeTab} />
+        <CustomizeDialog open={dialog === "customize"} onOpenChange={(o) => { setDialog(o ? "customize" : null); if (!o) { setCustomizeStore(false); setStoreQuery(""); setMcpList(getMcpServers()); } }} openStore={customizeStore} storeQuery={storeQuery} tab={customizeTab} />
         <AlertDialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>

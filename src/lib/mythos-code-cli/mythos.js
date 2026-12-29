@@ -48,7 +48,7 @@ function skillTool(t) {
 
 // ---------- KI-Bilder, eigene Skills, Connector-Befehle: gemeinsame Regeln aus agentkit ----------
 const kitRequire = createRequire(import.meta.url); kitRequire("./agentkit.cjs"); kitRequire("./musikkit.cjs");
-gameEngine.file = kitRequire.resolve("./gamekit.cjs");
+Object.assign(gameEngine, { file: kitRequire.resolve("./gamekit.cjs"), film: kitRequire.resolve("./filmkit.cjs"), music: kitRequire.resolve("./musikkit.cjs"), site: kitRequire.resolve("./sitekit.cjs") });
 const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
 let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
 const connCommands = () => kit.connectorCommands(mcp.status().filter((s) => s.status === "connected").map((s) => ({ name: s.name, tools: s.tools })), HELP.map(([c]) => c.split(" ")[0]));

@@ -9,7 +9,7 @@ const kitnode = require("./kitnode.js");
 app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
 
 // @@SHARED_TOOLS@@
-gameEngine.file = path.join(__dirname, "gamekit.js");
+Object.assign(gameEngine, { file: path.join(__dirname, "gamekit.js"), film: path.join(__dirname, "filmkit.js"), music: path.join(__dirname, "musikkit.js"), site: path.join(__dirname, "sitekit.js") });
 
 const CFG = () => path.join(app.getPath("userData"), "mythos.json");
 const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable(); } catch { return false; } };

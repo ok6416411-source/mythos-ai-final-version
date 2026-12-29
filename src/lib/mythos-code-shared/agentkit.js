@@ -1270,13 +1270,16 @@ MythosGame({
   }
   const GAME_NUDGE = "(Bau das Spiel mit der Mythos-Engine: <script src=\"mythos-spiel.js\"></script> und MythosGame({ … }) wie in der Anleitung. Kein eigenes Canvas, kein CSS, keine eigene Schleife.)";
   /** Erinnerung direkt hinter dem Spielwunsch: schwache Modelle vergessen sonst lange Anleitungen und schreiben alles selbst. */
+  const SITE_NUDGE = "(Bitte als eine vollständige HTML-Datei mit dem Baukasten: <script src=\"mythos-web.js\"></script>, danach MythosSite({…}). Alles, was ich genannt habe, muss vorkommen und funktionieren.)";
+  const FILM_NUDGE = "(Bitte als eine vollständige HTML-Datei mit der Film-Engine: <script src=\"mythos-film.js\"></script>, danach MythosFilm({…}) mit mehreren verschiedenen Szenen und dem Höhepunkt auf drop.)";
   function gameTurn(messages) {
     const list = messages || [], i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m || (list[i + 1] && list[i + 1].role !== "assistant")) return list;
     const text = typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n");
-    if (!gameWish(text) || /mythos-spiel|python|pygame|unity|godot|unreal|roblox|scratch|swift|kotlin|java\b|\bc#|c\+\+/i.test(text)) return list;
+    const film = filmWish(text), site = !film && siteWish(text), nudge = film ? FILM_NUDGE : site ? SITE_NUDGE : GAME_NUDGE;
+    if (!film && !site && !gameWish(text) || /mythos-web/i.test(text) || /mythos-spiel|mythos-film|python|pygame|unity|godot|unreal|roblox|scratch|swift|kotlin|java\b|\bc#|c\+\+/i.test(text)) return list;
     const out = list.slice();
-    out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + GAME_NUDGE : m.content.concat({ type: "text", text: GAME_NUDGE }) });
+    out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + nudge : m.content.concat({ type: "text", text: nudge }) });
     return out;
   }
   const GAME_PUZZLE = `
@@ -1313,6 +1316,257 @@ MythosGame({
   /** Emojis aus Sätzen nehmen, Code bleibt unverändert (Spiele zeichnen Emojis als Figuren). */
   const noEmoji = (text) => str(text).split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => i % 2 ? p : p.replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "")).join("");
   const usesGame = (html) => GAME_TAG.test(str(html));
+
+  // ---------- Filme: kurze Animationen, die das Gerät selbst als Video speichert ----------
+  const FILM_FILE = "mythos-film.js";
+  const FILM_TAG = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*mythos-film\.js[^"']*["'][^>]*>\s*<\/script>/i;
+  const usesFilm = (html) => FILM_TAG.test(str(html));
+  const FILM_WORD = /(?:^|[^\p{L}])(?:animation|animationsvideo|animationsfilm|animierte[nrs]?|kurzfilm|film|filmchen|video|videoclip|clip|mp4|reel|short|tiktok|intro|outro|trailer|teaser|werbespot|spot|story|countdown|feuerwerk|video-?gru(?:ß|ss))s?(?=$|[^\p{L}])|(?:silvester|neujahrs?|geburtstags?|weihnachts?|hochzeits?|oster|halloween|gru(?:ß|ss)|werbe|promo)-?(?:animation|video|film|clip|gru(?:ß|ss)|intro)/iu;
+  const FILM_MAKE = /(?:^|[^\p{L}])(?:bau|mach|erstell|generier|produzier|render|animier|dreh|schneid|gestalte|entwirf|programmier|build|make|create|generate|animate|produce|design)\p{L}*|^\s*\/(?:animation|video|film)\b|(?:^|[^\p{L}])(?:ich (?:will|möchte|brauche|hätte gern)|i (?:want|need))/iu;
+  const FILM_NOT = /blockbench|bbmodel|minecraft|geckolib|\bskin\b|\bcss\b|hover|lade-?animation|loading|\bspinner\b|webseite|website|landing|homepage|\bapp\b|button|blender|after ?effects|premiere|davinci|capcut|react|flutter|swift|unity|unreal|roblox|python|manim|gsap|lottie|powerpoint|präsentation|youtube-?(?:titel|beschreibung|kanal|link)|https?:|zusammenfass|transkri|untertitel|skript für|drehbuch|video-?idee|runterlad|herunterlad|download/i;
+  /** Will der Nutzer eine Animation oder ein Video, das Mythos ganz selbst zeichnet? */
+  function filmWish(text) {
+    const t = str(text).slice(0, 3000); if (!t.trim() || AUTO_TURN.test(t) || FILM_NOT.test(t) || editWish(t) || gameWish(t)) return false;
+    if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:geht|funktioniert|viele|lange)|kennst|erklär)/i.test(t)) return false;
+    return FILM_WORD.test(t) && FILM_MAKE.test(t);
+  }
+  const FILM_API = `## Film bauen mit der Mythos-Film-Engine (geht allen anderen Regeln für Animationen und Videos vor)
+Du KANNST Videos machen: Du schreibst eine HTML-Datei, die ${FILM_FILE} einbindet. Die Engine spielt den Film ab, komponiert die Musik, macht alle Geräusche und speichert ihn über den Knopf „Als Video“ in Sekunden als MP4 (1080p) direkt auf dem Gerät. Sag nie, dass du keine Videos kannst. Du beschreibst nur die Szenen. Kein CSS, kein canvas, kein requestAnimationFrame, keine Bilddateien.
+Antwort: EIN kurzer Satz, dann genau eine Datei als \`\`\`datei:film.html, danach höchstens ein Satz.
+
+MythosFilm({ title, seconds, format: "9:16" (Handy, Standard) | "16:9" | "1:1", music: "Stil in Worten, z. B. episch orchestral, house festlich, lofi ruhig", drop: Sekunde, in der die Musik losbricht (auf den Höhepunkt legen), scenes: [ { to: 5, draw(f, s) {…} }, … ] })
+Szene: to = Endsekunde im Film, in: "fade" | "flash" (Übergang). draw zeichnet EIN Bild; s = Sekunden seit Szenenbeginn, f.k = Fortschritt 0–1. Alle Zeitangaben at/until/from/to in den Funktionen zählen ab Szenenbeginn. Bild: f.w × f.h (9:16 = 1080 × 1920, 16:9 = 1920 × 1080), 0/0 links oben, Mitte f.cx/f.cy. Kein Zustand zwischen Bildern: alles aus s ausrechnen, nie Math.random (stattdessen f.rnd(n) = fester Zufall 0–1). Gezeichnet wird von hinten nach vorne.
+Hintergrund (zuerst): f.sky("night"|"midnight"|"dusk"|"dawn"|"day"|"winter"|"aurora"|"warm"|"black") oder f.sky(oben, unten) · f.stars() · f.moon({x,y,size,crescent}) · f.aurora() · f.bokeh({count,colors}) · f.fill(farbe)
+Landschaft: f.city({y,height}) Häuser mit Fenstern, werden vom Feuerwerk angestrahlt · f.hills({y,height,layers,color,far}) · f.water(y) spiegelt alles schon Gemalte, also nach Himmel, Feuerwerk und Stadt · f.snow({count,speed,wind}) · f.lanterns({count})
+Feuerwerk (zwischen Himmel und Stadt): f.firework(x, y, {at, kind, color|colors, size}) steigt auf und explodiert genau bei at; kind: peony, willow, chrys, ring, palm, crackle, double, saturn, heart, star; size 150–600 · f.fireworks({from, to, rate, kinds, colors, min, max, top, bottom}) viele Raketen, rate = Stück pro Sekunde (Finale 6–9)
+Funken: f.sparkText("Wort", {y, size, at, until, color}) Schrift aus Funken, groß und kurz halten · f.sparkler(x, y, {size}) Wunderkerze
+Schrift: f.text("…", {x, y, size, at, until, in: "rise"|"pop"|"slam"|"type"|"fade", style: "gold"|"glow"|"outline", color, font: "sans"|"serif"|"round"|"mono", align, width}) bricht selbst um · f.num(von, bis, {at, for, before, after, y, size}) zählt hoch
+Dinge: f.countdown({from: 10}) eine Zahl pro Sekunde mit Ring, Ticken und Spannungston, Szene genau so viele Sekunden lang machen · f.clock({midnight: 5, y, size}) Zeigeruhr, springt bei midnight auf zwölf · f.glasses({at, y, size}) zwei Sektgläser stoßen an · f.confetti({at, colors, from: "top"}) · f.emoji("🎂", x, y, size, {rot}) · f.rect(x, y, w, h, farbe, {round, glow, alpha}) · f.circle(x, y, r, farbe, {line, glow, alpha}) · f.line([[x,y],…], farbe, breite, {glow}) · f.light(x, y, radius, farbe, stärke)
+Kamera (vor dem Zeichnen): f.cam({zoom, x, y, rot, shake}) x/y = Verschiebung · f.shake(at, stärke) · f.flash(at) Blitz, als Letztes
+Rechnen: f.mix(von, bis, t0, t1, "out"|"inOut"|"back") = Wert zwischen zwei Sekunden der Szene, der wichtigste Helfer für Bewegung · f.clamp, f.lerp, Math · f.c = normaler 2D-Canvas-Kontext, f.glow = leuchtende Ebene
+Ton: Feuerwerk, Countdown, Gläser und Konfetti klingen von selbst. Sonst f.sound("boom"|"whoosh"|"bell"|"cheer"|"riser"|"hit"|"pop"|"sparkle"|"tick"|"ding"|"crackle", at)
+Farben: gold, red, blue, green, violet, pink, cyan, orange, silver, white oder #hex.
+
+So wird es gut: Erzähl eine kleine Geschichte mit 3 bis 5 Szenen: ruhiger Anfang, Spannung, ein Höhepunkt genau auf drop, ein warmer Schluss. Jede Szene sieht anders aus (anderer Himmel, andere Einstellung, andere Größe) und hat Vordergrund, Mitte und Hintergrund. In jeder Szene bewegt sich die Kamera langsam: f.cam({zoom: 1 + s * .02}). Wenig Text, groß (90–170), höchstens fünf Wörter, im oberen oder mittleren Drittel, nie auf Gesichtern oder über anderem Text. Zahlen und Jahr richtig rechnen. Der Höhepunkt bekommt f.flash(0), f.shake(0), das größte Bild und den vollsten Ton. Länge und Format nach Wunsch, ohne Angabe 15 Sekunden in 9:16.
+Jede Szene braucht mindestens fünf Bausteine: Himmel, etwas am Himmel, Landschaft oder Lichter, das Hauptmotiv und etwas Bewegtes davor. Eine Szene nur aus Himmel und Text oder Bokeh und Text ist zu leer, auch die letzte (an Silvester stoßen dort zum Beispiel Gläser an, zum Geburtstag Kuchen und Konfetti). Werte an die Bildhöhe anpassen: Stadt oder Hügel bei y = f.h * .78, Schrift bei f.h * .2 bis f.h * .5.`;
+  const FILM_EXAMPLE = `
+
+Beispiel für Aufbau und Stil (anderes Thema, denk dir eigene Szenen aus):
+\`\`\`datei:film.html
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Alles Gute, Oma</title></head><body>
+<script src="${FILM_FILE}"></script>
+<script>
+MythosFilm({ title: "Alles Gute, Oma", seconds: 14, format: "9:16", music: "warm piano hoffnungsvoll", drop: 7, scenes: [
+  { to: 4, draw(f, s) {
+    f.cam({ zoom: 1.25 - s * .04, y: f.mix(-160, 0, 0, 4) });
+    f.sky("dusk"); f.stars({ alpha: f.mix(0, 1, 0, 3) }); f.moon({ x: 800, y: 330, size: 130, crescent: true });
+    f.hills({ y: 1420, height: 260, color: "#120b1e", far: "#5b3560" }); f.water(1420);
+    f.lanterns({ count: 6, speed: .6 });
+    f.text("Vor 80 Jahren …", { y: 700, size: 118, font: "serif", in: "fade", at: .5, until: 3.4 });
+  } },
+  { to: 7, in: "fade", draw(f, s) {
+    f.cam({ zoom: 1 + s * .05 });
+    f.sky("warm"); f.bokeh({ count: 34 });
+    f.num(0, 80, { y: 860, size: 460, for: 2.6, style: "gold" });
+    f.sound("riser", .4, { for: 2.6 });
+  } },
+  { to: 11, in: "flash", draw(f, s) {
+    f.shake(0, 26);
+    f.sky("midnight"); f.stars();
+    f.firework(540, 620, { at: 0, kind: "heart", color: "pink", size: 460 });
+    f.fireworks({ from: .5, to: 3.6, rate: 4, kinds: ["willow", "peony", "ring"], colors: ["gold", "pink", "violet"], bottom: 900 });
+    f.hills({ y: 1500, height: 160, color: "#07081a", far: "#1d2150" }); f.water(1500);
+    f.sparkText("OMA", { y: 700, size: 470, at: .9, until: 3.5 });
+    f.sound("cheer", .3);
+  } },
+  { to: 14, in: "fade", draw(f, s) {
+    f.cam({ zoom: 1.06 - s * .015 });
+    f.sky("warm"); f.bokeh({ colors: ["gold", "pink", "orange"] });
+    f.emoji("🎂", 540, f.mix(1500, 1160, 0, .8, "back"), 330, { rot: Math.sin(s * 2) * 4 });
+    f.confetti({ at: .5 });
+    f.text("Alles Gute!", { y: 640, size: 170, style: "gold", font: "serif", in: "pop", at: .4 });
+    f.text("Wir haben dich lieb", { y: 800, size: 74, at: 1.1 });
+  } }
+] });
+</script></body></html>
+\`\`\``;
+  /** Heutiges Datum dazu: Sonst schreiben Modelle an Silvester das falsche Jahr. */
+  const filmDate = () => { const d = new Date(), y = d.getFullYear(), next = d.getMonth() > 5 ? y + 1 : y; return "\nHeute ist der " + d.getDate() + "." + (d.getMonth() + 1) + "." + y + ". Das neue Jahr, das an Silvester um Mitternacht beginnt, ist " + next + ": Nach dem Countdown steht also " + next + "."; };
+  const filmPrompt = (edit) => FILM_API + filmDate() + (edit ? "" : FILM_EXAMPLE);
+  // ---------- Websites und Web-Apps: der Baukasten macht Design, Logik, Speicher und Backend ----------
+  const SITE_FILE = "mythos-web.js";
+  const SITE_TAG = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*mythos-web\.js[^"']*["'][^>]*>\s*<\/script>/i;
+  const usesSite = (html) => SITE_TAG.test(str(html));
+  const SITE_WORD = /(?:^|[^\p{L}])(?:web-?seiten?|web-?sites?|home-?pages?|landing-?pages?|internet-?seiten?|web-?apps?|(?:\p{L}+-)*(?:online|web|schuh|sneaker|blumen|kleider|kleidungs|buch|mode|shirt|merch|fan|schmuck|deko|tee|kaffee|wein|bio|hofladen-?)?shops?|online-?stores?|webshops?|portfolio-?(?:seite|page)?|dashboards?|\p{L}*(?:planer|tracker|verwaltung|manager)|haushaltsbuch|budget-?\p{L}+|terminbuchung\p{L}*|buchungs(?:seite|system|tool|portal)|vereinsseite|kanban\p{L}*|to-?do-?(?:liste|app|list)|crm|intranet|mitglieder(?:liste|bereich)|(?:web)?app|tool|seite für|website for|page for)(?=$|[^\p{L}])/iu;
+  const SITE_MAKE = /(?:^|[^\p{L}])(?:bau|mach|erstell|generier|programmier|entwickl|entwirf|gestalte|design|code|build|make|create|generate|develop)\p{L}*|(?:^|[^\p{L}])(?:ich (?:will|möchte|brauche|hätte gern|bräuchte)|wir (?:brauchen|wollen)|i (?:want|need))/iu;
+  const SITE_NOT = /\breact\b|next\.?js|\bvue\b|angular|svelte|\bastro\b|wordpress|shopify|\bwix\b|\bphp\b|laravel|python|django|flask|streamlit|\bnode\b|express\b|\bjava\b|spring|c#|\.net\b|\brust\b|\bgolang\b|iphone|\bios\b|android|swift|kotlin|flutter|react native|electron|desktop-?app|\.exe\b|discord|telegram|minecraft|plugin|extension|erweiterung|chrome|widget|docker|\bapi\b|\bcli\b|terminal|excel|google sheets|notion|figma|canva|präsentation|powerpoint|lovable|\bbolt\.new|\bvite\b|three\.?js|tailwind/i;
+  /** Will der Nutzer eine Website oder Web-App gebaut haben? */
+  function siteWish(text) {
+    const t = str(text).slice(0, 4000); if (!t.trim() || AUTO_TURN.test(t) || SITE_NOT.test(t) || gameWish(t) || filmWish(t)) return false;
+    if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|was kostet|welche|wie (?:geht|funktioniert|viele|lange|baut man|erstellt man|mache? ich)|kennst|erklär|öffne|such|fass)/i.test(t) && !/\b(?:bau|programmier|erstell|mach) (?:mir|uns|eine)/i.test(t)) return false;
+    return SITE_WORD.test(t) && SITE_MAKE.test(t);
+  }
+  /** Eher Werkzeug mit Daten (Verwaltung, Planer …) als Seite für Besucher? */
+  const siteTool = (t) => /verwalt|planer|tracker|dashboard|übersicht|umfrage|einles|import|csv|excel|tabelle|auswert|statistik|haushalt|budget|ausgaben|einnahmen|to-?do|aufgaben|anwesen|wer (?:kommt|kann)|skills|noten|inventar|lager|kanban|punkte|rangliste|eintragen|anklick|crm|mitglieder/i.test(str(t));
+  const SITE_API = `## Websites und Web-Apps mit dem Mythos-Baukasten (geht allen anderen Regeln für Websites vor)
+Du schreibst eine HTML-Datei, die ${SITE_FILE} einbindet und EINMAL MythosSite({…}) aufruft. Der Baukasten macht Design, Handy-Ansicht, Menü, Speichern, Formulare, Prüfung der Eingaben, Suche, Filter, Rückgängig, Warenkorb, Kasse, Terminkalender, Diagramme, Import und Backend. Du beschreibst nur Inhalt, Daten und Regeln. Kein CSS, kein eigenes HTML, kein localStorage, keine Bild-Links erfinden, keine Bibliotheken.
+Antwort: EIN kurzer Satz, dann genau eine Datei als \`\`\`datei:index.html, danach höchstens zwei Sätze, was man als Erstes ausprobieren soll.
+
+MythosSite({ name, tagline, icon, style, color, pages, data, settings, contact, cta, lang: "de" })
+- style: clean | editorial | bold | soft | dark | luxury | playful | nature | tech – passend zum Thema wählen. color: "#hex", eine kräftige Akzentfarbe, die zum Thema passt.
+- pages: { start: [ …Blöcke ], preise: { title: "Preise", blocks: [ … ] } }. Werkzeuge haben oft nur eine Seite: blocks: [ … ] statt pages.
+- icon überall: ein englisches Wort (scissors, users, drum, calendar, shopping-bag, heart, leaf, coffee, car, music, target, wallet …) oder ein Emoji.
+- Links/Knöpfe: { text, to } mit to = Seiten-id, Blocktitel, "cart", "add:<sammlung>", "print" oder https-Link.
+
+Daten (werden gespeichert, live neu gezeichnet und lassen sich bearbeiten):
+data: { buchungen: { one: "Buchung", fields: { titel: "text", betrag: "money", kategorie: ["Essen", "Miete"], datum: "date", notiz: "long?", erledigt: "check" }, start: [ {…}, … ] } }
+Feldtypen: text, long, money, number, date, time, check, email, tel, url, rating, ["Auswahl", …], levels. Ein ? am Ende = freiwillig. Datum in start: "heute", "heute-3", "heute+7". levels = Stufen je Thema, z. B. skills: { type: "levels", levels: ["Kann ich nicht", "Unsicher", "Sicher"] }, im Datensatz skills: { "Thema A": 2, "Thema B": 0 }.
+Funktionen bekommen (d, h): d.<sammlung> = Liste, d.settings. h.sum(liste, "feld"), h.avg(liste, feld|fn), h.count(liste, fn), h.by(liste, "feld") → {wert: [..]}, h.sort(liste, feld|fn, true=absteigend), h.max(liste, feld|fn), h.uniq, h.keys(liste, "skills") = alle Themen, h.list(["A","B"]) → "A und B", h.money, h.percent(a, b), h.date, h.today, h.days(datum) = Tage ab heute.
+
+Blöcke für Werkzeuge:
+- { type: "collection", of: "buchungen", title, view: "table" | "list" | "cards" | "board", filter: ["kategorie"], only: r => …, group: "status" (board), export: true }  Liste mit Hinzufügen, Bearbeiten, Löschen, Suche
+- { type: "import", to: "leute", title }  liest Umfragen (Google Formulare), CSV und kopierte Tabellen ein und erkennt Namen und Können-Fragen von selbst
+- { type: "picker", of: "leute", flag: "da", title, group: "instrument" }  Personen antippen (z. B. wer kommt), setzt das Feld da
+- { type: "matrix", of: "leute", only: p => p.da, title }  Tabelle Personen × Themen mit Farben, zum Antippen
+- { type: "coach", of: "leute", only: p => p.da, title, topic: "Samba-Probe" }  fertige Auswertung zu Personen × Können: was alle können, wer wem etwas zeigen kann, was noch niemand kann, Vorschlag für den Ablauf. Bei Proben, Training, Kursen, Teams immer nehmen
+- { type: "settings", title, fields: { limit: { type: "money", label: "Budget pro Monat" } } }  Werte, die der Nutzer selbst einstellt (Budget, Ziel), Startwerte in settings: { limit: 900 }, lesen mit d.settings.limit
+- { type: "kpis", items: [ { label, value: (d,h) => …, format: "money"|"percent", hint: (d,h) => "…", progress: (d,h) => 0–1, tone } ] }
+- { type: "list", title, items: (d,h) => [ { title, text, badge, tone: "ok"|"warn"|"bad", progress: 0–1, icon } ], empty: "…" }  für alles Berechnete: Vorschläge, Ranglisten, Hinweise
+- { type: "chart", of: "buchungen", by: "kategorie", sum: "betrag", kind: "bar"|"line"|"donut", title } oder data: (d,h) => [["Name", 5], …]
+- { type: "month" }  Monatswähler, filtert alle Listen mit Datum · { type: "calc", inputs: { x: { type: "number", label, min, max, step, default, unit } }, result: (v) => [ { label, value, format } ] } · { type: "quiz", questions: [ { q, a: […], right: 0, why } ] }
+width: "half" | "third" | "two" stellt Blöcke nebeneinander.
+Blöcke für Besucher-Seiten:
+- hero { title, text, icon, buttons: [{text,to}], points: […] } · cards { title, items: [{ icon, title, text, price, to }] } · steps · stats { items: [{label, value}] } · split { title, text, icon, points } · quotes { items: [{ text, name, role }] } · team { items: [{ name, role, text }] } · gallery · faq { items: [{ q, a }] } · plans { items: [{ name, price, per, features: […], best: true }] } · prices { groups: [{ title, items: [["Name", 25, "Zusatz"]] }] } · text · cta { title, text, button } · contact { hours: { "Mo–Fr": "9–18", Sa: "9–14" } } mit contact: { address, phone, email } oben
+- form { title, fields: { name: "text", email: "email", nachricht: "long" }, submitText }  landet privat in der Verwaltung
+- booking { services: [{ name, minutes, price }], staff: ["Mia"], hours: { "mo-fr": "9-12, 13-18", sa: "9-14" } }  freie Zeiten, keine Doppelbuchung
+- shop { items: [{ name, price, old, category, brand, sizes: [40, 41], colors, tag, icon, text }], filters: ["category", "brand"], shipping: { price: 4.9, freeFrom: 80 }, coupons: { WILLKOMMEN10: 10 } }  mit Suche, Warenkorb, Kasse. Produkte immer hier in items, nie als data-Sammlung; keine eigenen Seiten für Warenkorb oder Kasse, Knopf dahin: to: "cart"
+- custom { html, run(el, api) }  nur wenn wirklich kein Block passt
+
+So wird es gut: Überleg zuerst, was der Mensch am Ende damit tut, und setz das nach oben. Nimm seine Wörter. Alles, was er genannt hat, muss es geben, jeder Knopf tut etwas. Geh den Wunsch am Ende Satz für Satz durch: Fehlt etwas, ergänze es. Rechne echte Antworten aus (wer, was, wie viele, was als Nächstes) statt nur Daten zu zeigen, und nenn dabei Namen und Zahlen. Werkzeuge: 4–7 Blöcke, mit 6–10 glaubwürdigen Beispiel-Datensätzen starten. Besucher-Seiten: 3–5 Seiten, die Startseite mit 6–8 Blöcken, konkrete Texte statt Werbesprache, ein klares Ziel. Keine echten Personen oder Bewertungen erfinden: Beispiele sind erkennbar Beispiele. Umlaute richtig schreiben (ä, ö, ü, ß).`;
+  const SITE_EX_TOOL = `
+
+Beispiel für Aufbau und Tiefe (anderes Thema, übernimm nicht die Texte):
+\`\`\`datei:index.html
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Kanu-Touren</title></head><body>
+<script src="${SITE_FILE}"></script>
+<script>
+const LV = ["Neu dabei", "Mit Hilfe", "Sicher"];
+MythosSite({ name: "Kanu-Touren", icon: "compass", style: "nature", color: "#1f6f6a", app: true,
+  data: { paddler: { one: "Person", fields: { name: "text", boot: ["Einer", "Zweier"], skills: { type: "levels", levels: LV }, da: "check" }, start: [
+    { name: "Beispiel Alex", boot: "Einer", da: true, skills: { Steuern: 2, Rolle: 0, Rettung: 1 } },
+    { name: "Beispiel Bea", boot: "Zweier", da: true, skills: { Steuern: 1, Rolle: 0, Rettung: 2 } },
+    { name: "Beispiel Cem", boot: "Einer", da: false, skills: { Steuern: 2, Rolle: 1, Rettung: 0 } }
+  ] } },
+  blocks: [
+    { type: "hero", title: "Wer paddelt heute mit?", text: "Tippe an, wer da ist. Darunter steht, welche Strecke für alle passt." },
+    { type: "picker", of: "paddler", flag: "da", title: "Heute dabei", group: "boot" },
+    { type: "kpis", items: [
+      { label: "Dabei", value: d => d.paddler.filter(p => p.da).length },
+      { label: "Einer-Boote nötig", value: d => d.paddler.filter(p => p.da && p.boot === "Einer").length }
+    ] },
+    { type: "coach", of: "paddler", only: p => p.da, title: "Was heute geht", topic: "Kanu-Training" },
+    { type: "list", title: "Wer in den Zweier passt", empty: "Heute ist niemand mit Zweier da.", items: (d, h) => {
+      const da = d.paddler.filter(p => p.da && p.boot === "Zweier");
+      return h.sort(da, p => p.skills.Steuern || 0, true).map(p => ({ title: p.name, icon: "user", badge: LV[p.skills.Steuern || 0], tone: p.skills.Steuern === 2 ? "ok" : "warn",
+        text: p.skills.Steuern === 2 ? "Sitzt hinten und steuert." : "Sitzt vorne, hinten steuert jemand Sicheres." }));
+    } },
+    { type: "matrix", of: "paddler", only: p => p.da, title: "Alle Skills" },
+    { type: "collection", of: "paddler", view: "table", title: "Personen", export: true }
+  ] });
+</script></body></html>
+\`\`\``;
+  const SITE_EX_PAGE = `
+
+Beispiel für Aufbau und Tiefe (anderes Thema, übernimm nicht die Texte):
+\`\`\`datei:index.html
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Radstall</title></head><body>
+<script src="${SITE_FILE}"></script>
+<script>
+MythosSite({ name: "Radstall", tagline: "Fahrradwerkstatt", icon: "bike", style: "bold", color: "#d9502b", cta: { text: "Termin holen", to: "termin" },
+  contact: { address: "Beispielweg 4, 12345 Musterstadt", phone: "01234 567890", email: "hallo@radstall.example" },
+  pages: {
+    start: [
+      { type: "hero", title: "Heute gebracht, morgen gefahren", text: "Wir reparieren Räder aller Marken. Du siehst den Preis, bevor wir anfangen.", icon: "bike", buttons: [{ text: "Termin holen", to: "termin" }, { text: "Preise ansehen", to: "preise" }], points: ["Festpreise", "Leihrad kostenlos"] },
+      { type: "steps", title: "So läuft es", items: [{ title: "Zeit aussuchen", text: "Online, dauert eine Minute." }, { title: "Rad bringen", text: "Wir schauen es zusammen an." }, { title: "Losfahren", text: "Du bekommst eine Nachricht, sobald es fertig ist." }] },
+      { type: "split", title: "Eine Werkstatt, kein Laden", text: "Wir verkaufen dir nichts, was dein Rad nicht braucht.", icon: "wrench", points: ["Auch E-Bikes", "Alte Teile zeigen wir dir"] },
+      { type: "faq", title: "Häufige Fragen", items: [{ q: "Wie lange dauert ein Reifenwechsel?", a: "Etwa 20 Minuten, du kannst warten." }] },
+      { type: "contact", title: "Hier findest du uns", hours: { "Mo–Fr": "9–18", Sa: "10–14", So: "geschlossen" } }
+    ],
+    preise: { title: "Preise", blocks: [{ type: "prices", title: "Was es kostet", groups: [{ title: "Reparatur", items: [["Reifen wechseln", 18, "Material extra"], ["Bremse einstellen", 12]] }, { title: "Durchsicht", items: [["Klein", 49], ["Groß", 89, "inkl. Schaltung"]] }] }] },
+    termin: { title: "Termin", blocks: [{ type: "booking", title: "Termin holen", services: [{ name: "Reifenwechsel", minutes: 30, price: 18 }, { name: "Durchsicht", minutes: 60, price: 49 }], hours: { "mo-fr": "9-12, 13-18", sa: "10-14" } }] },
+    kontakt: { title: "Kontakt", blocks: [{ type: "form", title: "Frag uns", fields: { name: "text", email: "email", nachricht: "long" } }] }
+  } });
+</script></body></html>
+\`\`\``;
+  /** Tabellen, Zugriffsregeln und Funktionen für eine eigene Supabase-Datenbank. Geprüft: Besucher können nur senden, lesen kann nur der Besitzer. */
+  const SITE_SQL = `create table if not exists public.site_info (site text primary key, owner uuid references auth.users(id) on delete set null, created_at timestamptz not null default now());
+create table if not exists public.site_data (site text not null references public.site_info(site) on delete cascade, key text not null, value jsonb not null, public boolean not null default false, updated_at timestamptz not null default now(), primary key (site, key));
+create table if not exists public.site_inbox (id uuid primary key default gen_random_uuid(), site text not null references public.site_info(site) on delete cascade, kind text not null check (kind in ('orders','bookings','forms')), value jsonb not null check (length(value::text) < 20000), done boolean not null default false, created_at timestamptz not null default now());
+create index if not exists site_inbox_site on public.site_inbox (site, created_at desc);
+alter table public.site_info enable row level security;
+alter table public.site_data enable row level security;
+alter table public.site_inbox enable row level security;
+create or replace function public.site_is_owner(s text) returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.site_info i where i.site = s and i.owner = (select auth.uid())) $$;
+create or replace function public.site_claim(s text) returns boolean language plpgsql security definer set search_path = '' as $$ begin if auth.uid() is null then return false; end if; update public.site_info set owner = auth.uid() where site = s and owner is null and created_at > now() - interval '7 days'; return public.site_is_owner(s); end $$;
+create or replace function public.site_busy(s text) returns table (day text, "from" text, len text, staff text) language sql stable security definer set search_path = '' as $$ select b.value->>'day', b.value->>'from', b.value->>'len', b.value->>'staff' from public.site_inbox b where b.site = s and b.kind = 'bookings' and b.value->>'day' >= to_char(now() - interval '1 day', 'YYYY-MM-DD') limit 2000 $$;
+create or replace function public.site_slot() returns trigger language plpgsql security definer set search_path = '' as $$ declare f int; l int; c int; n int; begin if new.kind <> 'bookings' then return new; end if; f := (new.value->>'from')::int; l := greatest(1, coalesce((new.value->>'len')::int, 30)); c := least(50, greatest(1, coalesce((new.value->>'cap')::int, 1))); perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(new.site || (new.value->>'day'))); select count(*) into n from public.site_inbox b where b.site = new.site and b.kind = 'bookings' and b.value->>'day' = new.value->>'day' and coalesce(b.value->>'staff', '') = coalesce(new.value->>'staff', '') and (b.value->>'from')::int < f + l and (b.value->>'from')::int + coalesce((b.value->>'len')::int, 30) > f; if n >= c then raise exception 'Diese Zeit wurde gerade vergeben. Bitte wähle eine andere.'; end if; return new; end $$;
+revoke execute on function public.site_slot() from public;
+drop trigger if exists site_slot on public.site_inbox;
+create trigger site_slot before insert on public.site_inbox for each row execute function public.site_slot();
+drop policy if exists site_data_read on public.site_data;
+create policy site_data_read on public.site_data for select to anon, authenticated using (public or public.site_is_owner(site));
+drop policy if exists site_data_write on public.site_data;
+create policy site_data_write on public.site_data for all to authenticated using (public.site_is_owner(site)) with check (public.site_is_owner(site));
+drop policy if exists site_inbox_send on public.site_inbox;
+create policy site_inbox_send on public.site_inbox for insert to anon, authenticated with check (not done);
+drop policy if exists site_inbox_owner on public.site_inbox;
+create policy site_inbox_owner on public.site_inbox for all to authenticated using (public.site_is_owner(site)) with check (public.site_is_owner(site));
+revoke all on public.site_info, public.site_data, public.site_inbox from anon, authenticated;
+grant select on public.site_data to anon, authenticated;
+grant insert, update, delete on public.site_data to authenticated;
+grant insert (site, kind, value) on public.site_inbox to anon, authenticated;
+grant select, delete on public.site_inbox to authenticated;
+grant update (done) on public.site_inbox to authenticated;
+revoke execute on function public.site_claim(text), public.site_is_owner(text), public.site_busy(text) from public;
+grant execute on function public.site_claim(text) to authenticated;
+grant execute on function public.site_is_owner(text), public.site_busy(text) to anon, authenticated;
+insert into public.site_info (site) values ('SITE') on conflict (site) do nothing;`;
+  const siteSql = (site) => SITE_SQL.replace("'SITE'", "'" + slug(site) + "'");
+  /** Welche Dienste passen zu diesem Wunsch? connected: Namen oder ids der verbundenen Connectoren. Höchstens zwei Vorschläge. */
+  const SERVICES = [
+    { id: "supabase", name: "Supabase", test: /login|anmeld|konto|account|passwort|mitglieder|gemeinsam|mehrere (?:leute|personen|geräte)|auf allen geräten|datenbank|database|backend|supabase|umfrage|personen|kunden|bestell|shop|store|buch(?:en|ung)|termin|verwalt|team|verein|gruppe|probe|klasse|kurs|reservier/i, why: "Login und eigene Datenbank: Die Daten sind auf all deinen Geräten und nur du kannst sie lesen.", en: "Login and your own database: your data on every device, readable only by you.", ask: "Supabase ist verbunden. Richte dort das Backend für die Website ein und binde es in die Seite ein." },
+    { id: "stripe", name: "Stripe", test: /shop|store|bezahl|kauf|verkauf|kasse|\babos?\b|ticket|spende|payment|checkout|kurs (?:buch|kauf)/i, why: "Echte Zahlungen mit Karte, Apple Pay und mehr.", en: "Real payments by card, Apple Pay and more.", ask: "Stripe ist verbunden. Lege für die Produkte auf der Website Zahlungslinks an und trage sie als pay ein." },
+    { id: "vercel", name: "Vercel", test: /domain|hosten|hosting|vercel/i, why: "Die Seite unter deiner eigenen Domain online stellen.", en: "Put the site online under your own domain.", ask: "Vercel ist verbunden. Stell die Website dort online." },
+  ];
+  const isOn = (list, sv) => (list || []).some((c) => { const n = str(c && (c.id || c.name) || c).toLowerCase(); return n === sv.id || n.indexOf(sv.id) >= 0; });
+  function siteServices(text, connected, lang, html) {
+    const t = str(text), h = str(html), has = { supabase: /\bsupabase\s*:/.test(h), stripe: /buy\.stripe\.com/.test(h) };
+    return SERVICES.filter((sv) => sv.test.test(t) && !has[sv.id]).map((sv) => ({ id: sv.id, name: sv.name, why: lang === "en" ? sv.en : sv.why, connected: isOn(connected, sv), ask: sv.ask })).slice(0, 2);
+  }
+  /** Anleitung, wenn ein passender Dienst schon verbunden ist. */
+  function servicePrompt(ask, before, connected) {
+    const sb = isOn(connected, SERVICES[0]), pay = isOn(connected, SERVICES[1]), want = /supabase|login|anmeld|backend|datenbank|database/i.test(ask), out = [];
+    if (sb && (want || /Supabase ist verbunden/.test(ask))) out.push(`Backend mit Supabase (Connector ist verbunden, du richtest alles selbst ein, der Nutzer kopiert nichts):
+1. Projekte auflisten. Gibt es genau eins oder nennt der Nutzer eins, nimm das. Bei mehreren kurz fragen, welches. Nie ein fremdes Projekt verändern, nie Tabellen löschen.
+2. Migration „mythos_site“ mit GENAU diesem SQL ausführen, nur SITE durch die Kennung der Seite ersetzen (name in Kleinbuchstaben mit Bindestrichen):
+\`\`\`sql
+${SITE_SQL}
+\`\`\`
+3. Projekt-URL und den öffentlichen Schlüssel (publishable/anon) holen. NIE den service_role- oder secret-Schlüssel in die Seite schreiben.
+4. In die Seite eintragen: supabase: { url: "https://….supabase.co", key: "sb_publishable_…", site: "kennung" }. Sammlungen, die alle Besucher sehen dürfen, bekommen public: true. Alles andere sieht nur der Besitzer nach dem Login, Bestellungen, Termine und Anfragen kommen in die Verwaltung.
+5. Danach in zwei Sätzen sagen: Seite öffnen, ganz unten „Verwaltung“ (bei Werkzeugen sofort die Anmeldung), Konto anlegen. Das erste Konto wird Besitzer, also gleich machen.`);
+    if (pay && (/stripe|bezahl|zahl/i.test(ask))) out.push("Zahlungen mit Stripe (Connector ist verbunden): Lege je Produkt mit dem Connector Produkt, Preis und Zahlungslink an und trage den Link beim Produkt oder Paket als pay: \"https://buy.stripe.com/…\" ein. Sag vorher in einem Satz, was du anlegst. Keine geheimen Schlüssel in die Seite.");
+    return out.length ? "\n\n" + out.join("\n\n") : "";
+  }
+  const sitePrompt = (ask, edit, before, connected) => SITE_API + (edit ? "" : siteTool(ask) ? SITE_EX_TOOL : SITE_EX_PAGE) + servicePrompt(str(ask), before, connected);
+  /** Die passende Engine-Anleitung für diese Frage: Film, Website, Spiel oder nichts. before = Bisheriges im Chat, connected = verbundene Dienste. */
+  function enginePrompt(ask, before, all, edit, connected) {
+    const b = str(before), at = [["film", b.lastIndexOf(FILM_FILE)], ["site", b.lastIndexOf(SITE_FILE)], ["game", usesGame(b) ? b.lastIndexOf(GAME_FILE) : -1]].sort((x, y) => y[1] - x[1])[0], now = at[1] >= 0 ? at[0] : "";
+    const want = filmWish(ask) ? "film" : gameWish(ask) ? "game" : siteWish(ask) ? "site" : now;
+    if (want === "film") return filmPrompt(edit);
+    if (want === "site") return sitePrompt(ask, edit, b, connected);
+    return want === "game" ? gamePrompt(str(ask) + (now === "game" && /three:\s*true/.test(b) ? " 3d" : ""), all, edit) : "";
+  }
   /** Engine fest in die Seite einsetzen: danach läuft die Datei überall allein. */
   /** In jede while/for/do-Schleife eines Spiels einen Wächter setzen (Texte und Kommentare bleiben unberührt). */
   function guardLoops(code) {
@@ -1332,8 +1586,17 @@ MythosGame({
     }
     if (out === s) return s; try { new Function(out); return out; } catch (e) { return e && e.name === "EvalError" ? out : s; } // EvalError: Prüfen ist hier gesperrt (Sicherheitsregeln), der Text ist trotzdem in Ordnung
   }
-  function inlineGame(html, engine) {
+  function inlineGame(html, engine, film, site) {
     let s = str(html);
+    if (site && usesSite(s)) {
+      s = s.replace(SITE_TAG, () => "<script>\n" + str(site).replace(/<\/script/gi, "<\\/script") + "\n</script>");
+      if (!/<meta[^>]+charset/i.test(s)) s = s.replace(/<head[^>]*>|$/i, (h) => h + '<meta charset="utf-8">');
+    }
+    if (film && usesFilm(s)) {
+      s = s.replace(/(<script>)([\s\S]*?)(<\/script>)/gi, (_, a, code, z) => a + (/\b(?:while|for|do)\b/.test(code) ? guardLoops(code) : code) + z);
+      s = s.replace(FILM_TAG, () => "<script>\n" + str(film).replace(/<\/script/gi, "<\\/script") + "\n</script>");
+      if (!/<meta[^>]+charset/i.test(s)) s = s.replace(/<head[^>]*>|$/i, (h) => h + '<meta charset="utf-8">');
+    }
     if (!engine || !GAME_TAG.test(s)) return s;
     s = s.replace(/(<script>)([\s\S]*?)(<\/script>)/gi, (_, a, code, z) => a + (/\b(?:while|for|do)\b/.test(code) && /MythosGame\s*\(/.test(s) ? guardLoops(code) : code) + z);
     // Die großen 3D-Welten (rund 120 KB) nur mitgeben, wenn die Seite sie benutzt
@@ -1357,14 +1620,15 @@ if(G.check&&s.mode==="play"){try{G.check().forEach(add)}catch(e){add(e.message||
 var ends=0,moved=0,ents=0,seen=0,keys=["a","right","up","a","left","down","fire","b"],i=0;for(i=0;i<16&&!E.length;i++){var k=keys[i%8];G.hold(k,1);G.run(.7);G.hold(k,0);var m=G.state();ents=Math.max(ents,m.entities);seen=Math.max(seen,m.visible);if(m.mode==="choose"){var o=document.querySelector("#mg [data-a],#mg button");if(o)o.click()}if(m.mode==="over"){if(m.time<.4)ends++;G.start()}}
 if(ents>1&&!seen)add("Alle Figuren liegen außerhalb des Bildes. Ohne Kachel-Level ist 0/0 die Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2.");if(ends>2)add("Das Spiel ist direkt nach dem Start sofort vorbei (unter 0,4 Sekunden). Der Anfang muss spielbar sein.");
 setTimeout(function(){if(flat(hash()))add("Im Spiel ist nur eine einfarbige Fläche zu sehen.");fin()},500)},150)};
-var go=function(){if(window.__mythosGame){if(window.__mythosGame.state)return engine(window.__mythosGame)}
+var go=function(){if(window.__mythosSite){try{window.__mythosSite.check().forEach(add)}catch(e){add(e.message||e)}return fin()}if(window.__mythosFilm){try{window.__mythosFilm.check().forEach(add)}catch(e){add(e.message||e)}return fin()}
+if(window.__mythosGame){if(window.__mythosGame.state)return engine(window.__mythosGame)}
 if(!document.querySelector("canvas")){if(!(document.body&&(document.body.innerText||"").trim().length>1)&&!document.querySelector("svg,img,button,input"))add("Die Seite bleibt leer.");return setTimeout(fin,600)}
 var b=[].slice.call(document.querySelectorAll("button,[role=button],a")).filter(function(x){return x.offsetWidth&&/start|spiel|play|los|begin|weiter|ok/i.test(x.innerText||"")})[0];if(b)b.click();else{var c=document.querySelector("canvas");["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){c.dispatchEvent(new MouseEvent(t,{bubbles:true,clientX:innerWidth/2,clientY:innerHeight/2}))});key("keydown","Enter","Enter",13);key("keyup","Enter","Enter",13)}
 var a;setTimeout(function(){a=hash();[["ArrowRight","ArrowRight",39],[" ","Space",32],["ArrowUp","ArrowUp",38],["d","KeyD",68],["w","KeyW",87]].forEach(function(k,i){setTimeout(function(){key("keydown",k[0],k[1],k[2]);setTimeout(function(){key("keyup",k[0],k[1],k[2])},260)},i*320)});
 setTimeout(function(){var z=hash();if(flat(z))add("Nach dem Start ist nur eine einfarbige Fläche zu sehen – es wird nichts gezeichnet.");else if(same(a,z)&&/spiel|game|score|punkte|level/i.test(document.title+document.body.innerText))add("Das Spiel reagiert nicht: Das Bild bleibt trotz Tasten und Klicks gleich (Start, Schleife und Steuerung prüfen).");fin()},2000)},900)};
 if(document.readyState==="complete")setTimeout(go,500);else addEventListener("load",function(){setTimeout(go,500)});setTimeout(fin,16000)})();`;
   /** Auftrag zum Nachbessern nach einem gescheiterten Test. */
-  const gameFix = (problems, round) => "Automatischer Test: Die Seite wurde gestartet und bedient. Gefundene Probleme:\n" + problems.map((p) => "- " + p).join("\n") +
+  const gameFix = (problems, round) => "Automatischer Test: Die Seite wurde gestartet und geprüft. Gefundene Probleme:\n" + problems.map((p) => "- " + p).join("\n") +
     (round > 1 ? "\n\nDer letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu und schick die KOMPLETTE korrigierte Datei bis </html>. " : "\n\nBehebe die Ursache, der Rest bleibt, wie er ist. ") + "Davor höchstens ein Satz.";
 
   // ---------- Abgebrochene Antworten: Geschriebenes behalten und nahtlos fortsetzen ----------
@@ -1592,7 +1856,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

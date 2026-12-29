@@ -48,7 +48,7 @@ export default function SharePage() {
         )
           : !item ? <div className="h-full animate-pulse bg-muted/40" />
           : isModel ? <Suspense fallback={null}><BBModelViewer json={model} /></Suspense>
-          : /\.(html?|svg)$/i.test(item.name) ? <iframe title={item.title} srcDoc={previewDoc(item.name, item.content)} sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms" allow="fullscreen; autoplay; gamepad" className="h-full w-full border-0 bg-white" />
+          : /\.(html?|svg)$/i.test(item.name) ? <iframe title={item.title} srcDoc={previewDoc(item.name, item.content)} sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals allow-downloads" allow="fullscreen; autoplay; gamepad" className="h-full w-full border-0 bg-white" />
           : <pre className="h-full overflow-auto p-5 font-mono text-xs text-foreground/90">{item.content}</pre>}
       </div>
     </div>

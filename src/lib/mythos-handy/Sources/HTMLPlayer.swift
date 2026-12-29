@@ -7,6 +7,13 @@ import WebKit
 final class WebBridge: NSObject, ObservableObject, WKScriptMessageHandler {
     weak var web: WKWebView?
     @Published var error: String?
+    @Published var saved: SavedFile?
+    let save = PageSave()
+
+    override init() {
+        super.init()
+        save.done = { [weak self] file in DispatchQueue.main.async { self?.saved = file } }
+    }
 
     func key(_ type: String, _ key: PadKey) {
         let js = "window.__mythosKey&&window.__mythosKey('\(type)','\(key.key)','\(key.code)',\(key.keyCode))"
@@ -52,7 +59,7 @@ struct HTMLPlayer: View {
     }
 
     static func usesKeyboard(_ html: String) -> Bool { html.contains("keydown") || html.contains("keyup") || html.contains("keypress") }
-    static func usesTouch(_ html: String) -> Bool { html.contains("touchstart") || html.contains("pointerdown") || html.contains("ontouch") || html.contains("mythos-spiel.js") }
+    static func usesTouch(_ html: String) -> Bool { html.contains("touchstart") || html.contains("pointerdown") || html.contains("ontouch") || html.contains("mythos-spiel.js") || html.contains("mythos-film.js") || html.contains("mythos-web.js") }
     /// WASD statt Pfeiltasten, wenn das Spiel nur WASD kennt.
     private var wasd: Bool { !html.contains("Arrow") && (html.contains("KeyW") || html.contains("'w'") || html.contains("\"w\"")) }
 
@@ -87,6 +94,7 @@ struct HTMLPlayer: View {
         .animation(.snappy, value: showPad)
         .statusBarHidden(showPad)
         .environment(\.colorScheme, .dark)
+        .sheet(item: $bridge.saved) { ShareSheet(items: [$0.url]).presentationDetents([.medium, .large]) }
     }
 
     private var topBar: some View {
@@ -149,6 +157,8 @@ struct PlayerWebView: UIViewRepresentable {
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.add(bridge, name: "mythosError")
+        controller.addUserScript(WKUserScript(source: PageSave.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.add(bridge.save, name: PageSave.name)
         let voice = AnimationVoice.attach(to: controller)
         config.userContentController = controller
         let view = WKWebView(frame: .zero, configuration: config)
@@ -159,6 +169,8 @@ struct PlayerWebView: UIViewRepresentable {
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         if #available(iOS 16.4, *) { view.isInspectable = true }
+        view.navigationDelegate = bridge.save
+        view.uiDelegate = bridge.save
         bridge.web = view
         view.loadHTMLString(html, baseURL: URL(string: "https://app.mythos.local/"))
         context.coordinator.reload = reload
@@ -173,6 +185,7 @@ struct PlayerWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "mythosError")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: PageSave.name)
         coordinator.voice?.detach(from: view.configuration.userContentController)
     }
 
@@ -248,7 +261,7 @@ struct HTMLThumbnail: View {
         ZStack(alignment: .bottomTrailing) {
             HTMLPreview(html: HTMLPlayer.prepared(html), scrolls: false)
                 .allowsHitTesting(false)
-            Label(HTMLPlayer.usesKeyboard(html) || html.contains("<canvas") || html.contains("mythos-spiel.js") ? "Spielen" : "Öffnen", systemImage: "play.fill")
+            Label(html.contains("mythos-film.js") ? "Ansehen" : html.contains("mythos-web.js") ? "Öffnen" : HTMLPlayer.usesKeyboard(html) || html.contains("<canvas") || html.contains("mythos-spiel.js") ? "Spielen" : "Öffnen", systemImage: "play.fill")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

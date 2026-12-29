@@ -75,7 +75,16 @@ type Kit = {
   langOf(text: string): string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;
-  inlineGame(html: string, engine: string): string;
+  usesFilm(html: string): boolean;
+  usesSite(html: string): boolean;
+  filmWish(text: string): boolean;
+  siteWish(text: string): boolean;
+  /** Die passende Engine-Anleitung: Film, Website, Spiel oder nichts. connected = verbundene Connectoren. */
+  enginePrompt(ask: string, before?: string, all?: boolean, edit?: boolean, connected?: { name: string }[]): string;
+  /** Welche Dienste würden dieser Website helfen (Login, Zahlungen, Domain)? */
+  siteServices(text: string, connected?: { name: string }[], lang?: string, html?: string): { id: string; name: string; why: string; connected: boolean; ask: string }[];
+  siteSql(site: string): string;
+  inlineGame(html: string, engine: string, film?: string, site?: string): string;
   gameFix(problems: string[], round: number): string;
   noEmoji(text: string): string; cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
   VOICE_RULES: string;

@@ -604,6 +604,9 @@ struct MessageRowView: View {
                 WritingLine(content: message.content, status: message.status, since: message.startedAt)
                     .transition(.opacity)
             }
+            if isLast, !message.streaming, !message.failed, !chat.busy, message.content.contains("mythos-web.js") {
+                SiteServicesCard(ask: chat.messages.filter { $0.role == .user }.suffix(6).map { $0.content }.joined(separator: "\n"), answer: message.content)
+            }
             if !message.streaming && !message.failed && !message.content.isEmpty {
                 actions
             }
