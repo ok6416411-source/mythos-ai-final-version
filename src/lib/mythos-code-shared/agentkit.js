@@ -795,7 +795,7 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     "(?:edit|fix|correct|improve|shorten|check|verbesser|überarbeit|kürz|prüf|schreib|write|make)\\p{L}*(?!\\p{L})(?:(?!spiel|game|seite|site|film|video|animation|app(?!\\p{L})|tool|programm|quiz)[^.:!?\\n]){0,25}?(?<!\\p{L})(?:text|essay|aufsatz|e-?mail|mail|brief|letter|absatz|paragraph|satz|sentence|caption|referat|bewerbung|gedicht|poem|geschichte|story|review|rezension|zusammenfassung|summary)(?!\\p{L}))", "iu");
   function gameWish(text) {
     const t = str(text).slice(0, 4000);
-    if (!t.trim() || TEXT_WORK.test(t) || GAME_NOT.test(t.replace(/((?:spiel|game)\p{L}*(?!\p{L})[^.!?\n]{0,40}?(?<!\p{L})(?:mit|with)\s+(?:\p{L}+\s+){0,2}?)(?:text|geschichte|gedicht|liste|bild|foto|logo|video|song)\p{L}*/giu, "$1Inhalt")) || sportPlan(t)) return false;
+    if (!t.trim() || TEXT_WORK.test(t) || GAME_NOT.test(t.replace(/((?:spiel|game)\p{L}*(?!\p{L})[^.!?\n]{0,40}?(?<!\p{L})(?:mit|with)\s+(?:\p{L}+\s+){0,2}?)(?:text|geschichte|gedicht|liste|bild|foto|logo|video|song)\p{L}*/giu, "$1Inhalt")) || sportPlan(t) || ideaWish(t)) return false;
     if (ROLE.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60) || GAME_ACT.test(t) && /(?:^|[^\p{L}])(?:bau|mach|erstell|programmier|generier|build|make|create)\p{L}*/iu.test(t);
@@ -810,11 +810,11 @@ Form (genau eine Datei, komplett bis </html>, meist 60–180 Zeilen):
 MythosGame({ title, tagline, theme, … start(g){…}, update(g,dt){…} });
 </script></body></html>
 \`\`\`
-**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · look (Gesamtstil; nimm einen, der zum Wunsch passt, nicht immer denselben): arcade (bunt, runde Comicfiguren), comic (Banner, dicke Ränder), poster (riesige Schrift, flächig), clean (hell, modern, ruhig), elegant (dunkel, Serifen, edel), pixel (echte Pixelgrafik), neon (leuchtende Umrisse), terminal (Hacker-Konsole), paper (Skizze auf Papier) · colors:{accent:"#…",top:"#…",ground:"#…",sky:["#…","#…"]} eigene Farben · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · sortY:true, fromAbove:true (Draufsicht mit Boden statt Himmel; g.scrollY += … rollt ihn) · three:true (3D) · status(g) → kurzer Text oben.
+**Einstellungen:** title, tagline (ein Satz) · theme: meadow forest night space neon city desert snow lava ocean candy dungeon · look: meist WEGLASSEN, dann ist es der moderne Hausstil (plastische Figuren, Licht, Tiefe). Nur wenn der Wunsch es verlangt: neon (leuchtend, dunkel), clean (hell, ruhig), elegant (edel, Serifen), poster (riesige Schrift), pixel, comic, paper, terminal · colors:{accent:"#…",top:"#…",ground:"#…",sky:["#…","#…"]} eigene Farben · music: happy action epic chill spooky retro · lives:3 (Herzen; weglassen bei einem Leben) · levels:3 · move:"x" (nur links/rechts), "swipe" (Raster: Pfeile + Wischen), "none" (nur Klicken/Tippen), sonst 8 Richtungen · buttons:["Springen","Dash"] (Taste + Touch-Knopf, höchstens 4) · sortY:true, fromAbove:true (Draufsicht mit Boden statt Himmel; g.scrollY += … rollt ihn) · three:true (3D) · status(g) → kurzer Text oben.
 **Funktionen:** start(g) baut jedes Level auf (läuft bei Start, Nochmal und neuem Level; g.level ab 1; Zustand nur in g.state), update(g,dt) jede 1/60 s, draw(g,c) vor/über den Figuren, drawBack(g,c) dahinter (c = Canvas-Kontext), bump(g,ch,x,y) Kopf gegen Block, tap(g,x,y) Klick in der Welt.
 **Koordinaten:** x,y = Mitte des Objekts. Ohne Kachel-Level liegt 0/0 in der Bildmitte, sichtbar sind ±g.w/2 und ±g.h/2 (g.h = 540, y nach unten). Geschwindigkeit in Pixel pro Sekunde.
 **Figuren:** e = g.add({tag, art, x, y, w, h oder size, vx, vy, gravity, hp, invTime, life, round, color, keepIn, bounce, noMap, z, update(e,dt){}, onDeath(e){}}). e.kill(), e.hurt(n, von), e.squash(1.3,.7), e.inv, e.grounded, e.wall.
-art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop coin gem heart star key potion crate chest bomb spike saw bullet fireball asteroid flag door tree pine rock house turret ball sword bird fish cat – oder ein Emoji, "circle", "box" oder eine Funktion (c,e,t) im 1×1-Feld um 0/0.
+art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop coin gem heart star key potion crate chest bomb spike saw bullet fireball asteroid flag door tree pine rock house turret ball sword bird fish cat fox owl bee wasp butterfly dog rabbit bear panda frog penguin duck mouse pig monkey lion cow dragon dino shark whale octopus crab turtle snail viper alien ninja planet sun cloud mushroom cactus honey drop banana carrot pizza burger donut cheese egg trophy crown balloon boat submarine plane tank truck barrel arrow shuriken book orb apple flower leaf flame bolt shield cookie clock hand person factory oven moon gift magnet snowflake – oder "circle", "box" oder eine eigene Zeichnung als Funktion (c,e,t) im 1×1-Feld um 0/0 (c.beginPath, Kurven, c.fill; ohne Umrisse, Licht und Schatten kommen von selbst). Nie Emojis, weder als Figur noch in Texten.
 **Suchen:** g.all(tag) g.first(tag) g.count(tag) g.nearest(e,tag,max) g.hit(a,b) g.dist(a,b) g.angle(a,b) · **Treffer:** g.on("player","enemy",(p,e)=>{…}) in start().
 **Bewegung:** g.platformer(e,dt,{speed,jump}) (Laufen, Springen, Doppelpuffer) · g.topdown(e,dt,{speed}) · g.chase(e,ziel,tempo,dt) · g.patrol(e,tempo) · g.shoot(e,winkel,{speed,damage,art,tag}) → tag "bullet".
 **Echte Physik** (Stapeln, Kippen, Seile, Kugeln, Fahrzeuge): add({… body:"box" oder "ball", fixed:true (unbewegt), mass, friction, bouncy, breakAt:600 (zerbricht), onHit(e,von,kraft){}}). Schwerkraft gilt dann von selbst (Einstellung gravity:1500), e.vx/e.vy anstoßen. g.ground(y) Boden · g.swing(e,dt,{tag:"hook"}) halten = am Seil schwingen · g.sling(e,{power}) ziehen und schießen, true beim Abschuss · seil = g.rope(a,b oder {x,y}), seil.length, seil.cut() · g.rod(a,b) starr (Räder, Pendel) · g.spring(a,b) Feder · g.launch(e,winkel,tempo) · g.touching(a,b). Mit body kein g.platformer und keine Kacheln mischen.
@@ -829,6 +829,8 @@ art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop co
 **Nie:** document.createElement, eigene Anzeigen, eigener Game-Over-Bildschirm, g.lose überschreiben – das alles macht die Engine.
 **Ablauf:** g.loseLife() (true = vorbei), g.lose(), g.win(), g.nextLevel(), g.choose("Level auf!",[{icon,title,text,do(){}}]) hält das Spiel für eine Auswahl an. g.save.x bleibt gespeichert.
 **Zeichnen in draw:** g.draw(art,x,y,w,h,{rot,flip,color}) g.text(text,x,y,größe,farbe) und c.*.
+**Suchtfaktor (das macht den Unterschied):** EINE Mechanik, die sich in jeder Sekunde gut anfühlt, statt fünf halber. Nach dem Start passiert innerhalb von 1 Sekunde etwas, in den ersten 5 Sekunden kommt die erste Belohnung. Alle 1–2 Sekunden eine kleine Entscheidung: Risiko gegen Lohn, das Wertvolle liegt dort, wo es gefährlich ist. Alle 10–15 Sekunden etwas Neues (Tempo, Gegnerart, Ereignis). Figuren groß genug: Held 48–70, Gegner 44–80, sichtbares Feld gut gefüllt. Der Tod ist immer fair und die eigene Schuld. Von selbst da sind: Kombo-Faktor bei g.addScore(n,x,y), Bonus für knappes Ausweichen, Bestwert-Anzeige „Nur noch 12“, Stufen mit freischaltbaren Farben, sofortiger Neustart; also nicht nachbauen.
+**Kamera:** Entweder g.cam.target = figur ODER g.cam selbst bewegen. Läuft die Welt auf die Figur zu (Runner, Faller, Shooter), bleibt die Kamera bei 0/0 stehen und die Dinge bewegen sich: Sie entstehen knapp außerhalb (±g.w/2+60 oder ±g.h/2+60) und fliegen mit vx/vy zur Figur.
 **Gut wird es durch:** steigende Schwierigkeit (g.time, g.level), 3+ Gegner- oder Hindernisarten, Belohnungen, Überraschungen (Power-ups, Boss, Kombo), zu jedem Ereignis Ton + Effekt. Alles, was der Nutzer nennt, muss im Spiel vorkommen.
 Antworte mit EINEM Satz, dann der kompletten Datei, dann einem Satz zur Steuerung. Keine Platzhalter, kein „…“, keine zweite Fassung. Dass eine Engine dabei ist, erwähnst du nicht; Kopieren und Speichern liefern automatisch die vollständige Datei.`;
   const GAME_3D = `
@@ -912,8 +914,8 @@ MythosGame({
       if (!d.dreh.includes(i)) { c.fillStyle = "rgba(10,20,35,.45)"; c.fillRect(b.x(x) - z * .47, b.y(y) - z * .47, z * .94, z * .94); }
       g.draw("pipe", b.x(x), b.y(y), z, z, { open: offen(g.state, d, x, y), on: w.has(x, y) });
     });
-    d.goals.forEach(([x, y]) => g.draw(w.has(x, y) ? "🌻" : "🥀", b.x(x), b.y(y), z * .56, z * .56));
-    g.draw("🚰", b.x(d.quelle[0]), b.y(d.quelle[1]), z * .6, z * .6);
+    d.goals.forEach(([x, y]) => g.draw("flower", b.x(x), b.y(y), z * .62, z * .62, { on: w.has(x, y) }));
+    g.draw("tap", b.x(d.quelle[0]), b.y(d.quelle[1]), z * .6, z * .6);
   }
 });`),
     puzzle: page("Nachtlichter", `// Ein Fenster antippen schaltet es und seine Nachbarn um. Ziel: alle Lichter aus.
@@ -1017,7 +1019,7 @@ MythosGame({
     g.on("player", "star", (p, e) => { e.kill(); s.stars++; g.addScore(50, e.x, e.y); g.sfx("coin"); g.burst(e.x, e.y); });
     g.on("player", "saw", () => s.aus());
   },
-  status: g => "⭐ " + (g.state.stars || 0),
+  status: g => "Sterne " + (g.state.stars || 0),
   draw(g) { const p = g.first("player"); if (p && !g.state.go && g.level === 1) g.text("Halten = schwingen", p.x + 110, p.y + 120, 26); }
 });`),
     sling: page("Vogelschleuder", `const TURME = [
@@ -1047,7 +1049,7 @@ MythosGame({
 });`),
     board: page("Snake", `const DIR = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 MythosGame({
-  title: "Snake", tagline: "Friss Äpfel, wachse, beiß dich nicht selbst.", theme: "meadow", music: "chill", move: "swipe", cast: ["🍎", "star", "🍎"],
+  title: "Snake", tagline: "Friss Äpfel, wachse, beiß dich nicht selbst.", theme: "meadow", music: "chill", move: "swipe", cast: ["apple", "star", "gem"],
   start(g) {
     const s = g.state = { b: g.board(17, 13), body: [[8, 6], [7, 6], [6, 6], [5, 6]], old: null, dir: "right", next: [], t: 0, gold: null, eat: 0 };
     s.free = () => { let p; do p = [g.int(0, 16), g.int(0, 12)]; while (s.body.some(b => b[0] === p[0] && b[1] === p[1])); return p; };
@@ -1070,7 +1072,7 @@ MythosGame({
   },
   draw(g, c) {
     const s = g.state, b = s.b, z = b.size, pop = 1 + Math.sin(g.t * 5) * .06; b.draw();
-    g.draw("🍎", b.x(s.food[0]), b.y(s.food[1]), z * pop); if (s.gold) g.draw("star", b.x(s.gold[0]), b.y(s.gold[1]), z * pop * 1.1);
+    g.draw("apple", b.x(s.food[0]), b.y(s.food[1]), z * pop); if (s.gold) g.draw("star", b.x(s.gold[0]), b.y(s.gold[1]), z * pop * 1.1);
     const pts = s.body.map((p, i) => { const o = s.old[i] ?? s.old.at(-1); return [g.lerp(b.x(o[0]), b.x(p[0]), s.t), g.lerp(b.y(o[1]), b.y(p[1]), s.t)]; });
     g.tube(pts, z * .7, "#4f7cff");
     const [x, y] = pts[0], d = DIR[s.dir], r = z * (.46 + s.eat * .08);
@@ -1119,7 +1121,7 @@ MythosGame({
     g.on("enemy", "player", (e, p) => { if (p.hurt(1, e)) { g.shake(8); g.sfx("hurt"); if (p.hp <= 0) g.lose(); } });
     g.on("player", "xp", (p, x) => { x.kill(); g.sfx("coin"); if (++s.xp < s.next) return; s.xp = 0; s.next += 4;
       g.choose("Level auf!", [
-        { icon: "⚡", title: "Schneller", text: "Mehr Schüsse", do() { s.rate *= 1.3; } },
+        { icon: "bolt", title: "Schneller", text: "Mehr Schüsse", do() { s.rate *= 1.3; } },
         { icon: "sword", title: "Stärker", text: "+1 Schaden", do() { s.dmg++; } },
         { icon: "heart", title: "Heilung", text: "Leben voll", do() { p.hp = p.maxHp; } }]); });
   }
@@ -1219,7 +1221,7 @@ MythosGame({
       if (s.wave % 5 === 0) foe({ art: "boss", x: 0, size: 130, hp: 30 + s.wave * 6 }, (e, dt) => { e.y = Math.min(-g.h / 2 + 110, e.y + 90 * dt); e.x = Math.sin(g.time) * g.w * .3; }, e => aim(e, 5));
       else for (let i = 0; i < 4 + s.wave; i++) { const k = g.pick(["ufo", "bat", "robot"]), x0 = g.rnd(-.4, .4) * g.w, ph = g.rnd(6); g.after(i * .35, () => foe({ art: k, x: x0, size: 44, hp }, (e, dt) => { e.y += (k === "bat" ? 130 : 60) * dt; e.x = x0 + Math.sin(g.time * 1.6 + ph) * 90; if (e.y > g.h / 2 + 40) e.y = -g.h / 2 - 40; }, e => aim(e))); }
       g.after(3, function check() { if (g.count("enemy")) return g.after(.5, check); if (pause) return; pause = true;
-        g.choose("Welle geschafft!", [{ icon: "🔫", title: "Mehr Rohre", text: "+1 Schuss", do() { s.shots = Math.min(5, s.shots + 1); } }, { icon: "⚡", title: "Schneller", text: "+25 % Tempo", do() { s.rate *= 1.25; } }, { icon: "bomb", title: "Bomben", text: "+2 Bomben", do() { s.bombs += 2; } }]); g.after(.6, wave); });
+        g.choose("Welle geschafft!", [{ icon: "turret", title: "Mehr Rohre", text: "+1 Schuss", do() { s.shots = Math.min(5, s.shots + 1); } }, { icon: "bolt", title: "Schneller", text: "+25 % Tempo", do() { s.rate *= 1.25; } }, { icon: "bomb", title: "Bomben", text: "+2 Bomben", do() { s.bombs += 2; } }]); g.after(.6, wave); });
     };
     wave();
     g.on("bullet", "enemy", (b, e) => { b.kill(); e.hurt(1, b); g.sfx("hit"); g.burst(b.x, b.y, { n: 4 }); });
@@ -1307,9 +1309,9 @@ MythosGame({
     const nx = b.x(9) + b.size * 1.6; if (nx + b.size * 3 < g.w / 2) { g.text("Nächster", nx + b.size, b.y(1), 16, "#fff"); each(s.nxt.m, (i, j) => { c.fillStyle = s.nxt.c; c.fillRect(nx + i * b.size * .7, b.y(2) + j * b.size * .7, b.size * .64, b.size * .64); }); }
   }
 });`),
-    cards: page("Paare", `const ICONS = ["🦊", "🐼", "🐸", "🦉", "🐙", "🦋", "🍓", "🌈", "🚀", "🎸", "⚽", "🌵"];
+    cards: page("Paare", `const ICONS = ["fox", "owl", "cat", "fish", "bird", "apple", "flower", "moon", "gem", "flame", "leaf", "gift"];
 MythosGame({
-  title: "Paare", tagline: "Finde alle Paare, bevor die Zeit abläuft.", theme: "candy", music: "chill", move: "none", buttons: [], levels: 5, cast: ["🦊", "🐼", "🚀"],
+  title: "Paare", tagline: "Finde alle Paare, bevor die Zeit abläuft.", theme: "candy", music: "chill", move: "none", buttons: [], levels: 5, cast: ["fox", "owl", "gem"],
   status: g => Math.ceil(Math.max(0, g.state.left ?? 0)) + " s" + (g.state.combo > 1 ? " · Serie ×" + g.state.combo : ""),
   start(g) {
     const n = [6, 8, 10, 12, 12][g.level - 1], s = g.state = { open: [], left: [45, 55, 65, 75, 60][g.level - 1], combo: 0, lock: true };
@@ -1355,9 +1357,9 @@ MythosGame({
   drawBack(g, c) { const P = g.state.path; if (!P) return; for (const [w, col] of [[62, "#8a6a43"], [50, "#c9a36b"]]) { c.strokeStyle = col; c.lineWidth = w; c.lineJoin = c.lineCap = "round"; c.beginPath(); P.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); } },
   draw(g, c) { for (const t of g.all("tower")) { if (t.beam && t.beam[2] > 0) { t.beam[2] -= 1 / 60; c.strokeStyle = t.T.color; c.lineWidth = 4; c.beginPath(); c.moveTo(t.x, t.y - 10); c.lineTo(t.beam[0], t.beam[1]); c.stroke(); } if (t.lv > 1) g.text("★".repeat(Math.min(5, t.lv - 1)), t.x, t.y + 34, 13, "#ffd23f"); } for (const e of g.all("enemy")) { c.fillStyle = "#0006"; c.fillRect(e.x - 20, e.y - 34, 40, 5); c.fillStyle = "#6bd66b"; c.fillRect(e.x - 20, e.y - 34, 40 * Math.max(0, e.hp / e.maxHp), 5); } }
 });`),
-    idle: page("Plätzchenwerk", `const SHOP = [["🧤", "Zweite Hand", 15, .5], ["👵", "Oma", 100, 3], ["🔥", "Ofen", 600, 18], ["🏭", "Fabrik", 4000, 110], ["🚀", "Mondbäckerei", 30000, 800]];
+    idle: page("Plätzchenwerk", `const SHOP = [["hand", "Zweite Hand", 15, .5], ["person", "Oma", 100, 3], ["oven", "Ofen", 600, 18], ["factory", "Fabrik", 4000, 110], ["ship", "Mondbäckerei", 30000, 800]];
 MythosGame({
-  title: "Plätzchenwerk", tagline: "Tippen, kaufen, wachsen.", theme: "candy", music: "happy", move: "none", buttons: [], cast: ["🍪", "🏭", "👵"],
+  title: "Plätzchenwerk", tagline: "Tippen, kaufen, wachsen.", theme: "candy", music: "happy", move: "none", buttons: [], cast: ["cookie", "factory", "person"],
   status: g => g.fmt(g.state.rate || 0) + " pro Sekunde",
   start(g) {
     const s = g.state = Object.assign({ money: 0, own: [0, 0, 0, 0, 0], tap: 1 }, g.save.game); s.rate = 0; s.pop = 1; s.next = 100; while (s.money > s.next) s.next *= 10;
@@ -1373,7 +1375,7 @@ MythosGame({
     if (Math.hypot(x - g.main.x, y - g.main.y) > g.main.r) return;
     const v = s.tap + s.rate * .05; s.money += v; g.addScore(1); s.pop = .88; g.tween(s, { pop: 1 }, .25, "back"); g.pop(x, y - 20, "+" + g.fmt(v)); g.burst(x, y, { n: 5, color: "#c98b4a" }); g.sfx("pop");
   },
-  draw(g, c) { const s = g.state, m = g.main; g.text(g.fmt(s.money), m.x, m.y - m.r - 34, 40, "#fff"); g.draw("🍪", m.x, m.y, m.r * 2 * s.pop, m.r * 2 * s.pop, { rot: Math.sin(g.t) * .06 }); }
+  draw(g, c) { const s = g.state, m = g.main; g.text(g.fmt(s.money), m.x, m.y - m.r - 34, 40, "#fff"); g.draw("cookie", m.x, m.y, m.r * 2 * s.pop, m.r * 2 * s.pop, { rot: Math.sin(g.t) * .06 }); }
 });`),
   };
   /** Anleitung fürs Modell: Schnittstelle plus das Beispiel, das dem Wunsch am nächsten kommt. all = für den Skill-Text (ohne Auswahl). */
@@ -1586,7 +1588,23 @@ MythosGame({
   const BUILD_ASK = /^\W*(?:(?:hey|hi|hallo|bitte|mythos)[\s,]+)*(?:kannst|k(?:ö|oe)nntest|w(?:ü|ue)rdest) du\s+(?:(?:mir|uns|bitte|mal|doch|jetzt|kurz)\s+)*(eine[nrms]?|ein)\s+(.+?)\s+(?:bauen|erstellen|machen|programmieren|schreiben|entwerfen)/i;
   const BUILD_EN = /^\W*(?:(?:hey|hi|hello|please|mythos|can you|could you|and)[\s,]+)*(?:build|create|make|write|code|design)\s+(?:(?:me|us|please)\s+)*(?:an?)\s+(.+)/i;
   /** „Bau mir ein cooles Snake-Puzzle mit …“ → {mine: "dein cooles Snake-Puzzle", de: true}. null = kein Bauauftrag für etwas Fertiges. */
+  // „Was könntest du mir bauen?“ ist eine Frage nach Ideen, kein Bauauftrag.
+  const IDEA_THING = "(?:spiel\\p{L}*|game\\p{L}*|app|apps|website|webseite|seite|tool|projekt|programm|film|animation|site|project)";
+  const IDEA = [
+    rx(L + "was" + R + "[^.!?\\n]{0,40}?" + L + "(?:könntest|kannst|würdest|koenntest|wuerdest|soll|sollen|sollst)" + R + "[^.!?\\n]{0,50}?" + L + "(?:bauen|machen|programmieren|erstellen|basteln|coden|entwickeln|baun)"),
+    rx(L + "was" + R + "[^.!?\\n]{0,40}?" + L + "(?:könntest|kannst|würdest|koenntest|wuerdest)" + R + "[^.!?\\n]{0,50}?" + L + IDEA_THING),
+    rx(L + "(?:was für|welche[srnm]?)\\s+(?:ein(?:e[nsr]?)?\\s+)?(?:\\p{L}+\\s+){0,2}?" + IDEA_THING + R + "[^.!?\\n]{0,30}?" + L + "(?:könntest|kannst|würdest|soll|sollte|könnte|wäre|empfiehl|wollen)"),
+    rx(L + "ideen?" + R + "[^.!?\\n]{0,40}?" + L + IDEA_THING), rx(L + IDEA_THING + "-?ideen?" + R), rx(L + "schlag" + R + "[^.!?\\n]{0,60}?" + L + IDEA_THING + "[^.!?\\n]{0,30}?" + L + "vor" + R),
+    /\bwhat\b[^.!?\n]{0,40}\b(?:could|can|would|should) (?:you|we|i)\b[^.!?\n]{0,24}\b(?:build|make|create|code)\b/i, /\bideas?\b[^.!?\n]{0,30}\b(?:game|app|website|project)s?\b/i, /\b(?:which|what) (?:game|app|website)s?\b[^.!?\n]{0,24}\b(?:could|can|would|should)\b/i,
+  ];
+  function ideaWish(text) {
+    const t = str(text).trim(); if (!t || t.length > 400 || TEXT_WORK.test(t)) return false;
+    if (/(?:^|[.!?,\n]\s*|\bund )(?:dann )?(?:bau|mach|erstell|programmier|build|make|create)e?\s+(?:es|das|sie|ihn|mir|uns|it|me)\b(?![^.!?\n]{0,30}\bideen?\b)/i.test(t)) return false; // „… und bau es gleich“
+    return IDEA.some((r) => r.test(t));
+  }
+  const IDEA_NOTE = "(Der Nutzer fragt nach Ideen. Bau noch nichts: kein Code, keine Datei. Beginne mit EINEM lockeren Satz, der auf seine Lage eingeht. Dann genau drei Ideen, die sich stark unterscheiden, also kein Snake, kein gewöhnlicher Runner, kein Quiz. Jede bekommt einen fetten Namen und höchstens zwei kurze Sätze in einfacher Sprache: Was drücke ich, was passiert dann, und was ist der gemeine oder lustige Haken? Man muss es sofort vor sich sehen und verstehen. Verboten sind Nebel, Geheimnisse, Muster, Rhythmus des Lichts und andere vage Wörter. So klingt eine gute Idee: „**Dachdieb** – Du springst nachts von Dach zu Dach und klaust Gold. Je mehr du trägst, desto schwerer springst du, also: noch einen Barren oder lieber abhauen?“ Erfinde eigene. Keine Emojis, keine Nummern, keine Liste von Funktionen. Sag danach in einem Satz, welche du nehmen würdest und warum. Schließe mit einem Block für die Knöpfe ab, für JEDE der drei Ideen einer, und schreib danach nichts mehr. So sieht er bei der Beispielidee aus:\n```mythos-ui\n{\"type\":\"buttons\",\"items\":[{\"label\":\"Dachdieb bauen\",\"prompt\":\"Bau mir Dachdieb: nachts von Dach zu Dach springen und Gold klauen, mit jedem Barren springt man schwerer\"}]}\n```)";
   function buildWish(text) {
+    if (ideaWish(text)) return null;
     const t = str(text).trim(); if (!t || /^\//.test(t) || t.length > 6000) return null;
     const de = BUILD_DE.exec(t) || BUILD_ASK.exec(t), en = de ? null : BUILD_EN.exec(t); if (!de && !en) return null;
     if (!gameWish(t) && !FILEISH.test(t)) return null;
@@ -1600,6 +1618,7 @@ MythosGame({
   const BUILD_NOTE = "(Bauauftrag: Beginne mit genau einem kurzen Satz wie „Ich baue dir ⟨…⟩.“ und schreib dann SOFORT das fertige, vollständige Ergebnis. Kein Plan, keine Funktionsliste, keine Erklärung davor. Danach höchstens zwei kurze Sätze zur Bedienung. Denk lieber über das Ergebnis selbst nach als über die Antwort.)";
   function buildNote(messages) {
     const m = (messages || []).filter((x) => x && x.role === "user").pop(), t = textOf(m); if (!t || AUTO_TURN.test(t)) return "";
+    if (ideaWish(t)) return IDEA_NOTE;
     const b = buildWish(t); return b ? BUILD_NOTE.replace("Ich baue dir ⟨…⟩", b.de ? "Ich baue dir " + b.mine : "I'm building " + b.mine) : "";
   }
   /** Welche Teile der Oberflächen-Anleitung braucht die Frage? `recent` = letzte Antwort (laufendes Quiz, Checkliste …). */
@@ -2172,6 +2191,7 @@ ${SITE_SQL}
   const sitePrompt = (ask, edit, before, connected) => SITE_API + (edit ? "" : siteTool(ask) ? SITE_EX_TOOL : SITE_EX_PAGE) + servicePrompt(str(ask), before, connected);
   /** Die passende Engine-Anleitung für diese Frage: Film, Website, Spiel oder nichts. before = Bisheriges im Chat, connected = verbundene Dienste. */
   function enginePrompt(ask, before, all, edit, connected) {
+    if (ideaWish(ask)) return "";
     const b = str(before), at = [["film", b.lastIndexOf(FILM_FILE)], ["site", b.lastIndexOf(SITE_FILE)], ["game", usesGame(b) ? b.lastIndexOf(GAME_FILE) : -1]].sort((x, y) => y[1] - x[1])[0], now = at[1] >= 0 ? at[0] : "";
     const want = filmWish(ask) ? "film" : gameWish(ask) ? "game" : siteWish(ask) ? "site" : now;
     if (want === "film") return filmPrompt(edit, ask);
@@ -2610,7 +2630,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { GITHUB_APP, takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, editFilm, EDIT_LOOKS, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };
