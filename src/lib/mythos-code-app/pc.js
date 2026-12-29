@@ -8,6 +8,8 @@ const fs = require("fs"), os = require("os"), path = require("path"), { spawn } 
 const HELPER = String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+# Ohne diese Bausteine sind klassische Win32-Knoepfe und -Felder nur namenlose Flaechen.
+try { $prov = [Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($prov.GetName()) } catch {}
 Add-Type -TypeDefinition @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class MyWin {
