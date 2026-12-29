@@ -1,0 +1,60 @@
+{
+ "metropole": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|großstadt|metropole|new york|stadtspiel|open.?world.*stadt|stadt.*open.?world",
+  "ersetzt": [
+   "stadt"
+  ],
+  "api": "metropole.js: export stadt(scene,{saat}) baut eine ganze Hochhaus-Insel (888×868 m, y=0 Straße, Häuser bis 190 m) mit echten Fenstertiefen, Läden, Park, Verkehr, Wasser. → { haeuser:[{x,z,b,t,h}] halbe Breite/Tiefe und Höhe, ruhe:[[x,y,z]…] Dachplätze für Ziele und Start, bei(x,z,radius) Häuser in der Nähe, drin(punkt,rand) Haus oder undefined, hoehe(x,z) Boden oder Dach, schritt(dt) Autos }. export BX=74, BZ=62, W, D, NX, NZ: Straßenmitten liegen bei x=i*BX-W/2 und z=j*BZ-D/2. saat gibt eine andere Stadt."
+ },
+ "abendhimmel": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|großstadt|metropole|new york|stadtspiel|open.?world.*stadt|stadt.*open.?world",
+  "ersetzt": [
+   "himmel"
+  ],
+  "api": "abendhimmel.js: export himmel(scene,renderer) mit Wolken, Sonne, Dunst, Schatten, Spiegelungen. → { licht, weite(meter) Schattengröße, folge(dt,punkt,kamera) jedes Bild }."
+ },
+ "filmbild": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|großstadt|metropole|new york|stadtspiel|open.?world.*stadt|stadt.*open.?world",
+  "api": "filmbild.js: export bildkette(renderer) mit Kantenglättung, Leuchten, Filmfarben. → { groesse(breite,höhe) in Pixeln, zeichne(scene,kamera) statt renderer.render, u.tempo.value 0…1 Fahrtunschärfe, u.blitz.value 0…1 }. Dazu renderer.toneMapping=THREE.NoToneMapping und outputColorSpace=THREE.LinearSRGBColorSpace."
+ },
+ "akrobatin": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|third.?person|open.?world",
+  "ersetzt": [
+   "figur"
+  ],
+  "api": "akrobatin.js: export class Akrobatin(scene,{farben:{grund,hell,akzent,dunkel,streifen,visier,schal,pack},pack,schal,visier}) menschliche Figur mit Skelett und wehendem Schal, 1,78 m. setze(dt,{art:\"stehen\"|\"hocken\"|\"springen\"|\"fallen\"|\"schwingen\"|\"wand\"|\"zug\",p,v,richtung,seile:{R,L},sturz,lage}): sie läuft bei art \"stehen\" von selbst, sobald v schnell ist. salto(), hand(\"R\") Handpunkt, w Gruppe."
+ },
+ "schwung": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer",
+  "ersetzt": [
+   "seil"
+  ],
+  "api": "schwung.js: export class Bewegung(st,start) Seilschwingen, Rennen, Springen, Wandlauf, Zug zur Dachkante, stößt an Häuser. schritt(dt,{x,y,halten,tippen,zug},kamera.blick). Felder p, v, zustand, boden, richtung, seil, seile, hand, lage, sturz, nah (Abstand zur Wand), punkt (Vector3 einer Dachkante, auf die „zug“ zieht; setzt du selbst). ereignis=(art,wert): seil, los, perfekt, schub, sprung, landung(tempo), wand, vault, zug, kante, abstoss, wasser.",
+  "geruest": "Lauffähiges Grundgerüst für main.js (so startet es, darauf baust du dein Spiel):\nimport * as THREE from \"three\"; import { himmel } from \"./abendhimmel.js\"; import { stadt } from \"./metropole.js\"; import { bildkette } from \"./filmbild.js\"; import { Akrobatin } from \"./akrobatin.js\"; import { Bewegung } from \"./schwung.js\"; import { Verfolger } from \"./flugkamera.js\"; import { steuerung } from \"./daumen.js\"; import { effekte } from \"./effekte.js\"; import { ton } from \"./klangwelt.js\";\nconst c = document.querySelector(\"canvas\"), r = new THREE.WebGLRenderer({ canvas: c, powerPreference: \"high-performance\" }); r.shadowMap.enabled = true; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;\nconst scene = new THREE.Scene(), kam = new THREE.PerspectiveCamera(60, 1, 0.12, 6000), him = himmel(scene, r), st = stadt(scene), held = new Akrobatin(scene, { farben: { grund: \"#3a1f5c\", akzent: \"#ffd23f\" } }), kette = bildkette(r), fx = effekte(scene), cam = new Verfolger(kam);\nconst b = new Bewegung(st, new THREE.Vector3(...st.ruhe[0])), ein = steuerung(c, (dx, dy) => cam.wischen(dx, dy)); let laeuft = false, zuletzt = performance.now();\nconst passt = () => { const d = Math.min(devicePixelRatio, 1.5), w = innerWidth, h = innerHeight; r.setSize(w * d | 0, h * d | 0, false); kette.groesse(w * d | 0, h * d | 0); kam.aspect = w / h; kam.updateProjectionMatrix(); }; addEventListener(\"resize\", passt); passt();\nb.ereignis = (art, wert) => { if (art === \"seil\") ton.seil(); if (art === \"perfekt\") held.salto(); if (art === \"schub\") { ton.schub(); cam.stoss = 1; } if (art === \"landung\" && wert > 7) { ton.landung(Math.min(1, wert / 45)); fx.staub(b.p, 20, 5); cam.wackel = Math.min(1, wert / 45); } };\ndocument.getElementById(\"start\").onclick = () => { ton.an(); laeuft = true; document.body.classList.add(\"spielt\", \"finger\"); };\nfunction bild(jetzt) { requestAnimationFrame(bild); const dt = Math.min(0.05, (jetzt - zuletzt) / 1000); zuletzt = jetzt; const e = ein.lies(dt); if (laeuft) { b.schritt(dt / 2, e, cam.blick); e.tippen = e.zug = false; b.schritt(dt / 2, e, cam.blick); /* hier deine Regeln */ }\n  held.setze(dt, { art: b.zustand, p: b.p, v: b.v, richtung: b.richtung, wand: b.wand, seile: b.seile, hand: b.hand, seilrichtung: b.seilrichtung, sturz: b.sturz, lage: b.lage }); fx.schritt(dt, held, b, kam); cam.folge(dt, b, st.drin); st.schritt(dt); him.folge(dt, b.p, kam); kette.u.tempo.value = Math.max(0, (b.v.length() - 24) / 45); kette.zeichne(scene, kam); ton.bild(b.v.length(), 0.6); }\nrequestAnimationFrame(bild); window.__szene = { scene, camera: kam, renderer: r };\nIn index.html: ein canvas (position:fixed, inset:0, 100 %), Startknopf mit id=\"start\", Anzeigen, und im CSS die Handy-Knöpfe: .stick{position:fixed;width:124px;height:124px;margin:-62px;border-radius:50%;border:2px solid #fff6;display:none;pointer-events:none} .stick i{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:#fffc} .knopf{position:fixed;display:none;border-radius:50%;background:#1023;border:2px solid #fff6;color:#fff;touch-action:none} .spielt.finger .knopf{display:block}\nDeine Arbeit ist das Spiel: eigener Titel, eigener Held mit eigenen Farben, Aufträge oder Gegner mit Ziel, Zeit, Serie, Bestwert, Titelbild mit Kamerafahrt, Pause, Ende."
+ },
+ "flugkamera": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|third.?person|open.?world",
+  "ersetzt": [
+   "kamera"
+  ],
+  "api": "flugkamera.js: export class Verfolger(kamera) wischen(dx,dy), folge(dt,b,st.drin) mit b={p,v,boden,zustand,sturz,lage}; blick = Winkel, stoss und wackel anstoßen (0…1)."
+ },
+ "daumen": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|third.?person|open.?world",
+  "ersetzt": [
+   "eingabe"
+  ],
+  "api": "daumen.js: export steuerung(canvas,drehe) Stick links, Knöpfe Seil/Sprung/Zug, Tastatur, Maus, Gamepad. lies(dt) → {x,y,halten,tippen,zug}."
+ },
+ "effekte": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer",
+  "api": "effekte.js: export effekte(scene) → schritt(dt,held,b,kamera) zeichnet Seile und Fahrtstreifen, staub(punkt,anzahl,kraft,farbe,kugel)."
+ },
+ "klangwelt": {
+  "when": "spider|swing|schwing|greifhaken|grapple|parkour|freerun|superheld|von dach zu dach|über die dächer|\\bgta\\b|third.?person|open.?world",
+  "ersetzt": [
+   "klang"
+  ],
+  "api": "klangwelt.js: export ton: an() im Startknopf, bild(tempo,spannung 0…1) jedes Bild (Wind und Musik), seil, los, schub, landung(k), tor(n), ziel(), warn(), aus(), still(true) Pause."
+ }
+}

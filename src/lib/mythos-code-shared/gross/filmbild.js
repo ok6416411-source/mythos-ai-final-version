@@ -1,0 +1,20 @@
+import * as THREE from "three";
+// Bildkette fürs Handy: Szene mit 4-facher Kantenglättung in HDR, weiches Leuchten, filmische Farben, Fahrtunschärfe am Rand.
+const V = "varying vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}";
+export function bildkette(renderer) {
+  const q = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))), S = new THREE.Scene(), K = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); q.frustumCulled = false; S.add(q);
+  const T = (w, h, s = 0) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: s, depthBuffer: s > 0, stencilBuffer: false }), mat = (f, un) => new THREE.ShaderMaterial({ vertexShader: V, fragmentShader: f, uniforms: un, depthTest: false, depthWrite: false, toneMapped: false });
+  const ab = mat("varying vec2 u;uniform sampler2D t;uniform vec2 px;uniform float erst;void main(){vec3 c=texture2D(t,u+px*vec2(-1,-1)).rgb+texture2D(t,u+px*vec2(1,-1)).rgb+texture2D(t,u+px*vec2(-1,1)).rgb+texture2D(t,u+px*vec2(1,1)).rgb;c*=.25;if(erst>.5){c=min(c,vec3(14.));float l=dot(c,vec3(.3,.59,.11));c*=smoothstep(1.7,4.0,l);}gl_FragColor=vec4(c,1.);}", { t: { value: null }, px: { value: new THREE.Vector2() }, erst: { value: 0 } });
+  const auf = mat("varying vec2 u;uniform sampler2D t,g;uniform vec2 px;void main(){vec3 c=texture2D(t,u).rgb*4.;c+=(texture2D(t,u+px*vec2(1,0)).rgb+texture2D(t,u-px*vec2(1,0)).rgb+texture2D(t,u+px*vec2(0,1)).rgb+texture2D(t,u-px*vec2(0,1)).rgb)*2.;c+=texture2D(t,u+px).rgb+texture2D(t,u-px).rgb+texture2D(t,u+px*vec2(1,-1)).rgb+texture2D(t,u-px*vec2(1,-1)).rgb;gl_FragColor=vec4(c/16.+texture2D(g,u).rgb,1.);}", { t: { value: null }, g: { value: null }, px: { value: new THREE.Vector2() } });
+  const ende = mat(`varying vec2 u;uniform sampler2D t,b;uniform float tempo,zeit,blitz,seite;uniform vec2 mitte;
+ vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+ void main(){vec2 d=u-mitte;float r=length(d*vec2(seite,1.));float k=tempo*smoothstep(.34,1.05,r);vec3 c=vec3(0.);
+ if(k>.004){float z=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);for(int i=0;i<7;i++){c+=texture2D(t,u-d*k*((float(i)+z)/7.)*.085).rgb;}c/=7.;}else c=texture2D(t,u).rgb;
+ c+=texture2D(b,u).rgb*.13;c=aces(max(c-.012,vec3(0.))*.84);c=mix(c,c*c*(3.-2.*c),.42);float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.16);c=mix(c*vec3(.95,1.,1.06),c*vec3(1.05,1.,.93),smoothstep(.12,.8,l));
+ c*=1.-.24*smoothstep(.45,1.15,r);c=mix(c,vec3(1.,.93,.82),blitz);c=mix(c*12.92,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(.0031308,c));
+ c+=(fract(sin(dot(gl_FragCoord.xy+zeit,vec2(12.9898,78.233)))*43758.5453)-.5)/160.;gl_FragColor=vec4(c,1.);}`, { t: { value: null }, b: { value: null }, tempo: { value: 0 }, zeit: { value: 0 }, blitz: { value: 0 }, seite: { value: 1 }, mitte: { value: new THREE.Vector2(0.5, 0.5) } });
+  let A, L = [], w0 = 0, h0 = 0; const mal = (m, ziel) => { q.material = m; renderer.setRenderTarget(ziel); renderer.render(S, K); };
+  return { u: ende.uniforms, groesse(w, h) { if (w === w0 && h === h0) return; w0 = w; h0 = h; A?.dispose(); L.forEach((t) => t.dispose()); A = T(w, h, 4); L = []; let a = w, b = h; for (let i = 0; i < 5; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); L.push([T(a, b), T(a, b)]); } L = L.flat(); ende.uniforms.seite.value = w / h; },
+    zeichne(scene, kamera) { renderer.setRenderTarget(A); renderer.render(scene, kamera); const info = { calls: renderer.info.render.calls, tri: renderer.info.render.triangles }; let von = A; for (let i = 0; i < 5; i++) { ab.uniforms.t.value = von.texture; ab.uniforms.px.value.set(0.5 / von.width, 0.5 / von.height); ab.uniforms.erst.value = i ? 0 : 1; mal(ab, L[i * 2]); von = L[i * 2]; }
+      for (let i = 3; i >= 0; i--) { auf.uniforms.t.value = von.texture; auf.uniforms.g.value = L[i * 2].texture; auf.uniforms.px.value.set(1 / von.width, 1 / von.height); mal(auf, L[i * 2 + 1]); von = L[i * 2 + 1]; } ende.uniforms.t.value = A.texture; ende.uniforms.b.value = von.texture; mal(ende, null); return info; } };
+}

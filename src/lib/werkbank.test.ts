@@ -37,7 +37,7 @@ describe("Werkbank", () => {
     expect(S.files["main.js"]).toBe("gut"); expect(S.report).toContain("ZURÜCKGESETZT");
   });
   it("jedes Muster ist gültiges Modul und exportiert etwas", () => {
-    for (const k of Object.keys(M.M)) { const t = M.M[k].text; expect(t, k).toMatch(/\bexport (?:function|class|const)/); expect(t, k).not.toContain("`"); }
+    for (const k of Object.keys(M.M)) { const t = M.M[k].text; expect(t, k).toMatch(/\bexport (?:function|class|const)/); if (!("api" in M.M[k])) expect(t, k).not.toContain("`"); }
     expect(M.pick("Bau mir ein 3D Spiel mit Seil in der Stadt", true)).toEqual(expect.arrayContaining(["himmel", "stadt", "figur", "seil"]));
     expect(M.pick("Bau mir einen Haushaltsplaner als App", false)).toEqual([]);
   });
@@ -58,7 +58,7 @@ describe("Werkbank", () => {
 describe("Werkbank in der iPhone-App", () => {
   it("läuft ohne Browser (JavaScriptCore) und steckt in der App-Datei", async () => {
     const { readFileSync } = await import("node:fs"), vm = await import("node:vm");
-    const src = ["smartui.js", "agentkit.js", "werkmuster.js", "werkbank.js"].map((f) => readFileSync("src/lib/mythos-code-shared/" + f, "utf8")).join("\n");
+    const src = ["smartui.js", "agentkit.js", "werkmuster.js", "werkgross.js", "werkbank.js"].map((f) => readFileSync("src/lib/mythos-code-shared/" + f, "utf8")).join("\n");
     const ctx = vm.createContext({}); vm.runInContext(src, ctx);
     const html = vm.runInContext(`(() => { const S = MythosBank.begin("Bau mir ein 3D Spiel wie Spiderman"); MythosBank.take(S, 'Los.\\n<tool name="write" path="index.html">\\n<html><head><title>ä</title></head><body><script type="module" src="main.js"></script></body></html>\\n</tool>\\n<tool name="write" path="main.js">\\nconst t = "Überall";\\n</tool>'); return MythosBank.bundle(S.files) + MythosKit.bankWish("Bau mir ein Game wie Spiderman 2 auch so realistisch"); })()`, ctx) as string;
     const b64 = /"mythos\/main\.js":"data:text\/javascript;base64,([^"]+)"/.exec(html)![1];
@@ -68,5 +68,18 @@ describe("Werkbank in der iPhone-App", () => {
   it("erkennt, was an die Werkbank gehört", () => {
     for (const t of ["Bau mir ein Game wie Spiderman 2 auch so realistisch aber fürs Handy", "Mach mir ein 3D Rennspiel", "Bau mir ein Spiel wie Minecraft"]) expect(kit.bankWish(t), t).toBe(true);
     for (const t of ["Bau mir ein Snake Spiel", "Wie ist das Wetter", "Bau mir eine Website für meine Bäckerei mit allen Funktionen", "edit this text: spiderman game", "Was könntest du mir für ein Game bauen"]) expect(kit.bankWish(t), t).toBe(false);
+  });
+});
+
+describe("Große Bausteine", () => {
+  it("sind aktuell gebaut, kommen als kurze Beschreibung und liegen nach dem Einbinden im Projekt", async () => {
+    const { readFileSync } = await import("node:fs"), { build } = await import("../../scripts/build-gross.mjs" as string);
+    expect(readFileSync("src/lib/mythos-code-shared/werkgross.js", "utf8")).toBe(build());
+    const S = bank.begin("Bau mir ein 3D Game wie Spiderman fürs Handy"), sys = bank.system(S);
+    for (const n of ["metropole", "akrobatin", "schwung", "filmbild"]) expect(sys).toContain(n + ".js:");
+    expect(sys).not.toContain("prisma("); expect(sys.length).toBeLessThan(26000);
+    bank.take(S, 'Los.\n<tool name="write" path="index.html">\n<canvas></canvas><script type="module" src="main.js"></script>\n</tool>\n<tool name="write" path="main.js">\nimport { stadt } from "./metropole.js";\nstadt();\n</tool>');
+    expect(S.files["metropole.js"]).toContain("export function stadt"); const next = bank.next(S); expect(next).toContain("fertiger Baustein"); expect(next).not.toContain("prisma(");
+    expect(bank.system(bank.begin("Bau mir ein 3D Rennspiel"))).not.toContain("schwung.js");
   });
 });

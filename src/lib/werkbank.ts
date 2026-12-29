@@ -1,6 +1,7 @@
 // Werkbank auf der Website: Große Wünsche baut Mythos selbst, Schritt für Schritt, in mehreren Dateien (mythos-code-shared/werkbank.js).
 // Nach jedem Schritt läuft das Projekt unsichtbar in einer abgeschotteten Seite, und der Bericht geht in den nächsten Schritt.
 import "@/lib/mythos-code-shared/werkmuster.js";
+import "@/lib/mythos-code-shared/werkgross.js";
 import "@/lib/mythos-code-shared/werkbank.js";
 import { withAppRuntime } from "@/lib/appRuntime";
 

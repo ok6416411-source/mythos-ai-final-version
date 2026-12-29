@@ -13,6 +13,7 @@ on:
       - 'src/lib/mythos-code-shared/gamekit.js'
       - 'src/lib/mythos-code-shared/werkmuster.js'
       - 'src/lib/mythos-code-shared/werkbank.js'
+      - 'src/lib/mythos-code-shared/werkgross.js'
       - 'src/lib/mythos-code-shared/filmkit.js'
       - 'src/lib/mythos-code-shared/sitekit.js'
       - 'src/lib/mythos-code-shared/musikkit.js'
