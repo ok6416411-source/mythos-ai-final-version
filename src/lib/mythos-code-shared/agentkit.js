@@ -789,9 +789,13 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     return /spielpl[aä]n|spieltag|turnier|(?<!\p{L})(?:bundes)?liga|verein|mannschaft|tabelle|begegnung|ergebnisse eintrag/iu.test(t) &&
       !/(?<!\p{L})(?:mini|browser|video|handy|arcade|computer)-?(?:spiel|game)|(?<!\p{L})game(?!\p{L})|(?<!\p{L})(?:bau|mach|erstell|programmier|entwickl|will|möchte|schreib|code|hätte)\p{L}*(?!\p{L})[^.:!?\n]{0,45}?[\p{L}-]*spiel(?!\p{L})/iu.test(t);
   }
+  /** Es geht um einen TEXT (überarbeiten, übersetzen, korrigieren, Aufsatz …) – auch wenn darin Spiele oder Filme vorkommen. */
+  const TEXT_WORK = new RegExp("^\\s*(?:(?:bitte|please|hey|hi|kannst du|könntest du|can you|could you|mir|mal|me|mach|just)\\s+)*(?:" +
+    "(?:korrigier|übersetz|formulier|umformulier|translate|proofread|rephrase|rewrite|reword|paraphrase|summari[sz]e)\\p{L}*(?!\\p{L})(?![^.:!?\\n]{0,40}(?:code|html|spiel|game))|" +
+    "(?:edit|fix|correct|improve|shorten|check|verbesser|überarbeit|kürz|prüf|schreib|write|make)\\p{L}*(?!\\p{L})(?:(?!spiel|game|seite|site|film|video|animation|app(?!\\p{L})|tool|programm|quiz)[^.:!?\\n]){0,25}?(?<!\\p{L})(?:text|essay|aufsatz|e-?mail|mail|brief|letter|absatz|paragraph|satz|sentence|caption|referat|bewerbung|gedicht|poem|geschichte|story|review|rezension|zusammenfassung|summary)(?!\\p{L}))", "iu");
   function gameWish(text) {
     const t = str(text).slice(0, 4000);
-    if (!t.trim() || GAME_NOT.test(t) || sportPlan(t)) return false;
+    if (!t.trim() || TEXT_WORK.test(t) || GAME_NOT.test(t.replace(/((?:spiel|game)\p{L}*(?!\p{L})[^.!?\n]{0,40}?(?<!\p{L})(?:mit|with)\s+(?:\p{L}+\s+){0,2}?)(?:text|geschichte|gedicht|liste|bild|foto|logo|video|song)\p{L}*/giu, "$1Inhalt")) || sportPlan(t)) return false;
     if (ROLE.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60) || GAME_ACT.test(t) && /(?:^|[^\p{L}])(?:bau|mach|erstell|programmier|generier|build|make|create)\p{L}*/iu.test(t);
@@ -1784,7 +1788,7 @@ MythosGame({
   const FILM_NOT = /blockbench|bbmodel|minecraft|geckolib|\bskin\b|\bcss\b|hover|lade-?animation|loading|\bspinner\b|webseite|website|landing|homepage|\bapp\b|button|blender|after ?effects|premiere|davinci|capcut|react|flutter|swift|unity|unreal|roblox|python|manim|gsap|lottie|powerpoint|präsentation|youtube-?(?:titel|beschreibung|kanal|link)|https?:|zusammenfass|transkri|untertitel|skript für|drehbuch|video-?idee|runterlad|herunterlad|download/i;
   /** Will der Nutzer eine Animation oder ein Video, das Mythos ganz selbst zeichnet? */
   function filmWish(text) {
-    const t = str(text).slice(0, 3000); if (!t.trim() || AUTO_TURN.test(t) || FILM_NOT.test(t) || editWish(t) || gameWish(t)) return false;
+    const t = str(text).slice(0, 3000); if (!t.trim() || TEXT_WORK.test(t) || AUTO_TURN.test(t) || FILM_NOT.test(t) || editWish(t) || gameWish(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:geht|funktioniert|viele|lange)|kennst|erklär)/i.test(t)) return false;
     return FILM_WORD.test(t) && FILM_MAKE.test(t);
   }
@@ -1861,7 +1865,7 @@ MythosFilm({ title: "Alles Gute, Oma", seconds: 14, format: "9:16", music: "warm
   /** Will der Nutzer eine Website oder Web-App gebaut haben? */
   function siteWish(text) {
     if (/(?:selbst ?trainiert|eigenen? (?:[a-zäöü]+ ){0,2}ki(?![\wäöü-])|(?:ki|modell|netz)[^.]{0,40}trainier|trainier[^.]{0,40}(?:ki|modell|netz)|neuronal)/i.test(str(text))) return false; // eigene KI: Training ist die Hauptsache, nicht die Seite
-    const t = str(text).slice(0, 4000); if (!t.trim() || AUTO_TURN.test(t) || SITE_NOT.test(t) || gameWish(t) || filmWish(t)) return false;
+    const t = str(text).slice(0, 4000); if (!t.trim() || TEXT_WORK.test(t) || AUTO_TURN.test(t) || SITE_NOT.test(t) || gameWish(t) || filmWish(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|was kostet|welche|wie (?:geht|funktioniert|viele|lange|baut man|erstellt man|mache? ich)|kennst|erklär|öffne|such|fass)/i.test(t) && !/\b(?:bau|programmier|erstell|mach) (?:mir|uns|eine)/i.test(t)) return false;
     return SITE_WORD.test(t) && SITE_MAKE.test(t);
   }
@@ -2432,15 +2436,19 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
 
   // ---------- Edit über Mythos: fünf fertige Videos, eines wird zufällig ausgesucht ----------
   const EDITS = [["atlas-1", "Twelve Petals"], ["atlas-2", "The Map"], ["atlas-3", "The Next Word"], ["atlas-4", "Only Characters"], ["atlas-5", "Night Shift"]];
-  const EDIT_ASK = rx(L + "(?:make|create|do|give|show|drop|cook|want|need|mach\\p{L}*|erstell\\p{L}*|bau\\p{L}*|schneid\\p{L}*|schick\\p{L}*|zeig\\p{L}*|will|möchte|hau)" + R + ".{0,40}" + L + "(?:edit|edits|fan-?edit|tiktok-?edit|video-?edit)" + R);
-  const EDIT_SELF = rx(L + "(?:mythos|atlas|yourself|dich|dir|you|über dich|dir selbst|self)" + R);
+  // „edit“ zählt nur als Hauptwort (ein Edit) und nur, wenn er ausdrücklich ÜBER Mythos sein soll. „Edit this text“ oder
+  // „can you edit …“ ist eine ganz normale Bearbeitung.
+  const EDIT_WORD = "(?:fan-?|tiktok-?|video-?)?\\s?edits?", EDIT_ME = "(?:mythos|atlas|yourself|your ?self|dich|dir|you)";
+  const EDIT_ASK = rx(L + "(?:make|create|do|give|show|drop|cook|want|need|mach\\p{L}*|erstell\\p{L}*|bau\\p{L}*|schneid\\p{L}*|schick\\p{L}*|zeig\\p{L}*|will|möchte|hau)" + R + ".{0,40}" + L + EDIT_WORD + R);
+  const EDIT_SELF = rx("(?:" + L + "(?:an?|one|the|another|some|new|your|\\d|ein\\p{L}*|nen|noch|paar|neue\\p{L}*|deine\\p{L}*|den|das|die|(?:fan|tiktok|video)-?)" + R + "[^.!?\\n]{0,30}?" + L + EDIT_WORD + R + "[^.!?\\n]{0,25}?" + L + "(?:about|of|on|über|von|zu)" + R + "[^.!?\\n]{0,15}?" + L + EDIT_ME + R + "|" + L + "(?:mythos|atlas)[\\s\\d.-]{0,8}" + EDIT_WORD + R + ")");
   const EDIT_NOT = rx(L + "(?:datei|file|code|html|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme)" + R);
+  const EDIT_VERB = rx(L + "(?:can|could|would|will|please|to|and|bitte|help) (?:you |me |please )*edit" + R + "|^edit" + R + "|" + L + "edit (?:this|that|it|these|my|the|dies\\p{L}*|mein\\p{L}*)" + R);
   /** „make an edit about Mythos Atlas 5.8, yourself“ → welches Video, wie lange warten, welche Sätze dazu. last = zuletzt gezeigtes. */
   /** Ist die Website noch nicht auf dem neuesten Stand, liegen die fertigen Edits auch im öffentlichen Repo. */
   const editBackup = (url) => { const m = /\/edits\/(atlas-\d\.mp4)$/.exec(str(url)); return m ? "https://raw.githubusercontent.com/ok6416411-source/mythos-ai-final-version/neu/public/edits/" + m[1] : ""; };
   function editWish(text, last, random) {
     const t = str(text).trim(), r = random || Math.random;
-    if (t.length > 240 || !EDIT_ASK.test(t) || !EDIT_SELF.test(t) || EDIT_NOT.test(t)) return null;
+    if (t.length > 240 || /\n\s*\S/.test(t) || EDIT_VERB.test(t) || !EDIT_ASK.test(t) || !EDIT_SELF.test(t) || EDIT_NOT.test(t)) return null;
     const left = EDITS.filter((e) => e[0] !== last), e = left[Math.floor(r() * left.length) % left.length], de = langOf(t) === "de" || !langOf(t);
     return { id: e[0], file: "edits/" + e[0] + ".mp4", title: e[1], wait: Math.round(60000 + r() * 120000),
       status: de ? "Sucht den passenden Edit aus …" : "Picking the right edit …",

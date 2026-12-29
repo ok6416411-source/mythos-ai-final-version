@@ -94,6 +94,15 @@ describe("Mythos Code schreibt vorhandene Dateien nicht neu", () => {
   });
 });
 
+describe("Textarbeit bleibt Textarbeit", () => {
+  it("baut kein Spiel und keinen Film, nur weil sie im Text vorkommen", () => {
+    for (const t of ["Edit my essay about video games", "Korrigiere: Ich habe gestern ein Spiel gespielt", "Kannst du den Text über mein Computerspiel verbessern", "Schreib einen Aufsatz über Videospiele", "translate this: we made a game", "Verbessere diesen Text über meinen Lieblingsfilm"]) {
+      expect(kit.gameWish(t), t).toBeFalsy(); expect(kit.filmWish(t), t).toBeFalsy(); expect(kit.siteWish(t), t).toBeFalsy(); expect(kit.editWish(t), t).toBeNull();
+    }
+    for (const t of ["Bau mir ein Snake-Spiel", "Mach ein Textadventure als Spiel", "Schreib mir ein Spiel mit einer Geschichte über Drachen", "make a game with a story", "Bau ein Quiz-Spiel mit Text und Bildern",  "Verbessere das Spiel", "Programmier ein Quiz-Spiel"]) expect(kit.gameWish(t), t).toBeTruthy();
+  });
+});
+
 describe("Edit über Mythos", () => {
   it("erkennt den Wunsch und wartet 1 bis 3 Minuten", () => {
     for (const t of ["make an edit about Mythos Atlas 5.8, yourself", "Make an edit about yourself", "mach mir einen Edit über dich", "Erstell einen Edit über Mythos Atlas"]) {
@@ -102,6 +111,7 @@ describe("Edit über Mythos", () => {
     }
     expect(kit.editWish("make an edit about yourself", "atlas-1", () => 0)!.id).toBe("atlas-2");
     expect(kit.editWish("make an edit about yourself")!.text).toContain("finished edits");
-    for (const t of ["edit the file about mythos", "Mach einen Edit an der Datei von Mythos", "make an edit of messi", "Was ist ein Edit?"]) expect(kit.editWish(t), t).toBeNull();
+    for (const t of ["edit the file about mythos", "Mach einen Edit an der Datei von Mythos", "make an edit of messi", "Was ist ein Edit?", "edit this text", "make edit this text", "Mach edit this text", "can you edit this", "I want you to edit this for me", "I need you to edit my essay", "please edit this so it sounds like you",
+      "Mach edit this: Hello, how are you today", "can you make an edit to this", "make an edit so you sound nicer", "Kannst du mir das editieren", "Ich will dass du das edit machst", "do an edit\nHi you, this is my message", "Zeig dir den Edit an und verbessere ihn"]) expect(kit.editWish(t), t).toBeNull();
   });
 });
