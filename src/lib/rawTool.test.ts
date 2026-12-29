@@ -31,6 +31,12 @@ describe("Dateien roh schreiben", () => {
     expect(e.old).toBe("console.log('\\n' + n);\nif (f) {\n}"); expect(e.new).toBe("\nconsole.log('\\n' + n);\nif (f) {\n}");
     expect(lib.parseToolBlock(JSON.stringify({ name: "write", path: "a.js", content: CODE }).replace(/^/, "<tool>") + "</tool>").tool?.content).toBe(CODE);
   });
+  it("versteht einen JSON-Kopf mit rohem Inhalt dahinter, aber schreibt nie eine leere Datei", () => {
+    expect(lib.parseToolBlocks(`<tool>{"name":"write","path":"a.js"\n}${CODE}</tool>`).calls[0].tool).toEqual({ name: "write", path: "a.js", content: CODE });
+    expect(lib.parseToolBlocks(`<tool>{"name":"write","path":"a.js"}\n${CODE.slice(0, 20)}`).calls[0].error).toContain("abgeschnitten");
+    expect(lib.parseToolBlock('<tool>{"name":"write","path":"a.js"}</tool>').error).toContain("fehlt der Inhalt");
+    expect(lib.parseToolBlock('<tool>{"name":"edit","path":"a.js"}\n<<<<<<< ALT\na\n=======\nb\n>>>>>>> NEU\n</tool>').tool).toEqual({ name: "edit", path: "a.js", old: "a", new: "b" });
+  });
   it("führt Abgeschnittenes nicht aus und setzt es fort", () => {
     const half = 'Text\n<tool name="write" path="a.js">\nconst a = 1;\nconst b';
     expect(lib.parseToolBlocks(half).calls[0].error).toContain("abgeschnitten"); expect(kit.cutOff(half)).toBe(true); expect(lib.openCall(half)).toMatchObject({ name: "write", path: "a.js" });

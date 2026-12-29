@@ -599,9 +599,9 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   /** Will jemand ein Spiel gebaut haben? Fragen über Spiele („Wie spielt man Schach?“) zählen nicht. */
   /** Echter Sport: „Spiele“ sind hier Begegnungen (Spielplan, Liga, Verein), kein Videospiel. */
   function sportPlan(text) {
-    const t = str(text).slice(0, 4000);
-    return /spielpl[aä]n|spieltag|turnier|(?<!\p{L})(?:bundes)?liga|verein|mannschaft|tabelle|begegnung|heimspiel|ergebnisse eintrag/iu.test(t) &&
-      !/(?<!\p{L})(?:(?:mini|browser|video|handy|arcade|computer)-?(?:spiel|game)|game(?!\p{L})|(?:ein|das|mein|dieses|cooles|kleines)\s+(?:\p{L}+\s+){0,2}[\p{L}-]*spiel(?!\p{L})|\p{L}+-?spiel(?=\s+(?:mit|in|wo|bei|für)))/iu.test(t.replace(/heimspiel|auswärtsspiel|gastspiel|punktspiel/gi, ""));
+    const t = str(text).slice(0, 4000).replace(/(?:heim|auswärts|gast|punkt|hin|rück|test|freundschafts|liga|turnier|pokal|gruppen|vorrunden|final)spiel(?!\p{L})/giu, "Begegnung");
+    return /spielpl[aä]n|spieltag|turnier|(?<!\p{L})(?:bundes)?liga|verein|mannschaft|tabelle|begegnung|ergebnisse eintrag/iu.test(t) &&
+      !/(?<!\p{L})(?:mini|browser|video|handy|arcade|computer)-?(?:spiel|game)|(?<!\p{L})game(?!\p{L})|(?<!\p{L})(?:bau|mach|erstell|programmier|entwickl|will|möchte|schreib|code|hätte)\p{L}*(?!\p{L})[^.:!?\n]{0,45}?[\p{L}-]*spiel(?!\p{L})/iu.test(t);
   }
   function gameWish(text) {
     const t = str(text).slice(0, 4000);

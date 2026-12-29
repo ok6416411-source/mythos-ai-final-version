@@ -588,6 +588,7 @@ function fileTool(t, root) {
     if (t.name === "write") {
       const file = P(t.path), before = readText(file), content = String(t.content ?? "");
       if (!t.path) return { result: 'FEHLER: "path" fehlt.' };
+      if (t.content == null) return { result: "FEHLER: Der Inhalt für " + t.path + " fehlt, es wurde nichts geschrieben. " + RAW_HINT + "." };
       if (gameEngine.file && ENGINE_FILES.includes(path.basename(file))) return { result: "Nicht nötig: " + path.basename(file) + " legt Mythos Code selbst an, sobald eine HTML-Datei sie einbindet. Schreib nur deine Seite." };
       // Schutz vor versehentlichem Kahlschlag: große bestehende Datei durch einen Bruchteil ersetzt.
       if (before != null && before.length > 4000 && content.length < before.length * 0.35 && !t.force && /\.\.\.|…|rest (?:bleibt|unverändert)|unchanged|existing code/i.test(content))

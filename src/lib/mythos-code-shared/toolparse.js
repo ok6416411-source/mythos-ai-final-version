@@ -59,7 +59,10 @@ const mostlyRaw = (s) => { const real = (s.match(/\n/g) || []).length; return re
 function rawCallAt(tag, rest) {
   const close = /<\/tool\s*>(?=[ \t]*(?:\r?\n|$|<tool[\s>]))/i.exec(rest) || /<\/tool\s*>/i.exec(rest), end = close ? close.index + close[0].length : 0;
   let body = close ? rest.slice(0, close.index) : rest;
-  const name = tagAttr(tag, "name").toLowerCase(), path = tagAttr(tag, "path") || tagAttr(tag, "file");
+  let name = tagAttr(tag, "name").toLowerCase(), path = tagAttr(tag, "path") || tagAttr(tag, "file"), all = tagAttr(tag, "all");
+  // Gemischt: Kopf als JSON ohne Inhalt, der Inhalt roh dahinter.
+  const head = path ? null : /^\s*(\{\s*"name"\s*:\s*"(?:write|edit)"\s*,\s*"path"\s*:\s*"(?:[^"\\]|\\.)+"\s*(?:,\s*"all"\s*:\s*true\s*)?\})[ \t]*/.exec(body);
+  if (head) { const j = JSON.parse(head[1]); name = j.name; path = j.path; all = j.all ? "true" : ""; body = body.slice(head[0].length); if (close && !body.trim()) return { tool: null, error: "Im " + name + " für " + path + " fehlt der Inhalt.", end }; }
   if (path && (name === "write" || name === "edit")) {
     if (/^\s*\{\s*"(?:name|content|old|edits)"\s*:/.test(body)) { try { const j = JSON.parse(body); if (j.content !== undefined || j.old !== undefined || j.edits) return { tool: Object.assign({ name, path }, j), error: "", end }; } catch { /* dann ist es Dateiinhalt */ } }
     if (!close) return { tool: null, error: "Der Werkzeug-Aufruf " + name + " ist abgeschnitten.", end: 0 };
@@ -69,7 +72,7 @@ function rawCallAt(tag, rest) {
     const cut = (x) => x.replace(/\r?\n$/, ""), edits = [...body.matchAll(RAW_EDIT_RE)].map((m) => ({ old: cut(m[1]), new: cut(m[2]) }));
     if (!edits.length) return { tool: null, error: "Im edit fehlt der Block mit altem und neuem Text (<<<<<<< ALT, =======, >>>>>>> NEU).", end };
     const t = edits.length > 1 ? { name, path, edits } : { name, path, old: edits[0].old, new: edits[0].new };
-    if (/^(?:true|1|ja)$/i.test(tagAttr(tag, "all"))) t.all = true;
+    if (/^(?:true|1|ja)$/i.test(all)) t.all = true;
     return { tool: t, error: "", end };
   }
   // JSON-Hülle, aber der Code steht roh darin.

@@ -52,7 +52,7 @@ describe("Wettbewerb der Fassungen", () => {
 
 describe("Sport oder Videospiel", () => {
   it("lädt für Turnier und Verein keine Spiele-Anleitung", () => {
-    for (const t of ["Baue eine Liga-Verwaltung für unser Hallenturnier: Spiele eintragen", "Programmier eine Tabelle für unseren Verein, Spiele eintragen, Punkte ausrechnen", "Baue mir einen Spielplan für 8 Mannschaften"]) { expect(kit.sportPlan(t)).toBe(true); expect(kit.gameWish(t)).toBe(false); }
+    for (const t of ["Baue eine Liga-Verwaltung für unser Hallenturnier: Spiele eintragen. Der Fehlertext nennt das Spiel. Heimspiel und Rückspiel getrennt zählen", "Programmier eine Tabelle für unseren Verein, Spiele eintragen, Punkte ausrechnen", "Baue mir einen Spielplan für 8 Mannschaften"]) { expect(kit.sportPlan(t)).toBe(true); expect(kit.gameWish(t)).toBe(false); }
     for (const t of ["Bau mir ein Fußballspiel mit Liga und Tabelle, in dem ich selbst schieße", "Mach ein Tennis Game", "bau ein spiel wo man eine mannschaft managt"]) { expect(kit.sportPlan(t)).toBe(false); expect(kit.gameWish(t)).toBe(true); }
   });
 });
