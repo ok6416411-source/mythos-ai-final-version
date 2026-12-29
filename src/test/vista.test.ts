@@ -35,3 +35,16 @@ describe("Große 3D-Welten", () => {
     expect(() => new Function(code)).not.toThrow();
   });
 });
+
+describe("Rätsel und Rechnen", () => {
+  const last = (q: string) => String(kit.lastTurn([{ role: "user", content: q }])[0].content);
+  it("lässt erst prüfen und dann antworten", () => {
+    expect(last("Cem ist vor Ada, aber nicht Erster. Dana ist direkt hinter Ben. Wie ist die Reihenfolge?")).toContain("widersprechen");
+    expect(last("Ein Zug fährt 120 km in 1,5 Stunden. Wie viele Kilometer schafft er in 4 Stunden?")).toContain("Rechne zuerst");
+  });
+  it("hängt an normale Fragen nichts an", () => {
+    for (const q of ["Wie viele Tage bleibst du wach?", "Wer ist der Kanzler von Deutschland?", "Bau mir ein Quiz Spiel mit 10 Fragen", "Schreib mir eine Bewerbung als Koch", "Erklär mir Photosynthese"]) {
+      expect(last(q)).not.toMatch(/Rechne zuerst|Arbeite zuerst/);
+    }
+  });
+});

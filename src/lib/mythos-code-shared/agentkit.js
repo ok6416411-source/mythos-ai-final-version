@@ -971,9 +971,23 @@ MythosGame({
   /** Platzhalter „mythos-bild-n“ in Werkzeug-Angaben durch die echten Bilder ersetzen. */
   const fillArgs = (v, pics) => (typeof v === "string" ? (/^mythos-bild-(\d+)(?:\.\w+)?$/.test(v) && pics && pics.length ? pics[+/\d+/.exec(v)[0] - 1] || pics[pics.length - 1] : v) : Array.isArray(v) ? v.map((x) => fillArgs(x, pics)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillArgs(x, pics)])) : v);
   /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
+  // Rätsel, Rechnen, Zählen: schwache Modelle nennen sonst zuerst ein Ergebnis und merken beim Begründen, dass es falsch ist
+  const LOGIC_RE = /r(?:ä|ae)tsel(?!haft)|denksport|knobel|logik(?:aufgabe|frage)|riddle|brain ?teaser|logic (?:puzzle|problem)|wahrscheinlichkeit|probability|wie ?viele?\b[^.\n]{3,}\?|how (?:many|much|old|long|far)\b[^.\n]{3,}\?|berechne|rechne\b|calculate|solve\b|löse\b|textaufgabe|gleichung|equation|reihenfolge\b[^.\n]*\?|in (?:what|which) order|wer (?:ist|war|hat|sitzt|wohnt|lügt|sagt)[^.\n]*\?[\s\S]*$/i;
+  const RULES_RE = /(?:nicht|kein|genau|direkt|höchstens|mindestens|doppelt|halb|älter|jünger|links|rechts|vor|hinter|zwischen|lügt|wahrheit|not|exactly|directly|twice|half|older|younger|left|right|before|behind|between|lies|truth|each|jede[rnms]?|pro|per|\d+)(?![\p{L}])/giu;
+  function logicWish(text) {
+    const t = str(text);
+    return t.length < 2500 && !/```|https?:|\bhtml\b|\bcode\b/i.test(t) && !gameWish(t) && LOGIC_RE.test(t) && (t.match(RULES_RE) || []).length >= 2;
+  }
+  const LOGIC_NOTE = "(Arbeite zuerst knapp jede Möglichkeit bzw. jeden Rechenschritt ab und prüfe dabei jede Bedingung einzeln. Nenne das Ergebnis erst danach, als letzten Satz und fett. Kündige vorher kein Ergebnis an. Passt keine Möglichkeit, sag klar, dass die Angaben sich widersprechen, und welche; passen mehrere, nenne alle.)";
+  const MATH_NOTE = "(Rechne zuerst in wenigen kurzen Zeilen vor und nimm die übliche Bedeutung der Angaben. Nenne das Ergebnis erst danach, als letzten Satz und fett.)";
+  function logicNote(messages) {
+    const m = (messages || []).filter((x) => x && x.role === "user").pop(), c = m && m.content;
+    const t = typeof c === "string" ? c : (c || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n");
+    return !AUTO_TURN.test(t) && logicWish(t) ? (/reihenfolge|order\b|wer (?:ist|hat|sitzt|wohnt|lügt|sagt)|r(?:ä|ae)tsel|riddle|puzzle|logik/i.test(t) ? LOGIC_NOTE : MATH_NOTE) : "";
+  }
   function lastTurn(messages, opts) {
     const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
-    const note = [change, playNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const note = [change, playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -1262,7 +1276,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
