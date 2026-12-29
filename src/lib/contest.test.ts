@@ -94,4 +94,11 @@ describe("Prüffälle Regel für Regel", () => {
     vi.stubGlobal("fetch", async () => stream(n++ ? [ev(" b = 2;\n```"), STOP] : [ev("```js\nconst a = 1;".padEnd(120, " ") + "\nconst")]));
     const t = await kit.oneShot("https://x", {}, { model: "pebble", messages: [{ role: "user", content: "x" }] }, {}); expect(n).toBe(2); expect(t).toMatch(/const b = 2;\n```$/); vi.unstubAllGlobals();
   });
+  it("fragt höchstens fünf gleichzeitig und stellt eine überlastete Frage noch einmal", async () => {
+    let now = 0, peak = 0, n = 0; const ev = JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "fertig" } });
+    vi.stubGlobal("fetch", async () => { n++; now++; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 5)); now--; return n <= 2 ? new Response("{}", { status: 503 }) : stream([ev, '{"type":"message_stop"}']); });
+    const one = () => kit.oneShot("https://x", {}, { model: "pebble", messages: [{ role: "user", content: "x" }] }, { rest: 1 });
+    expect(await Promise.all(Array.from({ length: 12 }, one))).toEqual(Array(12).fill("fertig")); expect(peak).toBeLessThanOrEqual(5);
+    n = 9; let asks = 0; vi.stubGlobal("fetch", async () => { asks++; return new Response("{}", { status: 401 }); }); await expect(one()).rejects.toThrow("401"); expect(asks).toBe(1); vi.unstubAllGlobals();
+  });
 });

@@ -80,7 +80,7 @@ type Kit = {
   caseScore(report: string): { ok: number; n: number; bad: string[] };
   contest(o: { call: { cmd?: string; module?: string; test?: string }; write?: { path?: string; content?: string }; wish: string; files: { path: string; text: string }[]; model: string; ask(system: string, text: string, i: number): Promise<string>; tool(t: Record<string, unknown>): Promise<string>; say(text: string): void; stopped(): boolean }): Promise<string>;
   openStream(url: string, init: RequestInit, body: Record<string, unknown>, o?: { wait?: number; signal?: AbortSignal; onLight?: (light: boolean) => void }): Promise<Response>;
-  oneShot(url: string, init: RequestInit, body: { messages: { role: string; content: unknown }[] } & Record<string, unknown>, o?: { wait?: number; signal?: AbortSignal; usage?: (u: { input_tokens?: number; output_tokens?: number }) => void }): Promise<string>;
+  oneShot(url: string, init: RequestInit, body: { messages: { role: string; content: unknown }[] } & Record<string, unknown>, o?: { wait?: number; first?: number; rest?: number; signal?: AbortSignal; usage?: (u: { input_tokens?: number; output_tokens?: number }) => void }): Promise<string>;
   lightNote(name: string, light: boolean, told: boolean): string;
   langOf(text: string): string; chatLang(messages: { role: string; content: unknown }[], home?: string): string; langNote(lang: string, last?: string): string; PASTE_MARK: string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];

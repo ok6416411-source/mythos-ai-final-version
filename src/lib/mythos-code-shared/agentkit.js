@@ -308,8 +308,8 @@ if (P.cases.length) {
   if (m) { const all = Object.assign({}, typeof m.default === "object" ? m.default : {}, m), names = Object.keys(all).filter((k) => /^[A-Za-z_$][\\w$]*$/.test(k) && k !== "default");
     if (typeof m.default === "function" && m.default.name && !names.includes(m.default.name)) { names.push(m.default.name); all[m.default.name] = m.default; }
     for (const [code, want, rule] of P.cases) { let v, err = null;
-      if (rule) { runs = 0; try { v = await Function("__lauf", "return " + code)(() => { if (++runs > 3e6) throw new Error("zu viele Durchläufe"); })(all); } catch (e) { console.log("· übersprungen: " + rule + " (" + (e && e.message) + ")"); continue; } line(v === "" || v == null || v === true, rule, "Gegenbeispiel: " + show(v).slice(0, 400)); continue; }
-      try { v = await Function(...names, "return (" + code + ")")(...names.map((k) => all[k])); } catch (e) { err = e; }
+      if (rule) { runs = 0; try { v = await Function("__lauf", ...names, "return " + code)(() => { if (++runs > 3e6) throw new Error("zu viele Durchläufe"); }, ...names.map((k) => all[k]))(all); } catch (e) { console.log("· übersprungen: " + rule + " (" + (e && e.message) + ")"); continue; } line(v === "" || v == null || v === true, rule, "Gegenbeispiel: " + show(v).slice(0, 400)); continue; }
+      try { v = await Function(...names, "return (" + code + ")")(...names.map((k) => all[k])); if (typeof v === "function" && !v.length && /^\\s*(?:async\\s*)?(?:\\(\\s*\\)\\s*=>|function)/.test(code)) v = await v(); } catch (e) { err = e; }
       if (typeof want === "string" && want[0] === "!") { const prop = want.slice(1).trim(); if (err instanceof ReferenceError && !names.length) line(false, code, "nichts exportiert"); else line(err instanceof Error && !(prop && err[prop] === undefined), code + " wirft Fehler" + (prop ? " mit " + prop : ""), !err ? "kein Fehler, sondern " + show(v) : !(err instanceof Error) ? "geworfen wurde kein Error-Objekt" : "Eigenschaft „" + prop + "“ fehlt"); }
       else line(!err && same(v, want), code + " = " + show(want), err ? "Fehler: " + (err && err.message || show(err)) : "bekommen: " + show(v)); } }
 }
@@ -378,7 +378,7 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
         const got = []; let left = 3, late = 0; const end = () => { clearTimeout(late); done(got.slice()); };
         [0, 1, 2].forEach((i) => Promise.resolve().then(() => ask(recountAsk(wish, p.map((c) => c[0])), i)).then((t) => recountRead(t, p.length)).catch(() => null).then((v) => { if (v) got.push(v); if (!--left) return end(); if (got.length === 2 && !late) late = setTimeout(end, 12000); }));
       });
-      return p.filter((c, k) => { const yes = votes.filter((v) => sameValue(v[k], c[1])).length; return yes >= 2 || (yes === 1 && votes.length === 1); });
+      return p.filter((c, k) => { const yes = votes.filter((v) => sameValue(v[k], c[1])).length; return !votes.length || yes >= 2 || (yes === 1 && votes.length === 1); });
     }));
     return keep.flat();
   }
@@ -431,6 +431,21 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   const ANGLES = ["Schreib die Datei von Grund auf neu, klar aufgebaut: erst die Eingabe zerlegen, dann verarbeiten.", "Behebe die Ursachen in der vorhandenen Datei, alles Richtige bleibt.", "Geh vor dem Schreiben jede Regel des Auftrags einzeln durch und schreib die Datei dann neu.", "Schreib neu mit möglichst kleinen Funktionen, eine Regel je Funktion, und spiel jeden gescheiterten Fall im Kopf durch.", "Such zuerst die eine falsche Annahme, die mehrere Fehler auf einmal erklärt, und behebe sie."];
   const caseScore = (t) => { const good = (str(t).match(/^✓ /gm) || []).length, bad = str(t).match(/^✗ .*/gm) || []; return { ok: good, n: good + bad.length, bad }; };
   const codeOf = (t) => { const all = str(t).match(/```[^\n]*\n[\s\S]*?(?:\n```|$)/g) || []; return all.length ? all.sort((a, b) => b.length - a.length)[0].replace(/^```[^\n]*\n|\n```\s*$/g, "") + "\n" : /^\s*(?:<|import|export|const|let|function|def|class|\/[/*]|#|"use)/.test(str(t)) ? str(t) : ""; };
+  const ONE_SYSTEM = "Du bist ein sehr sorgfältiger Softwareentwickler. Du behebst genau einen Fehler, ohne etwas anderes anzufassen. Erst kurz nachdenken, dann der vollständige Inhalt der Datei in einem Codeblock.";
+  const ONE_ANGLES = ["", "Such dabei nicht nach einer trickreichen Formel, wenn einfaches Rechnen reicht: Baue das Ergebnis Schritt für Schritt auf, zähl nach jedem Schritt mit und wähle jeweils die Möglichkeit, die der Regel am nächsten kommt.", "Wenn die Regel für jede Größe gelten muss: Erzeuge erst ein Ergebnis, miss dann im Code nach, wo es die Regel verletzt, und bessere so lange einzelne Stellen nach (tauschen, verschieben), bis es stimmt.", "Prüfe, ob vor der falschen Stelle schon etwas Falsches ankommt: vertauschte Rollen, Vergleich mit <= statt <, eine Bedingung zu früh oder zu spät."];
+  /** Reparatur: ein einziger Fehler je Schreiber. bad = "✗ …", rule = Prüfer-Code dazu */
+  function oneAsk(o, bad, check, i) {
+    return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + "\n\nDATEI " + o.path + ":\n```\n" + str(o.code).slice(0, 30000) + "\n```\n\nDER EINE FEHLER:\n" + str(bad).slice(0, 1200) + (check ? "\n\nSo wird er geprüft:\n```js\n" + str(check).replace(/__lauf\(\);/g, "").slice(0, 4000) + "\n```" : "") +
+      "\n\n1. Denk zuerst in höchstens 12 kurzen Zeilen nach: Spiel genau dieses Beispiel mit echten Werten durch die Datei durch. In welcher Zeile entsteht der falsche Wert, und was verlangt der Auftrag dort?\n" +
+      "2. Behebe nur diese Stelle. Alles andere bleibt Zeichen für Zeichen gleich, auch Namen, Exporte und Fehlermeldungen.\n3. Spiel das Beispiel mit der neuen Fassung noch einmal durch, dazu eine kleinere und eine größere Eingabe.\n" + (ONE_ANGLES[i % ONE_ANGLES.length] ? "Hinweis: " + ONE_ANGLES[i % ONE_ANGLES.length] + "\n" : "") +
+      "Kein Fall wird fest eingebaut. Zum Schluss der vollständige Inhalt von " + o.path + " in EINEM Codeblock.";
+  }
+  /** Auf mehrere Antworten warten, aber nicht auf einen Nachzügler: Ist die Hälfte da, bekommen die übrigen noch `extra` ms. */
+  const soon = (jobs, extra) => new Promise((done) => {
+    const got = jobs.map(() => ""); let have = 0, left = jobs.length, late = 0; const end = () => { clearTimeout(late); done(got.slice()); }; if (!left) return end();
+    jobs.forEach((j, i) => Promise.resolve(j).catch(() => "").then((t) => { got[i] = str(t); if (t) have++; if (!--left) return end(); if (have * 2 >= jobs.length && !late) late = setTimeout(end, extra); }));
+  });
+  const casesOf = (write) => { const m = /const P = (\{.*?\}); if |json\.loads\(r"""(\{.*?\})"""\)/s.exec(str(write && write.content)); try { return m ? JSON.parse(m[1] || m[2]).cases || [] : []; } catch { return []; } };
   function fixAsk(o, i) {
     let room = 16000; const others = (o.files || []).filter((f) => f.path !== o.path).map((f) => { const t = str(f.text).slice(0, Math.min(5000, room)); room -= t.length; return t ? "### " + f.path + "\n" + t : ""; }).filter(Boolean).join("\n\n");
     return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + (others ? "\n\nANDERE DATEIEN (nicht ändern, sie benutzen deine Datei):\n" + others : "") + "\n\nJETZIGE FASSUNG von " + o.path + ":\n```\n" + str(o.code).slice(0, 30000) + "\n```\n\nPRÜFFÄLLE, die damit scheitern:\n" + o.bad.slice(0, 40).join("\n").slice(0, 6000) +
@@ -462,8 +477,8 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     const failed = (plan.cases || []).filter((c) => bad.some((b) => b.indexOf("✗ " + (c[2] || c[0])) === 0)); if (!failed.length || failed.length > 40) return "";
     const calc = (text, i) => o.ask("Du rechnest sehr sorgfältig nach. Du glaubst nichts, was nicht im Auftrag steht.", text, i), props = failed.filter((c) => c[2]);
     const [plain, real] = await Promise.all([recount(o.wish, failed.filter((c) => !c[2]), calc), Promise.all(props.map(async (c) => {
-      const found = (bad.find((b) => b.indexOf("✗ " + c[2]) === 0) || "").split("→ ").pop(), votes = (await Promise.all([0, 1, 2].map((i) => Promise.resolve(calc(propCheckAsk(o.wish, c, found), i)).catch(() => "")))).map((t) => (/(ECHT|PRÜFER)[^\p{L}]*$/u.exec(str(t).trim()) || [])[1]).filter(Boolean);
-      return votes.filter((v) => v === "ECHT").length * 2 > votes.length ? c : null;
+      const found = (bad.find((b) => b.indexOf("✗ " + c[2]) === 0) || "").split("→ ").pop(), votes = (await soon([0, 1, 2].map((i) => calc(propCheckAsk(o.wish, c, found), i)), 12000)).map((t) => (/(ECHT|PRÜFER)[^\p{L}]*$/u.exec(str(t).trim()) || [])[1]).filter(Boolean);
+      return votes.filter((v) => v === "PRÜFER").length * 2 > votes.length ? null : c; // Ohne Antwort bleibt der Fall: Schweigen beweist nichts.
     }))]);
     const keep = plain.concat(real.filter(Boolean)), gone = failed.filter((c) => keep.indexOf(c) < 0);
     if (!gone.length || o.stopped()) return "";
@@ -477,9 +492,12 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   async function contest(o) {
     let report = str(await o.tool(o.call)); report = (await sift(o, o.write, report).catch(() => "")) || report; let best = caseScore(report); const path = o.call.module, file = (o.files || []).find((f) => f.path === path), name = path.split("/").pop();
     const many = RIVALS[str(o.model).split(":")[0]] || 3; let code = file ? plainText(file.text) : "", stale = 0;
-    for (let round = 0; round < 4 && best.bad.length && stale < 2 && !o.stopped(); round++) {
-      o.say(best.n > 1 ? best.ok + " von " + best.n + " unabhängigen Prüffällen stimmen. Ich lasse " + many + " neue Fassungen von " + name + " gegeneinander antreten." : name + " läuft in der unabhängigen Prüfung noch nicht. Ich lasse " + many + " neue Fassungen gegeneinander antreten.");
-      const texts = await Promise.all(Array.from({ length: many }, (_, i) => Promise.resolve(o.ask(FIX_SYSTEM, fixAsk({ wish: o.wish, files: o.files, path, code, bad: best.bad }, i + round), i)).catch(() => "")));
+    const plan = casesOf(o.write), checkOf = (b) => (plan.find((c) => c[2] && b.indexOf("✗ " + c[2]) === 0) || [])[0];
+    for (let round = 0; round < 6 && best.bad.length && stale < 2 && !o.stopped(); round++) {
+      o.say(best.n > 1 ? best.ok + " von " + best.n + " unabhängigen Prüffällen stimmen. " + many + " Versuche beheben gleichzeitig die übrigen Fehler in " + name + ", der beste gewinnt." : name + " läuft in der unabhängigen Prüfung noch nicht. Ich lasse " + many + " neue Fassungen gegeneinander antreten.");
+      // Fast fertig: jeder Schreiber bekommt genau einen Fehler. Noch viel kaputt: ganze Fassungen gegeneinander.
+      const few = best.ok * 3 >= best.n * 2 && best.bad.length <= 12, todo = best.bad.slice().sort((a, b) => !!checkOf(b) - !!checkOf(a));
+      const texts = await soon(Array.from({ length: many }, (_, i) => { const b = todo[(i + round * many) % todo.length]; return few ? o.ask(ONE_SYSTEM, oneAsk({ wish: o.wish, path, code }, b, checkOf(b), Math.floor((i + round * many) / todo.length)), i) : o.ask(FIX_SYSTEM, fixAsk({ wish: o.wish, files: o.files, path, code, bad: best.bad }, i + round), i); }), 25000);
       const versions = texts.map(codeOf).filter((t) => t.trim().length > 60); if (o.stopped()) break; if (!versions.length) { stale++; continue; }
       let r = []; try { r = JSON.parse(str(await o.tool({ name: "versuche", test: o.call.test, module: path, versions }))); } catch { break; }
       let win = -1, top = best; r.forEach((x, i) => { const c = caseScore(x); if (c.ok > top.ok || (c.ok === top.ok && c.ok && c.bad.length < top.bad.length)) { top = c; win = i; } });
@@ -508,7 +526,7 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     return new Promise((resolve, reject) => {
       const runs = []; let done = false, timer = 0, lost = 0;
       const end = (keep) => { done = true; clearTimeout(timer); runs.forEach((r) => { if (r !== keep) r.ctl.abort(); }); };
-      const next = () => { clearTimeout(timer); if (done || runs.length >= tries.length) return; const b = tries[runs.length], r = { ctl: new AbortController(), light: !!light && b.model === light.model }; runs.push(r); start(r, b); if (runs.length < tries.length) timer = setTimeout(next, wait); };
+      const next = () => { clearTimeout(timer); if (done || runs.length >= tries.length) return; const b = tries[runs.length], r = { ctl: new AbortController(), light: !!light && b.model === light.model }; runs.push(r); start(r, b); if (runs.length < tries.length) timer = setTimeout(next, /^pebble/.test(str(b.model)) && !opt.calm ? Math.min(wait, 7000) : wait); }; // Pebble antwortet sonst in 4 bis 6 s: Wer länger schweigt, bekommt früher Konkurrenz.
       const lose = (e) => { if (done) return; lost++; if (e.status === 529 && !weak) while (runs.length < tries.length && !(light && tries[runs.length].model === light.model)) tries.splice(runs.length, 1); // Überlastet: gleich zum anderen Modell, nicht noch einmal zum selben.
         if (runs.length < tries.length) return next(); if (lost < runs.length) return; end(); reject(e); };
       const start = async (r, b) => {
@@ -532,7 +550,22 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   }
   /** Eine Frage, eine Antwort, ohne Verlauf und Anzeige (für Wettbewerb und Prüfung). */
   /** Eine Frage, eine ganze Antwort: Bricht sie ab, wird an derselben Stelle weitergeschrieben. */
+  // Zu viele gleichzeitige Fragen überlasten die freien Anbieter, dann scheitern alle. Klappt es, kommt langsam eine Spur dazu (höchstens 5), klemmt es, fällt eine weg.
+  let lanes = 3, busy = 0; const queue = [];
+  async function lane(work, signal) {
+    while (busy >= Math.floor(lanes)) await new Promise((go) => queue.push(go));
+    busy++; try { if (signal && signal.aborted) throw new Error("Gestoppt"); const r = await work(); lanes = Math.min(5, lanes + .25); return r; } catch (e) { if (!(e && e.status && e.status < 500) && !(signal && signal.aborted)) lanes = Math.max(1, lanes - 1); throw e; } finally { busy--; for (let k = Math.floor(lanes) - busy; k > 0 && queue.length; k--) queue.shift()(); }
+  }
+  const nap = (ms, signal) => new Promise((go) => { const t = setTimeout(go, ms); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); go(); }, { once: true }); });
   async function oneShot(url, init, body, o) {
+    for (let tries = 0; ; tries++) {
+      try { return await lane(() => wholeShot(url, init, body, o), o && o.signal); } catch (e) {
+        if (tries >= 4 || (o && o.signal && o.signal.aborted) || (e && e.status && e.status < 500 && e.status !== 429)) throw e; // Anmeldung oder Kontingent: Wiederholen hilft nicht.
+        await nap((o && o.rest) || 3000 * (tries + 1), o && o.signal);
+      }
+    }
+  }
+  async function wholeShot(url, init, body, o) {
     let got = "";
     for (let leg = 0; ; leg++) {
       const messages = got ? body.messages.concat([{ role: "assistant", content: got }, { role: "user", content: CONTINUE }]) : body.messages;
@@ -543,7 +576,10 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     }
   }
   async function shotOnce(url, init, body, o) {
-    const res = await openStream(url, init, Object.assign({ stream: true }, body), o); if (!res.ok) throw new Error("HTTP " + res.status);
+    // Pebble meldet sich sonst nach 4 bis 20 s. Nach 30 s Stille lohnt das Warten nicht mehr: abbrechen, neu anstellen.
+    const own = new AbortController(), outer = o && o.signal, late = setTimeout(() => own.abort(), (o && o.first) || 30000), stop = () => own.abort(); if (outer) { if (outer.aborted) own.abort(); outer.addEventListener("abort", stop, { once: true }); }
+    let res; try { res = await openStream(url, init, Object.assign({ stream: true }, body), Object.assign({}, o, { signal: own.signal, calm: true })); } finally { clearTimeout(late); }
+    if (!res.ok) throw Object.assign(new Error("HTTP " + res.status), { status: res.status });
     const rd = res.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", end = false, timer = 0;
     // Stockt eine laufende Antwort 25 s, geht es mit einer neuen Anfrage an derselben Stelle weiter.
     const next = () => new Promise((ok, no) => { clearTimeout(timer); timer = setTimeout(() => { rd.cancel().catch(() => {}); ok({ done: true }); }, 25000); rd.read().then(ok, no); });
