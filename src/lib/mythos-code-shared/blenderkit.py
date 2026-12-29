@@ -140,7 +140,7 @@ def mk_mat(stuff, axis="x"):
     elif kind == "leather":  #@ leather
         tint = hexa or "#5a2f1c"; c = _cells(t, obj, 130, "DISTANCE_TO_EDGE"); n = _noise(t, obj, 6, 6); col = _ramp(t, n, [(.3, _rgb(tint, .55)), (.7, _rgb(tint, 1.35))]); rough = _ramp(t, n, [(.3, (.34, .34, .34)), (.7, (.55, .55, .55))]); nrm = _bump(t, _ramp(t, c, [(0, (0, 0, 0)), (.12, (1, 1, 1))]), .35, .0016)
     elif kind in ("fabric", "velvet"):  #@ fabric velvet
-        tint = hexa or ("#7a1220" if kind == "velvet" else "#7c8797"); n = _noise(t, obj, 5, 6); col = _ramp(t, n, [(.3, _rgb(tint, .7)), (.7, _rgb(tint, 1.2))]); rough = .95; _put(t, p, ["Sheen Weight", "Sheen"], 1.0 if kind == "velvet" else .35)
+        tint = hexa or ("#7a1220" if kind == "velvet" else "#7c8797"); n = _noise(t, obj, 5, 6); col = _ramp(t, n, [(.3, _rgb(tint, .7)), (.7, _rgb(tint, 1.2))]); rough = .95; _put(t, p, ["Sheen Weight", "Sheen"], .45 if kind == "velvet" else .25); _put(t, p, ["Sheen Tint"], _rgb(tint, 1.6)); _put(t, p, ["Sheen Roughness"], .35)
         a = _new(t, "ShaderNodeTexWave"); _put(t, a, "Vector", obj); _put(t, a, "Scale", 110.0); b = _new(t, "ShaderNodeTexWave"); b.bands_direction = "Z"; _put(t, b, "Vector", obj); _put(t, b, "Scale", 110.0); nrm = _bump(t, _mix(t, .5, a.outputs[0], b.outputs[0]), .1 if kind == "velvet" else .4, .0014)
     elif kind in ("glass", "water", "ice"):  #@ glass water ice
         col = hexa or {"glass": "#ffffff", "water": "#b9e2e6", "ice": "#d3effb"}[kind]; rough = {"glass": .0, "water": .02, "ice": .12}[kind]; _put(t, p, ["Transmission Weight", "Transmission"], 1.0); _put(t, p, "IOR", {"glass": 1.5, "water": 1.333, "ice": 1.31}[kind])
@@ -215,11 +215,11 @@ def _finish(name, me, stuff, at, rot, smooth=35, uvs=None):
     else: me.materials.append(mk_mat(stuff))
     return _place(o, at, rot)
 
-def mk_box(name, size, at=(0, 0, 0), stuff="wood", round=.01, rot=(0, 0, 0), segments=3):
-    """Quader mit weichen Kanten. size=(x,y,z), at = Mitte, round = Kantenradius in Metern."""
+def mk_box(name, size, at=(0, 0, 0), stuff="wood", bevel=.01, rot=(0, 0, 0), segments=3):
+    """Quader mit weichen Kanten. size=(x,y,z), at = Mitte, bevel = Kantenradius in Metern."""
     b = bmesh.new(); bmesh.ops.create_cube(b, size=1)
     for v in b.verts: v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
-    r = min(round, min(size) * .49)
+    r = min(bevel, min(size) * .49)
     if r > 0: bmesh.ops.bevel(b, geom=list(b.edges), offset=r, segments=segments, profile=.5, affect="EDGES")
     me = bpy.data.meshes.new(name); b.to_mesh(me); b.free(); return _finish(name, me, stuff, at, rot, 40)
 
@@ -272,12 +272,12 @@ def mk_tube(name, points, radius=.02, stuff="metal", at=(0, 0, 0), rot=(0, 0, 0)
     if closed: p.append(p[0]); k.append(k[0])
     v = []; f = []; _tube(v, f, p, k, sides, not closed, flat); return mk_mesh(name, v, f, stuff, at, rot, 50)
 
-def mk_plate(name, outline, thick=.03, stuff="wood", at=(0, 0, 0), rot=(0, 0, 0), curve=True, round=.004):
+def mk_plate(name, outline, thick=.03, stuff="wood", at=(0, 0, 0), rot=(0, 0, 0), curve=True, bevel=.004):
     """Platte mit frei gezeichnetem Umriss: outline = [(x,z), …] rundherum, steht aufrecht (Dicke in y). curve=True macht die Kontur weich."""
     p = _curve([Vector((x, 0, z)) for x, z in outline], 8 if curve else 1, True); b = bmesh.new(); vs = [b.verts.new((q.x, -thick / 2, q.z)) for q in p]; face = b.faces.new(vs)
     ext = bmesh.ops.extrude_face_region(b, geom=[face]); bmesh.ops.translate(b, vec=(0, thick, 0), verts=[g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]); bmesh.ops.recalc_face_normals(b, faces=b.faces)
-    if round > 0:
-        rim = [e for e in b.edges if len(e.link_faces) == 2 and any([len(x.verts) > 4 for x in e.link_faces])]; bmesh.ops.bevel(b, geom=rim, offset=min(round, thick * .45), segments=3, profile=.5, affect="EDGES")
+    if bevel > 0:
+        rim = [e for e in b.edges if len(e.link_faces) == 2 and any([len(x.verts) > 4 for x in e.link_faces])]; bmesh.ops.bevel(b, geom=rim, offset=min(bevel, thick * .45), segments=3, profile=.5, affect="EDGES")
     bmesh.ops.triangulate(b, faces=[x for x in b.faces if len(x.verts) > 4]); me = bpy.data.meshes.new(name); b.to_mesh(me); b.free(); return _finish(name, me, stuff, at, rot, 40)
 
 def mk_loft(name, sections, stuff="paint", thick=0.0, at=(0, 0, 0), rot=(0, 0, 0), closed=False, caps=True, steps=6):
@@ -540,16 +540,20 @@ def mk_cliff(name="Klippe", size=(6, 4, 5), at=(0, 0, 0), seed=1, stuff="stone:#
     """Geschichtete Felsklippe mit Absätzen und Spalten. size=(breite, tiefe, höhe)."""
     rnd = random.Random(seed * 77); W, D, H = size; o = []; mat = stuff + ("+snow" if snow else ""); n = 9
     for c in range(n):
-        u = c / (n - 1); a = rnd.uniform(0, 6.28); main = c < 4; cx = rnd.uniform(-.18, .18) * W if main else math.cos(a) * W * .36; cy = rnd.uniform(-.12, .12) * D if main else math.sin(a) * D * .34; h = H * (rnd.uniform(.78, 1) if main else rnd.uniform(.18, .55)); R = min(W, D) * (rnd.uniform(.26, .36) if main else rnd.uniform(.17, .26)); na = 110; nz = max(24, int(h / H * 110)); v = []; f = []; lh = H * .055; tilt = rnd.uniform(-.06, .06); sd = rnd.uniform(0, 90)
+        u = c / (n - 1); a = rnd.uniform(0, 6.28); main = c < 4; cx = rnd.uniform(-.18, .18) * W if main else math.cos(a) * W * .36; cy = rnd.uniform(-.12, .12) * D if main else math.sin(a) * D * .34; h = H * (rnd.uniform(.78, 1) if main else rnd.uniform(.18, .55)); R = min(W, D) * (rnd.uniform(.26, .36) if main else rnd.uniform(.17, .26)); na = 170; nz = max(30, int(h / H * 150)); v = []; f = []; lh = H * rnd.uniform(.085, .12); tilt = rnd.uniform(-.06, .06); sd = rnd.uniform(0, 90)
         for j in range(nz + 1):
             z = h * j / nz
             for i in range(na):
-                q = math.tau * i / na; e = Vector((math.cos(q), math.sin(q), 0)); zz = z + noise.noise(e * 1.4 + Vector((sd, 0, z * .3))) * lh * 1.4; lay = math.floor(zz / lh); fr = zz / lh - lay; block = noise.cell(Vector((math.cos(q) * 2.2 + sd, math.sin(q) * 2.2, lay * .9))); ledge = noise.cell(Vector((lay * 1.7 + sd, 3, 1))); r = R * (1.16 - .42 * (z / h) ** 1.6) * (1 + .20 * noise.fractal(e * 1.5 + Vector((sd, 0, z / H * .8)), 1, 2, 3)); r += R * (.10 * block + .11 * ledge) - R * .05 * (1 - min(1, fr * 6)) - R * .16 * max(0, 1 - abs(noise.noise(e * 2.3 + Vector((sd, 5, z * .12)))) * 9) + R * .035 * noise.fractal(Vector((e.x * 5, e.y * 5, z * 2.2 + sd)), .8, 2.2, 5); v.append((cx + e.x * r + tilt * z, cy + e.y * r, z - .15))
+                q = math.tau * i / na; e = Vector((math.cos(q), math.sin(q), 0)); zz = (z + noise.noise(e * 1.1 + Vector((sd, 0, z * .22))) * lh * 1.6 + tilt * 2 * e.x * R) / lh; lay = math.floor(zz); fr = zz - lay; k = max(0, min(1, (fr - .72) / .28)); k = k * k * (3 - 2 * k)
+                s0, s1 = [noise.noise(Vector((n * 3.17 + sd, 3.3, 1.7))) * .6 + noise.noise(Vector((e.x * 1.7 + sd, e.y * 1.7, n * 2.3))) * .8 for n in (lay, lay + 1)]  # jede Schicht steht anders weit vor
+                crack = max(0, 1 - abs(noise.noise(e * 2.1 + Vector((sd, 5, z * .16 / H * 5)))) * 7) ** 1.5; seam = max(0, 1 - abs(fr - .74) * 9)
+                r = R * (1.18 - .44 * (z / h) ** 1.5) * (1 + .22 * noise.fractal(e * 1.4 + Vector((sd, 0, z / H * 1.1)), 1, 2, 3)) + R * (.17 * (s0 * (1 - k) + s1 * k) - .20 * crack - .05 * seam + .05 * noise.fractal(Vector((e.x * 4 + sd, e.y * 4, z / H * 9)), .75, 2.2, 6))
+                v.append((cx + e.x * r + tilt * z, cy + e.y * r, z - .15))
         top = len(v); k0 = nz * na; ring = 6
         for m in range(1, ring + 1):
             for i in range(na): p = v[k0 + i]; k = 1 - m / (ring + .0001); x = cx + tilt * h + (p[0] - cx - tilt * h) * k; y = cy + (p[1] - cy) * k; v.append((x, y, h - .15 + (1 - k) * h * .03 + noise.fractal(Vector((x * 1.6 + sd, y * 1.6, 2)), .8, 2, 4) * lh * .8 * (1 if m < ring else .5)))
         for j in range(nz + ring): f.extend([(j * na + i, j * na + (i + 1) % na, (j + 1) * na + (i + 1) % na, (j + 1) * na + i) for i in range(na)])
-        o.append(mk_mesh("k", v, f, mat, smooth=48))
+        o.append(mk_mesh("k", v, f, mat, smooth=62))
     return mk_join(name, o, at)
 
 # ---------- Haus ----------
@@ -651,8 +655,12 @@ def mk_house(name="Haus", size=(8, 9), wall=2.9, roof=2.6, at=(0, 0, 0), rot=(0,
     objs = [_parts("Bau", P)]
     if barn:
         for s in (-1, 1): d = mk_barn_door((dw / 2 + .02, dh), trim); d.location = (s * (dw / 2 + dw / 4 + .16), -D / 2 - .09, dh / 2 + .03); objs.append(d)
+    else: d = mk_panel("Haustür", (dw - .03, dh - .02), stuff="paint:#5a1f1c", thick=.045, frame=.12); d.location = (-dw / 2 + math.cos(math.radians(72)) * dw / 2, -D / 2 + T + math.sin(math.radians(72)) * dw / 2, dh / 2 + .01); d.rotation_euler = (0, 0, math.radians(72)); objs.append(d)  # offen, damit man hineinsehen kann
     if snow: objs.extend(_roofsnow(W, D, H, roof, S, sl, ov, rnd, None if barn else (W * .24, D * .18, H + roof + .96)))
-    return mk_join(name, objs, at, rot)
+    o = mk_join(name, objs, at, rot); o["mk_haus"] = [float(W), float(D)]
+    for g in list(bpy.context.scene.objects):
+        if "mk_land" in g: _sink(g, o)
+    return o
 
 def mk_barn_door(size=(1.5, 2.6), trim="#d9d4c8", color="#1f4030", at=(0, 0, 0), name="Torflügel"):
     """Bretter-Torflügel mit Rahmen und Kreuzstreben, zeigt nach -y, at = Mitte."""
@@ -802,16 +810,16 @@ def _conifer(label, H, at, rnd, detail, snow, pine):
     for i in range(whorls):
         u = (i + .3) / whorls; t = low + (.985 - low) * u; p, d = _along(trunk, t); n = rnd.randint(6, 8) if not pine else rnd.randint(4, 6); a = rnd.random() * 6.28
         for j in range(n):
-            L = H * ((.235 * (1 - u) ** .82 + .012) if not pine else .20 * (math.sin(math.pi * (.25 + u * .65)))) * rnd.uniform(.78, 1.14); ang = math.radians((98 - 52 * u) if not pine else (84 - 45 * u)) + rnd.uniform(-.1, .1); pp, _ = _along(trunk, t + rnd.uniform(-.012, .012)); b = _axis(pp, _out(Z, a + math.tau * j / n + rnd.uniform(-.2, .2), ang, rnd), L, 8, .045, .16 if not pine else .24, rnd)
+            L = H * ((.255 * (1 - u) ** .82 + .014) if not pine else .20 * (math.sin(math.pi * (.25 + u * .65)))) * rnd.uniform(.78, 1.14); ang = math.radians((98 - 52 * u) if not pine else (84 - 45 * u)) + rnd.uniform(-.1, .1); pp, _ = _along(trunk, t + rnd.uniform(-.012, .012)); b = _axis(pp, _out(Z, a + math.tau * j / n + rnd.uniform(-.2, .2), ang, rnd), L, 8, .045, .16 if not pine else .24, rnd)
             _tube(v, f, b, [max(.0025, min(R * (1 - t) * .6 + .002, L * .017) * (1 - .85 * q / 8)) for q in range(9)], 5, True); m = max(3, int(L / H * (62 if not pine else 46) * min(1.25, .6 + .4 * detail))); twigs.append((b, .35, L * .65))
             for h in range(m):
                 q = .12 + .86 * (h + rnd.random() * .4) / m; p2, d2 = _along(b, q); sd = d2.cross(Z).normalized() * (1 if h % 2 else -1); L2 = L * (.42 * (1 - q) ** .8 + .07) * rnd.uniform(.8, 1.15); e = (d2 * .62 + sd * .85 + Z * rnd.uniform(-.12, .12)).normalized(); c = _axis(p2, e, L2, 4, .05, -.05 if not pine else .3, rnd); _tube(v, f, c, [.0035 * H / 7 * (1 - .6 * z / 4) for z in range(5)], 3, False); twigs.append((c, 0, L2))
-    nb = len(f); cols = []; total = sum([x[2] for x in twigs]); target = int(105000 * detail); nl = (.040 if not pine else .066) * (H / 6) ** .6; nw = nl * (.10 if not pine else .055); pal = [_rgb(c) for c in (["#1f3d22", "#294b28", "#335a2e", "#1a3420"] if not pine else ["#3a5a33", "#486b3a", "#2f4d2c"])]; white = _rgb("#f3f7fc")
+    nb = len(f); cols = []; total = sum([x[2] for x in twigs]); target = int(135000 * detail); nl = (.050 if not pine else .066) * (H / 6) ** .6; nw = nl * (.15 if not pine else .055); pal = [_rgb(c) for c in (["#1f3d22", "#294b28", "#335a2e", "#1a3420"] if not pine else ["#3a5a33", "#486b3a", "#2f4d2c"])]; white = _rgb("#f3f7fc")
     for pts, t0, ln in twigs:
         cnt = max(2, int(ln / total * target))
         for q in range(cnt):
             tt = t0 + (1 - t0) * (q + rnd.random()) / cnt; p, d = _along(pts, tt); a = q * G + rnd.random() * .5; o = _out(d, a, math.radians(rnd.uniform(38, 62) if not pine else rnd.uniform(18, 48)), rnd); s = nl * rnd.uniform(.8, 1.2); sd = o.cross(Z); sd = sd.normalized() * nw if sd.length > .01 else Vector((nw, 0, 0)); i0 = len(v); v.extend([p - sd * .5, p + sd * .5, p + o * s]); f.append((i0, i0 + 1, i0 + 2)); c = pal[int(rnd.random() * len(pal))]; g = rnd.uniform(.8, 1.2) * (1.0 if tt < .8 else 1.3)
-            if snow and o.z > -.15 and noise.noise(p * 3.1) + rnd.uniform(-.2, .2) + o.z * .35 > .22: c = white; g = 1
+            if snow and o.z > -.15 and noise.noise(p * 3.1) + rnd.uniform(-.2, .2) + o.z * .35 > .36: c = white; g = 1
             cols.extend([(c[0] * g, c[1] * g, c[2] * g, 1)] * 3)
     o = _grown(label, v, f, nb, cols, ["bark:#5b4636" if not pine else "bark:#8a5a3c", "leaf"], at, rnd)
     if snow: _snowcaps(o, twigs, H, rnd)
@@ -821,7 +829,7 @@ def _snowcaps(tree, twigs, H, rnd):
     """Liegender Schnee: weiche Polster oben auf den Ästen."""
     v = []; f = []
     for pts, t0, ln in twigs:
-        if ln < H * .035 or rnd.random() < .55: continue
+        if ln < H * .035 or rnd.random() < .68: continue
         a = [_along(pts, t0 * .6 + (1 - t0 * .6) * i / 5)[0] + Vector((0, 0, H * .0022)) for i in range(6)]; w = min(H * .0085, ln * .10) * rnd.uniform(.7, 1.2); _tube(v, f, a, [w * math.sin(math.pi * (.12 + .8 * i / 5)) for i in range(6)], 7, True, .55)
     if f: o = mk_mesh(tree.name + " Schnee", v, f, "snow", smooth=80); o.parent = tree
 
@@ -852,7 +860,16 @@ def mk_ground(size=40, hills=1.2, stuff="grass", flat=3.0, seed=1, name="Boden")
         for j in range(n): k = i * (n + 1) + j; f.append((k, k + n + 1, k + n + 2, k + 1))
     o = mk_mesh(name, v, f, stuff + "+far" if hills else stuff, smooth=80); o["mk_land"] = list(s) if hills else [float(size), 0.0, 0.0, 1.0]
     if o.data.polygons[0].normal.z < 0: o.data.flip_normals()
+    for h in list(bpy.context.scene.objects):
+        if "mk_haus" in h: _sink(o, h)
     return o
+
+def _sink(ground, house):
+    """Boden unter einem Haus absenken, damit kein Gras und kein Schnee durch die Dielen kommt."""
+    w, d = house["mk_haus"]; bpy.context.view_layer.update(); m = house.matrix_world.inverted(); g = ground.matrix_world; back = g.inverted(); z0 = house.matrix_world.translation.z - .14
+    for v in ground.data.vertices:
+        p = g @ v.co; q = m @ p
+        if abs(q.x) < w / 2 - .02 and abs(q.y) < d / 2 - .02 and p.z > z0: p.z = z0; v.co = back @ p
 
 def mk_height(ground, x, y):
     """Bodenhöhe an der Stelle – damit nichts schwebt oder versinkt."""
@@ -906,7 +923,7 @@ def mk_start(clear=True):
 
 def mk_quality(level="good"):
     """preview, good oder best: Cycles mit Entrauschen, Grafikkarte wenn möglich, natürliche Farben."""
-    s = bpy.context.scene
+    s = bpy.context.scene; level = {"draft": "preview", "low": "preview", "fast": "preview", "high": "best", "ultra": "best", "final": "best"}.get(str(level).lower(), str(level).lower())
     try: s.render.engine = "CYCLES"
     except TypeError: return
     c = s.cycles; c.samples = {"preview": 48, "good": 160, "best": 512}.get(level, 160); c.use_denoising = True; c.use_adaptive_sampling = True; c.adaptive_threshold = {"preview": .06, "good": .02}.get(level, .008); c.max_bounces = 10; c.transparent_max_bounces = 12; c.caustics_reflective = False; c.caustics_refractive = False; c.sample_clamp_indirect = 8
@@ -922,8 +939,9 @@ def mk_quality(level="good"):
 
 def mk_light(mood="day", angle=None, strength=1.0):
     """Himmel und Sonne passend zusammen. mood: day golden sunset overcast night moonlight winter studio dark_studio. angle = Himmelsrichtung der Sonne in Grad (0 = +x, 90 = +y)."""
+    mood = {"dusk": "sunset", "evening": "sunset", "morning": "golden", "dawn": "golden", "dark": "night", "cloudy": "overcast", "snow": "winter", "sunny": "day", "abend": "sunset", "nacht": "night", "tag": "day"}.get(str(mood).lower(), str(mood).lower())
     for o in list(bpy.data.objects):
-        if o.name.startswith("mk Licht"): bpy.data.objects.remove(o)
+        if o.name.startswith("mk Licht") and not o.name.startswith(("mk Licht Lampe", "mk Licht Raum")): bpy.data.objects.remove(o)
     s = bpy.context.scene; w = bpy.data.worlds.get("mk Welt") or bpy.data.worlds.new("mk Welt"); s.world = w; w.use_nodes = True; t = w.node_tree; t.nodes.clear(); out = _new(t, "ShaderNodeOutputWorld", 400); bg = _new(t, "ShaderNodeBackground", 200); t.links.new(bg.outputs[0], out.inputs[0]); s.view_settings.exposure = 0
     if "studio" in mood:
         dark = mood == "dark_studio"; bg.inputs[0].default_value = _rgb("#0b0c0f" if dark else "#e4e6ea"); bg.inputs[1].default_value = .25 if dark else .55; lo, hi = _bounds([o for o in s.objects if o.type == "MESH" and not o.name.startswith("mk ") and "mk_land" not in o]); c = (lo + hi) / 2; r = max(.05, (hi - lo).length / 2); a = math.radians(angle if angle is not None else -50)
@@ -952,6 +970,14 @@ def _bounds(objs):
     if not p: return Vector((-1, -1, 0)), Vector((1, 1, 2))
     return Vector([min([q[i] for q in p]) for i in range(3)]), Vector([max([q[i] for q in p]) for i in range(3)])
 
+def mk_inside(room, corner=1, height=1.6, lens=20, light=1.0, size=(1920, 1080)):
+    """Blick in ein begehbares Haus: Kamera in Ecke 1 bis 4, dazu weiches Fülllicht, damit der Raum nicht absäuft. room = Haus aus mk_house. Eigene Lampen mit mk_lamp kommen dazu."""
+    s = bpy.context.scene; lo, hi = _bounds([room]); c = (lo + hi) / 2; sx, sy = ((1, -1), (-1, -1), (-1, 1), (1, 1))[(int(corner) - 1) % 4]; w = (hi.x - lo.x) / 2 * .72; d = (hi.y - lo.y) / 2 * .72
+    k = mk_camera(room, lens=lens, blur=False, size=size); k.location = (c.x + sx * w, c.y + sy * d, lo.z + height); k.rotation_euler = (Vector((c.x - sx * w * .35, c.y - sy * d * .35, lo.z + height * .72)) - k.location).to_track_quat("-Z", "Y").to_euler()
+    for o in list(bpy.data.objects):
+        if o.name.startswith("mk Licht Raum"): bpy.data.objects.remove(o)
+    l = bpy.data.lights.new("mk Licht Raum", "AREA"); l.shape = "RECTANGLE"; l.size = w * 1.5; l.size_y = d * 1.5; l.color = _rgb("#ffe2bd")[:3]; l.energy = 16 * w * d * light; o = bpy.data.objects.new("mk Licht Raum", l); s.collection.objects.link(o); o.location = (c.x, c.y, lo.z + 2.45); o.visible_camera = False; return k
+
 def mk_camera(target=None, angle=-50, height=14, lens=50, room=1.12, blur=True, size=(1920, 1080), aim=None):
     """Kamera, die das Motiv genau füllt. target = Objekt oder Liste, angle = Blick aus welcher Himmelsrichtung (Grad, -90 = von vorn), height = Grad über dem Horizont, room > 1 lässt mehr Umgebung."""
     s = bpy.context.scene; objs = [target] if target is not None and not isinstance(target, (list, tuple)) else list(target or [o for o in s.objects if o.type == "MESH" and "mk_land" not in o]); lo, hi = _bounds(objs); c = (lo + hi) / 2; s.render.resolution_x, s.render.resolution_y = size; s.render.resolution_percentage = 100
@@ -966,7 +992,9 @@ def mk_camera(target=None, angle=-50, height=14, lens=50, room=1.12, blur=True, 
             elif o.type in ("CURVE", "FONT"): pts.extend([o.matrix_world @ Vector(b) - c for b in o.bound_box])
     dist = max([max(abs(p.dot(right)) / tx, abs(p.dot(up)) / ty) + p.dot(back) for p in pts]) * room; d.location = c + back * dist; land = [o for o in s.objects if "mk_land" in o]
     if land: d.location.z = max(d.location.z, mk_height(land[0], d.location.x, d.location.y) + .25)
-    look = Vector(aim) if aim else c; d.rotation_mode = "XYZ"; d.rotation_euler = (look - d.location).to_track_quat("-Z", "Y").to_euler(); cam.dof.use_dof = bool(blur); cam.dof.focus_distance = max(.05, (c - d.location).length - (hi - lo).length * .18); cam.dof.aperture_fstop = 2.8 if (hi - lo).length < 3 else 4.0
+    if aim is not None and not (isinstance(aim, (tuple, Vector)) and len(aim) == 3 and not hasattr(aim[0], "name")):
+        z = _bounds(list(aim) if isinstance(aim, (list, tuple)) else [aim]); aim = (z[0] + z[1]) / 2
+    look = Vector(aim) if aim is not None else c; d.rotation_mode = "XYZ"; d.rotation_euler = (look - d.location).to_track_quat("-Z", "Y").to_euler(); cam.dof.use_dof = bool(blur); cam.dof.focus_distance = max(.05, (c - d.location).length - (hi - lo).length * .18); cam.dof.aperture_fstop = 2.8 if (hi - lo).length < 3 else 4.0
     print("Kamera", round(dist, 2), "m vom Motiv, Motiv ist", [round(x, 2) for x in hi - lo], "m groß"); return d
 
 def mk_check():

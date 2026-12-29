@@ -267,7 +267,7 @@ ipcMain.handle("github:state", async () => { const t = readGithub(); if (!t) ret
 // Connectoren am Konto: Abgleich mit Website, iPhone und Kommandozeilen-Tool (connsync.js).
 const MCP_GLOBAL = () => path.join(app.getPath("userData"), "mcp.json");
 const conn = createConnSync({ configFile: MCP_GLOBAL, syncFile: () => path.join(app.getPath("userData"), "mcp-sync.json"), readTokens, writeTokens });
-const mcp = new McpManager({ onChange: () => send("mcp-changed", mcp.status()), store: conn.tokens, openExternal: (u) => shell.openExternal(u), before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : "") });
+const mcp = new McpManager({ onChange: () => send("mcp-changed", mcp.status()), store: conn.tokens, openExternal: (u) => shell.openExternal(u), before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : ""), prepare: blender.prepare });
 app.on("will-quit", () => { mcp.stopAll(); killAll(); stopAllBackground(); });
 
 // System-Prompt: Werkzeuge + verbundene MCP-Werkzeuge + Gedächtnis + Ziel.

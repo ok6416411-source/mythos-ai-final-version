@@ -151,4 +151,39 @@ async function ensureRunning(wait = 60000) {
   return open ? off : "Blender wurde gestartet, antwortet aber noch nicht. " + off;
 }
 
-module.exports = { setup, ensureRunning, unzipOne, UV, PACKAGE };
+// ---------- Bausteine ----------
+// Der Sicherheitsmodus vergisst nach jedem Skript alles und lässt höchstens 20.000 Code-Knoten zu. Deshalb kommen vor jedes
+// Skript nur die Bausteine (mk_…) aus blenderkit.py, die es wirklich benutzt, samt der Materialien, die darin vorkommen.
+const KIT_LIMIT = 47000; // Zeichen, gemessen rund 0,4 Knoten je Zeichen
+const kitText = () => { try { return fs.readFileSync(path.join(__dirname, "blenderkit.py"), "utf8"); } catch { return ""; } };
+function kitParts(kit) {
+  const at = kit.search(/^def /m), head = kit.slice(0, at).replace(/^#.*\n/gm, "").trim(), defs = new Map();
+  for (const b of kit.slice(at).split(/^(?=def )/m)) defs.set(/^def (\w+)/.exec(b)[1], b.replace(/^# -+.*$/gm, "").trimEnd());
+  return { head, defs };
+}
+/** → { code, lines } – lines = Zeilen vor dem Skript des Modells (damit Fehlermeldungen auf seine Zeilen zeigen) */
+function withKit(code, kit = kitText()) {
+  let own = String(code || "").replace(/^[ \t]*(?:from\s+\w*(?:kit|mythos|bausteine)\w*\s+import\s+.*|import\s+\w*(?:kit|mythos|bausteine)\w*.*)$/gim, "");
+  own = own.replace(/\b(?:round|rounding|chamfer)(\s*=\s*)(?=[\d.])/g, (m, e, i) => (/mk_(?:box|plate)\([^\n]*$/.test(own.slice(0, i)) ? "bevel" + e : m)); // so nennen es Modelle gern
+  if (!kit || !/\bmk_\w+\s*\(/.test(own)) return { code: own, lines: 0 };
+  const { head, defs } = kitParts(kit), need = new Set(), mine = new Set([...own.matchAll(/^def (\w+)/gm)].map((m) => m[1]));
+  const add = (text) => { for (const m of text.matchAll(/\b(_?\w+)\b/g)) if (defs.has(m[1]) && !need.has(m[1]) && !mine.has(m[1])) { need.add(m[1]); add(defs.get(m[1]).replace(/^def \w+/, "")); } };
+  add(own);
+  const missing = [...new Set([...own.matchAll(/\b(mk_\w+)\s*\(/g)].map((m) => m[1]))].filter((n) => !defs.has(n) && !mine.has(n));
+  if (missing.length) { const near = (n) => [...defs.keys()].filter((k) => k.startsWith("mk_")).sort((a, b) => score(n, b) - score(n, a)).slice(0, 3).join(", "), score = (a, b) => a.split("").filter((c, i) => b[i] === c).length + (b.includes(a.slice(3)) || a.includes(b.slice(3)) ? 9 : 0); return { error: "Diesen Baustein gibt es nicht: " + missing.map((n) => n + " (ähnlich: " + near(n) + ")").join("; ") + ". Alle: " + [...defs.keys()].filter((k) => k.startsWith("mk_")).join(", ") }; }
+  const used = [...defs.keys()].filter((k) => need.has(k)), words = new Set((own + "\n" + used.filter((k) => k !== "mk_mat").map((k) => defs.get(k)).join("\n")).match(/[a-z]+/g));
+  // Vom großen Material-Baustein bleiben nur die Zweige der Stoffe, die irgendwo vorkommen.
+  const slim = (b) => b.split(/^(?=    (?:el)?if .*#@|    else:|    #@ende)/m).filter((p) => { const m = /#@ ([\w ]+)/.exec(p.split("\n")[0]); return !m || m[1].trim().split(" ").some((w) => words.has(w)); }).join("");
+  const text = head + "\n" + used.map((k) => (k === "mk_mat" ? slim(defs.get(k)) : defs.get(k)).replace(/^    """[\s\S]*?"""\n/m, "")).join("\n") + "\n";
+  if (text.length + own.length > KIT_LIMIT * 1.12) return { error: "Zu viele verschiedene Bausteine in einem Skript (" + used.filter((k) => k.startsWith("mk_")).join(", ") + "). Teile es: erst Haus und Boden bauen, dann in einem zweiten Aufruf Bäume und Möbel, zum Schluss Licht, Kamera und Bild. Alles Gebaute bleibt in der Szene." };
+  return { code: text + own, lines: text.split("\n").length - 1 };
+}
+/** Zeilennummern in Fehlermeldungen auf das Skript des Modells umrechnen. */
+const ownLines = (text, lines) => (lines ? String(text).replace(/\bline (\d+)/g, (m, n) => (n > lines ? "line " + (n - lines) : "Baustein-Zeile " + n)) : text);
+/** Für McpManager: Aufruf vorbereiten, Antwort zurückübersetzen. */
+function prepare(cfg, tool, args) {
+  if (cfg.catalog !== "blender" || !/execute.*code/.test(tool) || !args || typeof args.code !== "string") return null;
+  const r = withKit(args.code); return r.error ? r : { args: Object.assign({}, args, { code: r.code }), fix: (t) => ownLines(t, r.lines) };
+}
+
+module.exports = { setup, ensureRunning, unzipOne, withKit, ownLines, prepare, UV, PACKAGE };

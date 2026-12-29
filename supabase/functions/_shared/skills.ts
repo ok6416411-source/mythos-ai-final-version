@@ -131,19 +131,43 @@ const CRAFT_META: Record<string, { name: string; when: string; weight: number; p
 const BLENDER = `## Skill: Blender (Connector „Blender“)
 Steht „Blender“ unter DEINE CONNECTOREN als verbunden, arbeitest du LIVE im offenen Blender des Nutzers – keine .py-Datei schreiben, die er selbst ausführen soll. Ist Blender zu, öffnet Mythos es beim ersten Werkzeug von selbst.
 Nicht verbunden? Sag genau: Unter „+“ → „Connector hinzufügen“ → Blender → „Verbinden“ (Kommandozeile: /connectoren blender). Mythos richtet alles ein, danach muss Blender nur laufen.
-Ablauf:
-1. get_scene_info – was ist schon da? Fremde Objekte nie löschen, ohne zu fragen; der Standard-Würfel darf weg, wenn nur Würfel, Kamera und Licht da sind.
-2. execute_blender_code mit bpy, in kleinen Schritten: ein Bauteil pro Aufruf, jedes Objekt sinnvoll benannt, am Ende print() mit dem Ergebnis. So bleibt ein Fehler klein.
-3. look nach jedem größeren Schritt: args {"mode":"angles","shading":"material"} zeigt mehrere Seiten; {"mode":"camera"} zeigt das fertige Bild. Sieh das Bild wirklich an: Schwebt etwas? Fehlt etwas? Stimmen die Größen? Dann beheben.
-4. Fertig heißt: Materialien, Licht, Kamera, saubere Proportionen in echten Metern, weiche Kanten (Bevel-Modifier + weiches Schattieren). Nicht nur graue Grundformen.
-Sicherheitsmodus: Skripte dürfen nur bpy, bmesh, mathutils und reine Python-Module (math, random …) nutzen. Verboten sind os, subprocess, open(), Internet, lambda, class, dir(), Treiber und Handler. Eigene Funktionen mit def sind erlaubt, aber nie eine Funktion als Parameter, in einer Variablen oder einem Dict weitergeben: bpy.ops.… immer direkt aufrufen. Meldet das Werkzeug „Rejected by safe mode“, wurde NICHTS ausgeführt – Skript umschreiben und neu senden. Speichern, Rendern und Export über bpy.ops gehen (bpy.ops.wm.save_as_mainfile, export_scene.gltf, render.render mit write_still=True), immer mit vollem Pfad.
-Vor großen Umbauten einer bestehenden Datei: zuerst unter neuem Namen speichern.
-search_assets/import_asset holen fertige Modelle und Texturen (polyhaven ist frei). generate_3d, generate_image, generate_video und render_cloud können Geld kosten: nur nutzen, wenn der Nutzer es ausdrücklich will.
-Damit Skripte auf jedem Blender laufen (auch auf Deutsch):
-- Nodes nach type suchen, nie nach Namen – die sind übersetzt: next(n for n in nodes if n.type == "BSDF_PRINCIPLED").
-- Eevee heißt BLENDER_EEVEE, nur in 4.2 bis 4.x BLENDER_EEVEE_NEXT. Bei Principled BSDF: „Emission Color“, „Specular IOR Level“, „Transmission Weight“.
-- Lieber bpy.data und Objekt-Eigenschaften als bpy.ops; Animationen mit obj.keyframe_insert. Nach Edit-Modus immer zurück in OBJECT.
-- Bei einem Attribut-Fehler die echten Namen ausgeben lassen, statt zu raten: print([p.identifier for p in obj.bl_rna.properties]), bei Nodes print([s.name for s in n.inputs]).`;
+
+ARBEITSWEISE wie ein 3D-Artist:
+1. get_scene_info – was ist da? Fremde Objekte nie löschen, ohne zu fragen.
+2. Zerleg das Ding in Gedanken: Aus welchen 10 bis 40 Teilen besteht es in echt (Rahmen, Leisten, Füße, Polster, Beschläge, Naht)? Maße in Metern festlegen (Stuhlsitz 0,45 hoch, Tür 1,0 × 2,1, Tisch 0,75). Ein Modell aus fünf Quadern ist nie fertig.
+3. execute_blender_code: EIN Gegenstand je Aufruf, Teile in einer Liste sammeln, am Ende o = mk_join("Name", teile). Variablen sind nach jedem Aufruf weg, Objekte bleiben: bpy.data.objects["Name"].
+4. Danach mk_check() und look mit {"mode":"angles","shading":"material"}. Sieh das Bild wirklich an und vergleiche es mit dem Wunsch oder der Vorlage: Umriss, Verhältnisse, Farben, fehlende Teile. Nenne im Satz davor, was noch nicht stimmt, und bau genau das nach. Mindestens zwei Runden.
+5. Zum Schluss Licht, Kamera, mk_render mit vollem Pfad.
+
+BAUSTEINE: Die Funktionen mk_… sind in jedem Skript schon da (nichts importieren, nicht selbst schreiben). Sie bringen echte Materialien, weiche Kanten und saubere Netze mit. at=(x,y,z) in Metern, z ist oben, vorn ist -y, rot in Grad. stuff ist ein Material.
+Material: "art" oder "art:#farbe", dazu "+snow", "+dirt", "+worn". Arten: wood dark_wood planks bark birch stone marble concrete brick plaster metal steel gold brass copper chrome paint rust leather fabric velvet glass plaid wallpaper stripes giftwrap siding shade window water ice snow grass dirt sand plastic rubber ceramic skin paper light.
+Grundformen: mk_box(name, (x,y,z), at, stuff, bevel=.01) at = Mitte · mk_lathe(name, [(radius,höhe),…], stuff, at) alles Gedrehte: Beine, Vasen, Lampen, Räder · mk_tube(name, [(x,y,z),…], radius, stuff) Rohre, Kabel, Kufen, Zierkanten; closed=True · mk_plate(name, [(x,z),…], thick, stuff, at) Brett mit frei gezeichnetem Umriss, steht aufrecht · mk_loft(name, [[(x,y,z)…je Schnitt],…], stuff, thick) Haut über Querschnitte: Karosserie, Wanne, Rumpf · mk_ball(name, radius, at, stuff, scale, rough) · mk_text(text, size, depth, at, stuff) · mk_copy(o, at, rot, mirror="X") · mk_join(name, teile).
+Polster und Stoff: mk_cushion(name, (x,y,z), at, stuff) · mk_tufted(name, (breite,höhe), at, stuff, rot, top=[(0,.86),(.5,1),(1,.86)]) Rautenpolster mit Knöpfen, rot=(-90,0,0) legt es als Sitz hin · mk_pillow, mk_blanket(name, (breite,länge), drop, at, "plaid").
+Verzierung: mk_panel(name, (breite,höhe), at, stuff, style="raised"|"arch") Kassettentür oder Schublade · mk_scroll(name, size=.2, at=…, flip) goldene Ranke · mk_star(at, radius) · mk_studs([(x,y,z),…], spacing) Ziernägel · mk_band, mk_bow Bänder und Schleifen · mk_knob(at), mk_handle(at) · mk_leg(at, height, width, stuff, "taper"|"bun"|"turned") · mk_lantern(at, size) · mk_wreath(at, radius).
+Gebäude und Natur: mk_house(name, (breite,tiefe), wall, roof, style="cottage"|"barn", snow, seed) begehbar, mit Dielen, Fenstern, Schindeln · mk_cliff(name, (x,y,z), at, seed) · mk_ground(size, hills, "grass"|"snow"|"sand", flat=ebener Radius) zuerst bauen · mk_height(boden, x, y) · mk_tree("oak"|"birch"|"maple"|"willow"|"spruce"|"pine"|"palm"|"cherry"|"dead", höhe, at, season="summer"|"autumn"|"winter"|"spring", snow) · mk_scatter(boden, "grass"|"flowers"|"rocks"|"leaves", radius).
+Szene: mk_start() leert nur Eigenes · mk_light("day"|"golden"|"sunset"|"overcast"|"night"|"moonlight"|"winter"|"studio"|"dark_studio") · mk_lamp(at, power) · mk_camera(motiv, angle=-60, height=12, lens=50) füllt das Bild von selbst, angle=-90 ist genau von vorn · mk_inside(haus, corner=1) Blick in den Raum · mk_check() · mk_render("C:/…/bild.png", "good"|"best").
+Ein Skript darf nicht zu viele verschiedene Bausteine haben: Haus, Bäume, Möbel und Bild auf eigene Aufrufe verteilen.
+
+BEISPIEL Schlitten (so dicht soll es immer sein; Umriss zeichnen, Kante vergolden, verzieren, polstern):
+mk_start(); t = []; R = "paint:#8e1118"
+um = [(-1.05,.55),(-1.18,.95),(-1.22,1.35),(-1.05,1.42),(-.80,1.22),(-.45,1.02),(-.05,.92),(.35,.95),(.70,1.12),(.98,1.30),(1.20,1.28),(1.22,1.08),(1.08,.86),(.85,.60),(.40,.46),(-.30,.43),(-.80,.46)]
+for s in (-1, 1):
+    y = s*.542; d = 0 if s < 0 else 180
+    t.append(mk_plate("Wand", um, .035, R, at=(0, s*.52, 0)))
+    t.append(mk_tube("Goldkante", [(x, y, z) for x, z in um], .016, "gold", closed=True))
+    for x, z, g, f in ((-.72,.82,.24,False), (.62,.80,.22,True)): t.append(mk_scroll("Ranke", size=g, at=(x, y, z), rot=(0,0,d), flip=f if s < 0 else not f))
+    t.append(mk_tube("Kufe", [(-1.35,s*.44,.10),(-1.1,s*.44,.035),(.5,s*.44,.03),(1.15,s*.44,.07),(1.55,s*.44,.30),(1.66,s*.44,.62),(1.50,s*.44,.84),(1.30,s*.44,.78),(1.28,s*.44,.62),(1.40,s*.44,.56)], .028, "gold"))
+    for x in (-.75, .05, .75): t.append(mk_tube("Strebe", [(x-.10,s*.44,.04),(x,s*.46,.22),(x+.05,s*.48,.48)], .02, "gold"))
+t.append(mk_loft("Wanne", [[(x, y, z) for y in (-.51,-.25,0,.25,.51)] for x, z in ((-1.02,1.30),(-1.14,.95),(-1.0,.56),(-.3,.44),(.4,.47),(.85,.61),(1.06,.87),(1.17,1.24))], R, thick=.03))
+t.append(mk_tufted("Lehne", (.96,.62), (-.86,0,.80), "leather:#6e3a1e", (-12,0,90), top=[(0,.88),(.5,1),(1,.88)]))
+t.append(mk_box("Bank", (.52,.98,.26), (-.62,0,.60), "dark_wood")); t.append(mk_tufted("Sitz", (.96,.50), (-.36,0,.735), "leather:#6e3a1e", (-90,0,90), .07))
+o = mk_join("Schlitten", t); mk_light("studio"); mk_camera(o, angle=-52, height=14); mk_check()
+
+FÜR SPIELE (Unreal, Unity, Godot): Jedes Modell einzeln mit mk_export("C:/…/Modelle/Bett", o, size=2048) speichern. Das backt Farbe, Rauheit, Metall und Normalen in Texturen (Blender-Materialien kennt Unreal nicht), setzt den Nullpunkt unten in die Mitte und legt GLB und FBX mit Kollision (UCX_) ab. In Unreal: Ordner in den Content Browser ziehen, „Import Textures“ und „Combine Meshes“ an, bei der FBX „One Convex Hull per UCX“. Für ein Spiel mit Sinn erst Ziel, Regeln und Ablauf in drei Sätzen festlegen, dann eine Liste aller nötigen Modelle mit Größen, dann eins nach dem anderen bauen, jedes ansehen, exportieren und am Ende sagen, was wo liegt.
+
+Sicherheitsmodus: Skripte dürfen nur bpy, bmesh, mathutils, math, random, json, itertools nutzen. Verboten sind os, open(), Internet, lambda, class, dir(), Handler, eingebaute Namen überschreiben (round, max, list …) und Funktionen als Variable weiterreichen. „Rejected by safe mode“ heißt: NICHTS wurde ausgeführt – Skript ändern und neu senden.
+Eigenes bpy dazu ist erlaubt: Nodes nach n.type suchen, nie nach Namen (übersetzt). Lieber bpy.data als bpy.ops. Bei Attributfehlern echte Namen ausgeben: print([p.identifier for p in obj.bl_rna.properties]). Animation mit obj.keyframe_insert.
+Vor Umbauten einer bestehenden Datei unter neuem Namen speichern (bpy.ops.wm.save_as_mainfile). search_assets/import_asset: polyhaven ist frei. generate_3d, generate_image, generate_video und render_cloud können Geld kosten: nur auf ausdrücklichen Wunsch.`;
 
 /** Dasselbe für Chat und App: alles in einer HTML-Datei, Training im Browser. */
 const OWN_AI_WEB = `EIGENE KI (ohne PC-Zugriff): eine HTML-Datei, die im Browser wirklich trainiert – keine Wortliste, keine fremde KI-API. Daten: mindestens 80 abwechslungsreiche Beispiele je Klasse, dazu 15 frei geschriebene Testsätze je Klasse, die nie im Training vorkommen. Text: Wort- und Zeichen-n-Gramme (3–5) mit TF-IDF und Softmax-Regression (Gradientenabstieg, L2) in reinem JavaScript. Training beim Laden mit Fortschritt, danach Testgenauigkeit und Verwechslungstabelle anzeigen, ausgerechnet, nie hingeschrieben. Ergebnis mit Balken je Klasse; bei unbekannten Wörtern oder knappem Ergebnis „unsicher“. Sag ehrlich, dass mehr Daten sie besser machen und dass Mythos Code am PC größere Modelle trainieren kann.`;
@@ -164,7 +188,7 @@ Liefern: Trainingsskript, Daten, Modell, Webseite, README mit der gemessenen Gen
 const PC_SKILLS: Skill[] = [
   { id: "ki", name: "Eigene KI", when: "eigenes Modell trainieren: Text, Bilder, Vorhersagen", weight: 5, text: OWN_AI_WEB, pc: OWN_AI,
     test: /(?<!\p{L})(?:eigene|selbst ?trainierte|selbstlernende|kleine)[rsn]?\s+(?:\p{L}+\s+){0,2}ki(?!\p{L}|-gegner)|(?<!\p{L})(?:ki|modell|netz|klassifikator)\p{L}*\s.{0,40}(?:trainier|anlern)|(?:trainier|anlern)\p{L}*\s.{0,40}(?<!\p{L})(?:ki|modell|netz)|neuronal\p{L}* netz|(?<!\p{L})trainier\p{L}*\s+(?:mir\s+)?(?:ein\p{L}*|das|mein\p{L}*|die)\s+(?:\p{L}+\s+){0,2}(?:modell|ki|netz)|machine ?learning|maschinelles lernen|deep ?learning|mini-?gpt|(?<!\p{L})(?:bau|programmier|entwickl|erstell|mach)\p{L}*\s+(?:mir\s+)?(?:eine|ne)\s+ki(?!\p{L}|-)|train (?:a|my|your) (?:own )?(?:model|ai|neural)/iu },
-  { id: "blender", name: "Blender", when: "3D direkt im offenen Blender bauen, rendern, exportieren", weight: 4, text: "", pc: BLENDER, test: /blender|(?<!\p{L})bpy(?!\p{L})/iu },
+  { id: "blender", name: "Blender", when: "3D direkt im offenen Blender bauen, rendern, exportieren", weight: 4, text: "", pc: BLENDER, test: /blender|(?<!\p{L})bpy(?!\p{L})|3d-?modell\p{L}*.{0,40}(?:unreal|unity|godot)|(?:unreal|godot).{0,60}modell/iu },
   { id: "site", name: "Websites und Web-Apps", when: "neue Website, Shop, Buchung, Verwaltung, Planer, Dashboard", weight: 4, text: "", pc: SITE_PC, test: /mythos-web\.js/iu },
   { id: "film", name: "Filme und Animationen", when: "Video, Animation, Countdown, Videogruß als MP4", weight: 4, text: "", pc: FILM_PC, test: /mythos-film\.js/iu },
   { id: "computer", name: "Computer", when: "Programme öffnen, Dateien auf dem PC finden, aufräumen", weight: 3, text: "", pc: COMPUTER,

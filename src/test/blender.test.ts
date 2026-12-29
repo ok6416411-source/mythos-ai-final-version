@@ -46,3 +46,28 @@ describe("Blender-Connector", () => {
     mm.stopAll();
   }, 15000);
 });
+
+describe("Blender-Bausteine", () => {
+  const kit = readFileSync("src/lib/mythos-code-shared/blenderkit.py", "utf8"), skill = readFileSync("supabase/functions/_shared/skills.ts", "utf8").split("const BLENDER = `")[1].split("`;")[0];
+  const b = blender as unknown as { withKit(c: string, k: string): { code: string; lines: number; error?: string }; ownLines(t: string, n: number): string; prepare(c: object, t: string, a: object): null | { args?: { code: string }; error?: string } };
+  it("schickt nur die benutzten Bausteine und Materialien mit", () => {
+    const r = b.withKit('from blenderkit import *\nmk_box("A", (1, 1, 1), stuff="gold", round=.02)', kit);
+    expect(r.code).toContain("def mk_box"); expect(r.code).toContain("def _bump"); expect(r.code).not.toContain("def mk_house"); expect(r.code).toContain('"gold", "copper"'); expect(r.code).not.toContain('kind == "marble"');
+    expect(r.code).toContain("bevel=.02"); expect(r.code).not.toContain("from blenderkit"); expect(r.code.split("\n")[r.lines + 1]).toContain('mk_box("A"');
+    expect(b.withKit("import bpy\nprint(1)", kit)).toEqual({ code: "import bpy\nprint(1)", lines: 0 });
+  });
+  it("nennt bei falschem Namen den richtigen und rechnet Zeilennummern zurück", () => {
+    expect(b.withKit("mk_cube()", kit).error).toContain("mk_cube"); expect(b.withKit("mk_couch()", kit).error).toContain("mk_box");
+    expect(b.ownLines("Error executing code: line 105, line 3", 100)).toBe("Error executing code: line 5, Baustein-Zeile 3");
+    expect(b.prepare({ catalog: "blender" }, "get_scene_info", {})).toBeNull(); expect(b.prepare({ catalog: "x" }, "execute_blender_code", { code: "mk_cube()" })).toBeNull();
+  });
+  it("hält die Regeln des Sicherheitsmodus ein", () => {
+    expect(kit).not.toMatch(/\blambda\b|^\s*class |\bopen\(|\bimport os|\b(?:round|max|min|list|sum)=/m);
+    for (const m of kit.matchAll(/^def \w+\(([^\n]*)\):/gm)) expect(m[1]).not.toMatch(/\b(?:round|max|min|list|str|len|sum|abs|all|any|type)\b\s*=/);
+  });
+  it("die Anleitung nennt nur Bausteine, die es gibt", () => {
+    const has = new Set([...kit.matchAll(/^def (mk_\w+)/gm)].map((m) => m[1])), named = [...new Set([...skill.matchAll(/\b(mk_[a-z]+)/g)].map((m) => m[1]))];
+    expect(named.length).toBeGreaterThan(35); expect(named.filter((n) => !has.has(n))).toEqual([]);
+    const demo = skill.split("BEISPIEL Schlitten")[1].split("\n").slice(1).join("\n").split("\n\n")[0]; expect(b.withKit(demo, kit).error).toBeUndefined();
+  });
+});

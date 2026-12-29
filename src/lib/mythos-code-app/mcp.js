@@ -350,7 +350,7 @@ class McpClient {
 }
 
 class McpManager {
-  constructor({ onChange, store, openExternal, before }) { this.before = before; this.onChange = onChange; this.store = store; this.openExternal = openExternal; this.clients = new Map(); this.defs = new Map(); }
+  constructor({ onChange, store, openExternal, before, prepare }) { this.before = before; this.prepare = prepare; this.onChange = onChange; this.store = store; this.openExternal = openExternal; this.clients = new Map(); this.defs = new Map(); }
   configure(globalServers, project) {
     const next = new Map();
     for (const [n, c] of Object.entries(globalServers || {})) if (!c.disabled) next.set(n, { cfg: c, scope: "global", cwd: project && project.cwd });
@@ -399,7 +399,8 @@ class McpManager {
       // Lokale Programme (Blender) müssen laufen, bevor ein Werkzeug sie erreicht.
       const stop = this.before ? await this.before(cl.cfg, tool) : "";
       if (stop) return { output: "FEHLER: " + stop, error: true };
-      return await cl.call(tool, fill && cl.cfg.catalog === "bild3d" ? fill(args) : args);
+      const ready = this.prepare ? this.prepare(cl.cfg, tool, args) : null; if (ready && ready.error) return { output: "FEHLER: " + ready.error, error: true };
+      const r = await cl.call(tool, ready ? ready.args : fill && cl.cfg.catalog === "bild3d" ? fill(args) : args); if (ready) r.output = ready.fix(r.output); return r;
     } catch (e) { return { output: "FEHLER: " + e.message, error: true }; }
   }
   stopAll() { for (const c of this.clients.values()) c.stop(); }

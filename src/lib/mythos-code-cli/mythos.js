@@ -168,7 +168,7 @@ const conn = createConnSync({
   readTokens: () => { try { return JSON.parse(fs.readFileSync(connFile("mcp-oauth"), "utf8")); } catch { return {}; } },
   writeTokens: (all) => { fs.writeFileSync(connFile("mcp-oauth"), JSON.stringify(all), { mode: 0o600 }); },
 });
-const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : ""), openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
+const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : ""), prepare: blender.prepare, openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
 /** Name des verbundenen Connectors „Bild zu 3D“, "" wenn er noch fehlt. */
 const form3d = () => (mcp.status().find((s) => s.local === "local:bild3d" && s.status === "connected") || { name: "" }).name;
 const mcpExtra = () => ({ mcp: mcp.status().filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })) });
