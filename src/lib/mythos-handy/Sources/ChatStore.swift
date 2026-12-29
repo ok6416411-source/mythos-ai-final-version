@@ -1107,8 +1107,8 @@ final class ChatStore: ObservableObject {
             }
             let (bytes, response) = try await openStream(body: body)
             // Der Server schickt alle paar Sekunden ein Lebenszeichen, auch wenn der Anbieter hängt. Deshalb eine eigene Frist fürs erste Wort.
-            let waiting = lean || !base.isEmpty || repo != nil ? nil : Task { [box] in
-                try? await Task.sleep(nanoseconds: 40_000_000_000)
+            let waiting = lean || !base.isEmpty ? nil : Task { [box] in
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
                 if !Task.isCancelled, !box.heard { box.late = true; bytes.task.cancel() }
             }
             defer { waiting?.cancel() }
@@ -1202,7 +1202,7 @@ final class ChatStore: ObservableObject {
             if slow, !lean, full.isEmpty, leg.isEmpty, !Task.isCancelled {
                 lean = true
                 box.late = false
-                body["messages"] = Kit.leanTurn(msgs)
+                if repo == nil { body["messages"] = Kit.leanTurn(msgs) } // Im Repo braucht Mythos seine Werkzeuge weiter.
                 update(replyId) { $0.status = "Nimmt einen schnelleren Weg …" }
                 dropLate(convId, taskId: taskId)
                 taskId = UUID().uuidString

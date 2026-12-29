@@ -468,7 +468,10 @@ async function audit(run, c, tracker, answer, open, proof) {
     for (const t of proof.calls) {
       if (run.stopped) return null;
       activityPush(run, "☑", t.name === "write" ? "Schreibt eigene Prüffälle" : t.name === "check" ? "Bedient die Seite wie ein Nutzer" : "Führt die Prüffälle aus");
-      const r = await runTool(t, run.folder, run.id).catch((e) => ({ result: "FEHLER: " + e.message }));
+      const use = (q) => (q.name === "versuche" ? window.mythos.tool(q, run.folder, run.id) : runTool(q, run.folder, run.id)).catch((e) => ({ result: "FEHLER: " + e.message }));
+      const r = t.module ? { result: await kit.contest({ call: t, wish, files, model: run.model, stopped: () => run.stopped, say: (x) => { addTo(c, "interim", x); if (c === chat) renderChat(); }, tool: async (q) => String(((await use(q)) || {}).result || ""),
+        ask: (sys, text, i) => kit.oneShot(CFG.fn + "/v1-messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" } }, { model: run.model, effort: "high", route: i % 2 ? "alt" : undefined, task_id: run.taskId, max_tokens: 32000, system: sys, messages: [{ role: "user", content: text }] },
+          { wait: 15000, signal: AbortSignal.timeout(240000), usage: (u) => { const k = c.tokens = c.tokens || { in: 0, out: 0 }; k.in += u.input_tokens || 0; k.out += u.output_tokens || 0; } }) }) } : await use(t);
       if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String((r && r.result) || "").slice(0, 5000));
     }
     proof.text = got.join("\n\n");
@@ -482,12 +485,13 @@ async function once(run, messages, system, onText, onThink) {
   const c = run.ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
   const tok = run.chat.tokens = run.chat.tokens || { in: 0, out: 0 };
   try {
-    const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
-      headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
+    // Kein Wort nach 15 s (im Gespräch 4 s): dieselbe Frage zusätzlich auf dem anderen Weg, die erste mit Text gewinnt.
+    const r = await kit.openStream(CFG.fn + "/v1-messages", { method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" } },
+      { model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }, { wait: run.voice ? 4000 : 15000, signal: c.signal });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", think = "", measured = null;
-    for (;;) { const x = await rd.read(); if (x.done) break; alive(); buf += dec.decode(x.value, { stream: true }); let i;
+    for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
       while ((i = buf.indexOf("\n")) !== -1) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!l.startsWith("data:")) continue; let p; try { p = JSON.parse(l.slice(5)); } catch (e) { continue; }
         if (p.type === "error") { const e = new Error((p.error && p.error.message) || "Überlastet"); e.status = 529; throw e; }
@@ -497,7 +501,7 @@ async function once(run, messages, system, onText, onThink) {
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         // Sichtbare Gedanken: kommen als eigener Block VOR der Antwort.
         
-        if (p.delta && p.delta.text) { out += p.delta.text; if (run.guard && out.length < 7000) { const f = kit.rewriteOf(out, messages); if (f && !run.guard.has(f)) { run.guard.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; rd.cancel().catch(() => {}); throw e; } } if (onText) onText(out); } } }
+        if (p.delta && p.delta.text) { alive(); out += p.delta.text; if (run.guard && out.length < 7000) { const f = kit.rewriteOf(out, messages); if (f && !run.guard.has(f)) { run.guard.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; rd.cancel().catch(() => {}); throw e; } } if (onText) onText(out); } } }
     if (!out.trim()) throw new Error("Leere Antwort");
     if (measured && measured.measured) { tok.in += measured.input_tokens || 0; tok.out += measured.output_tokens || 0; }
     else tok.unknown = (tok.unknown || 0) + 1;

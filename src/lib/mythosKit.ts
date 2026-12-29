@@ -72,7 +72,10 @@ type Kit = {
   /** „Mach das Bild zu 3D“: fertige Antwort samt Datei (pics: Bildadressen, das neueste zuletzt) oder null. */
   modelAnswer(text: string, pics: string[]): string | null;
   editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;
-  takeToken(text: string): { text: string; token: string }; TEST_DIR: string; TEST_SYSTEM: string; testAsk(o: { wish: string; files?: { path: string; text: string }[]; list?: string[] }): string; testPlan(text: string, dir?: string): { name: string; path?: string; cmd?: string; url?: string; content?: string; steps?: object[] }[];
+  takeToken(text: string): { text: string; token: string }; TEST_DIR: string; TEST_SYSTEM: string; testAsk(o: { wish: string; files?: { path: string; text: string }[]; list?: string[] }): string; testPlan(text: string, dir?: string): { name: string; path?: string; cmd?: string; url?: string; content?: string; steps?: object[]; module?: string; test?: string }[];
+  caseScore(report: string): { ok: number; n: number; bad: string[] };
+  contest(o: { call: { cmd?: string; module?: string; test?: string }; wish: string; files: { path: string; text: string }[]; model: string; ask(system: string, text: string, i: number): Promise<string>; tool(t: Record<string, unknown>): Promise<string>; say(text: string): void; stopped(): boolean }): Promise<string>;
+  openStream(url: string, init: RequestInit, body: Record<string, unknown>, o?: { wait?: number; signal?: AbortSignal }): Promise<Response>;
   langOf(text: string): string; chatLang(messages: { role: string; content: unknown }[], home?: string): string; langNote(lang: string, last?: string): string; PASTE_MARK: string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;

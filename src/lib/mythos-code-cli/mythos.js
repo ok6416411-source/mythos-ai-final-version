@@ -479,7 +479,12 @@ async function audit(history, tracker, answer, open, proof) {
       altRoute = null;
     }
     const got = [];
-    for (const t of proof.calls) { if (stopped) return null; const r = await runTool(t); if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String(typeof r === "string" ? r : r.text).slice(0, 5000)); }
+    const shot = (system, text, i) => kit.oneShot(API, { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" } },
+      { model: normModelId(cfg.model), effort: "high", route: i % 2 ? "alt" : undefined, task_id: currentTaskId, max_tokens: 32000, system, messages: [{ role: "user", content: text }] }, { wait: 15000, signal: AbortSignal.timeout(240000), usage: (u) => { tokens.in += u.input_tokens || 0; tokens.out += u.output_tokens || 0; } });
+    for (const t of proof.calls) {
+      if (stopped) return null;
+      const r = t.module ? await kit.contest({ call: t, wish, files, model: cfg.model, ask: shot, stopped: () => stopped, say: (x) => say(C.b + "Mythos: " + C.x + x), tool: async (q) => { const a = await (q.name === "versuche" ? devTool(q, ROOT, {}) : runTool(q)); return typeof a === "string" ? a : a.text || a.result || ""; } }) : await runTool(t); if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String(typeof r === "string" ? r : r.text).slice(0, 5000));
+    }
     proof.text = got.join("\n\n");
     altRoute = { system: kit.AUDIT_SYSTEM };
     return kit.auditRead(await once([{ role: "user", content: kit.auditAsk({ wish, answer, files, evidence: tracker.evidence(), open, list, proof: proof.text }) }], () => {}, () => {}));
@@ -490,15 +495,13 @@ async function once(messages, onText, onThink) {
   const c = ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
   const system = altRoute ? altRoute.system : SYSTEM();
   try {
-    const r = await fetch(API, {
-      method: "POST", signal: c.signal,
-      headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" },
-      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }),
-    });
+    // Kein Wort nach 15 s: dieselbe Frage zusätzlich auf dem anderen Weg, die erste mit Text gewinnt.
+    const r = await kit.openStream(API, { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" } },
+      { skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }, { wait: 15000, signal: c.signal });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;
     while (true) {
-      const { done, value } = await reader.read(); if (done) break; alive();
+      const { done, value } = await reader.read(); if (done) break;
       buf += dec.decode(value, { stream: true });
       let i; while ((i = buf.indexOf("\n")) !== -1) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -509,6 +512,7 @@ async function once(messages, onText, onThink) {
         if (p.type === "message_stop") ended = true;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         if (p.delta?.text) {
+          alive(); // Nur echter Text zählt, Lebenszeichen schickt der Server auch, wenn nichts mehr kommt.
           out += p.delta.text;
           const f = altRoute || out.length > 7000 ? "" : kit.rewriteOf(out, messages);
           if (f && !rewriteTold.has(f)) { rewriteTold.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; reader.cancel().catch(() => {}); throw e; }

@@ -37,8 +37,8 @@ describe("Skill „Eigene KI“", () => {
   it("macht aus den Fällen des Testers ein eigenes Prüfprogramm und lässt nichts Fremdes zu", () => {
     const plan = '```json\n{"module":"rechner.js","cases":[["rechne(\'1+2\')",3],["process.exit()",1],["rechne(\'\')","!"]],"cmds":[["node a.js","ok"],["rm -rf .","x"],["node -e 1","x"]],"page":"index.html","steps":[{"see":"42"},{"eval":"alert(1)"}],}\n```';
     const calls = kit.testPlan(plan);
-    expect(calls.map((c) => c.path || c.cmd || c.url)).toEqual([".mythos/pruefung/test.mjs", "node .mythos/pruefung/test.mjs", "index.html"]);
-    expect(calls[0].content).toContain('"cmds":[["node a.js","ok"]]'); expect(calls[0].content).not.toContain("process.exit()"); expect(calls[2].steps).toEqual([{ see: "42" }]);
+    expect(calls.map((c) => c.path || c.cmd || c.url)).toEqual([".mythos/pruefung/test.mjs", "node .mythos/pruefung/test.mjs", ".mythos/pruefung/test2.mjs", "node .mythos/pruefung/test2.mjs", "index.html"]);
+    expect(calls[2].content).toContain('"cmds":[["node a.js","ok"]]'); expect(calls[0].content).not.toContain('["process.exit()"'); expect(calls[1].module).toBe("rechner.js"); expect(calls[4].steps).toEqual([{ see: "42" }]);
     expect(kit.testPlan(plan.replace("rechner.js", "../geheim.js").replace("index.html", "https://example.com"))).toHaveLength(2);
     expect(kit.testPlan(plan, "MeinSpiel")[1].cmd).toBe("node MeinSpiel/.mythos/pruefung/test.mjs");
     expect(kit.testPlan("Alles gut!")).toEqual([]);

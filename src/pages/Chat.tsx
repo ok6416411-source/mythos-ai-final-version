@@ -1015,7 +1015,7 @@ const Chat = () => {
     const t0 = Date.now();
     let firstWord = 0, sawDone = false;
     const heard = () => { window.clearTimeout(firstWord); firstWord = 0; };
-    const waitForWord = () => { heard(); if (!lean && !prefix) firstWord = window.setTimeout(() => { late = true; call.abort(); }, 40_000); };
+    const waitForWord = () => { heard(); if (!lean && !prefix) firstWord = window.setTimeout(() => { late = true; call.abort(); }, 20_000); };
     try {
       reading: while (true) {
       waitForWord();

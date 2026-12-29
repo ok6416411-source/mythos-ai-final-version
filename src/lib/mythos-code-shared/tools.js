@@ -1176,6 +1176,19 @@ async function ghApi(route, token, method, json) {
   if (!r.ok) { const e = new Error("GitHub " + r.status + ": " + ghHide((j && j.message) || "Fehler", token) + (r.status === 401 ? " – der Token ist ungültig oder abgelaufen." : r.status === 403 || r.status === 404 ? " – kein Zugriff: Dem Token fehlt dieses Repo oder das Recht „Contents“ bzw. „Pull requests: Read and write“." : "")); e.status = r.status; throw e; }
   return j;
 }
+/** Mehrere Fassungen einer Datei neben die echte legen, dieselben Prüffälle laufen lassen, wieder aufräumen. → JSON-Liste der Ausgaben */
+async function tryVersions(root, t) {
+  const real = insideRoot(root, t.module), test = insideRoot(root, t.test); if (!real || !test || !fs.existsSync(test)) return { result: "FEHLER: Prüfprogramm fehlt." };
+  const ext = path.extname(real), base = path.dirname(path.dirname(path.dirname(test))), py = ext === ".py", made = [];
+  const one = (text, i) => new Promise((done) => {
+    const file = real.slice(0, -ext.length) + (py ? "_mythos_v" : ".mythos-v") + (i + 1) + ext; let out = ""; made.push(file); fs.writeFileSync(file, String(text));
+    const p = spawn(py ? (process.platform === "win32" ? "python" : "python3") : "node", [test, path.relative(base, file).replace(/\\/g, "/")], { cwd: base, stdio: ["ignore", "pipe", "pipe"] });
+    const to = setTimeout(() => { out += "\n✗ hängt in einer Endlosschleife\n"; try { p.kill("SIGKILL"); } catch { /* schon weg */ } }, 20000), on = (d) => { if (out.length < 60000) out += d; };
+    p.stdout.on("data", on); p.stderr.on("data", on); p.on("error", (e) => { clearTimeout(to); done("✗ " + e.message); }); p.on("close", () => { clearTimeout(to); done(out); });
+  });
+  try { return { result: JSON.stringify(await Promise.all((t.versions || []).slice(0, 6).map(one))) }; }
+  finally { for (const f of made) try { fs.unlinkSync(f); } catch { /* schon weg */ } }
+}
 const GH_NEED = "Es ist noch kein GitHub-Zugang hinterlegt. Sag dem Nutzer: „Gib /github ein und füge dort deinen Fine-grained Token ein (Rechte: Contents und Pull requests, Read and write).“ Lass dir den Token nie in den Chat schreiben.";
 /** t = { do: "clone"|"push"|"pull"|"pr"|"ci"|"repos"|"status", repo, branch, path, message, title, body, direct } */
 async function githubTool(t, root, token) {
@@ -1249,7 +1262,7 @@ async function githubTool(t, root, token) {
     return { result: "Hochgeladen: " + full + " · Branch " + branch + " · Commit " + sha + "\n" + (await ghGit(["show", "--stat", "--format=%s", "HEAD"], dir)).out.slice(0, 1500) + (branch !== main ? "\nAnsehen/Pull Request: https://github.com/" + full + "/compare/" + main + "..." + branch : "\nhttps://github.com/" + full + "/commit/" + sha) + note };
   } catch (e) { return fail(e.message || String(e)); }
 }
-const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check", "github"];
+const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check", "github", "versuche"]; // „versuche“ ruft nur der Wettbewerb auf, das Modell kennt es nicht
 const isDevTool = (t) => DEV_TOOLS.includes(t.name);
 /** Ziel für check: Adresse, Datei/Ordner (→ eingebauter Webserver) oder zuletzt gestarteter Server. */
 async function checkTarget(t, root) {
@@ -1284,6 +1297,7 @@ async function devTool(t, root, opts) {
       if (!t.cmd) return { result: 'FEHLER: "cmd" fehlt.' };
       return await bgStart(String(t.cmd), root, { onChunk: opts.onChunk, wait: t.wait });
     }
+    if (t.name === "versuche") return await tryVersions(root, t);
     if (t.name === "github") return await githubTool(t, root, opts.github || "");
     if (t.name === "logs") return { result: bgLogs(t.id) };
     if (t.name === "stop") return { result: bgStop(t.id) };

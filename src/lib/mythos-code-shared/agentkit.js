@@ -262,7 +262,7 @@
     let room = 22000;
     const files = (o.files || []).map((f) => { const t = str(f.text), n = Math.min(t.length, 8000, room); room -= n; return n > 300 || n === t.length ? "### " + f.path + "\n" + t.slice(0, n) + (n < t.length ? "\n…" : "") : "### " + f.path + " (nicht gezeigt)"; }).join("\n\n");
     return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + (o.list && o.list.length ? "\n\nDATEIEN IM PROJEKT:\n" + o.list.slice(0, 80).join("\n") : "") + "\n\nCODE (nur, damit du Namen und Aufruf kennst – was richtig ist, steht allein im Auftrag):\n" + files +
-      "\n\nSchreibe jetzt die Prüffälle. Antworte NUR mit einem JSON-Block in dieser Form (Teile, die nicht passen, weglassen):\n" +
+      "\n\nSchreibe jetzt die Prüffälle. Antworte NUR mit JSON-Blöcken in dieser Form, je Modul mit eigener Logik ein Block, höchstens fünf (Teile, die nicht passen, weglassen):\n" +
       '```json\n{"module":"rechner.js",\n "cases":[["rechne(\'1+2*3\')",7],["rechne(\'(1+2)*3\')",9],["rechne(\'\')","!"],["rechne(\'1/0\')","!position"]],\n "cmds":[["node zaehlen.js text.txt","12 Wörter"]],\n "page":"index.html","steps":[{"fill":"7*6","in":"Aufgabe"},{"key":"enter"},{"see":"42"},{"reload":true},{"see":"7*6"}]}\n```\n' +
       "- cases: Ausdruck mit den exportierten Namen aus module (.js oder .py), dahinter der erwartete Wert. \"!\" heißt: muss einen Fehler werfen, \"!name\": der Fehler hat zusätzlich diese Eigenschaft. 25 bis 40 Fälle: jeder genannte Punkt und jedes Beispiel aus dem Auftrag, Groß/Klein, Verschachtelung, Randfälle und JEDE genannte Fehlerart. Rechne jeden erwarteten Wert selbst sorgfältig nach; bist du unsicher, lass den Fall weg.\n" +
       "- cmds: Befehl zum Starten eines Programms und ein Text, der in der Ausgabe stehen muss (nur harmlose Befehle: node, python). Die eigenen Tests des Programmierers zählen nicht.\n" +
@@ -271,7 +271,7 @@
   }
   const CASES_JS = `// Prüffälle aus dem Auftrag, ausgeführt von Mythos Code. Nicht ändern.
 import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url"; import { execSync } from "node:child_process";
-const P = /*PLAN*/, root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."); let ok = 0, n = 0;
+const P = /*PLAN*/; if (process.argv[2]) P.module = process.argv[2]; const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."); let ok = 0, n = 0;
 const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : typeof v === "object" && v ? JSON.stringify(v).slice(0, 160) : String(v); } catch { return String(v); } };
 const same = (a, b) => typeof b === "number" ? typeof a === "number" && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : b && typeof b === "object" ? a && typeof a === "object" && Object.keys(b).every((k) => same(a[k], b[k])) && (!Array.isArray(b) || a.length === b.length) : a === b;
 const line = (good, what, more) => { n++; if (good) ok++; console.log((good ? "✓ " : "✗ ") + what + (good ? "" : " → " + more)); };
@@ -289,7 +289,7 @@ console.log("\\n" + ok + " von " + n + " Prüffällen bestanden");
 `;
   const CASES_PY = `# Prüffälle aus dem Auftrag, ausgeführt von Mythos Code. Nicht ändern.
 import json, os, sys, math, importlib.util
-P = json.loads(r"""/*PLAN*/"""); root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")); os.chdir(root); sys.path.insert(0, os.path.dirname(os.path.join(root, P["module"]))); ok = n = 0
+P = json.loads(r"""/*PLAN*/"""); P["module"] = sys.argv[1] if len(sys.argv) > 1 else P["module"]; root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")); os.chdir(root); sys.path.insert(0, os.path.dirname(os.path.join(root, P["module"]))); ok = n = 0
 def same(a, b):
     if isinstance(b, bool) or b is None: return a is b or a == b
     if isinstance(b, (int, float)): return isinstance(a, (int, float)) and abs(a - b) <= 1e-6 * max(1, abs(b))
@@ -309,18 +309,88 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   const insidePath = (p) => { p = str(p).replace(/\\/g, "/").replace(/^\.\//, ""); return p && /^(?!\/|[A-Za-z]:)[\w.@ ()äöüÄÖÜß/-]+$/.test(p) && !/(?:^|\/)\.\.(?:\/|$)/.test(p) ? p : ""; };
   /** Antwort des Testers → Werkzeug-Aufrufe. Das Prüfprogramm kommt von hier, vom Modell nur Fälle und Werte. dir = Projektordner. */
   function testPlan(text, dir) {
-    let p = null; const src = str(text), blocks = src.match(/```(?:json)?\s*([\s\S]*?)```/g) || [src.slice(src.indexOf("{"), src.lastIndexOf("}") + 1)];
-    for (const b of blocks) { try { const x = JSON.parse(b.replace(/^```(?:json)?\s*|```$/g, "").replace(/,\s*([\]}])/g, "$1")); if (x && typeof x === "object" && !Array.isArray(x)) p = Object.assign(p || {}, x); } catch { /* nächster Block */ } }
-    if (!p) return [];
-    const base = dir && insidePath(dir) ? insidePath(dir).replace(/\/$/, "") + "/" : "", inDir = (x) => { x = insidePath(x); return x && base && x.indexOf(base) === 0 ? x.slice(base.length) : x; }, out = [];
-    const mod = inDir(p.module), cases = (Array.isArray(p.cases) ? p.cases : []).filter((c) => Array.isArray(c) && c.length === 2 && typeof c[0] === "string" && c[0].length < 600 && !/\b(?:process|require|import|child_process|exec\w*|spawn\w*|unlink\w*|rm\w*Sync|os\.|subprocess|__import__|open)\b/.test(c[0])).slice(0, 60);
-    const cmds = (Array.isArray(p.cmds) ? p.cmds : []).filter((c) => Array.isArray(c) && typeof c[0] === "string" && /^(?:node|python3?|py|npm (?:test|run test)|npx (?:tsx|vitest run))(?:\s+[\w.@/=:,+-]+|\s+"[\w .,@/=:äöüÄÖÜß*+()-]*")*$/.test(c[0].trim()) && !/\s-(?:e|c|p)\b|--eval|\.\./.test(c[0]) && str(c[1]) && !/^(?:node|python3?|py)\s+\S*tests?\.\w+$/.test(c[0].trim())).map((c) => [c[0].trim(), str(c[1])]).slice(0, 8);
-    const py = /\.py$/i.test(mod), use = mod && /\.(?:[cm]?js|py)$/i.test(mod) ? cases : [];
-    if (py && use.length) { out.push({ name: "write", path: base + TEST_DIR + "test.py", content: CASES_PY.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: use }).replace(/"""/g, "")) }, { name: "run", cmd: "python " + base + TEST_DIR + "test.py" }); }
-    if (!py && use.length || cmds.length) out.push({ name: "write", path: base + TEST_DIR + "test.mjs", content: CASES_JS.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: py ? [] : use, cmds })) }, { name: "run", cmd: "node " + base + TEST_DIR + "test.mjs" });
-    const page = inDir(p.page), steps = (Array.isArray(p.steps) ? p.steps : []).filter((x) => x && typeof x === "object" && !x.eval).slice(0, 25);
-    if (page && steps.length) out.push({ name: "check", url: base + page, steps });
-    return out;
+    const src = str(text), blocks = src.match(/```(?:json)?\s*([\s\S]*?)```/g) || [src.slice(src.indexOf("{"), src.lastIndexOf("}") + 1)], plans = [];
+    for (const b of blocks) { try { const x = JSON.parse(b.replace(/^```(?:json)?\s*|```$/g, "").replace(/,\s*([\]}])/g, "$1")); for (const y of Array.isArray(x) ? x : [x]) if (y && typeof y === "object" && !Array.isArray(y)) plans.push(y); } catch { /* nächster Block */ } }
+    const base = dir && insidePath(dir) ? insidePath(dir).replace(/\/$/, "") + "/" : "", inDir = (x) => { x = insidePath(x); return x && base && x.indexOf(base) === 0 ? x.slice(base.length) : x; }, out = [], pages = []; let no = 0;
+    for (const p of plans.slice(0, 6)) {
+      const mod = inDir(p.module), cases = (Array.isArray(p.cases) ? p.cases : []).filter((c) => Array.isArray(c) && c.length === 2 && typeof c[0] === "string" && c[0].length < 600 && !/\b(?:process|require|import|child_process|exec\w*|spawn\w*|unlink\w*|rm\w*Sync|os\.|subprocess|__import__|open)\b/.test(c[0])).slice(0, 60);
+      const cmds = (Array.isArray(p.cmds) ? p.cmds : []).filter((c) => Array.isArray(c) && typeof c[0] === "string" && /^(?:node|python3?|py|npm (?:test|run test)|npx (?:tsx|vitest run))(?:\s+[\w.@/=:,+-]+|\s+"[\w .,@/=:äöüÄÖÜß*+()-]*")*$/.test(c[0].trim()) && !/\s-(?:e|c|p)\b|--eval|\.\./.test(c[0]) && str(c[1]) && !/^(?:node|python3?|py)\s+\S*tests?\.\w+$/.test(c[0].trim())).map((c) => [c[0].trim(), str(c[1])]).slice(0, 8);
+      const py = /\.py$/i.test(mod), use = mod && /\.(?:[cm]?js|py)$/i.test(mod) ? cases : [];
+      const add = (ext, cmd, content, module) => { const file = base + TEST_DIR + "test" + (no++ ? no : "") + ext; out.push({ name: "write", path: file, content }, Object.assign({ name: "run", cmd: cmd + " " + file }, module ? { module: base + module, test: file } : {})); };
+      if (py && use.length) add(".py", "python", CASES_PY.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: use }).replace(/"""/g, "")), mod);
+      if (!py && use.length) add(".mjs", "node", CASES_JS.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: use, cmds: [] })), mod);
+      if (cmds.length) add(".mjs", "node", CASES_JS.replace("/*PLAN*/", () => JSON.stringify({ module: "", cases: [], cmds })));
+      const page = inDir(p.page), steps = (Array.isArray(p.steps) ? p.steps : []).filter((x) => x && typeof x === "object" && !x.eval).slice(0, 25);
+      if (page && steps.length && pages.length < 3) pages.push({ name: "check", url: base + page, steps });
+    }
+    return out.concat(pages);
+  }
+
+  // ---------- Wettbewerb ----------
+  // Ein Modell schreibt dieselbe Datei mal fast fehlerfrei, mal unbrauchbar. Darum treten mehrere Fassungen gegen dieselben
+  // unabhängigen Prüffälle an, und nur eine messbar bessere wird übernommen. Größere Modelle bekommen mehr Anläufe.
+  const RIVALS = { pebble: 3, v1: 3, v2: 4, code11: 4, code15: 5 };
+  const FIX_SYSTEM = "Du bist ein sehr sorgfältiger Softwareentwickler. Du antwortest nur mit dem vollständigen Inhalt der einen gefragten Datei in einem Codeblock, ohne Text davor oder danach.";
+  const ANGLES = ["Schreib die Datei von Grund auf neu, klar aufgebaut: erst die Eingabe zerlegen, dann verarbeiten.", "Behebe die Ursachen in der vorhandenen Datei, alles Richtige bleibt.", "Geh vor dem Schreiben jede Regel des Auftrags einzeln durch und schreib die Datei dann neu.", "Schreib neu mit möglichst kleinen Funktionen, eine Regel je Funktion, und spiel jeden gescheiterten Fall im Kopf durch.", "Such zuerst die eine falsche Annahme, die mehrere Fehler auf einmal erklärt, und behebe sie."];
+  const caseScore = (t) => { const good = (str(t).match(/^✓ /gm) || []).length, bad = str(t).match(/^✗ .*/gm) || []; return { ok: good, n: good + bad.length, bad }; };
+  const codeOf = (t) => { const all = str(t).match(/```[^\n]*\n[\s\S]*?(?:\n```|$)/g) || []; return all.length ? all.sort((a, b) => b.length - a.length)[0].replace(/^```[^\n]*\n|\n```\s*$/g, "") + "\n" : /^\s*(?:<|import|export|const|let|function|def|class|\/[/*]|#|"use)/.test(str(t)) ? str(t) : ""; };
+  function fixAsk(o, i) {
+    let room = 16000; const others = (o.files || []).filter((f) => f.path !== o.path).map((f) => { const t = str(f.text).slice(0, Math.min(5000, room)); room -= t.length; return t ? "### " + f.path + "\n" + t : ""; }).filter(Boolean).join("\n\n");
+    return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + (others ? "\n\nANDERE DATEIEN (nicht ändern, sie benutzen deine Datei):\n" + others : "") + "\n\nJETZIGE FASSUNG von " + o.path + ":\n```\n" + str(o.code).slice(0, 30000) + "\n```\n\nPRÜFFÄLLE, die damit scheitern:\n" + o.bad.slice(0, 40).join("\n").slice(0, 6000) +
+      "\n\n" + ANGLES[i % ANGLES.length] + "\nAntworte mit dem vollständigen Inhalt von " + o.path + ". Exportiere genau die Namen, die Auftrag, Prüffälle und andere Dateien verwenden. Kein Fall wird fest eingebaut. Widerspricht ein Prüffall klar dem Auftrag, gilt der Auftrag.";
+  }
+  /** o = { call: run-Aufruf mit module/test, wish, files, model, ask(system, text, i), tool(t), say(text), stopped() } → Ausgabe der Prüfung mit der besten Fassung. */
+  async function contest(o) {
+    let report = str(await o.tool(o.call)), best = caseScore(report); const path = o.call.module, file = (o.files || []).find((f) => f.path === path), name = path.split("/").pop();
+    const many = RIVALS[str(o.model).split(":")[0]] || 3; let code = file ? file.text : "", stale = 0;
+    for (let round = 0; round < 4 && best.bad.length && stale < 2 && !o.stopped(); round++) {
+      o.say(best.n > 1 ? best.ok + " von " + best.n + " unabhängigen Prüffällen stimmen. Ich lasse " + many + " neue Fassungen von " + name + " gegeneinander antreten." : name + " läuft in der unabhängigen Prüfung noch nicht. Ich lasse " + many + " neue Fassungen gegeneinander antreten.");
+      const texts = await Promise.all(Array.from({ length: many }, (_, i) => Promise.resolve(o.ask(FIX_SYSTEM, fixAsk({ wish: o.wish, files: o.files, path, code, bad: best.bad }, i + round), i)).catch(() => "")));
+      const versions = texts.map(codeOf).filter((t) => t.trim().length > 60); if (o.stopped()) break; if (!versions.length) { stale++; continue; }
+      let r = []; try { r = JSON.parse(str(await o.tool({ name: "versuche", test: o.call.test, module: path, versions }))); } catch { break; }
+      let win = -1, top = best; r.forEach((x, i) => { const c = caseScore(x); if (c.ok > top.ok || (c.ok === top.ok && c.ok && c.bad.length < top.bad.length)) { top = c; win = i; } });
+      if (win < 0) { stale++; o.say("Keine der " + versions.length + " Fassungen ist besser (" + r.map((x) => caseScore(x).ok).join(", ") + " richtig). Die bisherige bleibt."); continue; }
+      stale = 0; best = top; code = versions[win]; report = r[win]; if (file) file.text = code;
+      await o.tool({ name: "write", path, content: code });
+      o.say("Ergebnis: " + r.map((x) => caseScore(x).ok).join(", ") + " richtig. Fassung " + (win + 1) + " schafft " + best.ok + " von " + best.n + ", die übernehme ich.");
+    }
+    return report;
+  }
+
+  // ---------- Schneller erster Buchstabe ----------
+  /** Wie fetch auf eine Server-Antwort, aber: Kommt nach `wait` ms kein Wort (nur Lebenszeichen), startet dieselbe Frage auf dem anderen Weg. Die erste mit Text gewinnt. */
+  function openStream(url, init, body, o) {
+    const opt = o || {}, wait = opt.wait || 12000, tries = [body, Object.assign({}, body, { route: body.route === "alt" ? undefined : "alt" })];
+    return new Promise((resolve, reject) => {
+      const runs = []; let done = false, timer = 0, lost = 0;
+      const end = (keep) => { done = true; clearTimeout(timer); runs.forEach((r) => { if (r !== keep) r.ctl.abort(); }); };
+      const next = () => { clearTimeout(timer); if (done || runs.length >= tries.length) return; const r = { ctl: new AbortController() }; runs.push(r); start(r, tries[runs.length - 1]); if (runs.length < tries.length) timer = setTimeout(next, wait); };
+      const lose = (e) => { if (done) return; lost++; if (lost < runs.length) return; if (runs.length < tries.length && e.status !== 529) return next(); end(); reject(e); }; // Überlastet: nicht sofort nachlegen, das macht der Aufrufer nach einer Pause.
+      const start = async (r, b) => {
+        try {
+          const res = await fetch(url, Object.assign({}, init, { signal: r.ctl.signal, body: JSON.stringify(b) }));
+          if (!res.ok) { if (done) return; if (res.status < 500) { end(r); return resolve(res); } const j = await res.json().catch(() => ({})), e = new Error((j.error && j.error.message) || "HTTP " + res.status); e.status = res.status; return lose(e); }
+          const rd = res.body.getReader(), dec = new TextDecoder(), kept = []; let seen = "";
+          for (;;) {
+            const x = await rd.read(); if (done) return rd.cancel().catch(() => {}); if (x.done) return lose(new Error("Leere Antwort"));
+            kept.push(x.value); seen += dec.decode(x.value, { stream: true });
+            if (/"type":\s*"error"/.test(seen)) { const m = seen.match(/"message":\s*"([^"]*)"/), e = new Error((m && m[1]) || "Überlastet"); e.status = 529; rd.cancel().catch(() => {}); return lose(e); }
+            if (/"text_delta"/.test(seen)) break;
+          }
+          end(r); resolve({ ok: true, status: res.status, body: { getReader: () => ({ read: () => (kept.length ? Promise.resolve({ done: false, value: kept.shift() }) : rd.read()), cancel: () => { r.ctl.abort(); return Promise.resolve(); } }) } });
+        } catch (e) { lose(e); }
+      };
+      if (opt.signal) { const stop = () => { const was = done; end(); if (!was) reject(new Error("Gestoppt")); }; if (opt.signal.aborted) return stop(); opt.signal.addEventListener("abort", stop); }
+      next();
+    });
+  }
+  /** Eine Frage, eine Antwort, ohne Verlauf und Anzeige (für Wettbewerb und Prüfung). */
+  async function oneShot(url, init, body, o) {
+    const res = await openStream(url, init, Object.assign({ stream: true }, body), o); if (!res.ok) throw new Error("HTTP " + res.status);
+    const rd = res.body.getReader(), dec = new TextDecoder(); let buf = "", out = "", end = false;
+    for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
+      while ((i = buf.indexOf("\n")) !== -1) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l.startsWith("data:")) continue; let p; try { p = JSON.parse(l.slice(5)); } catch { continue; } if (p.delta && p.delta.text) out += p.delta.text; if (p.type === "message_stop") end = true; if (p.usage && p.usage.measured && o && o.usage) o.usage(p.usage); } }
+    if (!end && cutOff(out)) throw new Error("Antwort unterbrochen"); return out;
   }
   const AUDIT_SYSTEM = "Antworte auf Deutsch. Du nimmst die Arbeit eines Programmierers ab, wie ein strenger, fairer Kollege. Du nutzt keine Werkzeuge und schreibst keinen Code, du vergleichst nur: Auftrag gegen Code und gegen echte Ergebnisse.";
   /** o = { wish, answer, files: [{path, text}], evidence: [text], open: [offene Punkte der letzten Abnahme] } */
@@ -2138,7 +2208,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
