@@ -7,7 +7,7 @@ import { copyText } from "@/lib/copyText";
 import { wrappedSeason, wrappedYear } from "@/lib/wrapped";
 import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useLayoutEffect } from "react";
 import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGeneration";
 import WeatherCard, { type WeatherData } from "@/components/chat/WeatherCard";
 import { isWeatherQuestion, rememberWeatherPlace, requestWeatherLocation, weatherHint } from "@/lib/weatherHint";
@@ -179,12 +179,55 @@ function expandPastes(text: string, atts?: Attachment[]): string {
 const forDisplay = (raw: string, text = kit.editStarts(raw) ? kit.editProse(raw) : raw) =>
   kit.hideOpenCall(kit.cleanReply(renameLegacyModels(text))).replace(TOOL_BLOCK, "").replace(/<\/(?:tool_call|tool_use|tool)\s*>/gi, "").replace(GOAL_DONE, "").replace(/\n?[ \t]*\[WEITER(?:\s*[:：-]\s*[^\]\n]{0,300})?\][ \t]*(?=\n|$)/gi, "").trimEnd();
 
+type RoomProps = {
+  chatId?: string;
+  /** Nur ein Raum steht auf dem Bildschirm; die anderen arbeiten unsichtbar weiter. */
+  visible: boolean;
+  /** Chats, in denen Mythos gerade im Hintergrund antwortet. */
+  working: string[];
+  onBusy: (busy: boolean) => void;
+  onCreated: (id: string) => void;
+};
+const CHATS_CHANGED = "mythos-chats", CHAT_STOP = "mythos-chat-stop";
+
+/** Eine Route (/app/*) für alle Chats. Wechselst du, während Mythos antwortet, bleibt dieser Chat unsichtbar offen und arbeitet weiter. */
 const Chat = () => {
+  const splat = useParams()["*"] || "";
+  const routeId = splat.match(/^c\/([^/]+)/)?.[1];
+  const [rooms, setRooms] = useState<{ key: number; id?: string }[]>(() => [{ key: 0, id: routeId }]);
+  const [front, setFront] = useState(0);
+  const busy = useRef(new Map<number, boolean>()), lastKey = useRef(0);
+  const live = useRef({ rooms, front }); live.current = { rooms, front };
+  useLayoutEffect(() => {
+    const { rooms: all, front: cur } = live.current;
+    if (all.find((r) => r.key === cur)?.id === routeId) return;
+    const open = routeId ? all.find((r) => r.id === routeId) : undefined;
+    // Den verlassenen Raum behalten, solange er arbeitet.
+    if (open || busy.current.get(cur)) {
+      const key = open ? open.key : ++lastKey.current;
+      setRooms(open ? all.filter((r) => r.key === key || busy.current.get(r.key)) : [...all, { key, id: routeId }]);
+      setFront(key);
+    } else setRooms(all.map((r) => (r.key === cur ? { ...r, id: routeId } : r)));
+  }, [routeId]);
+  const setBusy = (key: number, on: boolean) => {
+    busy.current.set(key, on);
+    if (on || live.current.front === key || !live.current.rooms.some((r) => r.key === key)) return;
+    busy.current.delete(key);
+    setRooms((all) => all.filter((r) => r.key !== key || r.key === live.current.front));
+    window.dispatchEvent(new Event(CHATS_CHANGED));
+  };
+  const working = rooms.filter((r) => r.key !== front && r.id).map((r) => r.id!);
+  return <>{rooms.map((r) => (
+    <ChatRoom key={r.key} chatId={r.id} visible={r.key === front} working={working}
+      onBusy={(on) => setBusy(r.key, on)}
+      onCreated={(id) => setRooms((all) => all.map((x) => (x.key === r.key ? { ...x, id } : x)))} />
+  ))}</>;
+};
+
+const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) => {
   const { user, session, profile, isAdmin, signOut } = useAuth();
   const nav = useNavigate();
-  // Eine Route (/app/*) für alle Chats, damit die Seite beim Wechsel nicht neu startet.
-  const splat = useParams()["*"] || "";
-  const chatId = splat.match(/^c\/([^/]+)/)?.[1];
+  const visibleRef = useRef(visible); visibleRef.current = visible;
   const [searchParams, setSearchParams] = useSearchParams();
   // Chat, der gerade beim Senden neu angelegt wurde – dessen URL-Wechsel darf die laufende Antwort nicht neu laden.
   const createdIdRef = useRef<string | null>(null);
@@ -197,13 +240,15 @@ const Chat = () => {
   const [paywall, setPaywall] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [convs, setConvs] = useState<Conv[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const activeIdRef = useRef(activeId); activeIdRef.current = activeId;
   const [messages, setMessages] = useState<Msg[]>([]);
   // Angefangener Text überlebt Neuladen und versehentliches Wegklicken (nur in diesem Tab).
   const [input, setInput] = useState(() => { try { return sessionStorage.getItem("mythos.chatDraft") || ""; } catch { return ""; } });
   useEffect(() => {
+    if (!visible) return;
     const t = setTimeout(() => { try { if (input.trim()) sessionStorage.setItem("mythos.chatDraft", input.slice(0, 20000)); else sessionStorage.removeItem("mythos.chatDraft"); } catch { /* privat */ } }, 300);
     return () => clearTimeout(t);
-  }, [input]);
+  }, [input, visible]);
   const [sending, setSending] = useState(false);
   // Beginn der laufenden Antwort, damit die Zeit unten nicht bei jedem Schritt neu zählt.
   const sendStart = useMemo(() => (sending ? Date.now() : undefined), [sending]);
@@ -365,7 +410,15 @@ const Chat = () => {
     setConvsLoaded(true);
   };
 
-  useEffect(() => { if (user) loadConvs(); }, [user]);
+  useEffect(() => { if (user && visible) loadConvs(); }, [user, visible]);
+  // Ein Chat im Hintergrund ist fertig: Titel und Reihenfolge neu holen. Gelöschter Chat: dort nicht weiterarbeiten.
+  useEffect(() => {
+    const changed = () => { if (visibleRef.current) void loadConvs(); };
+    const halt = (e: Event) => { if ((e as CustomEvent<string>).detail === activeIdRef.current && sendingRef.current) stop(); };
+    window.addEventListener(CHATS_CHANGED, changed); window.addEventListener(CHAT_STOP, halt);
+    return () => { window.removeEventListener(CHATS_CHANGED, changed); window.removeEventListener(CHAT_STOP, halt); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -490,15 +543,18 @@ const Chat = () => {
   }, [messages, activeId, user?.id]);
 
   const newChat = () => {
+    setMobileSidebar(false);
+    // Hier antwortet Mythos noch: Dieser Chat läuft im Hintergrund weiter.
+    if (sendingRef.current && chatId) { nav("/app"); return; }
     setActiveId(null);
     setMessages([]);
-    setMobileSidebar(false);
     if (chatId) nav("/app");
   };
 
   const deleteChat = async (id: string) => {
     const { error } = await supabase.from("conversations").delete().eq("id", id);
     if (error) { toast.error("Chat konnte nicht gelöscht werden"); return; }
+    window.dispatchEvent(new CustomEvent(CHAT_STOP, { detail: id }));
     if (pendingTitleRef.current?.id === id) pendingTitleRef.current = null;
     setConvs(prev => prev.filter(c => c.id !== id));
     if (getProjects().some(p => p.chatIds.includes(id))) setProjects(getProjects().map(p => ({ ...p, chatIds: p.chatIds.filter(x => x !== id) })));
@@ -773,9 +829,10 @@ const Chat = () => {
       pendingTitleRef.current = { id: data.id, temp: data.title };
       setActiveId(convId);
       createdIdRef.current = convId;
+      onCreated(data.id);
       // Im geöffneten Projekt angelegt -> gehört zu diesem Projekt.
       if (projectId) setProjects(getProjects().map(p => p.id === projectId ? { ...p, chatIds: [data.id, ...p.chatIds] } : p));
-      nav(`/app/c/${convId}`, { replace: true });
+      if (visibleRef.current) nav(`/app/c/${convId}`, { replace: true });
       loadConvs();
     }
 
@@ -1523,7 +1580,7 @@ const Chat = () => {
   // Buttons in der intelligenten Oberfläche (```mythos-ui) schicken ihren Text als neue Nachricht.
   useEffect(() => {
     const onSmart = (e: Event) => {
-      const t = (e as CustomEvent<string>).detail; if (!t) return;
+      const t = (e as CustomEvent<string>).detail; if (!t || !visibleRef.current) return;
       // Schreibt Mythos gerade noch, geht der Klick nicht verloren: Er wird direkt danach gesendet.
       if (sendingRef.current || sendingStateRef.current) enqueueRef.current?.(t);
       else sendRef.current?.(t);
@@ -1539,7 +1596,7 @@ const Chat = () => {
   // /app?mode=support (Minecraft-Link) stellt den Modus für den neuen Chat ein.
   useEffect(() => {
     const m = searchParams.get("mode");
-    if (!m || searchParams.get("q") || chatId || !MODES.some(x => x.value === m)) return;
+    if (!visible || !m || searchParams.get("q") || chatId || !MODES.some(x => x.value === m)) return;
     setMode(m);
     setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1547,7 +1604,7 @@ const Chat = () => {
 
   // Von der Startseite: /app?open=connectors öffnet direkt den Connector-Store.
   useEffect(() => {
-    if (searchParams.get("open") !== "connectors") return;
+    if (!visible || searchParams.get("open") !== "connectors") return;
     setCustomizeStore(true); setDialog("customize");
     const next = new URLSearchParams(searchParams); next.delete("open");
     setSearchParams(next, { replace: true });
@@ -1558,7 +1615,7 @@ const Chat = () => {
   const startedFromHomeRef = useRef(false);
   useEffect(() => {
     const q = searchParams.get("q");
-    if (!q || startedFromHomeRef.current || !user || sub.loading || chatId) return;
+    if (!visible || !q || startedFromHomeRef.current || !user || sub.loading || chatId) return;
     startedFromHomeRef.current = true;
     const m = searchParams.get("mode");
     if (m && MODES.some(x => x.value === m)) setMode(m);
@@ -1593,6 +1650,8 @@ const Chat = () => {
   const enqueue = (text: string) => { queuePausedRef.current = false; setQueue((q) => [...q, { id: Math.random().toString(36).slice(2), text, chat: activeId }]); };
   enqueueRef.current = enqueue;
   const myQueue = queue.filter((q) => q.chat === activeId);
+  const occupied = sending || (myQueue.length > 0 && !queuePausedRef.current);
+  useEffect(() => { onBusy(occupied); }, [occupied]); // eslint-disable-line react-hooks/exhaustive-deps
   // Warteschlange abarbeiten, sobald die aktuelle Antwort wirklich fertig ist (inkl. Selbstprüfung).
   // Kurz warten und erst dann nehmen: so geht nichts verloren, wenn direkt danach noch etwas läuft.
   const [queueTick, setQueueTick] = useState(0);
@@ -1753,6 +1812,7 @@ const Chat = () => {
               ) : (
                 <span className="truncate flex-1" onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: c.id, value: c.title }); }}>{c.title}</span>
               )}
+              {(working.includes(c.id) || (sending && activeId === c.id)) && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-foreground/50" aria-label="Mythos arbeitet hier" />}
               {renaming?.id !== c.id && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1823,6 +1883,7 @@ const Chat = () => {
   useEffect(() => { if (preview && previewHidden && previewHidden !== preview.key) setPreviewHidden(null); }, [preview?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tastenkürzel: Strg+K Suche, Strg+Umschalt+O neuer Chat, Strg+. Vorschau an/aus, Esc schließt Vorschau
   useEffect(() => {
+    if (!visible) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); setSidebarCollapsed(false); setTimeout(() => searchRef.current?.focus(), 50); }
@@ -1840,6 +1901,7 @@ const Chat = () => {
   // Leerer Chat: Begrüßung und Eingabefeld stehen am PC in der Mitte, sonst nichts.
   const starting = messages.length === 0 && !loadingChat && !(chatId && activeId !== chatId);
   const pickStarter = (text: string) => { setInput(text); setTimeout(() => textareaRef.current?.focus(), 0); };
+  if (!visible) return null;
   return (
     <TooltipProvider delayDuration={200}>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />

@@ -184,7 +184,6 @@ struct ProjectDetailView: View {
                     nav.sheet = nil
                     nav.show(.chat)
                 } label: { SettingLabel("Neuer Chat in diesem Projekt", "square.and.pencil") }
-                    .disabled(chat.busy)
             }
             Section("Anweisungen") {
                 Button { editing = true } label: {
@@ -201,7 +200,6 @@ struct ProjectDetailView: View {
                         nav.show(.chat)
                         Task { await chat.open(c.id) }
                     } label: { Text(c.displayTitle).lineLimit(1).foregroundStyle(.primary) }
-                        .disabled(chat.busy)
                         .swipeActions {
                             Button("Entfernen") { store.assign(c.id, to: nil) }.tint(.orange)
                         }

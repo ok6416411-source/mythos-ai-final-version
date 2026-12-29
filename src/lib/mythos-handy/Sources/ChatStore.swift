@@ -38,7 +38,7 @@ final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var messages: [ChatMessage] = []
     @Published var currentId: String? {
-        didSet { if !worker { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) } }
+        didSet { if !worker, !parked { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) } }
     }
     @Published var loadingList = false
     @Published var loadingChat = false
@@ -79,6 +79,25 @@ final class ChatStore: ObservableObject {
     /// Unsichtbarer Arbeiter: erledigt einen Auftrag aus dem Sprachmodus, ohne den offenen Chat zu stören.
     let worker: Bool
     init(worker: Bool = false) { self.worker = worker }
+    /// Verwaltet mehrere Unterhaltungen (ChatHub). `parked`: Dieser Chat arbeitet gerade im Hintergrund.
+    weak var hub: ChatHub?
+    private var parked = false
+
+    /// Gemeinsames übernehmen, wenn diese Unterhaltung nach vorne kommt.
+    func adopt(from other: ChatStore) {
+        conversations = other.conversations
+        pinned = other.pinned
+        model = other.model
+        connectors = other.connectors
+        parked = false
+        if currentId != nil { UserDefaults.standard.set(currentId, forKey: Self.lastChatKey) }
+    }
+
+    /// Diese Unterhaltung verlässt den Bildschirm.
+    func leave(parked: Bool) {
+        self.parked = parked
+        if !parked { serverWait?.cancel(); serverWait = nil; openEpoch += 1 }
+    }
     weak var connectors: ConnectorStore?
     private let backend = Backend.shared
     private var sendTask: Task<Void, Never>?
@@ -185,6 +204,13 @@ final class ChatStore: ObservableObject {
     }
 
     func open(_ id: String) async {
+        if let hub, !worker {
+            if hub.chat !== self { await hub.chat.open(id); return }
+            if busy || hub.holds(id) {
+                if currentId != id { await hub.show(id) }
+                return
+            }
+        }
         guard !busy else { return }
         serverWait?.cancel(); serverWait = nil
         openEpoch += 1
@@ -331,8 +357,14 @@ final class ChatStore: ObservableObject {
         conversations.first { $0.id == id }?.displayTitle ?? "Mythos"
     }
 
-    func newChat() {
-        guard !busy else { return }
+    /// Leerer Chat. Arbeitet Mythos hier noch, läuft das im Hintergrund weiter; zurück kommt der Chat, der jetzt vorne steht.
+    @discardableResult
+    func newChat() -> ChatStore {
+        if let hub, !worker {
+            if hub.chat !== self { return hub.chat.newChat() }
+            if busy { return hub.fresh() }
+        }
+        guard !busy else { return self }
         serverWait?.cancel(); serverWait = nil
         openEpoch += 1
         currentId = nil
@@ -342,13 +374,15 @@ final class ChatStore: ObservableObject {
         goal = nil
         repo = nil
         ProjectStore.shared.activeId = nil
+        return self
     }
 
     /// Neue Code-Sitzung in einem GitHub-Repo (Code-Bereich).
-    func startRepoSession(_ binding: RepoBinding) {
-        guard !busy else { return }
-        newChat()
-        repo = binding
+    @discardableResult
+    func startRepoSession(_ binding: RepoBinding) -> ChatStore {
+        let store = newChat()
+        store.repo = binding
+        return store
     }
 
     /// Repo-Werkzeuge haben z. B. einen Arbeits-Branch angelegt: für diesen Chat merken.
@@ -368,7 +402,7 @@ final class ChatStore: ObservableObject {
         let before = conversations
         conversations.removeAll { $0.id == conversation.id }
         pinned.removeAll { $0 == conversation.id }
-        if currentId == conversation.id { newChat() }
+        if currentId == conversation.id { stop(); newChat() } else { hub?.stop(conversation.id) }
         ChatCache.remove(conversation.id)
         do { _ = try await backend.rest("conversations?id=eq.\(conversation.id)", method: "DELETE") }
         catch {
@@ -619,7 +653,7 @@ final class ChatStore: ObservableObject {
         sendTask = Task { [weak self] in
             // Hintergrund-Zeit holt sich jede einzelne Antwort selbst (BackgroundWork in answer()).
             await work()
-            OpenTask.clear()
+            if let open = OpenTask.load(), open.convId == self?.currentId { OpenTask.clear() }
             self?.busy = false
             self?.sendTask = nil
         }
@@ -1196,7 +1230,7 @@ final class ChatStore: ObservableObject {
                     if base.isEmpty { full = leg }
                     let tail = leg.suffix(piece.count + 14)
                     if tail.contains("</tool_call>") || tail.contains("</tool_use>") { ended = true; break } // Werkzeug-Aufruf komplett: nicht weiterlesen
-                    if !worker, !voice { haptics.begin(); haptics.tick() }
+                    if !worker, !parked, !voice { haptics.begin(); haptics.tick() }
                     // Höchstens ~20 Mal pro Sekunde neu zeichnen, bei langen Antworten seltener: Sonst rechnet die App nur noch am Layout.
                     let size = full.utf8.count
                     if Date().timeIntervalSince(lastPaint) > (size < 4000 ? 0.05 : size < 12000 ? 0.12 : size < 40000 ? 0.25 : 0.5) {
@@ -1324,10 +1358,10 @@ final class ChatStore: ObservableObject {
                 if $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
                 $0.content = answer; $0.streaming = false; $0.status = nil
             }
-            if !worker { haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil) }
+            if !worker, !parked { haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil) }
             let elapsed = Date().timeIntervalSince(askedAt)
             if elapsed >= 30, !answer.isEmpty {
-                Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId && !worker)
+                Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId && !worker && !parked)
             }
         }
         if !answer.isEmpty || weatherRaw != nil || imageURL != nil {

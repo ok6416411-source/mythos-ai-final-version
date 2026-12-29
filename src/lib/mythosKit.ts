@@ -74,6 +74,7 @@ type Kit = {
   editProse(text: string): string;
   editFix(failed: { search: string; replace: string }[]): string;
   editBackup(url: string): string;
+  closeTool(text: string): string;
   rewriteOf(out: string, messages: { role: string; content: unknown }[]): string;
   rewriteFix(path: string): string;
   /** „Mach das Bild zu 3D“: fertige Antwort samt Datei (pics: Bildadressen, das neueste zuletzt) oder null. */

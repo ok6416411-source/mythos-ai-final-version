@@ -4,6 +4,8 @@ import UIKit
 
 struct ChatView: View {
     @EnvironmentObject private var chat: ChatStore
+    /// Welche Unterhaltung der Entwurf gerade meint.
+    @State private var shown: ObjectIdentifier?
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var backend: Backend
     @EnvironmentObject private var remote: RemoteStore
@@ -94,7 +96,14 @@ struct ChatView: View {
             }
             .onChange(of: chat.currentId) { old, new in
                 // Entwurf gehört zum Chat. Wird gerade aus der ersten Nachricht ein Chat, bleibt das Getippte stehen.
-                if chat.busy { Drafts.save("", for: old); Drafts.save(draft, for: new) } else { draft = Drafts.text(for: new) }
+                if chat.busy, shown == ObjectIdentifier(chat) { Drafts.save("", for: old); Drafts.save(draft, for: new) } else { draft = Drafts.text(for: new) }
+                follow = true
+                DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            // Andere Unterhaltung nach vorne geholt (die alte arbeitet im Hintergrund weiter).
+            .onChange(of: ObjectIdentifier(chat)) { _, now in
+                shown = now
+                draft = Drafts.text(for: chat.currentId)
                 follow = true
                 DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) }
             }
@@ -127,6 +136,7 @@ struct ChatView: View {
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: draft) { _, text in Drafts.save(text, for: chat.currentId) }
         .onAppear {
+            shown = ObjectIdentifier(chat)
             if draft.isEmpty && !Demo.on { draft = Drafts.text(for: chat.currentId) }
             // Nur Vorschau-Modus: Anhang im Eingabefeld zeigen.
             if Demo.on && Demo.screen == "slash" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { draft = "/" } }
@@ -225,7 +235,6 @@ struct ChatView: View {
                     chat.newChat()
                     focused = true
                 } label: { Label("Neuer Chat", systemImage: "square.and.pencil") }
-                    .disabled(chat.busy)
                 if let repo = chat.repo {
                     Button { showFiles = true } label: { Label("Dateien im Repo", systemImage: "folder") }
                     if openChanges > 0 {
@@ -250,7 +259,6 @@ struct ChatView: View {
                     ShareLink(item: chat.transcript()) { Label("Chat teilen", systemImage: "square.and.arrow.up") }
                     Divider()
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Löschen", systemImage: "trash") }
-                        .disabled(chat.busy)
                 }
             } label: {
                 Image(systemName: chat.currentId == nil ? "square.and.pencil" : "ellipsis")

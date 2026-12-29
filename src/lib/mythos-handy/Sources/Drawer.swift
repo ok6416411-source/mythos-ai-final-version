@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DrawerView: View {
     @EnvironmentObject private var chat: ChatStore
+    @EnvironmentObject private var hub: ChatHub
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
     @ObservedObject private var projects = ProjectStore.shared
@@ -102,7 +103,6 @@ struct DrawerView: View {
                 }
                 .buttonStyle(PressStyle())
                 .glass(Capsule(), tint: Theme.accent, interactive: true)
-                .disabled(chat.busy)
                 .accessibilityLabel("Neuer Chat")
             }
             .padding(.horizontal, 16)
@@ -153,6 +153,7 @@ struct DrawerView: View {
                     .lineLimit(1)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
+                if hub.isWorking(c.id) { ProgressView().controlSize(.mini).accessibilityLabel("Mythos arbeitet hier") }
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
@@ -160,7 +161,6 @@ struct DrawerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(chat.busy)
         .contextMenu {
             Button { chat.togglePin(c.id) } label: {
                 Label(pinned ? "Nicht mehr anpinnen" : "Anpinnen", systemImage: pinned ? "pin.slash" : "pin")

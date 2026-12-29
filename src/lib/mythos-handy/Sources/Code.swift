@@ -322,6 +322,7 @@ enum RepoTools {
 
 /// Startseite wie bei Claude Code: Aufgabe eintippen, wählen wo gearbeitet wird (PC oder Repo), darüber alle Sitzungen.
 struct CodeView: View {
+    @EnvironmentObject private var hub: ChatHub
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
@@ -361,7 +362,7 @@ struct CodeView: View {
         if filter != .pc {
             for s in chat.repoSessions {
                 out.append(Session(id: s.id, title: s.conversation.displayTitle, detail: s.binding.fullName, date: s.conversation.updatedDate ?? .distantPast,
-                                   onPC: false, working: chat.busy && chat.currentId == s.id) {
+                                   onPC: false, working: hub.isWorking(s.id)) {
                     nav.show(.chat)
                     Task { await chat.open(s.id) }
                 })
@@ -490,11 +491,9 @@ struct CodeView: View {
             nav.show(.remote)
         } else {
             guard hasToken, let repo else { pickRepo = true; return }
-            guard !chat.busy else { notice = "Mythos arbeitet noch an einer anderen Antwort. Stoppe sie zuerst oder warte kurz."; return }
             prompt = ""
             focused = false
-            chat.startRepoSession(repo)
-            chat.send(text)
+            chat.startRepoSession(repo).send(text)
             nav.show(.chat)
         }
     }

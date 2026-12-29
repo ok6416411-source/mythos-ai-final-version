@@ -120,7 +120,8 @@ final class Navigator: ObservableObject {
 }
 
 struct MainView: View {
-    @StateObject private var chat = ChatStore()
+    @StateObject private var hub = ChatHub()
+    private var chat: ChatStore { hub.chat }
     @StateObject private var nav = Navigator()
     @StateObject private var connectors = ConnectorStore()
     @EnvironmentObject private var remote: RemoteStore
@@ -180,6 +181,7 @@ struct MainView: View {
             .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
         }
         .environmentObject(chat)
+        .environmentObject(hub)
         .environmentObject(nav)
         .environmentObject(connectors)
         // Antippen eines Widgets auf dem Home-Bildschirm öffnet „Meine Widgets“.
@@ -189,8 +191,8 @@ struct MainView: View {
             // „Frag Mythos“-Knopf im Widget: neuer Chat mit der Frage.
             if url.host == "ask" {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value ?? ""
-                chat.newChat()
-                if !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { chat.send(q) }
+                let new = chat.newChat()
+                if !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { new.send(q) }
             }
         }
         .sheet(item: $nav.sheet) { sheet in
@@ -208,11 +210,10 @@ struct MainView: View {
         }
         .onReceive(Inbox.shared.$question.compactMap { $0 }) { q in
             Inbox.shared.question = nil
-            guard !chat.busy, !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             nav.sheet = nil
             nav.show(.chat)
-            chat.newChat()
-            chat.send(q)
+            chat.newChat().send(q)
         }
         .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
         // Mitteilung „Antwort fertig“ angetippt: genau diesen Chat öffnen.
