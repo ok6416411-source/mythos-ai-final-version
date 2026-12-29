@@ -866,7 +866,7 @@ async function runAgent(c, opts) {
       }
       toolFails = 0; c.taskId = run.taskId;
       if (run.stopped) break;
-      const all = parseToolBlocks(res.text); out = lastOut = all.said; think = res.think;
+      const all = parseToolBlocks(kit.closeTool(res.text)); out = lastOut = all.said; think = res.think;
       c.history.push({ role: "assistant", content: out });
       if (!run.mode) run.mode = modusOf(out) || (pb0(out) ? "gross" : "kurz");
       pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length;
@@ -1003,7 +1003,7 @@ async function runAgent(c, opts) {
         if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: t.path, d: r.diff }); if (!DOC_FILE_RE.test(String(t.path || ""))) changed = true; }
       }
       run.tool = null;
-      let loopHint = tracker.note(t, r.result) || "";
+      let loopHint = (tracker.note(t, r.result) || "") + (queued ? "" : tracker.said(pb.text));
       if (stopsBatch(t, r.result)) loopHint = drop() + loopHint;
       // Dreht sich Mythos im Kreis (z. B. Kamera 20-mal verstellt)? Dann ehrlich anhalten und dich fragen.
       const stuckWhy = goal ? "" : tracker.stuck();

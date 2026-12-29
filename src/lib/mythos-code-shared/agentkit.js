@@ -2100,8 +2100,27 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   const TOOL_TAG = /<tool(?:\s+name="[^"]*"[^>]*)?>/g;
   const lastTool = (t) => { let at = -1, tag = ""; for (const m of str(t).matchAll(TOOL_TAG)) { at = m.index; tag = m[0]; } return { at, tag }; };
   /** Hört der Text mitten in einem Werkzeug-Aufruf, Codeblock oder einer HTML-Datei auf? */
+  /** Klammern im Code ausgeglichen (Texte, Kommentare und Vorlagen zählen nicht)? */
+  function balanced(code) {
+    const s = str(code).replace(/\\[\s\S]/g, "  ").replace(/([=(,:[!&|?{};\n]\s*|return\s+)\/(?![/*])(?:\[[^\]\n]*\]|[^/\n[])+\/[a-z]*/g, "$1 0").replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g, "$1").replace(/"[^"\n]*"|'[^'\n]*'/g, '""').replace(/`[^`]*`/g, "``");
+    let n = [0, 0, 0]; for (const c of s) { const i = "{[(".indexOf(c), j = "}])".indexOf(c); if (i >= 0) n[i]++; else if (j >= 0 && --n[j] < 0) return false; }
+    return !n.some(Boolean) && (s.match(/`/g) || []).length % 2 === 0;
+  }
+  /** Das Modell hat nur das schließende </tool> vergessen, der Aufruf selbst ist vollständig: dann anfügen statt alles neu schreiben zu lassen. */
+  function closeTool(text) {
+    const t = str(text), at = lastTool(t).at; if (at < 0 || t.indexOf("</tool>", at) >= 0) return t;
+    const open = /^<tool([^>]*)>\s*/.exec(t.slice(at)); if (!open) return t;
+    const body = t.slice(at + open[0].length).trimEnd(); if (!body) return t;
+    const json = body.replace(/<\/?t?o?o?l?$/, "").trimEnd();
+    try { const j = JSON.parse(json); return j && j.name ? t.slice(0, at + open[0].length) + json + "</tool>" : t; } catch (e) { /* roh geschrieben? */ }
+    const head = /^\s*\{\s*"name"\s*:\s*"write"\s*,\s*"path"\s*:\s*"([^"]+)"\s*,\s*"content"\s*:\s*(?!")/.exec(body), raw = /name\s*=\s*["']?write/.test(open[1]);
+    const path = head ? head[1] : raw ? (/path\s*=\s*["']([^"']+)/.exec(open[1]) || [])[1] : "", code = head ? body.slice(head[0].length) : body;
+    if (!path || code.length < 40) return /name\s*=\s*["']?edit/.test(open[1]) && /^>{5,9}[^\n]*$/.test(body.split("\n").pop()) ? t.trimEnd() + "\n</tool>" : t;
+    const whole = /\.html?$/i.test(path) ? /<\/html>$/i.test(code) : /\.(?:[cm]?[jt]sx?|css|java|cs?|cpp|go|rs|php|kt|swift)$/i.test(path) ? /[;})\]]$/.test(code) && balanced(code) : false;
+    return whole ? t.trimEnd() + "\n</tool>" : t;
+  }
   function cutOff(text) {
-    const t = str(text), tool = lastTool(t).at;
+    const t = closeTool(text), tool = lastTool(t).at;
     if (tool >= 0 && t.indexOf("</tool>", tool) < 0) return true;
     if (tool >= 0) return false;
     return fences(t) % 2 === 1 || (/<html[\s>]/i.test(t) && !/<\/html>/i.test(t));
@@ -2455,7 +2474,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

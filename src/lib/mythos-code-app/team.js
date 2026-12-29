@@ -68,7 +68,7 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
       if (batch) { pb = Object.assign({ text: "" }, queue.shift()); step--; }
       else {
         foldResults(hist); s.phase = "denkt …"; update();
-        const all = parseToolBlocks((await call(s, hist, sys)).text);
+        const all = parseToolBlocks(kit.closeTool((await call(s, hist, sys)).text));
         if (run.stopped) break;
         hist.push({ role: "assistant", content: all.said });
         pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1);

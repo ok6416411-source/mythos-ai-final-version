@@ -738,7 +738,7 @@ async function turnInner(history) {
       if (think) think.end();
       pr.end(); activity = "";
       if (stopped) break;
-      const all = parseToolBlocks(raw); out = all.said;
+      const all = parseToolBlocks(kit.closeTool(raw)); out = all.said;
       history.push({ role: "assistant", content: out });
       pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length;
     }
@@ -771,7 +771,7 @@ async function turnInner(history) {
     if (bad) { history.push({ role: "user", batch: queued, content: label(t) + bad + drop() }); continue; }
     const pics = /mythos-bild-\d/.test(JSON.stringify(t)) ? kit.gamePics(history) : [];
     const res = await runTool(pics.length ? { ...t, pics } : t), resText = typeof res === "string" ? res : res.text;
-    let loopHint = tracker.note(t, resText) || "";
+    let loopHint = (tracker.note(t, resText) || "") + (queued ? "" : tracker.said(pb.text));
     if (stopsBatch(t, resText)) loopHint = drop() + loopHint;
     const stuckWhy = goal ? "" : tracker.stuck();
     if (stuckWhy && fresh++ < 1) { tracker.renew(); loopHint = drop() + "\n\n(" + stuckWhy + " So kommst du nicht ans Ziel. Lies die Datei jetzt einmal komplett frisch, such die Ursache und schreib den betroffenen Teil sauber neu, statt weiter zu flicken.)" + await secondOpinion(history, resText); }

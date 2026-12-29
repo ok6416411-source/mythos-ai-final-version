@@ -20,7 +20,7 @@ const TOOL_PROMPT = [
   '<tool>{"name":"github","do":"clone","repo":"name/repo"}</tool>  GitHub-Repo in den Arbeitsordner klonen (Zugang des Nutzers ist schon hinterlegt). Dort arbeiten und prüfen, dann {"do":"push","path":"repo","message":"was und warum"}: Commit und Upload auf einen eigenen Branch ("direct":true = direkt auf main, nur wenn der Nutzer das will). Dazu pull, pr (title, body), ci, repos. Nie Token erfragen, ausgeben oder in Adressen schreiben.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
-  '<tool name="edit" path="...">\n<<<<<<< ALT\nexakter alter Text\n=======\nneuer Text\n>>>>>>> NEU\n</tool>  Datei gezielt ändern (bevorzugt! Der alte Text muss genau einmal vorkommen, sonst all="true" ins Tag). Mehrere Stellen derselben Datei: mehrere solche Blöcke in EINEM Aufruf. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
+  '<tool name="edit" path="...">\n<<<<<<< ALT\nexakter alter Text\n=======\nneuer Text\n>>>>>>> NEU\n</tool>  Datei gezielt ändern (bevorzugt! Der alte Text muss genau einmal vorkommen, sonst all="true" ins Tag). Mehrere Stellen derselben Datei: mehrere solche Blöcke in EINEM Aufruf. Oder ganze Zeilen ersetzen: <tool name="edit" path="..." from="12" to="18">, darunter nur der neue Text. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
   '<tool name="write" path="...">\nInhalt der Datei\n</tool>  Neue Datei anlegen. Bei write und edit steht der Text ROH da, genau wie in der Datei: kein JSON, nichts mit \\ schützen, kein Codezaun darum. Gibt es die Datei schon, ändere sie IMMER mit edit; write nur, wenn mehr als die Hälfte anders wird',
   '<tool>{"name":"search","pattern":"regex","path":".","glob":"*.ts","context":2}</tool>  Im Projekt suchen (path, glob, context optional; context = Zeilen davor/danach zeigen – oft reicht das statt read)',
   '<tool>{"name":"glob","pattern":"**/*.tsx"}</tool>  Dateien per Namensmuster finden (neueste zuerst)',
@@ -264,6 +264,11 @@ function readNumbered(file, rel, from, to, lines) {
   return head + out.join("\n") + (last < all.length ? "\n…[weiter mit {\"name\":\"read\",\"path\":\"" + rel + "\",\"from\":" + (last + 1) + "}]" : "");
 }
 const indentOf = (l) => (/^[ \t]*/.exec(l) || [""])[0];
+/** Text kommt mehrfach vor: jede Stelle mit Zeilennummern zeigen und den Ausweg nennen. */
+function manyHits(lines, hits, len) {
+  const show = hits.slice(0, 4).map((h) => { const a = Math.max(0, h - 2), b = Math.min(lines.length, h + Math.min(len, 4) + 1); return lines.slice(a, b).map((l, i) => String(a + i + 1).padStart(4) + "| " + l.slice(0, 160)).join("\n"); }).join("\n   …\n");
+  return "Text kommt " + hits.length + "-mal vor (ab Zeile " + hits.slice(0, 12).map((h) => h + 1).join(", ") + "):\n" + show + '\nAm sichersten ersetzt du die richtige Stelle nach Zeilennummern: <tool name="edit" path="…" from="' + (hits[0] + 1) + '" to="' + (hits[0] + len) + '">, darunter nur der neue Text, dann </tool>. Sollen alle geändert werden: all="true".';
+}
 /** Eine Ersetzung im Speicher: exakt → ohne Zeilennummern → einrückungs-tolerant. */
 function applyEdit(cur, oldText, newText, all) {
   if (!oldText) return { error: '"old" fehlt – gib den exakten Text an, der ersetzt werden soll.' };
@@ -277,7 +282,7 @@ function applyEdit(cur, oldText, newText, all) {
     if (n.split(/\r?\n/).every((l) => numRe.test(l) || !l.trim())) n = n.split(/\r?\n/).map((l) => l.replace(numRe, "")).join(crlf ? "\r\n" : "\n");
   }
   const count = cur.split(o).length - 1;
-  if (count > 1 && !all) return { error: "Text kommt " + count + '-mal vor – nimm mehr umgebenden Kontext (2–3 Zeilen davor/danach) oder setze "all":true.' };
+  if (count > 1 && !all) { const at = []; for (let i = cur.indexOf(o); i >= 0; i = cur.indexOf(o, i + o.length)) at.push(cur.slice(0, i).split("\n").length - 1); return { error: manyHits(cur.split(/\r?\n/), at, o.split("\n").length) }; }
   if (count >= 1) {
     const at = cur.indexOf(o);
     // "old" begann mitten in der Einrückung der Zeile → Folgezeilen von "new" genauso tief einrücken.
@@ -311,7 +316,7 @@ function applyEdit(cur, oldText, newText, all) {
       }
       return { next: lines.join(nl), count: hits.length, fuzzy: true };
     }
-    if (hits.length > 1) return { error: "Text kommt " + hits.length + '-mal vor (Zeilen ' + hits.map((h) => h + 1).join(", ") + ') – nimm mehr Kontext oder setze "all":true.' };
+    if (hits.length > 1) return { error: manyHits(F, hits, O.length) };
     // Hilfe: ähnlichste Stelle zeigen.
     const key = O.reduce((a, l) => (l.length > a.length ? l : a), "");
     let best = -1;
@@ -449,20 +454,45 @@ function projectOverview(root) {
 }
 
 /** Gezieltes Ändern: eine Ersetzung (old/new) oder mehrere auf einmal (edits). Alles oder nichts. */
-function editFile(file, oldText, newText, all, edits) {
+/** Meldet, wenn eine Änderung eine vorher heile Datei zerstören würde. "" = in Ordnung. */
+function breaksFile(file, before, after) {
+  const bad = syntaxCheck(file); if (!bad) return "";
+  fs.writeFileSync(file, before);
+  if (syntaxCheck(file)) { fs.writeFileSync(file, after); return ""; } // war schon kaputt: Reparatur in Schritten erlauben
+  const n = +((/:(\d+)\r?\n/.exec(bad) || /line (\d+)/i.exec(bad) || [])[1] || 0), L = after.split(/\r?\n/), a = Math.max(0, n - 5);
+  return "Änderung NICHT übernommen, die Datei wäre danach kaputt (sie steht jetzt wieder wie vorher)." + bad.replace("⚠ SYNTAXFEHLER in dieser Datei – sofort beheben:", "Grund:") +
+    (n ? "\nSo hätte die Stelle ausgesehen:\n" + L.slice(a, n + 4).map((l, i) => String(a + i + 1).padStart(4) + "| " + l.slice(0, 160)).join("\n") : "") + "\nSchick die Änderung vollständig, mehrere zusammengehörige Stellen als mehrere Blöcke in EINEM edit.";
+}
+const MARK_LINE = /^[ \t]*(?:<{7} ?(?:ALT|SUCHEN)|={7}|>{7} ?(?:NEU|ERSETZEN))[ \t]*\r?$/gm;
+function editFile(file, oldText, newText, all, edits, lines) {
   const cur = readText(file);
   if (cur == null) return { error: "Datei nicht gefunden: " + file + " – neue Dateien legst du mit write an." };
+  const text = /\.(?:md|mdx|markdown|rst|txt|adoc)$/i.test(file), save = (next, extra) => {
+    // Trennzeilen eines edit-Blocks gehören nie in Code.
+    if (!text && (next.match(MARK_LINE) || []).length > (cur.match(MARK_LINE) || []).length) return { error: file + ": In der Änderung stehen Trennzeilen (<<<<<<< ALT, =======, >>>>>>> NEU) mitten im Text. Nichts wurde geschrieben. Pro Stelle genau ein Block: ALT, EINE Trennzeile, NEU." };
+    fs.writeFileSync(file, next); const broken = breaksFile(file, cur, next); if (broken) return { error: file + ": " + broken };
+    return Object.assign({ diff: lineDiff(cur, next) }, extra);
+  };
+  if (lines && lines.from > 0) {
+    const nl = cur.includes("\r\n") ? "\r\n" : "\n", L = cur.split(nl), a = lines.from, b = Math.max(a, lines.to || a);
+    if (b > L.length) return { error: file + " hat nur " + L.length + " Zeilen. Lies die Stelle mit read und nimm die echten Zeilennummern." };
+    let N = String(newText ?? "").split(/\r?\n/); if (N.every((l) => /^\s*\d+\| ?/.test(l) || !l.trim())) N = N.map((l) => l.replace(/^\s*\d+\| ?/, ""));
+    if (N.length === 1 && !N[0]) N = [];
+    const next = L.slice(0, a - 1).concat(N, L.slice(b)).join(nl); if (next === cur) return { error: "Die Änderung ändert nichts, dort steht schon genau dieser Text." };
+    return save(next, { count: 1, near: L.slice(0, a - 1).concat(N, L.slice(b)).slice(Math.max(0, a - 3), a + N.length + 1).slice(0, 14).map((l, i) => String(Math.max(0, a - 3) + i + 1).padStart(4) + "| " + l.slice(0, 160)).join("\n") });
+  }
   const list = Array.isArray(edits) && edits.length ? edits : [{ old: oldText, new: newText, all: all }];
   let next = cur, count = 0, fuzzy = false;
   for (let i = 0; i < list.length; i++) {
-    const e = list[i] || {};
+    const e = Object.assign({}, list[i]);
+    // Überzählige Trennzeile: alt ist der längste Teil, der genau einmal in der Datei steht.
+    if (e.alts) { const nl = next.includes("\r\n") ? (x) => x.replace(/\r?\n/g, "\r\n") : (x) => x, one = [e.old].concat(e.alts).filter((x) => x.trim() && next.split(nl(x)).length === 2).sort((a, b) => b.length - a.length)[0]; if (one) e.old = one; }
     const r = applyEdit(next, e.old, e.new, e.all);
     if (r.error) return { error: (list.length > 1 ? "Änderung " + (i + 1) + " von " + list.length + " in " + file + " (nichts wurde geschrieben): " : file + ": ") + r.error };
     next = r.next; count += r.count; fuzzy = fuzzy || !!r.fuzzy;
   }
   if (next === cur) return { error: "Die Änderung ändert nichts – \"old\" und \"new\" sind gleich." };
-  fs.writeFileSync(file, next);
-  return { diff: lineDiff(cur, next), count: count, fuzzy: fuzzy };
+  return save(next, { count: count, fuzzy: fuzzy });
 }
 
 function globToRe(glob) {
@@ -599,9 +629,9 @@ function fileTool(t, root) {
       return { result: "OK " + (before == null ? "angelegt" : "überschrieben") + ": " + t.path + " (+" + d.added + " −" + d.removed + ", " + content.split("\n").length + " Zeilen)" + syntaxCheck(file) + placeEngine(file, content, t.pics), diff: d };
     }
     if (t.name === "edit") {
-      const r = editFile(P(t.path), t.old, t.new, t.all, t.edits);
+      const r = editFile(P(t.path), t.old, t.new, t.all, t.edits, { from: +t.from || 0, to: +t.to || 0 });
       if (r.error) return { result: "FEHLER: " + r.error };
-      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + syntaxCheck(P(t.path)) + placeEngine(P(t.path), readText(P(t.path)), t.pics), diff: r.diff };
+      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + (r.near ? "\nSo steht es jetzt da:\n" + r.near : "") + syntaxCheck(P(t.path)) + placeEngine(P(t.path), readText(P(t.path)), t.pics), diff: r.diff };
     }
     if (t.name === "glob") return { result: globFiles(P(t.path), String(t.pattern || t.glob || "*")) };
     if (t.name === "search") return { result: searchFiles(P(t.path), String(t.pattern || ""), t.glob, 200, t.context) };
