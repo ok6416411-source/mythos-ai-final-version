@@ -19,6 +19,22 @@ describe("Schneller erster Buchstabe", () => {
   });
 });
 
+describe("Ausweichen auf Pebble", () => {
+  const body = { model: "code11:high", effort: "high" };
+  it("wechselt bei Überlastung sofort, merkt es sich und wechselt zurück", async () => {
+    const seen: string[] = [], light: boolean[] = []; let down = true;
+    vi.stubGlobal("fetch", async (_u: string, i: RequestInit) => { const b = JSON.parse(String(i.body)); seen.push(b.model); return b.model !== "pebble" && down ? stream(['data: {"type":"error","error":{"message":"ausgelastet"}}\n\n']) : stream([TEXT]); });
+    const go = async () => read(await kit.openStream("https://x", {}, body, { wait: 5000, onLight: (l) => light.push(l) }));
+    expect(await go()).toContain("Hallo"); expect(seen).toEqual(["code11:high", "pebble"]);
+    await go(); expect(seen).toEqual(["code11:high", "pebble", "pebble"]);
+    down = false; vi.useFakeTimers({ now: Date.now() + 200000, toFake: ["Date"] }); await go(); vi.useRealTimers();
+    expect(seen[3]).toBe("code11:high"); expect(light).toEqual([true, true, false]); vi.unstubAllGlobals();
+  });
+  it("sagt den Wechsel einmal und ehrlich", () => {
+    expect(kit.lightNote("Amber", true, false)).toContain("Pebble"); expect(kit.lightNote("Amber", true, true)).toBe(""); expect(kit.lightNote("Amber", false, true)).toContain("wieder da"); expect(kit.lightNote("Amber", false, false)).toBe("");
+  });
+});
+
 describe("Wettbewerb der Fassungen", () => {
   const call = { cmd: "node .mythos/pruefung/test.mjs", module: "a.js", test: ".mythos/pruefung/test.mjs" };
   const run = async (scores: string[]) => {
@@ -32,4 +48,11 @@ describe("Wettbewerb der Fassungen", () => {
     expect(r.wrote).toHaveLength(1); expect(r.wrote[0]).toContain("f = 1"); expect(r.files[0].text).toContain("f = 1"); expect(r.said.join(" ")).toContain("Fassung 2 schafft 2 von 2"); expect(r.report).toContain("✓ zwei");
   });
   it("behält die alte, wenn keine besser ist", async () => { const r = await run(["✗ eins\n✗ zwei"]); expect(r.wrote).toHaveLength(0); expect(r.files[0].text).toBe("alt"); });
+});
+
+describe("Sport oder Videospiel", () => {
+  it("lädt für Turnier und Verein keine Spiele-Anleitung", () => {
+    for (const t of ["Baue eine Liga-Verwaltung für unser Hallenturnier: Spiele eintragen", "Programmier eine Tabelle für unseren Verein, Spiele eintragen, Punkte ausrechnen", "Baue mir einen Spielplan für 8 Mannschaften"]) { expect(kit.sportPlan(t)).toBe(true); expect(kit.gameWish(t)).toBe(false); }
+    for (const t of ["Bau mir ein Fußballspiel mit Liga und Tabelle, in dem ich selbst schieße", "Mach ein Tennis Game", "bau ein spiel wo man eine mannschaft managt"]) { expect(kit.sportPlan(t)).toBe(false); expect(kit.gameWish(t)).toBe(true); }
+  });
 });

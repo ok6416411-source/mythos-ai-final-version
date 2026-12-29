@@ -383,18 +383,41 @@ enum TicTacToe {
 // MARK: Speicher (App-Gruppe)
 
 enum SharedStore {
-    /// AltStore/SideStore benennen App-Gruppen beim Signieren um und schreiben den echten Namen in „ALTAppGroups“.
-    static var groupID: String {
-        if let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String], let g = groups.first { return g }
-        return "group.com.mythoscraft.mythos"
+    /// Installer benennen App-Gruppen beim Signieren oft um. Der echte Name steht in „ALTAppGroups“ (AltStore, SideStore)
+    /// oder im Signierprofil der App. nil = der Installer hat die Gruppe weggelassen.
+    private static let groupID: String? = {
+        var names = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]) ?? []
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let raw = try? Data(contentsOf: url),
+           let from = raw.range(of: Data("<plist".utf8)), let to = raw.range(of: Data("</plist>".utf8), in: from.lowerBound..<raw.endIndex),
+           let plist = try? PropertyListSerialization.propertyList(from: raw[from.lowerBound..<to.upperBound], format: nil) as? [String: Any],
+           let rights = plist["Entitlements"] as? [String: Any] {
+            names += (rights["com.apple.security.application-groups"] as? [String]) ?? []
+        }
+        names.append("group.com.mythoscraft.mythos")
+        return names.first { !$0.hasSuffix("*") && FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil }
+    }()
+
+    /// Mit Gruppe teilen sich App und Widget den Speicher. Ohne Gruppe hat jeder seinen eigenen, das Widget bekommt seinen Inhalt dann als Code.
+    static let defaults: UserDefaults? = groupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+
+    static var available: Bool { groupID != nil }
+
+    /// Widget als Text zum Einfügen unter „Widget bearbeiten“.
+    static func code(for spec: WidgetSpec) -> String {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let json = try? encoder.encode(spec), let small = try? (json as NSData).compressed(using: .zlib) as Data else { return "" }
+        return "mythos1:" + small.base64EncodedString()
     }
 
-    static var defaults: UserDefaults? {
-        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil else { return nil }
-        return UserDefaults(suiteName: groupID)
+    static func spec(from code: String) -> WidgetSpec? {
+        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("mythos1:"), let small = Data(base64Encoded: String(text.dropFirst(8)), options: .ignoreUnknownCharacters),
+              let json = try? (small as NSData).decompressed(using: .zlib) as Data else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(WidgetSpec.self, from: json)
     }
-
-    static var available: Bool { defaults != nil }
 
     private static let key = "mythos.widgets"
 

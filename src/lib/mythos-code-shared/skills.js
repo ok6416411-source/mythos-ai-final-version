@@ -25,6 +25,8 @@ function matchSkills(all, text, max) {
   }
   // Eigene KI: „Modell“ meint hier kein 3D-Modell und keine App-Vorlage.
   if (scored.some((x) => x.s.id === "ki")) for (let i = scored.length - 1; i >= 0; i--) if (["3d", "bbmodel", "skin", "graphics", "app", "pydata", "web", "design"].includes(scored[i].s.id)) scored.splice(i, 1);
+  // Turnier, Liga, Verein: „Spiele“ sind hier Begegnungen.
+  if (kit.sportPlan && kit.sportPlan(t)) for (let i = scored.length - 1; i >= 0; i--) if (GAME_SKILLS.includes(scored[i].s.id)) scored.splice(i, 1);
   const ids = new Set(scored.map((x) => x.s.id));
   // Browserspiele: nur EINE Spiele-Anleitung (Engine); 3D-/Web-Regeln von Hand widersprechen ihr.
   const game = ids.has("plugin") || ids.has("packs") ? "" : ids.has("game2d") ? "game2d" : ids.has("game") ? "game" : "";

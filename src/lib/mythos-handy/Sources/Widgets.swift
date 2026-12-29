@@ -107,7 +107,7 @@ struct WidgetCardView: View {
                         saved = true
                         guide = true
                     } else {
-                        problem = "Widgets brauchen die App-Gruppe von Mythos. Installiere die App über AltStore (oder SideStore) neu, dann klappt das Speichern."
+                        problem = "Das Widget ließ sich nicht speichern. Tippe noch einmal."
                     }
                 } label: {
                     Label(saved ? "Gespeichert – so fügst du es hinzu" : "Zum Home-Bildschirm hinzufügen",
@@ -134,7 +134,7 @@ struct WidgetCardView: View {
                 if spec.items.contains(where: { $0.type == "game" || $0.type == "2048" }) { size = .large }
                 if let item = spec.items.first(where: { $0.type == "weather" }) { weather = await WidgetWeather.load(for: item) }
             }
-            .sheet(isPresented: $guide) { WidgetGuideSheet(name: spec.name) }
+            .sheet(isPresented: $guide) { WidgetGuideSheet(name: spec.name, spec: spec) }
         } else {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
@@ -191,9 +191,26 @@ struct WidgetPreview: View {
     }
 }
 
+/// Kopiert ein Widget als Code – für Installer, die den gemeinsamen Speicher von App und Widget weglassen.
+struct WidgetCodeButton: View {
+    let spec: WidgetSpec
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = SharedStore.code(for: spec)
+            Haptics.success()
+            copied = true
+        } label: {
+            Label(copied ? "Code kopiert" : "Code kopieren", systemImage: copied ? "checkmark" : "doc.on.doc")
+        }
+    }
+}
+
 /// Schritt-für-Schritt-Anleitung zum Hinzufügen.
 struct WidgetGuideSheet: View {
     let name: String
+    var spec: WidgetSpec?
     @Environment(\.dismiss) private var dismiss
 
     private let steps: [(String, String)] = [
@@ -209,8 +226,14 @@ struct WidgetGuideSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Label("„\(name)“ ist gespeichert und steht jetzt in der Widget-Auswahl.", systemImage: "checkmark.seal.fill")
+                    Label(SharedStore.available ? "„\(name)“ ist gespeichert und steht jetzt in der Widget-Auswahl." : "„\(name)“ ist gespeichert. Dein Installer trennt App und Widget, deshalb braucht das Widget einmal den Code.",
+                          systemImage: "checkmark.seal.fill")
                         .foregroundStyle(Theme.accent)
+                    if !SharedStore.available, let spec {
+                        WidgetCodeButton(spec: spec)
+                        Text("Füge das Mythos-Widget wie unten beschrieben hinzu. Halte es danach gedrückt → „Widget bearbeiten“ → Code einfügen.")
+                            .font(.subheadline)
+                    }
                 }
                 Section("So fügst du es hinzu") {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
@@ -248,12 +271,13 @@ struct WidgetsListView: View {
 
     var body: some View {
         List {
-            if !SharedStore.available {
+            if !SharedStore.available, !specs.isEmpty {
                 Section {
-                    Label("Widgets brauchen die App-Gruppe von Mythos. Installiere die App über AltStore oder SideStore neu.", systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.orange)
+                    Text("Dein Installer trennt App und Widget. So klappt es trotzdem: Code kopieren, Mythos-Widget gedrückt halten → „Widget bearbeiten“ → Code einfügen. Steht „Mythos AI“ gar nicht in der Widget-Liste, hat der Installer die Erweiterung entfernt. Schalte dort das Entfernen von „App-Erweiterungen“ oder „PlugIns“ aus.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-            } else if specs.isEmpty {
+            }
+            if specs.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Noch keine Widgets").font(.headline)
@@ -271,11 +295,14 @@ struct WidgetsListView: View {
                 } header: {
                     Text(spec.name)
                 } footer: {
+                    HStack(spacing: 18) {
+                    if !SharedStore.available { WidgetCodeButton(spec: spec).font(.footnote) }
                     Button(role: .destructive) {
                         SharedStore.delete(spec.id)
                         WidgetCenter.shared.reloadAllTimelines()
                         specs = SharedStore.all()
                     } label: { Label("Löschen", systemImage: "trash").font(.footnote) }
+                    }
                 }
             }
         }
@@ -287,7 +314,7 @@ struct WidgetsListView: View {
                     .accessibilityLabel("Anleitung")
             }
         }
-        .sheet(isPresented: $guide) { WidgetGuideSheet(name: specs.first?.name ?? "Dein Widget") }
+        .sheet(isPresented: $guide) { WidgetGuideSheet(name: specs.first?.name ?? "Dein Widget", spec: specs.first) }
         .onAppear { specs = SharedStore.all() }
     }
 }

@@ -359,13 +359,24 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
 
   // ---------- Schneller erster Buchstabe ----------
   /** Wie fetch auf eine Server-Antwort, aber: Kommt nach `wait` ms kein Wort (nur Lebenszeichen), startet dieselbe Frage auf dem anderen Weg. Die erste mit Text gewinnt. */
+  const strained = {}; // Modell → bis wann seine Anbieter als überlastet gelten
+  /** Ehrlich sagen, wer gerade arbeitet: einmal beim Wechsel, einmal zurück. told = steht der Wechsel schon da? */
+  function lightNote(name, isLight, told) {
+    const n = str(name).replace(/^Mythos\s+/i, "") || "Das gewählte Modell";
+    if (isLight && !told) return n + " antwortet gerade nicht. Damit es weitergeht, arbeite ich so lange mit Pebble und wechsle zurück, sobald " + n + " wieder da ist.";
+    return !isLight && told ? n + " ist wieder da und übernimmt." : "";
+  }
+  /** Was antwortet, wenn das gewählte Modell gerade nicht antwortet: Pebble hat eigene, schnelle Anbieter. */
+  const lightBody = (b) => (/^pebble/.test(str(b.model)) || !b.model ? null : Object.assign({}, b, { model: "pebble", effort: "low" }));
   function openStream(url, init, body, o) {
-    const opt = o || {}, wait = opt.wait || 12000, tries = [body, Object.assign({}, body, { route: body.route === "alt" ? undefined : "alt" })];
+    const opt = o || {}, wait = opt.wait || 12000, other = (b) => Object.assign({}, b, { route: b.route === "alt" ? undefined : "alt" }), light = lightBody(body);
+    const weak = light && (strained[body.model] || 0) > Date.now(), tries = weak ? [light, other(light), body] : [body, other(body)].concat(light ? [light, other(light)] : []);
     return new Promise((resolve, reject) => {
       const runs = []; let done = false, timer = 0, lost = 0;
       const end = (keep) => { done = true; clearTimeout(timer); runs.forEach((r) => { if (r !== keep) r.ctl.abort(); }); };
-      const next = () => { clearTimeout(timer); if (done || runs.length >= tries.length) return; const r = { ctl: new AbortController() }; runs.push(r); start(r, tries[runs.length - 1]); if (runs.length < tries.length) timer = setTimeout(next, wait); };
-      const lose = (e) => { if (done) return; lost++; if (lost < runs.length) return; if (runs.length < tries.length && e.status !== 529) return next(); end(); reject(e); }; // Überlastet: nicht sofort nachlegen, das macht der Aufrufer nach einer Pause.
+      const next = () => { clearTimeout(timer); if (done || runs.length >= tries.length) return; const b = tries[runs.length], r = { ctl: new AbortController(), light: !!light && b.model === light.model }; runs.push(r); start(r, b); if (runs.length < tries.length) timer = setTimeout(next, wait); };
+      const lose = (e) => { if (done) return; lost++; if (e.status === 529 && !weak) while (runs.length < tries.length && !(light && tries[runs.length].model === light.model)) tries.splice(runs.length, 1); // Überlastet: gleich zum anderen Modell, nicht noch einmal zum selben.
+        if (runs.length < tries.length) return next(); if (lost < runs.length) return; end(); reject(e); };
       const start = async (r, b) => {
         try {
           const res = await fetch(url, Object.assign({}, init, { signal: r.ctl.signal, body: JSON.stringify(b) }));
@@ -377,7 +388,8 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
             if (/"type":\s*"error"/.test(seen)) { const m = seen.match(/"message":\s*"([^"]*)"/), e = new Error((m && m[1]) || "Überlastet"); e.status = 529; rd.cancel().catch(() => {}); return lose(e); }
             if (/"text_delta"/.test(seen)) break;
           }
-          end(r); resolve({ ok: true, status: res.status, body: { getReader: () => ({ read: () => (kept.length ? Promise.resolve({ done: false, value: kept.shift() }) : rd.read()), cancel: () => { r.ctl.abort(); return Promise.resolve(); } }) } });
+          end(r); if (light) { if (r.light) { if (!weak) strained[body.model] = Date.now() + 180000; } else delete strained[body.model]; if (opt.onLight) opt.onLight(r.light); }
+          resolve({ ok: true, status: res.status, body: { getReader: () => ({ read: () => (kept.length ? Promise.resolve({ done: false, value: kept.shift() }) : rd.read()), cancel: () => { r.ctl.abort(); return Promise.resolve(); } }) } });
         } catch (e) { lose(e); }
       };
       if (opt.signal) { const stop = () => { const was = done; end(); if (!was) reject(new Error("Gestoppt")); }; if (opt.signal.aborted) return stop(); opt.signal.addEventListener("abort", stop); }
@@ -559,8 +571,8 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   // Mythos Code legt sie als Datei daneben. So sind auch Spiele kleiner Modelle vollständig, schnell da und spielbar.
   const GAME_FILE = "mythos-spiel.js";
   const GAME_TAG = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*mythos-spiel\.js[^"']*["'][^>]*>\s*<\/script>/i;
-  const GAME_NOT = /minecraft|roblox|unity|unreal|godot|pygame|python|\bjava\b|discord|plugin|datapack|blender|scratch\b|party-?spiel|imposter|wer bin ich|trinkspiel|brettspiel zum|spielplan|spieltag|bundesliga|\b(?:text|aufsatz|geschichte|gedicht|referat|artikel|liste|tipps|bild|foto|logo|video|song)s?\b.{0,24}(?:über|von|vom|für|zu)\b/i;
-  const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
+  const GAME_NOT = /minecraft|roblox|unity|unreal|godot|pygame|python|\bjava\b|discord|plugin|datapack|blender|scratch\b|party-?spiel|imposter|wer bin ich|trinkspiel|brettspiel zum|\b(?:text|aufsatz|geschichte|gedicht|referat|artikel|liste|tipps|bild|foto|logo|video|song)s?\b.{0,24}(?:über|von|vom|für|zu)\b/i;
+  const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|fu(?:ß|ss)ball|tennis|basketball|tabellen-?quiz|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
     "|snake|tetris|pong|flappy|breakout|pac-?man|space ?invaders|asteroids|tower ?defen[cs]e|jump.{0,3}n.{0,3}run|platt?former|endless ?runner|roguelike|battle ?royale|ego-?shooter|\\bshooter|fortnite|mario|doom|geometry ?dash|subway ?surfer|crossy ?road|tycoon|idle ?game|clicker|minesweeper|memory|sudoku|2048|schach|rennspiel|autorennen|vampire ?survivors)");
   const GAME_ACT = /elfmeterschie|freisto(?:ß|ss)|flug-?simulat|stra(?:ß|ss)enrennen|kampf-?jet|luftkampf|slalom|street ?rac|snowboard/i;
   const GAME_DO = rx(L + "(?:bau|mach|erstell|programmier|entwickl|schreib|cod|generier|zauber|build|make|create|write|will|möchte|brauch|gib|hätte|klon|clone|kopier|nachbau|wie|cool|geil)");
@@ -585,9 +597,15 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
   /** „Spiel mal einen Piraten“ ist eine Rolle, kein Auftrag für ein Spiel (und kein Lied). */
   const ROLE = /^\s*(?:hey |bitte |kannst du |könntest du |ok(?:ay)?,? )*spiel(?:e|st du)?\s+(?:mir |mal |bitte |jetzt |doch |kurz )*(?:einen|eine|ein|den|die|das|meinen|meine)\s+(?!(?:\S+\s+){0,2}\S*(?:lied|song|musik|spiel|game|runde|video|playlist|track|partie|level))/i;
   /** Will jemand ein Spiel gebaut haben? Fragen über Spiele („Wie spielt man Schach?“) zählen nicht. */
+  /** Echter Sport: „Spiele“ sind hier Begegnungen (Spielplan, Liga, Verein), kein Videospiel. */
+  function sportPlan(text) {
+    const t = str(text).slice(0, 4000);
+    return /spielpl[aä]n|spieltag|turnier|(?<!\p{L})(?:bundes)?liga|verein|mannschaft|tabelle|begegnung|heimspiel|ergebnisse eintrag/iu.test(t) &&
+      !/(?<!\p{L})(?:(?:mini|browser|video|handy|arcade|computer)-?(?:spiel|game)|game(?!\p{L})|(?:ein|das|mein|dieses|cooles|kleines)\s+(?:\p{L}+\s+){0,2}[\p{L}-]*spiel(?!\p{L})|\p{L}+-?spiel(?=\s+(?:mit|in|wo|bei|für)))/iu.test(t.replace(/heimspiel|auswärtsspiel|gastspiel|punktspiel/gi, ""));
+  }
   function gameWish(text) {
     const t = str(text).slice(0, 4000);
-    if (!t.trim() || GAME_NOT.test(t)) return false;
+    if (!t.trim() || GAME_NOT.test(t) || sportPlan(t)) return false;
     if (ROLE.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60) || GAME_ACT.test(t) && /(?:^|[^\p{L}])(?:bau|mach|erstell|programmier|generier|build|make|create)\p{L}*/iu.test(t);
@@ -2208,10 +2226,10 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

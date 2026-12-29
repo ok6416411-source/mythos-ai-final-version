@@ -497,7 +497,7 @@ async function once(messages, onText, onThink) {
   try {
     // Kein Wort nach 15 s: dieselbe Frage zusätzlich auf dem anderen Weg, die erste mit Text gewinnt.
     const r = await kit.openStream(API, { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" } },
-      { skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }, { wait: 15000, signal: c.signal });
+      { skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }, { wait: 15000, signal: c.signal, onLight });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;
     while (true) {
@@ -529,6 +529,8 @@ async function once(messages, onText, onThink) {
   finally { clearTimeout(to); }
 }
 
+let lightTold = false;
+const onLight = (on) => { const t = kit.lightNote(modelInfo(cfg.model).fam.name, on, lightTold); lightTold = on; if (t) say(C.b + "Mythos: " + C.x + t); };
 const rewriteTold = new Set(); // Dateien, bei denen in dieser Aufgabe schon „nicht neu schreiben“ gesagt wurde
 async function call(history, onText, onThink) {
   // Eine Aufgabe gibt nie von selbst auf: warten und an derselben Stelle weiterschreiben (Strg+C stoppt).
@@ -1164,7 +1166,7 @@ async function main() {
     if (!/^\/github\b/.test(q)) { const secret = kit.takeToken(q); if (secret.token) { q = secret.text; await keepGithub(secret.token); } }
     if (q.startsWith("/")) { await command(q, history); continue; }
     const { text, images } = extractImages(q);
-    rewriteTold.clear();
+    rewriteTold.clear(); lightTold = false;
     // „Make an edit about yourself“: einer der fertigen Edits.
     const reel = goal ? null : kit.editWish(text, lastReel);
     if (reel) { await showReel(reel); continue; }

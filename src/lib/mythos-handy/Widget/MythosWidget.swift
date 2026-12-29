@@ -34,6 +34,10 @@ struct SelectWidgetIntent: WidgetConfigurationIntent {
     @Parameter(title: "Widget")
     var widget: MythosWidgetEntity?
 
+    /// Für Installer ohne App-Gruppe: In der App „Code kopieren“, hier einfügen.
+    @Parameter(title: "Code aus der App (nur falls nötig)")
+    var code: String?
+
     init() {}
 }
 
@@ -109,9 +113,10 @@ struct MythosProvider: AppIntentTimelineProvider {
     }
 
     private func entry(for configuration: SelectWidgetIntent, at date: Date, fetchWeather: Bool) async -> MythosEntry {
-        guard SharedStore.available else { return MythosEntry(date: date, spec: nil, storeMissing: true) }
+        if let pasted = configuration.code.flatMap(SharedStore.spec(from:)), !SharedStore.contains(pasted.id) { SharedStore.save(pasted) }
         let all = SharedStore.all()
-        let spec = configuration.widget.flatMap { chosen in all.first { $0.id == chosen.id } } ?? all.first
+        if all.isEmpty, !SharedStore.available { return MythosEntry(date: date, spec: nil, storeMissing: true) }
+        let spec = (configuration.code.flatMap(SharedStore.spec(from:))?.id ?? configuration.widget?.id).flatMap { id in all.first { $0.id == id } } ?? all.first
         guard let spec else { return MythosEntry(date: date, spec: nil) }
         var weather: WidgetWeather?
         if fetchWeather, let item = spec.items.first(where: { $0.type == "weather" }) {
@@ -155,7 +160,7 @@ struct MythosWidgetView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Mythos", systemImage: "sparkles").font(.caption.weight(.bold))
                     Text(entry.storeMissing
-                         ? "Widgets brauchen die App-Gruppe. Installiere Mythos über AltStore neu und öffne die App einmal."
+                         ? "In Mythos beim Widget auf „Code kopieren“ tippen. Dann hier lange drücken → „Widget bearbeiten“ → Code einfügen."
                          : "Noch kein Widget. Sag im Chat: „Erstelle mir ein Widget mit …“")
                         .font(.caption)
                         .opacity(0.8)

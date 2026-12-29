@@ -39,6 +39,7 @@ type Kit = {
   githubSkills(input: string): Promise<{ skills: Skill[]; error: string }>;
   skillHints(text: string, skills: Skill[]): { used: string[]; text: string; rest: { name: string; description: string }[] };
   GAME_FILE: string; PAGE_TEST: string;
+  sportPlan(text: string): boolean;
   gameWish(text: string): boolean;
   gamePrompt(text: string, all?: boolean, edit?: boolean): string;
   SHOW_TOOL: string;
@@ -75,7 +76,8 @@ type Kit = {
   takeToken(text: string): { text: string; token: string }; TEST_DIR: string; TEST_SYSTEM: string; testAsk(o: { wish: string; files?: { path: string; text: string }[]; list?: string[] }): string; testPlan(text: string, dir?: string): { name: string; path?: string; cmd?: string; url?: string; content?: string; steps?: object[]; module?: string; test?: string }[];
   caseScore(report: string): { ok: number; n: number; bad: string[] };
   contest(o: { call: { cmd?: string; module?: string; test?: string }; wish: string; files: { path: string; text: string }[]; model: string; ask(system: string, text: string, i: number): Promise<string>; tool(t: Record<string, unknown>): Promise<string>; say(text: string): void; stopped(): boolean }): Promise<string>;
-  openStream(url: string, init: RequestInit, body: Record<string, unknown>, o?: { wait?: number; signal?: AbortSignal }): Promise<Response>;
+  openStream(url: string, init: RequestInit, body: Record<string, unknown>, o?: { wait?: number; signal?: AbortSignal; onLight?: (light: boolean) => void }): Promise<Response>;
+  lightNote(name: string, light: boolean, told: boolean): string;
   langOf(text: string): string; chatLang(messages: { role: string; content: unknown }[], home?: string): string; langNote(lang: string, last?: string): string; PASTE_MARK: string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;
