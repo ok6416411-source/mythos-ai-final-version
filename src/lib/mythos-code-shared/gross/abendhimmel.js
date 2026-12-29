@@ -41,7 +41,7 @@ if(!(gl_FragColor.r+gl_FragColor.g+gl_FragColor.b<120.))gl_FragColor.rgb=vec3(.6
   scene.add(new THREE.HemisphereLight("#a9c8ea", "#8d7c69", 0.85));
   const q = new THREE.Vector3();
   let R = 0; const weite = (r) => { if (R === r) return; R = r; s.left = s.bottom = -r; s.right = s.top = r; s.updateProjectionMatrix(); }; weite(95);
-  return { licht, weite, folge(dt, p, kamera) {
+  return { licht, weite, folge(dt, p, kamera) { if (!p || !Number.isFinite(p.x + p.y + p.z + dt)) return;
     uZeit.value += dt; kuppel.position.copy(kamera.position);
     // Schattenmitte ein Stück vor die Kamera legen und auf Schattenpunkte einrasten, sonst flimmern Kanten
     kamera.getWorldDirection(q); q.y *= 0.3; const m = p.clone().addScaledVector(q, R * 0.55), t = (R * 2) / licht.shadow.mapSize.x * 4; m.set(Math.round(m.x / t) * t, Math.round(m.y / t) * t, Math.round(m.z / t) * t);

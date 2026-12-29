@@ -78,7 +78,10 @@ export class Akrobatin {
     if (schal) this.kragen = teil(new THREE.TorusGeometry(0.064, 0.024, 8, 20).rotateX(1.5708).scale(1, 0.9, 1.05), this.schal[0].m.material, "hals", 0, 0.032, 0);
   }
   /** z: art, p, v, richtung, oben, seile {R,L: Punkt|null}, dt */
-  setze(dt, z) {
+  setze(dt, angaben) {
+    // Fehlende oder kaputte Angaben dürfen die Figur nie zerstören
+    const ok = (a, sonst) => (a && Number.isFinite(a.x + a.y + a.z) ? a : sonst), a0 = angaben || {}; dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 1 / 60;
+    const z = { ...a0, art: a0.art || "stehen", p: ok(a0.p, this.letzte || new V()), v: ok(a0.v, new V()), richtung: Number.isFinite(a0.richtung) ? a0.richtung : 0, wand: ok(a0.wand, new V(0, 0, 1)), seilrichtung: ok(a0.seilrichtung, new V(0, 1, 0)), hand: a0.hand === "L" ? "L" : "R", seile: a0.seile || {}, lage: Number.isFinite(a0.lage) ? a0.lage : 0 }; this.letzte = z.p.clone();
     this.t += dt; const v = z.v, tempo = v.length(), flach = Math.hypot(v.x, v.z), H = this.ziel = {}; const nimm = (h, k = 1) => { for (const n in h) { const a = H[n] || (H[n] = P0[n].slice()); for (let i = 0; i < 3; i++) a[i] += (h[n][i] - a[i]) * k; } }, S = Math.sin, atem = S(this.t * 1.7) * 0.02;
     const up = new V(0, 1, 0), vor = new V(-S(z.richtung), 0, -Math.cos(z.richtung)); let rate = 11, drehrate = 9;
     if (z.art === "stehen" && flach < 1.2) { nimm({ brust: [atem, S(this.t * 0.6) * 0.06, 0], kopf: [0, S(this.t * 0.5) * 0.25, 0], oaR: [0.06, 0, 0.2 + atem], oaL: [0.0, 0, -0.2 - atem], uaR: [0.35, 0, 0], uaL: [0.35, 0, 0], osR: [0.06, 0, 0.09], osL: [-0.06, 0, -0.07], usR: [-0.1, 0, 0] }); this.lauf = 0; }

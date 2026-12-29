@@ -58,13 +58,16 @@ Logik, Daten und Oberfläche in getrennte Module; alles muss wirklich funktionie
     }
     return { src, n, miss };
   }
-  const begin = (wish) => ({ v: 1, wish: str(wish), files: {}, log: [], n: 0, report: "", good: null, idle: 0 });
+  const begin = (wish) => { const S = { v: 1, wish: str(wish), files: {}, log: [], n: 0, report: "", good: null, idle: 0 }, m = muster(), q = m && THREE_D.test(S.wish) && m.pick(S.wish, true).map((n) => m.M[n].start).find(Boolean);
+    // Passt ein laufendes Grundgerüst, liegt es von Anfang an im Projekt: Das Modell baut darauf das eigentliche Spiel.
+    if (q) { Object.assign(S.files, q); mend(S.files); S.start = true; S.report = "Das Grundgerüst läuft schon: Stadt, Figur, Seil, Kamera, Steuerung, Klang. Es fehlt das Spiel. Schritt 1: eigener Titel, eigener Held mit eigenen Farben (farben in Akrobatin), Titelbild mit Kamera nah am Helden und der erste Auftrag mit Ziel und Anzeige. Danach je Schritt ein Thema: weitere Aufträge, Gegner oder Hindernisse, Zeit, Serie, Bestwert, Pause, Ende, Feinschliff. Ändere main.js mit edit und lege Neues in eigene Dateien."; }
+    return S; };
   /** Antwort eines Schritts übernehmen. → { say, changed: [{ path, kind, lines, plus, minus }], check, done, problems } */
   function take(S, reply) {
     const text = str(reply).replace(/<think>[\s\S]*?<\/think>/g, ""), changed = [], problems = []; let check = null;
     for (const m of text.matchAll(RAW)) {
       const path = clean(m[2]); if (!path) continue; const body = m[3], old = S.files[path], blocks = /^\s*<{4,}[^\n]*\n[\s\S]*?\n>{4,}/m.test(body); if (m[1] === "edit" && old == null && blocks) { problems.push(path + " gibt es nicht. Vorhanden: " + Object.keys(S.files).join(", ") + "."); continue; }
-      if (!blocks && (m[1] === "write" || old == null)) { const neu = unfence(body); if (old && neu.length < old.length * .5 && !/<\/html>|export|import/.test(neu)) { problems.push(path + ": Die neue Fassung ist nur halb so lang wie die alte und wurde nicht übernommen."); continue; } S.files[path] = neu; changed.push({ path, kind: old == null ? "neu" : "write", lines: neu.split("\n").length, plus: neu.split("\n").length, minus: old ? old.split("\n").length : 0 }); }
+      if (!blocks && (m[1] === "write" || old == null)) { const neu = unfence(body); if (old && neu.length < old.length * .5 && !/<\/html>|export|import/.test(neu)) { problems.push(path + ": Die neue Fassung ist nur halb so lang wie die alte und wurde nicht übernommen."); continue; } if (S.start && path === "main.js" && !/["\']\.\/(?:metropole|schwung)\.js/.test(neu)) { problems.push("main.js: Deine Fassung wirft Stadt, Figur und Seil weg und wurde nicht übernommen. Bau auf dem laufenden Gerüst weiter, mit edit oder mit denselben imports."); continue; } S.files[path] = neu; changed.push({ path, kind: old == null ? "neu" : "write", lines: neu.split("\n").length, plus: neu.split("\n").length, minus: old ? old.split("\n").length : 0 }); }
       else { const r = patch(old, body); if (r.n) { S.files[path] = r.src; changed.push({ path, kind: "edit", lines: r.src.split("\n").length, n: r.n }); } r.miss.forEach((x) => problems.push(path + ": Diese Stelle gibt es so nicht:\n" + x)); if (!r.n && !r.miss.length) problems.push(path + ": edit ohne ALT/NEU-Blöcke."); }
     }
     // Manche schicken trotzdem ```-Blöcke mit Dateinamen
@@ -84,7 +87,7 @@ Logik, Daten und Oberfläche in getrennte Module; alles muss wirklich funktionie
   /** Die Nachricht für den nächsten Schritt: Wunsch, bisherige Schritte, aktueller Stand aller Dateien, letzter Bericht. Kein wachsender Verlauf. */
   function next(S, max) {
     const names = Object.keys(S.files), out = ["AUFTRAG DES NUTZERS:\n" + S.wish]; const first = " Schreib zuerst deine 1–3 kurzen Sätze an den Nutzer, erst danach die Dateien, jede genau so: <tool name=\"write\" path=\"name.js\"> Inhalt </tool>, Änderungen mit <tool name=\"edit\" path=\"name.js\"> und ALT/NEU-Blöcken."; if (!names.length) return out[0] + "\n\nFang mit Schritt 1 an: nur das kleinste Gerüst, das schon etwas zeigt, höchstens drei Dateien und zusammen etwa 200 Zeilen." + first;
-    out.push("DEINE BISHERIGEN SCHRITTE:\n" + S.log.slice(-14).map((x, i, a) => S.log.length - a.length + i + 1 + ". " + x.replace(/\s+/g, " ")).join("\n"));
+    if (S.log.length) out.push("DEINE BISHERIGEN SCHRITTE:\n" + S.log.slice(-14).map((x, i, a) => S.log.length - a.length + i + 1 + ". " + x.replace(/\s+/g, " ")).join("\n"));
     let room = max || 70000; const text = names.map((f) => { const t = S.files[f]; const q = muster() && muster().M[f.replace(/\.js$/, "")]; if (q && q.api && q.text === t) return "=== " + f + " (fertiger Baustein, unverändert) ===\n" + q.api; if (t.length > room) return "=== " + f + " (" + t.split("\n").length + " Zeilen, hier nur der Umriss) ===\n" + t.split("\n").map((l, i) => (/^\s*(?:export|import|(?:async )?function|class|const \w+ = (?:\(|function|async))/.test(l) ? i + 1 + ": " + l.trim().slice(0, 140) : "")).filter(Boolean).join("\n"); room -= t.length; return "=== " + f + " ===\n" + t; });
     out.push("AKTUELLER STAND DER DATEIEN (nicht wiederholen, nur ändern):\n" + text.join("\n\n")); out.push("BERICHT NACH DEINEM LETZTEN SCHRITT:\n" + (S.report || "(noch nicht gelaufen)"));
     out.push("Weiter mit dem nächsten Schritt" + (S.n >= 13 ? ". Du hast viel geschafft: Nur noch echte Fehler beheben, dann abschließen." : ": ein Thema, höchstens etwa 200 neue Zeilen.") + first); return out.join("\n\n");
