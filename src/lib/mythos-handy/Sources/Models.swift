@@ -36,9 +36,11 @@ struct MessageMeta: Decodable {
     var args: String?
     var seconds: Double?
     var song: Song?
+    var bank: BankStepInfo?
+    var projekt: BankProject?
 
     private struct Image: Decodable { let url: String? }
-    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool, thought, args, seconds, song }
+    private enum Keys: String, CodingKey { case weather, steps, image, attachments, tool, thought, args, seconds, song, bank, projekt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -51,6 +53,8 @@ struct MessageMeta: Decodable {
         args = try? c.decode(String.self, forKey: .args)
         seconds = try? c.decode(Double.self, forKey: .seconds)
         song = try? c.decode(Song.self, forKey: .song)
+        bank = try? c.decode(BankStepInfo.self, forKey: .bank)
+        projekt = try? c.decode(BankProject.self, forKey: .projekt)
     }
 }
 
@@ -95,6 +99,9 @@ struct ChatMessage: Identifiable, Equatable {
     /// Auf dem Gerät komponierter Song; songFresh = gerade erst gewünscht, startet von selbst.
     var song: Song?
     var songFresh = false
+    /// Werkbank: Dateien eines Bauschritts, und am Ende das ganze Projekt.
+    var bank: BankStepInfo?
+    var projekt: BankProject?
     var attachments: [ChatAttachment] = []
     /// Bei Werkzeug-Ergebnissen (Connectoren): Name des Werkzeugs.
     var toolName: String?

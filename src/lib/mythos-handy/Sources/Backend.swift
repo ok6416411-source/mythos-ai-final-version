@@ -190,6 +190,13 @@ final class Backend: ObservableObject {
     }
 
     /// Text als MP3 von der Mythos-Stimme (Fish Audio über die Server-Funktion „tts“).
+    /// Seite öffentlich teilen: Adresse, die jeder ohne Anmeldung im Browser öffnen kann.
+    func shareLink(name: String, content: String, title: String, prompt: String) async throws -> URL {
+        let r = try await call("labs", ["kind": "share_create", "name": name, "content": content, "title": title, "prompt": prompt], timeout: 60)
+        guard let id = (r["id"] as? String) ?? (r["id"] as? NSNumber)?.stringValue else { throw APIError(message: (r["error"] as? String) ?? "Der Server hat keinen Link geliefert.") }
+        return Config.site.appendingPathComponent("s").appendingPathComponent(id)
+    }
+
     func speech(text: String, voice: String, language: String? = nil) async throws -> Data {
         if Demo.on { throw APIError(message: "Vorschau") }
         var req = URLRequest(url: Config.api("/functions/v1/tts"))

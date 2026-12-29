@@ -645,6 +645,8 @@ struct MessageRowView: View {
             } else if !message.content.isEmpty {
                 MarkdownView(text: message.content).equatable()
             }
+            if let step = message.bank { BankStepLine(step: step) }
+            if let project = message.projekt { BankProjectCard(project: project) }
             if message.streaming, !message.content.isEmpty {
                 WritingLine(content: message.content, status: message.status, since: message.startedAt)
                     .transition(.opacity)
@@ -652,7 +654,7 @@ struct MessageRowView: View {
             if isLast, !message.streaming, !message.failed, !chat.busy, message.content.contains("mythos-web.js") {
                 SiteServicesCard(ask: chat.messages.filter { $0.role == .user }.suffix(6).map { $0.content }.joined(separator: "\n"), answer: message.content)
             }
-            if !message.streaming && !message.failed && !message.content.isEmpty {
+            if !message.streaming && !message.failed && !message.content.isEmpty && message.bank == nil {
                 actions
             }
         }

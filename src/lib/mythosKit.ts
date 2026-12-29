@@ -47,6 +47,7 @@ type Kit = {
   buildStatus(text: string): string;
   bigWish(text: string): boolean;
   projectTalk(text: string): boolean;
+  bankWish(text: string): boolean;
   /** Welche Anleitungen und Werkzeuge braucht genau diese Frage? */
   brief(o: { text: string; recent?: string; ui?: string; work?: string; files?: string; tools?: KitTool[]; used?: string[]; busy?: boolean; edit?: boolean }): { ui: string; work: string; files: string; tools: string; about: boolean; servers: boolean };
   showTools(tools: KitTool[], name: string): { server: string; text: string };

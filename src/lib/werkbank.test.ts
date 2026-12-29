@@ -54,3 +54,19 @@ describe("Werkbank", () => {
     for (const t of ["danke", "hallo", "wer ist Bundeskanzler", "Was kostet ein iPhone"]) expect(kit.projectTalk(t), t).toBe(false);
   });
 });
+
+describe("Werkbank in der iPhone-App", () => {
+  it("läuft ohne Browser (JavaScriptCore) und steckt in der App-Datei", async () => {
+    const { readFileSync } = await import("node:fs"), vm = await import("node:vm");
+    const src = ["smartui.js", "agentkit.js", "werkmuster.js", "werkbank.js"].map((f) => readFileSync("src/lib/mythos-code-shared/" + f, "utf8")).join("\n");
+    const ctx = vm.createContext({}); vm.runInContext(src, ctx);
+    const html = vm.runInContext(`(() => { const S = MythosBank.begin("Bau mir ein 3D Spiel wie Spiderman"); MythosBank.take(S, 'Los.\\n<tool name="write" path="index.html">\\n<html><head><title>ä</title></head><body><script type="module" src="main.js"></script></body></html>\\n</tool>\\n<tool name="write" path="main.js">\\nconst t = "Überall";\\n</tool>'); return MythosBank.bundle(S.files) + MythosKit.bankWish("Bau mir ein Game wie Spiderman 2 auch so realistisch"); })()`, ctx) as string;
+    const b64 = /"mythos\/main\.js":"data:text\/javascript;base64,([^"]+)"/.exec(html)![1];
+    expect(Buffer.from(b64, "base64").toString("utf8")).toContain("Überall"); expect(html.endsWith("true")).toBe(true);
+    const py = readFileSync("scripts/build-ios.py", "utf8"); for (const f of ["werkmuster.js", "werkbank.js"]) expect(py).toContain(f);
+  });
+  it("erkennt, was an die Werkbank gehört", () => {
+    for (const t of ["Bau mir ein Game wie Spiderman 2 auch so realistisch aber fürs Handy", "Mach mir ein 3D Rennspiel", "Bau mir ein Spiel wie Minecraft"]) expect(kit.bankWish(t), t).toBe(true);
+    for (const t of ["Bau mir ein Snake Spiel", "Wie ist das Wetter", "Bau mir eine Website für meine Bäckerei mit allen Funktionen", "edit this text: spiderman game", "Was könntest du mir für ein Game bauen"]) expect(kit.bankWish(t), t).toBe(false);
+  });
+});

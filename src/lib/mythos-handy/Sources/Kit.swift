@@ -55,6 +55,8 @@ enum Kit {
     // MARK: Anleitung nach Bedarf
 
     /// „Baut dein cooles Snake-Puzzle …“ – leer, wenn nichts gebaut werden soll.
+    static func bankWish(_ message: String) -> Bool { (call("bankWish", [message]) as? Bool) ?? false }
+    static func projectTalk(_ message: String) -> Bool { (call("projectTalk", [message]) as? Bool) ?? false }
     static func buildStatus(_ message: String) -> String { text("buildStatus", [message]) }
 
     /// Welche Anleitungen und Werkzeuge braucht genau diese Frage? Ergebnis: Teil nach Namen („ui“, „work“, „files“, „tools“).

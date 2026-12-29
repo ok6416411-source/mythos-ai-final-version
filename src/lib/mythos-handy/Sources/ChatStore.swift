@@ -265,6 +265,8 @@ final class ChatStore: ObservableObject {
 
     private func message(from row: MessageRow) -> ChatMessage? {
         guard let role = ChatMessage.Role(rawValue: row.role) else { return nil }
+        // Rohtext eines Bauschritts, den der Server nach einem Abriss gespeichert hat: gehört nicht in den Chat.
+        if role == .assistant, row.content?.contains("<tool name=\"write\" path=") == true || row.content?.contains("<tool name=\"edit\" path=") == true { return nil }
         var m = ChatMessage(id: row.id, role: role, content: role == .tool ? (row.content ?? "") : cleanAnswer(row.content ?? ""),
                             weather: row.metadata?.weather, steps: row.metadata?.steps ?? [],
                             imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
@@ -274,6 +276,8 @@ final class ChatStore: ObservableObject {
         if role == .assistant, Kit.noAnswer(m.content) { m.content = Kit.noAnswerText; m.failed = true }
         m.thought = row.metadata?.thought
         m.song = row.metadata?.song
+        m.bank = row.metadata?.bank
+        m.projekt = row.metadata?.projekt
         m.toolSeconds = row.metadata?.seconds
         m.toolArgs = row.metadata?.args
         if let a = row.metadata?.args, let obj = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] { m.toolDetail = ToolText.detail(obj) }
@@ -511,6 +515,15 @@ final class ChatStore: ObservableObject {
             return
         }
         let question = forModel ?? shown
+        // Große Bauwünsche und Änderungen an einem Projekt aus diesem Chat: Werkbank, Schritt für Schritt.
+        if goal == nil, repo == nil, !voice, !search, forModel == nil, attachments.isEmpty, !text.hasPrefix("/") {
+            let project = messages.last { $0.projekt != nil }?.projekt
+            let fresh = Kit.bankWish(text)
+            if fresh || (project != nil && Kit.projectTalk(text)), let bench = Bench(wish: text, project: fresh ? nil : project) {
+                start { [weak self] in await self?.build(bench, userId: userId, display: visible) }
+                return
+            }
+        }
         start { [weak self] in
             await self?.run(text: question, attachments: attachments, history: history, userId: userId, voice: voice, search: search, saveQuestion: true, display: visible)
             await self?.continueGoal(userId: userId)
@@ -1535,6 +1548,124 @@ final class ChatStore: ObservableObject {
     }
 
     // MARK: Hilfen
+
+    // MARK: Werkbank
+
+    /// Ein Schritt des Modells als Text; der Code wird nur als Statuszeile gezeigt. nil = keine Antwort.
+    private func benchAnswer(_ bench: Bench, convId: String, userId: String, replyId: String, model: String) async throws -> String? {
+        let body: [String: Any] = [
+            "conversationId": convId, "taskId": UUID().uuidString, "userId": userId, "mythos": model, "mode": "general",
+            "messages": [["role": "system", "content": bench.system], ["role": "user", "content": bench.next]],
+        ]
+        let (bytes, response) = try await openStream(body: body)
+        guard response.statusCode == 200 else {
+            let why = await errorText(bytes: bytes, response: response)
+            if [401, 403].contains(response.statusCode) || response.value(forHTTPHeaderField: "x-mythos-limit") != nil { throw APIError(message: why, status: response.statusCode) }
+            return nil
+        }
+        let box = FirstWord()
+        let watch = Task { [box] in
+            var quiet = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                quiet = box.heard ? 0 : quiet + 5
+                box.heard = false
+                if quiet >= 45 { bytes.task.cancel(); return }
+            }
+        }
+        defer { watch.cancel() }
+        var full = "", painted = Date.distantPast
+        do {
+            for try await line in bytes.lines {
+                guard line.hasPrefix("data: ") else { continue }
+                let payload = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                if payload == "[DONE]" { break }
+                guard let event = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
+                      let choice = (event["choices"] as? [[String: Any]])?.first,
+                      let piece = (choice["delta"] as? [String: Any])?["content"] as? String, !piece.isEmpty else { continue }
+                full += piece
+                box.heard = true
+                guard Date().timeIntervalSince(painted) > 0.25 else { continue }
+                painted = Date()
+                if let good = Kit.runaway(full) { full = good; break }
+                let view = Bench.view(full)
+                update(replyId) { $0.content = view.say; $0.status = view.status }
+            }
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+        }
+        try Task.checkCancellation()
+        // Ein abgerissener Schritt mit ganzen Dateien ist besser als gar keiner; die Werkbank meldet, was fehlt.
+        return full.isEmpty || Kit.noAnswer(full) ? nil : full
+    }
+
+    private func build(_ bench: Bench, userId: String, display: String) async {
+        guard let (convId, isNew) = await prepare(text: display, attachments: [], userId: userId, saveQuestion: true) else { return }
+        let model = self.model.replacingOccurrences(of: ":(instant|low)$", with: ":normal", options: .regularExpression)
+        let began = Date()
+        func bubble() -> String {
+            var m = ChatMessage(role: .assistant, content: "")
+            m.streaming = true; m.startedAt = Date(); m.status = "Überlegt den nächsten Schritt …"
+            messages.append(m)
+            return m.id
+        }
+        func finish(_ id: String, _ say: String) async {
+            let project = bench.project
+            update(id) { $0.content = say; $0.projekt = project; $0.streaming = false; $0.status = nil }
+            var meta: [String: Any] = ["workMs": Int(Date().timeIntervalSince(began) * 1000)]
+            if let project { meta["projekt"] = project.json }
+            let saved = await insert(["conversation_id": convId, "role": "assistant", "content": say, "metadata": meta])
+            update(id) { $0.serverId = saved }
+            finishedLocally[convId] = Date()
+            await touch(convId)
+        }
+        if isNew { Task { [weak self] in await self?.autoTitle(convId, display, "Projekt") } }
+        for step in 1...16 {
+            let id = bubble()
+            var answer: String?
+            var tries = 0
+            do {
+                // Nie aufgeben: Pause, anderes Modell, weiter. Nur „Stopp“ beendet den Bau.
+                while answer == nil {
+                    let next = tries == 0 ? nil : Kit.noAnswerNext(tries - 1, model: model, patient: true)
+                    if let next {
+                        update(id) { $0.content = ""; $0.status = next.note }
+                        try await Task.sleep(nanoseconds: UInt64(next.seconds * 1_000_000_000))
+                    }
+                    tries += 1
+                    let work = BackgroundWork("Mythos baut") {}
+                    defer { work.end() }
+                    do { answer = try await benchAnswer(bench, convId: convId, userId: userId, replyId: id, model: next?.model ?? model) }
+                    catch let error as APIError where [401, 403, 429].contains(error.status) { fail(id, error.message); return }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { answer = nil }
+                    try Task.checkCancellation()
+                }
+            } catch {
+                await finish(id, bench.project == nil ? "Angehalten, bevor etwas Lauffähiges fertig war." : "Angehalten. Das ist der letzte Stand, der ohne Fehler lief. Schreib einfach, wie es weitergehen soll.")
+                return
+            }
+            let done = bench.take(answer ?? "")
+            if done.finished { Haptics.success(); await finish(id, done.say.isEmpty ? "Fertig." : done.say); return }
+            update(id) { $0.content = done.say; $0.bank = done.info; $0.status = "Startet das Projekt und schaut, was zu sehen ist …" }
+            let run = await BenchRun.run(bench)
+            if Task.isCancelled { await finish(id, done.say); return }
+            bench.report(run, unfinished: done.early)
+            var info = done.info
+            info.ok = run.errors.isEmpty
+            info.note = run.errors.isEmpty ? "läuft" : "Fehler gefunden, wird behoben"
+            update(id) { $0.bank = info; $0.streaming = false; $0.status = nil }
+            Haptics.tap()
+            if !done.say.isEmpty {
+                let saved = await insert(["conversation_id": convId, "role": "assistant", "content": done.say, "metadata": ["bank": info.json]])
+                update(id) { $0.serverId = saved }
+            }
+            if step == 16 {
+                await finish(bubble(), run.errors.isEmpty ? "Das ist der Stand nach \(step) Schritten, er läuft ohne Fehlermeldung. Sag mir, was als Nächstes besser werden soll." : "Ich habe alle Schritte dieses Laufs verbraucht. Schreib „weiter“, dann mache ich genau hier weiter.")
+                return
+            }
+        }
+    }
 
     private func openStream(body: [String: Any]) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         var lastError: Error = APIError(message: "Verbindung fehlgeschlagen.")

@@ -8,6 +8,8 @@ import SKILLS_JS from "./mythos-code-shared/skills.js?raw";
 import SMART_UI from "./mythos-code-shared/smartui.js?raw";
 import STEPS from "./mythos-code-shared/steps.js?raw";
 import AGENT_KIT from "./mythos-code-shared/agentkit.js?raw";
+import BANK_PATTERNS from "./mythos-code-shared/werkmuster.js?raw";
+import BANK_KIT from "./mythos-code-shared/werkbank.js?raw";
 import GAME_KIT from "./mythos-code-shared/gamekit.js?raw";
 import FILM_KIT from "./mythos-code-shared/filmkit.js?raw";
 import SITE_KIT from "./mythos-code-shared/sitekit.js?raw";
@@ -313,7 +315,7 @@ Danach kann jeder mit **/codeprogramm** die Setup-EXE herunterladen.`;
 // ================= Mythos-Handy-App (iOS, per AltStore/AltServer sideloaden) =================
 export const HANDY_PKG = "mythos-handy-app";
 export const HANDY_DOWNLOAD_SETTING = "handyapp_download_url";
-export const HANDY_VERSION = "3.24.0";
+export const HANDY_VERSION = "3.25.0";
 
 /** PNG im Browser auf Zielgröße bringen (für die iOS-App-Icons in allen nötigen Auflösungen). */
 async function resizePng(buf: ArrayBuffer, size: number, transparent = false): Promise<ArrayBuffer> {
@@ -386,7 +388,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
     const [folder, name] = path.split("/").slice(-2);
     root.folder(folder)!.file(name, fill(text, backend));
   }
-  root.folder("Resources")!.file("smartui.js", SMART_UI + "\n" + AGENT_KIT);
+  root.folder("Resources")!.file("smartui.js", [SMART_UI, AGENT_KIT, BANK_PATTERNS, BANK_KIT].join("\n"));
   root.folder("Resources")!.file("gamekit.js", GAME_KIT);
   root.folder("Resources")!.file("filmkit.js", FILM_KIT);
   root.folder("Resources")!.file("sitekit.js", SITE_KIT);

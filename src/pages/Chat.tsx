@@ -474,7 +474,9 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     if (epoch !== loadEpochRef.current) return;
     if (!conv) { toast.error(error ? "Chat derzeit nicht erreichbar. Gesicherter Verlauf bleibt erhalten." : "Chat nicht gefunden"); return; }
     setMode((conv as { mode: string }).mode);
-    const { data } = await supabase.from("messages").select("*").eq("conversation_id", id).order("created_at");
+    const { data: rows } = await supabase.from("messages").select("*").eq("conversation_id", id).order("created_at");
+    // Rohtext eines Bauschritts, den der Server nach einem Abriss gespeichert hat: gehört nicht in den Chat.
+    const data = rows?.filter(m => !(m.role === "assistant" && /<tool name="(?:write|edit)" path=/.test(m.content || "")));
     if (epoch !== loadEpochRef.current) return;
     if (data) {
       const enriched = (data as any[]).map(m => ({
@@ -951,7 +953,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       // Große Bauwünsche (und Änderungen an einem Projekt aus diesem Chat) laufen an der Werkbank.
       const lastProject = [...messages].reverse().find(m => m.metadata?.projekt)?.metadata?.projekt as BankProject | undefined;
       const plain = !goalText && !ownSkill && !viaConnector && !attachments.length && !text.startsWith("/");
-      const bigBuild = plain && !!kit.buildStatus(text) && kit.bigWish(text) && (bank.isGame({ wish: text }) || /\bapp\b|programm|tool\b|simulat/i.test(text)) && !kit.siteWish(text) && !kit.filmWish(text);
+      const bigBuild = plain && kit.bankWish(text);
       const goesOn = plain && !bigBuild && (lastProject || loadBank(convId)) && kit.projectTalk(text);
       if (convId && (bigBuild || goesOn)) {
         const S: BankState = goesOn && !lastProject ? loadBank(convId)! : bank.begin(goesOn ? lastProject!.wish : text);
