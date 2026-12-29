@@ -11,10 +11,16 @@ enum SmartUI {
     static let script: String = Bundle.main.url(forResource: "smartui", withExtension: "js")
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
-    /// Anleitung für das Modell, direkt aus smartui.js gelesen (dieselbe wie im Web).
-    static let prompt: String? = {
+    /// Ein Kontext für die ganze App: Das Skript ist groß, es sechsmal zu laden kostete beim ersten Senden spürbar Zeit.
+    static let shared: JSContext? = {
         guard !script.isEmpty, let ctx = JSContext() else { return nil }
         ctx.evaluateScript(script)
+        return ctx
+    }()
+
+    /// Anleitung für das Modell, direkt aus smartui.js gelesen (dieselbe wie im Web).
+    static let prompt: String? = {
+        guard let ctx = shared else { return nil }
         let value = ctx.evaluateScript("globalThis.MythosSmartUI && MythosSmartUI.PROMPT")
         guard let text = value?.toString(), value?.isString == true, !text.isEmpty else { return nil }
         return text
@@ -24,8 +30,7 @@ enum SmartUI {
 
     /// Arbeitsweise (gründlich, selbstständig weiter nur wenn nötig) – dieselbe wie auf der Website und in Mythos Code.
     static let workPrompt: String? = {
-        guard !script.isEmpty, let ctx = JSContext() else { return nil }
-        ctx.evaluateScript(script)
+        guard let ctx = shared else { return nil }
         let value = ctx.evaluateScript("globalThis.MythosWork && MythosWork.PROMPT")
         guard let text = value?.toString(), value?.isString == true, !text.isEmpty else { return nil }
         return text
@@ -56,11 +61,7 @@ enum SmartUI {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static let jsc: JSContext? = {
-        guard !script.isEmpty, let ctx = JSContext() else { return nil }
-        ctx.evaluateScript(script)
-        return ctx
-    }()
+    private static var jsc: JSContext? { shared }
 
     /// Abgeschnittenen oder leicht kaputten Block retten (dieselbe Reparatur wie im Web): gültiges JSON oder nil.
     static func repaired(_ raw: String) -> String? {
@@ -190,7 +191,7 @@ struct SmartUIBlockView: View {
 
 // MARK: - Fertig gebaute Oberflächen aufheben
 // Der Chat baut Zeilen beim Scrollen und Streamen ständig neu. Ohne Aufheben würden Quiz, Spiele und Regler
-// dabei jedes Mal zurückgesetzt – deshalb bleibt jede Oberfläche als WebView erhalten (die letzten 40).
+// dabei jedes Mal zurückgesetzt – deshalb bleibt jede Oberfläche als WebView erhalten (die letzten 12; mehr kostet zu viel Speicher).
 
 @MainActor
 final class SmartUIPool {
@@ -205,7 +206,7 @@ final class SmartUIPool {
 
     private var entries: [String: Entry] = [:]
     private var order: [String] = []
-    private let maxEntries = 40
+    private let maxEntries = 12
 
     func height(for raw: String) -> CGFloat? { entries[raw]?.height }
 

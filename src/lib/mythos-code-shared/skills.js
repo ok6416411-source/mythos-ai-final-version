@@ -3,7 +3,7 @@
 // Ein geladener Skill ist { id, full }: full = das Modell hat ihn selbst angefordert, dann immer der ganze Text.
 
 // Nur wenn etwas getan werden soll – „Was ist 3D?“ braucht keine Bauanleitung.
-const SKILL_ACT_RE = /(?<!\p{L})(?:bau|erstell|programmier|entwickl|entwirf|implementier|generier|schreib|mach|zeichne|animier|design|gestalt|erweiter|ergänz|füg|änder|ersetz|verbesser|optimier|fix|beheb|reparier|debug|korrigier|öffne|start|such|find|installier|richte|veröffentlich|publish|deploy|stell|render|lösch|räum|verschieb|konvertier|wandel|exportier|commit|push|merg|test|prüf|zeig|spiel|plan|vergleich|leg|brauche|möchte|hätte|will|geht nicht|klappt nicht|funktioniert nicht|build|make|create|write|open|install|convert)|(?:fehler|error|exception|traceback|wo (?:ist|liegt|sind|finde))/iu;
+const SKILL_ACT_RE = /(?<!\p{L})(?:bau|trainier|erstell|programmier|entwickl|entwirf|implementier|generier|schreib|mach|zeichne|animier|design|gestalt|erweiter|ergänz|füg|änder|ersetz|verbesser|optimier|fix|beheb|reparier|debug|korrigier|öffne|start|such|find|installier|richte|veröffentlich|publish|deploy|stell|render|lösch|räum|verschieb|konvertier|wandel|exportier|commit|push|merg|test|prüf|zeig|spiel|plan|vergleich|leg|brauche|möchte|hätte|will|geht nicht|klappt nicht|funktioniert nicht|build|make|create|write|open|install|convert)|(?:fehler|error|exception|traceback|wo (?:ist|liegt|sind|finde))/iu;
 
 /** Passende Skills zu einer Nachricht, die wichtigsten zuerst. */
 function matchSkills(all, text, max) {
@@ -23,6 +23,8 @@ function matchSkills(all, text, max) {
     for (let i = scored.length - 1; i >= 0; i--) if (scored[i].s.id === eng || drop.includes(scored[i].s.id)) scored.splice(i, 1);
     scored.unshift({ s: es, n: 99 });
   }
+  // Eigene KI: „Modell“ meint hier kein 3D-Modell und keine App-Vorlage.
+  if (scored.some((x) => x.s.id === "ki")) for (let i = scored.length - 1; i >= 0; i--) if (["3d", "bbmodel", "skin", "graphics", "app", "pydata", "web", "design"].includes(scored[i].s.id)) scored.splice(i, 1);
   const ids = new Set(scored.map((x) => x.s.id));
   // Browserspiele: nur EINE Spiele-Anleitung (Engine); 3D-/Web-Regeln von Hand widersprechen ihr.
   const game = ids.has("plugin") || ids.has("packs") ? "" : ids.has("game2d") ? "game2d" : ids.has("game") ? "game" : "";

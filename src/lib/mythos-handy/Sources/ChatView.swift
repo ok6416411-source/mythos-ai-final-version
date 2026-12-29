@@ -19,6 +19,8 @@ struct ChatView: View {
     @State private var newTitle = ""
     @State private var confirmDelete = false
     @State private var voiceMode = false
+    /// Änderungen in der Repo-Kopie, die noch nicht auf GitHub sind.
+    @State private var openChanges = 0
     @State private var showFiles = false
     @FocusState private var focused: Bool
 
@@ -30,6 +32,9 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showFiles) {
             if let repo = chat.repo { NavigationStack { RepoFilesView(repo: repo) } }
+        }
+        .task(id: "\(chat.busy)\(chat.repo?.fullName ?? "")") {
+            if let repo = chat.repo { openChanges = await RepoWorkspace.shared.openChanges(repo) } else { openChanges = 0 }
         }
     }
 
@@ -223,6 +228,12 @@ struct ChatView: View {
                     .disabled(chat.busy)
                 if let repo = chat.repo {
                     Button { showFiles = true } label: { Label("Dateien im Repo", systemImage: "folder") }
+                    if openChanges > 0 {
+                        Button { chat.send("Lade die Änderungen jetzt hoch.") } label: {
+                            Label(openChanges == 1 ? "1 Änderung hochladen" : "\(openChanges) Änderungen hochladen", systemImage: "arrow.up.circle")
+                        }
+                        .disabled(chat.busy)
+                    }
                     if let url = URL(string: "https://github.com/\(repo.fullName)/tree/\(repo.readBranch)") {
                         Link(destination: url) { Label("Auf GitHub öffnen", systemImage: "arrow.up.right.square") }
                     }
@@ -251,7 +262,7 @@ struct ChatView: View {
     // MARK: Aktionen
 
     private func send(_ text: String) {
-        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = Kit.keepToken(in: text.trimmingCharacters(in: .whitespacesAndNewlines))
         // Befehle in normaler Sprache („Erstelle mir ein Widget mit …“, „Öffne die Einstellungen“): im Chat steht der eigene Satz.
         var display: String?
         if pending.isEmpty, let cmd = CommandIntent.detect(t) {
@@ -276,6 +287,8 @@ struct ChatView: View {
             return
         }
         let files = pending.compactMap(\.uploaded)
+        let pasted = pending.compactMap(\.pasted).map(Kit.keepToken)
+        if !pasted.isEmpty { t = (t + "\n\n" + Pasted.mark + "\n" + pasted.joined(separator: "\n\n")).trimmingCharacters(in: .whitespacesAndNewlines) }
         guard !t.isEmpty || !files.isEmpty else { return }
         chat.send(t, attachments: files, display: display)
         draft = ""
@@ -482,6 +495,7 @@ struct MessageRowView: View {
     @State private var copied = false
     @State private var vote: Bool?
     @State private var viewer: ChatAttachment?
+    @State private var reading: String?
 
     var body: some View {
         switch message.role {
@@ -535,14 +549,23 @@ struct MessageRowView: View {
                 }
             }
             if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                HStack {
-                    Spacer(minLength: 48)
-                    Text(message.content)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                let parts = Pasted.split(message.content)
+                if !parts.pasted.isEmpty { pastedCard(parts.pasted, title: "Eingefügter Text") }
+                if !parts.own.isEmpty {
+                    HStack {
+                        Spacer(minLength: 48)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(Pasted.short(parts.own))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                            if Pasted.isLong(parts.own) {
+                                Button("Alles anzeigen") { reading = parts.own }.font(.footnote.weight(.semibold))
+                            }
+                        }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)
                         .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    }
                 }
             }
         }
@@ -551,6 +574,24 @@ struct MessageRowView: View {
             Button { UIPasteboard.general.string = GameEngine.complete(SmartUI.strip(message.content)) } label: { Label("Kopieren", systemImage: "doc.on.doc") }
         }
         .sheet(item: $viewer) { a in AttachmentViewer(attachment: a) }
+        .sheet(isPresented: Binding(get: { reading != nil }, set: { if !$0 { reading = nil } })) { TextReader(title: "Text", text: reading ?? "") }
+    }
+
+    private func pastedCard(_ text: String, title: String) -> some View {
+        Button { Haptics.select(); reading = text } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.plaintext").foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                    Text("\(Pasted.lines(text)) Zeilen").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityHint("Öffnet den ganzen Text")
     }
 
     private var assistantRow: some View {
@@ -598,7 +639,7 @@ struct MessageRowView: View {
                 .padding(14)
                 .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             } else if !message.content.isEmpty {
-                MarkdownView(text: message.content)
+                MarkdownView(text: message.content).equatable()
             }
             if message.streaming, !message.content.isEmpty {
                 WritingLine(content: message.content, status: message.status, since: message.startedAt)
@@ -660,13 +701,50 @@ struct MessageRowView: View {
                     .accessibilityLabel("Neu erzeugen")
                     .disabled(chat.busy)
             }
-            ShareLink(item: GameEngine.complete(SmartUI.strip(message.content))) { Image(systemName: "square.and.arrow.up") }
+            Button { Self.share(GameEngine.complete(SmartUI.strip(message.content))) } label: { Image(systemName: "square.and.arrow.up") }
                 .accessibilityLabel("Teilen")
         }
         .font(.system(size: 15))
         .foregroundStyle(.secondary)
         .buttonStyle(.borderless)
         .padding(.top, 2)
+    }
+
+    /// Teilen erst beim Antippen vorbereiten. (ShareLink baut den Inhalt bei jedem Neuzeichnen, bei Spielen samt Engine.)
+    private static func share(_ text: String) {
+        guard let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first else { return }
+        var top = root
+        while let next = top.presentedViewController { top = next }
+        let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = top.view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 80, width: 1, height: 1)
+        top.present(sheet, animated: true)
+    }
+}
+
+/// Große Einfügungen: eigener Baustein statt tausend Zeilen im Eingabefeld. Mythos sieht, was du selbst geschrieben hast und was eingefügt ist.
+enum Pasted {
+    static let mark = Kit.value("PASTE_MARK") ?? "--- Eingefügter Text ---"
+    static let limit = 1500
+
+    static func split(_ text: String) -> (own: String, pasted: String) {
+        guard let r = text.range(of: mark) else { return (text, "") }
+        return (text[..<r.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines), text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    static func lines(_ text: String) -> Int { text.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) } }
+    static func isLong(_ text: String) -> Bool { text.utf8.count > 2400 || lines(text) > 40 }
+    static func short(_ text: String) -> String {
+        guard isLong(text) else { return text }
+        return String(text.split(separator: "\n", omittingEmptySubsequences: false).prefix(20).joined(separator: "\n").prefix(1200)) + " …"
+    }
+    /// Kam mit einem Schlag viel Text dazu? Dann den eingefügten Teil herauslösen.
+    static func taken(from old: String, to new: String) -> (rest: String, pasted: String)? {
+        guard new.utf8.count - old.utf8.count > limit else { return nil }
+        let head = zip(old, new).prefix { $0 == $1 }.count
+        let tail = min(zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count, old.count - head)
+        let start = new.index(new.startIndex, offsetBy: head), end = new.index(new.endIndex, offsetBy: -tail)
+        guard start < end else { return nil }
+        return (old, String(new[start..<end]))
     }
 }
 
@@ -1063,6 +1141,8 @@ enum ToolText {
         case "ersetzen", "replace", "edit": what = ("Ändert \(path)", "\(path) geändert", "\(path) nicht geändert")
         case "loeschen", "löschen", "delete": what = ("Löscht \(path)", "\(path) gelöscht", "\(path) nicht gelöscht")
         case "aenderungen", "änderungen", "changes", "diff": what = ("Prüft die Änderungen", "Änderungen geprüft", "Änderungen nicht lesbar")
+        case "hochladen", "push", "commit": what = ("Lädt auf GitHub hoch", "Auf GitHub hochgeladen", "Hochladen fehlgeschlagen")
+        case "verwerfen", "reset", "discard": what = ("Verwirft die Änderungen", "Änderungen verworfen", "Verwerfen fehlgeschlagen")
         case "ci", "actions", "checks": what = ("Prüft GitHub Actions", "GitHub Actions geprüft", "GitHub Actions nicht lesbar")
         case "pull_request", "pr", "pullrequest": what = ("Öffnet Pull Request", "Pull Request geöffnet", "Pull Request fehlgeschlagen")
         default: what = ("Arbeitet im Repo", "Im Repo gearbeitet", "Im Repo fehlgeschlagen")

@@ -451,6 +451,32 @@ async function secondOpinion(run, hist) {
     return t ? "\n\nZWEITE MEINUNG eines anderen Modells (prüfe sie kritisch am Code, dann handle danach):\n" + t.slice(0, 2500) : "";
   } catch (e) { return ""; } finally { run.route = ""; }
 }
+/** Abnahme durch einen frischen Durchgang (anderes Modell, sieht nur Auftrag, Dateien und echte Ergebnisse). */
+async function audit(run, c, tracker, answer, open, proof) {
+  try {
+    activityPush(run, "☑", "Prüft jeden Punkt deines Auftrags"); run.phase = "Prüft jeden Punkt deines Auftrags"; schedulePaint(run);
+    const files = (await Promise.all(tracker.files().map((p) => window.mythos.tool({ name: "read", path: p }, run.folder, run.id).then((r) => ({ path: p, text: String((r && r.result) || r || "") })).catch(() => null)))).filter(Boolean);
+    const list = await window.mythos.tool({ name: "glob", pattern: (tracker.projectDir() ? tracker.projectDir() + "/" : "") + "**/*" }, run.folder, run.id).then((r) => String((r && r.result) || r || "").split("\n").slice(0, 120)).catch(() => []);
+    const wish = (c.goal ? "ZIEL: " + c.goal + "\n\n" : "") + kit.auditWish(c.history);
+    // Erst unabhängige Prüffälle aus dem Auftrag, wirklich ausgeführt – dann das Urteil. Spätere Runden nehmen dieselben Fälle.
+    if (!proof.calls) {
+      run.route = "alt";
+      proof.calls = kit.testPlan((await once(run, [{ role: "user", content: kit.testAsk({ wish, files, list }) }], kit.TEST_SYSTEM, () => {}, () => {}).catch(() => ({ text: "" }))).text, tracker.projectDir());
+      run.route = "";
+    }
+    const got = [];
+    for (const t of proof.calls) {
+      if (run.stopped) return null;
+      activityPush(run, "☑", t.name === "write" ? "Schreibt eigene Prüffälle" : t.name === "check" ? "Bedient die Seite wie ein Nutzer" : "Führt die Prüffälle aus");
+      const r = await runTool(t, run.folder, run.id).catch((e) => ({ result: "FEHLER: " + e.message }));
+      if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String((r && r.result) || "").slice(0, 5000));
+    }
+    proof.text = got.join("\n\n");
+    run.route = "alt";
+    const r = await once(run, [{ role: "user", content: kit.auditAsk({ list, wish, answer, files, evidence: tracker.evidence(), open, proof: proof.text }) }], kit.AUDIT_SYSTEM, () => {}, () => {});
+    return kit.auditRead(r.text);
+  } catch (e) { return null; } finally { run.route = ""; run.phase = ""; }
+}
 async function once(run, messages, system, onText, onThink) {
   // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen so lange dauern, wie sie brauchen.
   const c = run.ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
@@ -660,7 +686,9 @@ function pushUser(c, display, content, extra) {
   c.history.push(images.length ? { role: "user", content: content, images: images } : { role: "user", content: content });
 }
 async function send() { follow = true;
-  const q = $("inp").value.trim(); if (!q && !attach.length) return;
+  let q = $("inp").value.trim(); if (!q && !attach.length) return;
+  // Ein eingefügter GitHub-Token wird gespeichert und geht nie mit der Nachricht raus.
+  const secret = kit.takeToken(q); if (secret.token) { q = secret.text; keepGithub(secret.token); }
   $("inp").value = ""; grow(); renderSlash();
   $("btnImproveUndo").style.display = "none"; $("improvebar").classList.remove("show"); improveUndo = "";
   if (!q.startsWith("/")) attach = attach.concat(await resolveMentions(q));
@@ -705,6 +733,7 @@ function toolLabel(t) {
   if (t.name === "start") return "▶ startet im Hintergrund: " + t.cmd;
   if (t.name === "serve") return "🌐 Webserver für " + (t.path || ".");
   if (t.name === "check") return "🔍 prüft Seite " + (t.url || t.path || "");
+  if (t.name === "github") return "github " + (t.do || "clone") + " " + (t.repo || t.message || t.path || "");
   if (t.name === "verify") return "🧪 prüft Projekt (Build, Typecheck, Tests …)";
   if (t.name === "logs") return "📜 Logs " + (t.id || "");
   if (t.name === "stop") return "■ stoppt " + (t.id || "");
@@ -721,14 +750,14 @@ function toolLabel(t) {
   if (t.name === "image") return "Bild: " + String(t.prompt || t.path || "").slice(0, 160);
   return "⚙ " + t.name + " " + (t.path || "");
 }
-const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name) || (t.name === "image" && !!t.path);
+const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name) || (t.name === "github" && /^(?:clone|push|pull|pr)$/.test(t.do || "clone")) || (t.name === "image" && !!t.path);
 /** Werkzeug-Ergebnis in den Verlauf; Screenshots nur in der neuesten Seitenprüfung mitschicken (spart Tokens). */
-function pushResult(hist, r, extra) {
-  const text = "Werkzeug-Ergebnis:\n" + r.result + (extra || "");
-  if (!r.image) { hist.push({ role: "user", content: text }); return; }
+function pushResult(hist, r, extra, o) {
+  const text = (o && o.label || "Werkzeug-Ergebnis:\n") + r.result + (extra || ""), batch = !!(o && o.batch);
+  if (!r.image) { hist.push({ role: "user", batch, content: text }); return; }
   hist.forEach((m) => { if (m.shot) { delete m.images; delete m.shot; } });
   const many = r.images && r.images.length > 1;
-  hist.push({ role: "user", content: text + (many
+  hist.push({ role: "user", batch, content: text + (many
     ? r.shotNote ? "\n\n(" + r.images.length + " Bilder anbei – sieh sie dir genau an.)" : "\n\n(" + r.images.length + " Screenshots anbei, in der Reihenfolge aus dem Bericht – sieh dir JEDEN genau an, besonders die aus dem Spiel: Ist alles da, was der Nutzer verlangt hat? Leer, schwarz, kaputt oder unvollständig → weiterbauen und erneut prüfen.)"
     : r.shotNote ? "\n\n(Bild anbei – sieh es dir genau an: Passt es zu dem, was der Nutzer will? Sonst verbessern.)" : "\n\n(Screenshot der Seite anbei – sieh ihn dir genau an: Sieht sie so aus, wie der Nutzer es will? Leer, kaputt oder unschön → beheben.)"), images: many ? r.images : [r.image], shot: true });
 }
@@ -781,7 +810,7 @@ async function runAgent(c, opts) {
   // /goal hat kein Schrittlimit: es endet nur, wenn das Ziel erreicht ist oder der Nutzer stoppt.
   const goal = c.goal || "", max = goal ? Infinity : 2000, autoTest = autoTestOn(run.folder);
   // pushOn: wie oft Mythos bei offenen Punkten/Prüfungen selbst weitergemacht hat, bevor es dich fragt.
-  let pushOn = 0, autoNext = 0, reqChecked = false;
+  let queue = [], batch = 0, lastOut = "", pushOn = 0, autoNext = 0, reqChecked = false, audits = 0, auditLeft = [], proof = {}, fresh = 0;
   // Ziel-Modus: was seit dem letzten Anstoß wirklich passiert ist (Werkzeug, Bild) und was schon gesagt wurde.
   const goalSeen = { tools: 0, image: false, before: [], weak: 0, claims: 0 };
   let steps = 0, nudges = 0, finished = false, reached = false, summary = "", changed = false, testRounds = 0, testCmd = null, toolFails = 0, parked = null;
@@ -817,6 +846,10 @@ async function runAgent(c, opts) {
       run.steps = steps;
       if (goal) { c.goalStep = (c.goalStep || 0) + 1; if (c === chat) renderGoal(); }
       // Lange Arbeit (mit oder ohne /goal): Verlauf rechtzeitig zusammenfassen, damit Mythos den Faden nicht verliert.
+      let pb, out = lastOut, think = "", said = ""; const queued = queue.length > 0;
+      if (queued) pb = Object.assign({ text: "" }, queue.shift());
+      else {
+      foldResults(c.history);
       await goalCompact(run, c, goal || question); if (run.stopped) break;
       takeInject();
       let res;
@@ -832,10 +865,14 @@ async function runAgent(c, opts) {
       }
       toolFails = 0; c.taskId = run.taskId;
       if (run.stopped) break;
-      const out = res.text, think = res.think;
+      const all = parseToolBlocks(res.text); out = lastOut = all.said; think = res.think;
       c.history.push({ role: "assistant", content: out });
       if (!run.mode) run.mode = modusOf(out) || (pb0(out) ? "gross" : "kurz");
-      const pb = parseToolBlock(out), said = stripModus(window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text);
+      pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length;
+      said = stripModus(window.MythosWork ? window.MythosWork.strip(pb.text) : pb.text);
+      }
+      const label = (t) => (batch > 1 && t ? "Werkzeug-Ergebnis [" + (batch - queue.length) + "/" + batch + " " + t.name + " " + String(t.path || t.cmd || t.url || "").slice(0, 60) + "]:\n" : "");
+      const drop = () => { const n = queue.length; queue = []; return n ? "\n(Die " + n + " weiteren Schritte aus deiner Antwort sind deshalb NICHT gelaufen. Behebe zuerst das hier und schick sie danach neu.)" : ""; };
       // „[FERTIG]“ nach einer Selbstprüfung: die letzte Antwort gilt, nichts doppelt zeigen.
       const confirmed = !pb.tool && !pb.error && !!parked && FERTIG_RE.test(said), text = confirmed ? "" : said;
       // Text mit Werkzeug = Zwischenstand (normal zeigen). Text OHNE Werkzeug ist eine mögliche Schlussantwort:
@@ -855,9 +892,10 @@ async function runAgent(c, opts) {
         const open = openTodos();
         if (open.length && nudges < 4) { interim(); nudges++; c.history.push({ role: "user", content: "Es sind noch " + open.length + " Punkte offen: " + open.map((x) => x.text).join("; ") + ". Mach mit dem nächsten Werkzeug weiter. Hake nur wirklich erledigte Punkte ab; blockierte Punkte bleiben offen und werden erklärt." }); saveChat(c); continue; }
         // Selbstprüfung nach Änderungen (gegen oberflächliche Arbeit): verify, bei Webseiten zusätzlich check.
-        const vn = tracker.nudge(text, question);
+        const vn = tracker.nudge(text, question, audits < 3 && kit.auditNeeded(kit.auditWish(c.history), tracker.lines()) ? 1 : 6);
         if (vn) { interim(); activityPush(run, "🔎", "Arbeit selbst prüfen"); c.history.push({ role: "user", content: vn + PRUEF_HINWEIS(tracker) }); saveChat(c); continue; }
-        if (tracker.pending() || open.length) {
+        const review = audits < 3 && changed && kit.auditNeeded(kit.auditWish(c.history), tracker.lines());
+        if (open.length || tracker.pending() && !review) {
           // Erst selbst weitermachen statt sofort anzuhalten – nur wenn es wirklich festhängt, fragt Mythos dich.
           if (pushOn++ < 6) {
             interim(); activityPush(run, "↻", "Arbeitet weiter – noch nicht alles erledigt");
@@ -885,6 +923,14 @@ async function runAgent(c, opts) {
           if (goalSeen.weak >= 10) { noteTo(c, "🎯 Mythos kommt beim Ziel gerade nicht weiter. Sag kurz, was fehlt, oder mach mit /weiter weiter."); break; }
           if (++nudges % 40 === 0) noteTo(c, "🎯 Mythos hängt beim Ziel – versucht es weiter mit einem anderen Ansatz (Stopp mit Esc).");
           c.history.push({ role: "user", content: kit.goalStep(goal, (c.goalStep || 0) + 1, gc) + "\n" + prompts.nudge }); goalSeen.tools = 0; goalSeen.image = false; saveChat(c); continue;
+        }
+        // Abnahme: Punkt für Punkt gegen echte Belege, höchstens dreimal.
+        if (review) {
+          const r = await audit(run, c, tracker, text, auditLeft, proof); if (run.stopped) break;
+          audits = r ? audits + 1 : 3; auditLeft = r ? r.open : [];
+          if (r) reqChecked = true;
+          if (auditLeft.length) { interim(); activityPush(run, "☐", "Noch offen: " + auditLeft.map((x) => x.what).join(" · ").slice(0, 200)); c.history.push({ role: "user", content: kit.auditTask(r, proof.text) }); tracker.renew(); saveChat(c); continue; }
+          audits = 3;
         }
         if (run.mode === "gross" && changed && !reqChecked && !goal) {
           reqChecked = true; interim(); activityPush(run, "☑", "Prüft, ob alle Anforderungen erfüllt sind");
@@ -925,11 +971,11 @@ async function runAgent(c, opts) {
       }
       nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
       // Kaputte oder erfundene Aufrufe nie anzeigen, sondern dem Modell erklären, was es gibt.
-      if (pb.error) { c.history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>; Zeilenumbrüche in Strings als \\n escapen." }); continue; }
+      if (pb.error) { c.history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>; Zeilenumbrüche in Strings als \\n escapen." + drop() }); continue; }
       let t = pb.tool; const bad = t && t.name === "team" ? "" : toolProblem(t, toolExtra());
       // verify ohne Ordner im großen Arbeitsordner (z. B. C:\) → automatisch das Projekt nehmen, an dem Mythos gerade arbeitet.
       if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
-      if (bad) { c.history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); saveChat(c); continue; }
+      if (bad) { c.history.push({ role: "user", batch: queued, content: (label(t) || "Werkzeug-Ergebnis:\n") + bad + drop() }); saveChat(c); continue; }
       // Server & Watcher enden nie → im Hintergrund starten, damit Mythos fertig wird.
       if (t.name === "run" && looksLikeServer(t.cmd)) t = { name: "start", cmd: t.cmd };
       if (t.name !== "todo") addTo(c, "tool", toolLabel(t));
@@ -957,9 +1003,11 @@ async function runAgent(c, opts) {
       }
       run.tool = null;
       let loopHint = tracker.note(t, r.result) || "";
+      if (stopsBatch(t, r.result)) loopHint = drop() + loopHint;
       // Dreht sich Mythos im Kreis (z. B. Kamera 20-mal verstellt)? Dann ehrlich anhalten und dich fragen.
       const stuckWhy = goal ? "" : tracker.stuck();
-      if (stuckWhy) {
+      if (stuckWhy && fresh++ < 1) { tracker.renew(); loopHint = drop() + "\n\n(" + stuckWhy + " So kommst du nicht ans Ziel. Lies die Datei jetzt einmal komplett frisch, such die Ursache und schreib den betroffenen Teil sauber neu, statt weiter zu flicken.)" + await secondOpinion(run, c.history); }
+      else if (stuckWhy) {
         pushResult(c.history, r, "");
         addTo(c, "a", "⏸ " + stuckWhy + " Bevor ich weiter rate: Schau es dir bitte kurz an und sag mir, was genau nicht passt (am besten mit Screenshot) – oder sag „mach weiter“, dann versuche ich einen ganz anderen Ansatz.");
         c.history.push({ role: "assistant", content: "(Angehalten: " + stuckWhy + " Ich habe den Nutzer gefragt, was genau nicht passt.)" });
@@ -968,7 +1016,7 @@ async function runAgent(c, opts) {
       if (/Fehlschläge in Folge/.test(loopHint) && !run.stopped) loopHint += await secondOpinion(run, c.history.concat([{ role: "user", content: String(r.result || "").slice(-3000) }]));
       const failed = /^(FEHLER|Exit: [1-9])|\nExit: [1-9]|ERGEBNIS: ✗/.test(String(r.result || ""));
       if (failed && stepItem) { stepItem.bad = true; const x = stepEls.get(stepItem); if (x) x.classList.add("bad"); }
-      pushResult(c.history, r, (failed ? "\n\n(Das ist fehlgeschlagen. Lies die Fehlermeldung genau, finde die Ursache und behebe sie gezielt – nicht raten, nicht aufgeben.)" : "") + loopHint);
+      pushResult(c.history, r, (failed ? "\n\n(Das ist fehlgeschlagen. Lies die Fehlermeldung genau, finde die Ursache und behebe sie gezielt – nicht raten, nicht aufgeben.)" : "") + loopHint, { label: label(t), batch: queued });
       saveChat(c);
     }
     if (!finished && !run.stopped && steps >= max) noteTo(c, "Schrittlimit (" + max + ") erreicht – mit /weiter macht Mythos weiter.");
@@ -1454,6 +1502,7 @@ const COMMANDS = [
   ["/nochmal", "", "Letzte Antwort neu generieren"],
   ["/ton", "an|aus", "Ton, wenn eine Aufgabe fertig ist"],
   ["/review", "[schwerpunkt]", "Code-Review der Git-Änderungen (ändert nichts)"],
+  ["/github", "[repo]", "GitHub verbinden oder ein Repo klonen, darin arbeiten und hochladen"],
   ["/pr", "[branch-name]", "Branch pushen und Pull Request erstellen"],
   ["/stats", "", "Projektstatistik: Dateien, Zeilen, Sprachen"],
   ["/export", "", "Chat als Markdown-Datei speichern"],
@@ -1827,6 +1876,7 @@ async function command(q) {
     return note(scheduled().length ? "⏰ Geplante Aufgaben:\n" + scheduled().map((s, k) => (k + 1) + ". " + whenText(s.at) + " – " + s.task + " (" + base(s.folder || "?") + ")").join("\n") + "\n\nLöschen: /geplant löschen <nr>" : "⏰ Nichts geplant. Beispiel: /später 22:30 Tests laufen lassen");
   }
   if (cmd === "/review") return codeReview(arg);
+  if (cmd === "/github" || cmd === "/klonen") return arg && !/^(?:abmelden|aus|token)$/i.test(arg) ? submit(chat, "Klone " + arg + " in den Arbeitsordner und verschaff dir einen Überblick.", []) : openGithub(/^(?:abmelden|aus)$/i.test(arg));
   if (cmd === "/pr") return pullRequest(arg);
   if (cmd === "/stats") return projectStatsNote();
   if (cmd === "/export") return exportChat();

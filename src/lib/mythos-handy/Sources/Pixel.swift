@@ -10,11 +10,7 @@ import WebKit
 enum PixelImage {
     enum Kind: String { case png, ppm }
 
-    private static let context: JSContext? = {
-        guard !SmartUI.script.isEmpty, let ctx = JSContext() else { return nil }
-        ctx.evaluateScript(SmartUI.script)
-        return ctx
-    }()
+    private static var context: JSContext? { SmartUI.shared }
 
     /// `/pixelbild …`: Auftrag für ein Pixelbild in fester Größe (1024×1024, „hd“ 1920×1080) – sonst nil.
     static func prompt(for text: String) -> String? {

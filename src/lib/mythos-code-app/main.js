@@ -254,6 +254,16 @@ function writeTokens(all) {
   const t = JSON.stringify(all);
   fs.writeFileSync(MCP_TOKENS(), canEncrypt() ? safeStorage.encryptString(t) : Buffer.from(t, "utf8"));
 }
+// GitHub-Token: eigene verschlüsselte Datei, bleibt in diesem Prozess. Oberfläche und Modell erfahren nur, ob einer da ist.
+const GITHUB_FILE = () => path.join(app.getPath("userData"), "github.bin");
+function readGithub() { try { const b = fs.readFileSync(GITHUB_FILE()); return (canEncrypt() ? safeStorage.decryptString(b) : b.toString("utf8")).trim(); } catch { return ""; } }
+ipcMain.handle("github:set", async (_e, token) => {
+  const t = String(token || "").trim();
+  if (!t) { try { fs.unlinkSync(GITHUB_FILE()); } catch { /* war keiner da */ } return { ok: true, login: "" }; }
+  try { const me = await ghApi("/user", t); fs.writeFileSync(GITHUB_FILE(), canEncrypt() ? safeStorage.encryptString(t) : Buffer.from(t, "utf8"), { mode: 0o600 }); return { ok: true, login: me.login }; }
+  catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle("github:state", async () => { const t = readGithub(); if (!t) return { login: "" }; try { return { login: (await ghApi("/user", t)).login }; } catch (e) { return { login: "", error: e.message }; } });
 // Connectoren am Konto: Abgleich mit Website, iPhone und Kommandozeilen-Tool (connsync.js).
 const MCP_GLOBAL = () => path.join(app.getPath("userData"), "mcp.json");
 const conn = createConnSync({ configFile: MCP_GLOBAL, syncFile: () => path.join(app.getPath("userData"), "mcp-sync.json"), readTokens, writeTokens });
@@ -392,7 +402,7 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
 
 // ---------- start/logs/stop/serve/verify/check – check rendert die Seite zusätzlich in einem unsichtbaren Fenster ----------
 async function appDevTool(t, root, runId) {
-  const r = await devTool(t, root, { onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p), page: electronPage });
+  const r = await devTool(t, root, { github: t.name === "github" ? readGithub() : "", onChunk: (s) => send("tool-output", { id: runId, chunk: s }), track: (p) => children.set(runId, p), page: electronPage });
   if (t.name === "verify") children.delete(runId);
   if (t.name === "check" && wantsRender(r)) {
     const rv = await renderCheck(r.url, { keys: t.keys, steps: t.steps }).catch((e) => { logError(e); return null; });
@@ -456,7 +466,8 @@ function renderCheck(url, opts) {
           const overlay = ov ? ((ov.shadowRoot && ov.shadowRoot.textContent) || "Vite-Fehler").replace(/\s+/g, " ").trim()
             : (document.querySelector("nextjs-portal") ? "Next.js-Fehleranzeige" : "");
           const game = canvas > 0 || /\\b(spiel|game|score|punkte|level|leben|lives|highscore)\\b/i.test(t + " " + document.title);
-          return { text: t.length, vis, canvas, game, sample: t.replace(/\s+/g, " ").slice(0, 200), overlay, title: document.title };
+          const fields = [...document.querySelectorAll("input:not([type=hidden]):not([type=button]):not([type=submit]),textarea")].filter((e) => e.getBoundingClientRect().width > 4).length;
+          return { text: t.length, vis, canvas, game, fields, sample: t.replace(/\s+/g, " ").slice(0, 200), overlay, title: document.title };
         })()`), new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 5000))]);
       } catch (e) { errors.push("Seite konnte nicht ausgewertet werden: " + e.message); }
       try {

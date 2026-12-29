@@ -1165,8 +1165,9 @@ final class ChatStore: ObservableObject {
                     let tail = leg.suffix(piece.count + 14)
                     if tail.contains("</tool_call>") || tail.contains("</tool_use>") { ended = true; break } // Werkzeug-Aufruf komplett: nicht weiterlesen
                     if !worker, !voice { haptics.begin(); haptics.tick() }
-                    // Höchstens ~20 Mal pro Sekunde neu zeichnen: flüssig und sparsam.
-                    if Date().timeIntervalSince(lastPaint) > 0.05 {
+                    // Höchstens ~20 Mal pro Sekunde neu zeichnen, bei langen Antworten seltener: Sonst rechnet die App nur noch am Layout.
+                    let size = full.utf8.count
+                    if Date().timeIntervalSince(lastPaint) > (size < 4000 ? 0.05 : size < 12000 ? 0.12 : size < 40000 ? 0.25 : 0.5) {
                         lastPaint = Date()
                         if !base.isEmpty { full = Kit.join(base, leg) }
                         let changing = edits ? Kit.editStarts(full) : 0
@@ -1583,13 +1584,15 @@ func grafikPrompt(_ text: String) -> String? {
 
 /// Interne Werkzeug-Blöcke nie anzeigen.
 func cleanAnswer(_ text: String) -> String {
-    var t = text.replacingOccurrences(of: "<tool_call>[\\s\\S]*?(</tool_call>|$)", with: "", options: .regularExpression)
-    t = t.replacingOccurrences(of: "```tool_call[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
+    var t = text
+    // Jede Suche läuft nur, wenn der Anfang wirklich vorkommt: Beim Schreiben wird das viele Male pro Sekunde aufgerufen.
+    if t.contains("<tool_call>") { t = t.replacingOccurrences(of: "<tool_call>[\\s\\S]*?(</tool_call>|$)", with: "", options: .regularExpression) }
+    if t.contains("```tool_call") { t = t.replacingOccurrences(of: "```tool_call[\\s\\S]*?(```|$)", with: "", options: .regularExpression) }
     // Nachgeplapperte Werkzeug-Ergebnisse (altes und neues Format) nicht als Antwort zeigen.
-    t = t.replacingOccurrences(of: "<tool_result[\\s\\S]*?(</tool_result>|$)", with: "", options: .regularExpression)
-    t = t.replacingOccurrences(of: "Ergebnis von Werkzeug [\\w.:-]+:\\s*(\\{[\\s\\S]*?\\}\\s*(?=\\n\\n|$)|[^\\n]*)", with: "", options: .regularExpression)
+    if t.contains("<tool_result") { t = t.replacingOccurrences(of: "<tool_result[\\s\\S]*?(</tool_result>|$)", with: "", options: .regularExpression) }
+    if t.contains("Ergebnis von Werkzeug") { t = t.replacingOccurrences(of: "Ergebnis von Werkzeug [\\w.:-]+:\\s*(\\{[\\s\\S]*?\\}\\s*(?=\\n\\n|$)|[^\\n]*)", with: "", options: .regularExpression) }
     // Nur ein verirrter Tag („<i>“) ist keine Antwort.
-    if t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^</?[a-zA-Z][a-zA-Z0-9_-]*/?>$", options: .regularExpression) != nil { return "" }
-    t = t.replacingOccurrences(of: "<think>[\\s\\S]*?(</think>|$)", with: "", options: .regularExpression)
+    if t.utf8.count < 80, t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^</?[a-zA-Z][a-zA-Z0-9_-]*/?>$", options: .regularExpression) != nil { return "" }
+    if t.contains("<think>") { t = t.replacingOccurrences(of: "<think>[\\s\\S]*?(</think>|$)", with: "", options: .regularExpression) }
     return Kit.clean(t)
 }

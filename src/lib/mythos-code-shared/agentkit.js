@@ -238,6 +238,128 @@
   }
   /** Antwort eines Schritts bewerten. ctx: { step, before: frühere Antworten, image: Bild gezeigt, tool: Werkzeug benutzt }
    *  → { done, weak, nudge, next } */
+  // ---------- Abnahme: ein zweiter, frischer Durchgang vergleicht den Auftrag mit echten Belegen ----------
+  const AUTO_NOTE = /^(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Es sind noch|Noch nicht fertig|Die Tests|Weiter: |Weiter mit Schritt|Zusammenfassung des bisherigen|Mythos Code wurde zwischendurch|\()/;
+  /** Der Auftrag in den Worten des Nutzers: die letzten echten Nachrichten ohne automatische Hinweise. */
+  function auditWish(history) {
+    const own = (history || []).filter((m) => m.role === "user" && typeof m.content === "string" && !AUTO_NOTE.test(m.content)).map((m) => m.content.trim()).filter(Boolean);
+    return own.slice(-4).map((t, i, l) => (l.length > 1 ? "[" + (i === l.length - 1 ? "neueste Nachricht" : "davor") + "] " : "") + t.slice(0, 4000)).join("\n\n");
+  }
+  /** Lohnt sich die Abnahme? Kleine Änderungen sollen schnell bleiben. lines = geschriebene oder geänderte Zeilen. */
+  const auditNeeded = (wish, lines) => (lines || 0) >= 40 || (lines || 0) >= 8 && str(wish).length > 220;
+  /** GitHub-Token aus einer Nachricht nehmen, bevor sie das Gerät verlässt → { text, token }. */
+  function takeToken(text) {
+    let token = "";
+    const t = str(text).replace(/\b(?:github_pat_\w{30,}|gh[pousr]_\w{30,})\b/g, (m) => { token = token || m; return "(GitHub-Token, sicher gespeichert)"; });
+    return { text: t, token };
+  }
+  // ---------- Unabhängiger Tester ----------
+  // Wer selbst baut, prüft gern nur, was schon klappt. Deshalb schreibt ein frischer Durchgang die Prüffälle allein aus dem Auftrag.
+  const TEST_DIR = ".mythos/pruefung/";
+  const TEST_SYSTEM = "Du bist Tester. Du hast nichts gebaut und glaubst nichts: Du schreibst aus dem Auftrag echte Prüfungen, die Fehler finden. Du änderst nie den Code des Projekts.";
+  /** o = { wish, files: [{path,text}], list } → Auftrag an den Tester */
+  function testAsk(o) {
+    let room = 22000;
+    const files = (o.files || []).map((f) => { const t = str(f.text), n = Math.min(t.length, 8000, room); room -= n; return n > 300 || n === t.length ? "### " + f.path + "\n" + t.slice(0, n) + (n < t.length ? "\n…" : "") : "### " + f.path + " (nicht gezeigt)"; }).join("\n\n");
+    return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + (o.list && o.list.length ? "\n\nDATEIEN IM PROJEKT:\n" + o.list.slice(0, 80).join("\n") : "") + "\n\nCODE (nur, damit du Namen und Aufruf kennst – was richtig ist, steht allein im Auftrag):\n" + files +
+      "\n\nSchreibe jetzt die Prüffälle. Antworte NUR mit einem JSON-Block in dieser Form (Teile, die nicht passen, weglassen):\n" +
+      '```json\n{"module":"rechner.js",\n "cases":[["rechne(\'1+2*3\')",7],["rechne(\'(1+2)*3\')",9],["rechne(\'\')","!"],["rechne(\'1/0\')","!position"]],\n "cmds":[["node zaehlen.js text.txt","12 Wörter"]],\n "page":"index.html","steps":[{"fill":"7*6","in":"Aufgabe"},{"key":"enter"},{"see":"42"},{"reload":true},{"see":"7*6"}]}\n```\n' +
+      "- cases: Ausdruck mit den exportierten Namen aus module (.js oder .py), dahinter der erwartete Wert. \"!\" heißt: muss einen Fehler werfen, \"!name\": der Fehler hat zusätzlich diese Eigenschaft. 25 bis 40 Fälle: jeder genannte Punkt und jedes Beispiel aus dem Auftrag, Groß/Klein, Verschachtelung, Randfälle und JEDE genannte Fehlerart. Rechne jeden erwarteten Wert selbst sorgfältig nach; bist du unsicher, lass den Fall weg.\n" +
+      "- cmds: Befehl zum Starten eines Programms und ein Text, der in der Ausgabe stehen muss (nur harmlose Befehle: node, python). Die eigenen Tests des Programmierers zählen nicht.\n" +
+      "- steps: Bediene die Seite wie ein Nutzer: fill (in = Beschriftung oder Platzhalter des Feldes), key, click (sichtbarer Text), see/nosee, reload. Prüfe, was laut Auftrag passieren muss, auch Fehleranzeige und Speichern. Bei Spielen: Start klicken, Tasten, shot.\n" +
+      "Prüfe nur, was der Auftrag wirklich verlangt, keine erfundenen Extras und keine genauen Wortlaute von Meldungen.";
+  }
+  const CASES_JS = `// Prüffälle aus dem Auftrag, ausgeführt von Mythos Code. Nicht ändern.
+import path from "node:path"; import { fileURLToPath, pathToFileURL } from "node:url"; import { execSync } from "node:child_process";
+const P = /*PLAN*/, root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."); let ok = 0, n = 0;
+const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : typeof v === "object" && v ? JSON.stringify(v).slice(0, 160) : String(v); } catch { return String(v); } };
+const same = (a, b) => typeof b === "number" ? typeof a === "number" && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)) : b && typeof b === "object" ? a && typeof a === "object" && Object.keys(b).every((k) => same(a[k], b[k])) && (!Array.isArray(b) || a.length === b.length) : a === b;
+const line = (good, what, more) => { n++; if (good) ok++; console.log((good ? "✓ " : "✗ ") + what + (good ? "" : " → " + more)); };
+if (P.cases.length) {
+  let m = null; try { m = await import(pathToFileURL(path.join(root, P.module)).href); } catch (e) { console.log("✗ " + P.module + " lässt sich nicht laden: " + e.message); n++; }
+  if (m) { const all = Object.assign({}, typeof m.default === "object" ? m.default : {}, m), names = Object.keys(all).filter((k) => /^[A-Za-z_$][\\w$]*$/.test(k) && k !== "default");
+    if (typeof m.default === "function" && m.default.name && !names.includes(m.default.name)) { names.push(m.default.name); all[m.default.name] = m.default; }
+    for (const [code, want] of P.cases) { let v, err = null;
+      try { v = await Function(...names, "return (" + code + ")")(...names.map((k) => all[k])); } catch (e) { err = e; }
+      if (typeof want === "string" && want[0] === "!") { const prop = want.slice(1).trim(); if (err instanceof ReferenceError && !names.length) line(false, code, "nichts exportiert"); else line(err instanceof Error && !(prop && err[prop] === undefined), code + " wirft Fehler" + (prop ? " mit " + prop : ""), !err ? "kein Fehler, sondern " + show(v) : !(err instanceof Error) ? "geworfen wurde kein Error-Objekt" : "Eigenschaft „" + prop + "“ fehlt"); }
+      else line(!err && same(v, want), code + " = " + show(want), err ? "Fehler: " + (err && err.message || show(err)) : "bekommen: " + show(v)); } }
+}
+for (const [cmd, want] of P.cmds) { let out = ""; try { out = execSync(cmd, { cwd: root, timeout: 60000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { out = (e.stdout || "") + (e.stderr || "") + "\\nExit " + e.status; } line(out.toLowerCase().includes(String(want).toLowerCase()), cmd + " zeigt „" + want + "“", "Ausgabe: " + out.trim().slice(-300)); }
+console.log("\\n" + ok + " von " + n + " Prüffällen bestanden");
+`;
+  const CASES_PY = `# Prüffälle aus dem Auftrag, ausgeführt von Mythos Code. Nicht ändern.
+import json, os, sys, math, importlib.util
+P = json.loads(r"""/*PLAN*/"""); root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")); os.chdir(root); sys.path.insert(0, os.path.dirname(os.path.join(root, P["module"]))); ok = n = 0
+def same(a, b):
+    if isinstance(b, bool) or b is None: return a is b or a == b
+    if isinstance(b, (int, float)): return isinstance(a, (int, float)) and abs(a - b) <= 1e-6 * max(1, abs(b))
+    return a == b or (isinstance(b, list) and list(a) == b)
+try:
+    sp = importlib.util.spec_from_file_location("pruefling", os.path.join(root, P["module"])); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+except BaseException as e: print("✗ " + P["module"] + " lässt sich nicht laden: " + repr(e)); sys.exit(1)
+for code, want in P["cases"]:
+    n += 1; v = err = None
+    try: v = eval(code, dict(vars(m)))
+    except Exception as e: err = e
+    if isinstance(want, str) and want.startswith("!"): good = err is not None and (len(want) < 2 or hasattr(err, want[1:].strip())); more = "kein Fehler, sondern " + repr(v) if err is None else "Eigenschaft fehlt"; what = code + " wirft Fehler"
+    else: good = err is None and same(v, want); more = "Fehler: " + repr(err) if err else "bekommen: " + repr(v)[:160]; what = code + " = " + repr(want)
+    ok += good; print(("✓ " if good else "✗ ") + what + ("" if good else " → " + more))
+print("\\n%d von %d Prüffällen bestanden" % (ok, n))
+`;
+  const insidePath = (p) => { p = str(p).replace(/\\/g, "/").replace(/^\.\//, ""); return p && /^(?!\/|[A-Za-z]:)[\w.@ ()äöüÄÖÜß/-]+$/.test(p) && !/(?:^|\/)\.\.(?:\/|$)/.test(p) ? p : ""; };
+  /** Antwort des Testers → Werkzeug-Aufrufe. Das Prüfprogramm kommt von hier, vom Modell nur Fälle und Werte. dir = Projektordner. */
+  function testPlan(text, dir) {
+    let p = null; const src = str(text), blocks = src.match(/```(?:json)?\s*([\s\S]*?)```/g) || [src.slice(src.indexOf("{"), src.lastIndexOf("}") + 1)];
+    for (const b of blocks) { try { const x = JSON.parse(b.replace(/^```(?:json)?\s*|```$/g, "").replace(/,\s*([\]}])/g, "$1")); if (x && typeof x === "object" && !Array.isArray(x)) p = Object.assign(p || {}, x); } catch { /* nächster Block */ } }
+    if (!p) return [];
+    const base = dir && insidePath(dir) ? insidePath(dir).replace(/\/$/, "") + "/" : "", inDir = (x) => { x = insidePath(x); return x && base && x.indexOf(base) === 0 ? x.slice(base.length) : x; }, out = [];
+    const mod = inDir(p.module), cases = (Array.isArray(p.cases) ? p.cases : []).filter((c) => Array.isArray(c) && c.length === 2 && typeof c[0] === "string" && c[0].length < 600 && !/\b(?:process|require|import|child_process|exec\w*|spawn\w*|unlink\w*|rm\w*Sync|os\.|subprocess|__import__|open)\b/.test(c[0])).slice(0, 60);
+    const cmds = (Array.isArray(p.cmds) ? p.cmds : []).filter((c) => Array.isArray(c) && typeof c[0] === "string" && /^(?:node|python3?|py|npm (?:test|run test)|npx (?:tsx|vitest run))(?:\s+[\w.@/=:,+-]+|\s+"[\w .,@/=:äöüÄÖÜß*+()-]*")*$/.test(c[0].trim()) && !/\s-(?:e|c|p)\b|--eval|\.\./.test(c[0]) && str(c[1]) && !/^(?:node|python3?|py)\s+\S*tests?\.\w+$/.test(c[0].trim())).map((c) => [c[0].trim(), str(c[1])]).slice(0, 8);
+    const py = /\.py$/i.test(mod), use = mod && /\.(?:[cm]?js|py)$/i.test(mod) ? cases : [];
+    if (py && use.length) { out.push({ name: "write", path: base + TEST_DIR + "test.py", content: CASES_PY.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: use }).replace(/"""/g, "")) }, { name: "run", cmd: "python " + base + TEST_DIR + "test.py" }); }
+    if (!py && use.length || cmds.length) out.push({ name: "write", path: base + TEST_DIR + "test.mjs", content: CASES_JS.replace("/*PLAN*/", () => JSON.stringify({ module: mod, cases: py ? [] : use, cmds })) }, { name: "run", cmd: "node " + base + TEST_DIR + "test.mjs" });
+    const page = inDir(p.page), steps = (Array.isArray(p.steps) ? p.steps : []).filter((x) => x && typeof x === "object" && !x.eval).slice(0, 25);
+    if (page && steps.length) out.push({ name: "check", url: base + page, steps });
+    return out;
+  }
+  const AUDIT_SYSTEM = "Antworte auf Deutsch. Du nimmst die Arbeit eines Programmierers ab, wie ein strenger, fairer Kollege. Du nutzt keine Werkzeuge und schreibst keinen Code, du vergleichst nur: Auftrag gegen Code und gegen echte Ergebnisse.";
+  /** o = { wish, answer, files: [{path, text}], evidence: [text], open: [offene Punkte der letzten Abnahme] } */
+  function auditAsk(o) {
+    let room = 26000;
+    const files = (o.files || []).map((f) => {
+      const max = Math.min(9000, room), t = str(f.text); if (max < 400) return "### " + f.path + " (" + t.split("\n").length + " Zeilen, hier nicht gezeigt)";
+      const cut = t.length <= max ? t : t.slice(0, Math.floor(max * .65)) + "\n…[" + (t.length - max) + " Zeichen ausgelassen]…\n" + t.slice(-Math.floor(max * .35));
+      room -= cut.length; return "### " + f.path + " (" + t.split("\n").length + " Zeilen)\n" + cut;
+    }).join("\n\n");
+    return "AUFTRAG DES NUTZERS:\n" + str(o.wish).slice(0, 9000) + "\n\nWAS WIRKLICH AUSGEFÜHRT WURDE (Werkzeuge und ihre echten Ergebnisse, neueste zuletzt):\n" + ((o.evidence || []).join("\n\n") || "(nichts)").slice(-11000) +
+      (o.proof ? "\n\nUNABHÄNGIGE PRÜFUNG, gerade eben ausgeführt (zählt mehr als alles davor):\n" + str(o.proof).slice(-9000) + "\nEin ✗ hier heißt NEIN – außer der Prüffall selbst widerspricht dem Auftrag, dann ignoriere ihn." : "") +
+      (o.list && o.list.length ? "\n\nALLE DATEIEN IM PROJEKT (was hier fehlt, gibt es nicht):\n" + o.list.slice(0, 120).join("\n") : "") + "\n\nINHALT DER GEÄNDERTEN DATEIEN:\n" + (files || "(keine)") + "\n\nABSCHLUSSANTWORT DES PROGRAMMIERERS (nur Behauptungen, kein Beleg):\n" + str(o.answer).slice(0, 3000) +
+      (o.open && o.open.length ? "\n\nBei der letzten Abnahme fehlte: " + o.open.map((x) => x.what + " (" + x.why + ")").join("; ") : "") +
+      "\n\nSo gehst du vor:\n1. Zerlege den Auftrag in jeden einzelnen Punkt, den der Nutzer ausdrücklich verlangt, auch das Wie („komplett selbst“, „ehrlich messen“, „sofort“). Nichts dazuerfinden, keine Geschmacksfragen, keine Extras.\n" +
+      "2. Lies die Dateien wirklich: Passt der Inhalt zu dem, was die Antwort behauptet? Ein Punkt ist nur JA, wenn er im Code steht UND ein echtes Ergebnis zeigt, dass er funktioniert (reine Texte und Aussehen: Code reicht).\n" +
+      "3. Immer NEIN: Platzhalter und Attrappen, lächerlich kleine oder nur vervielfachte Beispieldaten, wo echte gebraucht werden, Prüfungen, die nichts prüfen, Messwerte und Erfolgsmeldungen, die fest im Code stehen statt berechnet zu werden (print(\"Genauigkeit 92 %\")), behauptete Ergebnisse ohne Beleg, genannte Dateien, die es nicht gibt, ein angeblich laufender Server ohne Start, und alles, was die Antwort unter „Offen“ dem Nutzer überlässt, obwohl der Programmierer es selbst tun kann.\n" +
+      "4. Kann der Punkt hier nicht geprüft werden (z. B. fehlendes Gerät oder Konto des Nutzers) und steht das ehrlich in der Antwort: JA.\n\n" +
+      "Antworte NUR mit einer Zeile je Punkt, genau in dieser Form:\nJA | Punkt | Beleg\nNEIN | Punkt | was genau fehlt und mit welchem Schritt es bewiesen wäre";
+  }
+  /** Antwort der Abnahme lesen → { yes, open: [{what, why}] } oder null, wenn sie unbrauchbar ist. */
+  function auditRead(text) {
+    const open = []; let yes = 0;
+    str(text).split("\n").forEach((l) => {
+      const m = /^[\s>*\-#\d.)`|]*(JA|NEIN|YES|NO)\b[*`\s]*[|:–-]\s*(.+)$/i.exec(l); if (!m) return;
+      if (/^(?:JA|YES)$/i.test(m[1])) { yes++; return; }
+      const [what, ...why] = m[2].split("|").map((x) => x.replace(/\*\*|`/g, "").trim());
+      if (what && open.length < 12) open.push({ what: what.slice(0, 200), why: why.join(" ").trim().slice(0, 400) });
+    });
+    return yes || open.length ? { yes, open } : null;
+  }
+  /** Auftrag an Mythos, die offenen Punkte wirklich zu erledigen. */
+  function auditTask(r, proof) {
+    const bad = str(proof).split("\n").filter((l) => /✗/.test(l)).slice(0, 30).join("\n").slice(0, 3500);
+    return "Bevor du fertig bist: Eine unabhängige Abnahme hat deinen Stand mit dem Auftrag verglichen. " + r.yes + " Punkte passen, das fehlt noch:\n" +
+      r.open.map((x, i) => (i + 1) + ". " + x.what + (x.why ? " – " + x.why : "")).join("\n") +
+      (bad ? "\n\nFehlgeschlagene Prüffälle (Tester, liegt in " + TEST_DIR + ", du kannst sie selbst neu starten; ändere sie nicht):\n" + bad : "") +
+      "\n\nErledige das jetzt selbst, Punkt für Punkt, mit Werkzeugen. Nicht beschreiben und nichts dem Nutzer überlassen. Beweise jeden Punkt mit einem echten Ergebnis (ausführen, messen, check mit steps). Ist ein Punkt schon erfüllt, zeig den Beleg. Schreib danach die Abschlussantwort neu, ohne diese Abnahme zu erwähnen, mit echten Zahlen aus den Ergebnissen.";
+  }
   function goalCheck(answer, ctx) {
     const c = ctx || {}, s = str(answer), text = plain(s), code = (s.match(/```[\s\S]*?(?:```|$)/g) || []).join("").length;
     const bare = text.replace(/```[\s\S]*?(?:```|$)/g, "").replace(/(?:^|\n)[\s*_>#-]*Als N(?:ä|ae)chstes[^\n]*/gi, "").replace(/(?:^|\n)\s*[-*]\s*\[[ x]\][^\n]*/gi, "").trim();
@@ -1009,13 +1131,59 @@ MythosGame({
     return n[0][1] && n[0][1] > n[1][1] ? n[0][0] : "";
   }
   const AUTO_TURN = /^\s*(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Es sind noch|Noch nicht fertig|Die Tests|Weiter: |Zusammenfassung des bisherigen|\(|\[)/;
-  /** Sprache des Gesprächs aus den letzten Nachrichten des Nutzers (neueste zuerst). */
-  function chatLang(messages) {
-    const said = (messages || []).filter((m) => m && m.role === "user").map((m) => typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n")).filter((t) => t && !AUTO_TURN.test(t)).reverse();
-    for (const t of said.slice(0, 4)) { const l = langOf(t); if (l) return l; }
-    return "";
+  // Ausdrücklicher Wunsch: „bitte auf Deutsch“, „antworte auf Englisch“, „in German please“.
+  const LANG_WORDS = [["Deutsch", "deutsch|german|allemand|alemán|tedesco"], ["English", "englisch|english|anglais|inglés|inglese"], ["Français", "franz(?:ö|oe)sisch|french|français"], ["Español", "spanisch|spanish|español"], ["Italiano", "italienisch|italian|italiano"], ["Português", "portugiesisch|portuguese|português"], ["Türkçe", "t(?:ü|ue)rkisch|turkish|türkçe"], ["Polski", "polnisch|polish|polski"], ["Nederlands", "niederl(?:ä|ae)ndisch|dutch|nederlands"], ["Русский / Українська", "russisch|russian|ukrainisch|ukrainian"], ["العربية", "arabisch|arabic"]]
+    .map(([n, w]) => [n, rx("(?:auf|in|en|bitte)\\s+(?:" + w + ")" + R + "|" + L + "(?:" + w + ")\\s+(?:bitte|please)" + R + "|^\\s*(?:" + w + ")\\s*[!.]*\\s*$"),
+      rx(L + "(?:antwort\\p{L}*|sprich|red(?:e|en)?|answer|reply|respond|speak|talk|réponds|responde)" + R + "[^.\\n]{0,24}(?:" + w + ")" + R + "|" + L + "schreib\\p{L}*(?:\\s+(?:mir|mit mir|bitte|ab jetzt|jetzt|immer|nur|noch))*\\s+(?:auf |in )?(?:" + w + ")" + R + "|^\\s*(?:(?:bitte|please|jetzt|nur|alles)\\s+)*(?:(?:auf|in)\\s+)?(?:" + w + ")(?:\\s+(?:bitte|please))?\\s*[!.]*\\s*$")]);
+  const PASTE_MARK = "--- Eingefügter Text ---";
+  const linesOf = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+  /** Was der Nutzer selbst geschrieben hat, wenn er langen Text eingefügt hat: die kurzen Zeilen davor und dahinter. */
+  function ownWords(text) {
+    const t = str(text), i = t.indexOf(PASTE_MARK); if (i >= 0) return t.slice(0, i).trim();
+    if (t.length < 500) return t;
+    const l = linesOf(t), ends = l.slice(0, 2).concat(l.length > 2 ? l.slice(-2) : []).filter((x) => x.length <= 400);
+    return ends.join("\n");
   }
-  const langNote = (lang) => (!lang || lang === "Deutsch" ? "" : "(Answer in " + lang + ", the language of my message – including headings, buttons and every text inside files or games. Do not answer in German.)");
+  const langCount = (text, name) => { const l = LANGS.find((x) => x[0] === name); return l ? (str(text).replace(/```[\s\S]*?(?:```|$)|`[^`]*`|https?:\S+/g, " ").slice(0, 3000).match(l[1]) || []).length : 0; };
+  const HOME = { de: "Deutsch", en: "English", fr: "Français", es: "Español", it: "Italiano", pt: "Português", tr: "Türkçe", pl: "Polski", nl: "Nederlands" };
+  /** Ausdrücklich gewünschte Sprache einer Nachricht oder "". „Schreib eine Mail auf Englisch“ meint die Mail, nicht das Gespräch. */
+  function askedLang(text) {
+    const own = ownWords(text), hit = LANG_WORDS.find((x) => x[2].test(own)); if (hit) return hit[0];
+    return LANG_WORDS[0][1].test(own) && !/übersetz|translate/i.test(own) ? "Deutsch" : "";
+  }
+  /** Sprache des Gesprächs (neueste Nachricht zuerst). Ein Wunsch gilt, bis jemand etwas anderes sagt.
+   *  Eingefügter Text entscheidet nie über die Sprache, wenn der Nutzer selbst anders schreibt. home = Sprache des Geräts. */
+  const LONG_ASK = /^\W*(?:(?:hi|hey|hello|please|ok|so)\W+)?(?:build|create|make|write|design|develop|implement|add|fix|help|give|show|explain|can you|could you|i (?:want|need|would)|we (?:want|need)|crée|fais|haz|crea|crie|faça|maak|zrób|napisz|bana|bir)(?!\p{L})/iu;
+  function chatLang(messages, home) {
+    const said = (messages || []).filter((m) => m && m.role === "user").map((m) => typeof m.content === "string" ? m.content : (m.content || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n")).filter((t) => t && !AUTO_TURN.test(t)).reverse();
+    const base = HOME[str(home || (typeof navigator !== "undefined" && navigator && navigator.language) || "").slice(0, 2).toLowerCase()] || "";
+    let guess = "";
+    for (const t of said.slice(0, 12)) {
+      const asked = askedLang(t); if (asked) return asked;
+      const all = langOf(t);
+      if (t.length < 500 && t.indexOf(PASTE_MARK) < 0) {
+        // Kurz, aber gemischt (Fehlermeldung mit deutschem Satz): die Wörter der eigenen Sprache zählen mehr.
+        if (all && all !== "Deutsch" && base !== all && langCount(t, base || "Deutsch") >= 2 && langCount(t, all) < 3 * langCount(t, base || "Deutsch")) return base || "Deutsch";
+        // „behebe das: TypeError …“: Der Anfang ist vom Nutzer, der Rest eine Meldung.
+        if (all && base && all !== base && /error|exception|failed|warning|:\s/i.test(t) && langOf(t.split(/\s+/).slice(0, 4).join(" ")) === base) return base;
+        if (all) return all; continue;
+      }
+      // Eine einzelne Zeile dreht die Sprache nur um, wenn sie klar anders ist („test.js: eigene Tests“ ist kein Englisch).
+      const own = linesOf(ownWords(t)).map((l) => { const n = langOf(l), c = n && langCount(l, n), d = all && langCount(l, all); return n && n !== all && c > 2 * d && (c >= 2 || !/[.{}<>;=_/\\]\w/.test(l)) ? n : ""; }).filter(Boolean);
+      if (own.length) return own.includes(base) ? base : own[0];
+      if (t.indexOf(PASTE_MARK) >= 0) { const l = langOf(ownWords(t)); if (l) return l; }
+      // Lang, aber selbst geschrieben („Baue mir …“, „Build me …“) statt nur eingefügt: Dann zählt die Sprache des Auftrags.
+      if (all && (all === "Deutsch" || LONG_ASK.test(t.slice(0, 300)))) return all;
+      guess = guess || all;
+    }
+    return guess && base || guess;
+  }
+  /** Hinweis direkt hinter der Nachricht. Bei Deutsch nur, wenn sonst eingefügter Text in anderer Sprache das Modell mitzieht. */
+  function langNote(lang, last) {
+    if (lang === "Deutsch") { const l = last ? langOf(last) : ""; return last && (askedLang(last) || l && l !== "Deutsch" || str(last).length > 1500) ? "(Antworte auf Deutsch, auch wenn eingefügter Text, Code oder frühere Nachrichten in einer anderen Sprache sind.)" : ""; }
+    return lang ? "(Answer in " + lang + ", the language of my message – including headings, buttons and every text inside files or games. Do not answer in German.)" : "";
+  }
+  const lastSaid = (messages) => { const m = (messages || []).filter((x) => x && x.role === "user").pop(), c = m && m.content; return typeof c === "string" ? c : (c || []).filter((x) => x && x.type === "text").map((x) => x.text).join("\n"); };
   // Gedankenspiel („Wenn du ein Mensch wärst …“) oder Rolle: mitspielen statt erklären, dass man eine KI ist.
   const WHAT_IF = rx(L + "(?:wenn|falls|angenommen|stell dir vor|nehmen wir an|was wäre|wärst du|hättest du|würdest du)" + R + "[^.!?\\n]{0,120}?" + L + "(?:wärst|wärest|wäre|hättest|hätte|könntest|würdest|müsstest|dürftest)" + R);
   const WHAT_IF_YOU = rx(L + "(?:du|dir|dich|dein\\p{L}*)" + R);
@@ -1093,7 +1261,7 @@ MythosGame({
   function lastTurn(messages, opts) {
     messages = slimHistory(messages);
     const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
-    const note = [change || buildNote(messages), playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const note = [change || buildNote(messages), playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages, opts && opts.home), lastSaid(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -1402,6 +1570,7 @@ MythosFilm({ title: "Alles Gute, Oma", seconds: 14, format: "9:16", music: "warm
   const SITE_NOT = /\breact\b|next\.?js|\bvue\b|angular|svelte|\bastro\b|wordpress|shopify|\bwix\b|\bphp\b|laravel|python|django|flask|streamlit|\bnode\b|express\b|\bjava\b|spring|c#|\.net\b|\brust\b|\bgolang\b|iphone|\bios\b|android|swift|kotlin|flutter|react native|electron|desktop-?app|\.exe\b|discord|telegram|minecraft|plugin|extension|erweiterung|chrome|widget|docker|\bapi\b|\bcli\b|terminal|excel|google sheets|notion|figma|canva|präsentation|powerpoint|lovable|\bbolt\.new|\bvite\b|three\.?js|tailwind/i;
   /** Will der Nutzer eine Website oder Web-App gebaut haben? */
   function siteWish(text) {
+    if (/(?:selbst ?trainiert|eigenen? (?:[a-zäöü]+ ){0,2}ki(?![\wäöü-])|(?:ki|modell|netz)[^.]{0,40}trainier|trainier[^.]{0,40}(?:ki|modell|netz)|neuronal)/i.test(str(text))) return false; // eigene KI: Training ist die Hauptsache, nicht die Seite
     const t = str(text).slice(0, 4000); if (!t.trim() || AUTO_TURN.test(t) || SITE_NOT.test(t) || gameWish(t) || filmWish(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|was kostet|welche|wie (?:geht|funktioniert|viele|lange|baut man|erstellt man|mache? ich)|kennst|erklär|öffne|such|fass)/i.test(t) && !/\b(?:bau|programmier|erstell|mach) (?:mir|uns|eine)/i.test(t)) return false;
     return SITE_WORD.test(t) && SITE_MAKE.test(t);
@@ -1969,7 +2138,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

@@ -125,29 +125,31 @@ enum RepoTools {
     static let prefix = "repo__"
 
     static let toolLines: [String] = [
-        "- repo__baum: Alle Dateien und Ordner des Repos (oder eines Unterordners).\n  Parameter: pfad (string): Unterordner, leer = ganzes Repo",
-        "- repo__lesen: Eine Datei lesen, mit Zeilennummern.\n  Parameter: pfad* (string); von (integer): erste Zeile; bis (integer): letzte Zeile",
-        "- repo__suchen: Text im Code suchen (Standard-Branch).\n  Parameter: text* (string)",
-        "- repo__schreiben: Datei anlegen oder komplett ersetzen und committen.\n  Parameter: pfad* (string); inhalt* (string): VOLLSTÄNDIGER neuer Inhalt; nachricht (string): Commit-Nachricht",
-        "- repo__ersetzen: Eine Stelle in einer Datei ersetzen und committen (für große Dateien).\n  Parameter: pfad* (string); alt* (string): exakter bisheriger Text, kommt genau einmal vor; neu* (string); nachricht (string)",
-        "- repo__loeschen: Datei löschen und committen.\n  Parameter: pfad* (string); nachricht (string)",
-        "- repo__aenderungen: Alle bisherigen Änderungen dieser Sitzung (Dateien, +/- Zeilen).\n  Parameter: keine",
+        "- repo__baum: Alle Dateien des Repos (oder eines Unterordners).\n  Parameter: pfad (string): Unterordner, leer = ganzes Repo",
+        "- repo__lesen: Eine Datei lesen, mit Zeilennummern.\n  Parameter: pfad* (string); von (integer): erste Zeile; bis (integer): letzte Zeile; stand (string): „github“ = Fassung auf GitHub statt deiner",
+        "- repo__suchen: Text in allen Dateien suchen, auch in deinen Änderungen (Datei:Zeile).\n  Parameter: text* (string)",
+        "- repo__schreiben: Datei anlegen oder komplett ersetzen.\n  Parameter: pfad* (string); inhalt* (string): VOLLSTÄNDIGER neuer Inhalt",
+        "- repo__ersetzen: Eine Stelle in einer Datei ersetzen (für große Dateien).\n  Parameter: pfad* (string); alt* (string): exakter bisheriger Text, kommt genau einmal vor; neu* (string)",
+        "- repo__loeschen: Datei löschen.\n  Parameter: pfad* (string)",
+        "- repo__aenderungen: Deine Änderungen mit +/- Zeilen ansehen.\n  Parameter: keine",
+        "- repo__hochladen: ALLE Änderungen als einen Commit auf GitHub laden.\n  Parameter: nachricht* (string): was und warum; zusammengefuehrt (boolean): nur nach einem gemeldeten Konflikt",
+        "- repo__verwerfen: Alle Änderungen, die noch nicht hochgeladen sind, wegwerfen.\n  Parameter: keine",
         "- repo__ci: Letzte GitHub-Actions-Läufe des Arbeits-Branches mit Ergebnis.\n  Parameter: keine",
-        "- repo__pull_request: Pull Request vom Arbeits-Branch in den Standard-Branch öffnen.\n  Parameter: titel* (string); beschreibung (string)",
+        "- repo__pull_request: Pull Request vom Arbeits-Branch in den Standard-Branch öffnen (lädt offene Änderungen vorher hoch).\n  Parameter: titel* (string); beschreibung (string)",
     ]
 
     static func prompt(_ repo: RepoBinding) -> String {
         let target = repo.directPush
-            ? "Änderungen werden direkt auf \(repo.defaultBranch) committet."
-            : "Änderungen landen als Commits auf dem eigenen Branch \(repo.workBranch ?? "mythos/… (wird beim ersten Schreiben angelegt)"); \(repo.defaultBranch) bleibt unberührt, bis ein Pull Request gemergt wird."
+            ? "Hochgeladen wird direkt auf \(repo.defaultBranch)."
+            : "Hochgeladen wird auf den eigenen Branch \(repo.workBranch ?? "mythos/… (wird beim ersten Hochladen angelegt)"); \(repo.defaultBranch) bleibt unberührt, bis ein Pull Request gemergt wird."
         return """
         ## Code-Sitzung im GitHub-Repo \(repo.fullName)
-        Du arbeitest wie ein Software-Agent direkt in diesem Repo (Standard-Branch \(repo.defaultBranch)). \(target)
+        Das Repo ist auf dieses Gerät geklont. Du liest, suchst und änderst in dieser Kopie, erst repo__hochladen bringt alles als einen Commit auf GitHub (Standard-Branch \(repo.defaultBranch)). \(target)
         Vorgehen:
         - Verschaff dir zuerst einen Überblick (repo__baum, dann README und die relevanten Dateien mit repo__lesen). Rate keine Dateiinhalte.
         - Arbeite selbstständig in mehreren Schritten, bis die Aufgabe erledigt ist: lesen → ändern → geänderte Stellen noch einmal lesen und prüfen.
         - Kleine Änderungen in großen Dateien mit repo__ersetzen, neue oder kurze Dateien mit repo__schreiben (immer vollständiger Inhalt, nie „…“ oder Platzhalter).
-        - Aussagekräftige Commit-Nachrichten. Prüfe danach mit repo__ci, ob vorhandene Tests/Builds durchlaufen, wenn das Repo GitHub Actions hat.
+        - Sieh dir am Ende mit repo__aenderungen alles noch einmal an und lade dann mit repo__hochladen hoch, ohne nachzufragen. Prüfe danach mit repo__ci, ob vorhandene Tests/Builds durchlaufen, wenn das Repo GitHub Actions hat.
         - Code ausführen kannst du hier nicht; dafür gibt es den eigenen PC (Mythos Code). Sag das, wenn es nötig ist.
         - Zeige zwischendurch kurz, was du tust. Am Ende: Zusammenfassung mit geänderten Dateien und biete einen Pull Request an (oder öffne ihn, wenn der Nutzer das will).
         """
@@ -162,39 +164,38 @@ enum RepoTools {
         do {
             switch tool {
             case "baum", "tree", "liste", "list":
-                return try await tree(base: base, branch: repo.readBranch, under: str("pfad") ?? str("path") ?? "")
+                return try await space.tree(repo, under: str("pfad") ?? str("path") ?? "")
             case "lesen", "read":
                 guard let p = str("pfad") ?? str("path") else { return "Fehler: pfad fehlt." }
-                return try await read(base: base, branch: repo.readBranch, path: p, from: int("von"), to: int("bis"))
+                let remote = (str("stand") ?? "").lowercased() == "github"
+                let text = remote ? try await rawFile(base: base, branch: repo.readBranch, path: p) : try await space.text(repo, path: p)
+                return numbered(text, path: p, from: int("von"), to: int("bis"))
             case "suchen", "search":
-                guard let q = str("text") ?? str("query") else { return "Fehler: text fehlt." }
-                return try await search(repo: repo, text: q)
+                guard let q = str("text") ?? str("query"), !q.isEmpty else { return "Fehler: text fehlt." }
+                return try await space.search(repo, text: q)
             case "schreiben", "write":
                 guard let p = str("pfad") ?? str("path"), let content = str("inhalt") ?? str("content") else { return "Fehler: pfad und inhalt sind Pflicht." }
-                let (r, branch) = try await ensureBranch(repo, update: update)
-                return try await write(base: base, branch: branch, path: p, content: content,
-                                       message: str("nachricht") ?? "Mythos: \(p) aktualisiert", repo: r)
+                return try await space.write(repo, path: p, content: content)
             case "ersetzen", "replace", "edit":
                 guard let p = str("pfad") ?? str("path"), let old = str("alt") ?? str("old"), let new = str("neu") ?? str("new") else {
                     return "Fehler: pfad, alt und neu sind Pflicht."
                 }
-                let (r, branch) = try await ensureBranch(repo, update: update)
-                guard let current = try await rawFile(base: base, branch: branch, path: p) else { return "Fehler: \(p) gibt es nicht." }
-                let count = current.components(separatedBy: old).count - 1
+                guard let current = try await space.text(repo, path: p) else { return "Fehler: \(p) gibt es nicht." }
+                let count = old.isEmpty ? 0 : current.components(separatedBy: old).count - 1
                 if count == 0 { return "Fehler: Der Text aus „alt“ kommt in \(p) nicht vor. Lies die Datei mit repo__lesen und übernimm die Stelle exakt." }
                 if count > 1 { return "Fehler: Der Text aus „alt“ kommt \(count)-mal vor. Nimm mehr Kontext dazu, damit er eindeutig ist." }
-                return try await write(base: base, branch: branch, path: p, content: current.replacingOccurrences(of: old, with: new),
-                                       message: str("nachricht") ?? "Mythos: \(p) geändert", repo: r)
+                return try await space.write(repo, path: p, content: current.replacingOccurrences(of: old, with: new))
             case "loeschen", "löschen", "delete":
                 guard let p = str("pfad") ?? str("path") else { return "Fehler: pfad fehlt." }
-                let (_, branch) = try await ensureBranch(repo, update: update)
-                guard let meta = try await GitHub.request("\(base)/contents/\(GitHub.path(p))?ref=\(branch)") as? [String: Any],
-                      let sha = meta["sha"] as? String else { return "Fehler: \(p) gibt es nicht." }
-                _ = try await GitHub.request("\(base)/contents/\(GitHub.path(p))", method: "DELETE",
-                                             json: ["message": str("nachricht") ?? "Mythos: \(p) gelöscht", "sha": sha, "branch": branch])
-                return "Gelöscht: \(p) (Branch \(branch))"
+                return try await space.delete(repo, path: p)
             case "aenderungen", "änderungen", "changes", "diff":
-                return try await changes(repo: repo)
+                let local = try await space.changes(repo)
+                let online = try await changes(repo: repo)
+                return local + "\n\nSchon auf GitHub: " + online
+            case "verwerfen", "reset", "discard":
+                return try await space.reset(repo)
+            case "hochladen", "push", "commit":
+                return try await upload(repo, message: str("nachricht") ?? str("message") ?? "Änderungen von Mythos", merged: (args["zusammengefuehrt"] as? Bool) ?? false, update: update).text
             case "ci", "actions", "checks":
                 let branch = repo.readBranch
                 guard let runs = (try await GitHub.request("\(base)/actions/runs?branch=\(branch)&per_page=6") as? [String: Any])?["workflow_runs"] as? [[String: Any]],
@@ -205,6 +206,10 @@ enum RepoTools {
                     return "- \(r["name"] as? String ?? "Workflow"): \(state) · \(sha) · \(r["html_url"] as? String ?? "")"
                 }.joined(separator: "\n")
             case "pull_request", "pr", "pullrequest":
+                var repo = repo
+                if await space.openChanges(repo) > 0 {
+                    repo = try await upload(repo, message: str("titel") ?? str("title") ?? "Änderungen von Mythos", merged: false, update: update).repo
+                }
                 guard !repo.directPush, let head = repo.workBranch else {
                     return repo.directPush ? "Änderungen gehen direkt auf \(repo.defaultBranch) – ein Pull Request ist nicht nötig." : "Es gibt noch keine Änderungen (kein Arbeits-Branch)."
                 }
@@ -219,6 +224,8 @@ enum RepoTools {
             }
         } catch let e as GitHub.Failure {
             return "Fehler: " + e.message
+        } catch let e as RepoWorkspace.Failure {
+            return "Fehler: " + e.message
         } catch {
             return "Fehler: " + error.localizedDescription
         }
@@ -226,51 +233,13 @@ enum RepoTools {
 
     // MARK: Einzelne Schritte
 
-    private static func tree(base: String, branch: String, under: String) async throws -> String {
-        let obj: [String: Any]
-        do {
-            guard let o = try await GitHub.request("\(base)/git/trees/\(GitHub.path(branch))?recursive=1") as? [String: Any] else {
-                return try await listing(base: base, branch: branch, under: under)
-            }
-            obj = o
-        } catch let e as GitHub.Failure where e.status == 409 {
-            return "Das Repo ist noch leer (noch kein Commit). Lege mit repo__schreiben die ersten Dateien an – sie landen direkt auf dem Standard-Branch."
-        } catch let e as GitHub.Failure where e.status == 404 || e.status == 422 {
-            // Branch-Name passt nicht (z. B. gelöschter Arbeits-Branch) → Ordnerinhalt über die Contents-API.
-            if let list = try? await listing(base: base, branch: nil, under: under) { return list }
-            throw e
-        }
-        guard let items = obj["tree"] as? [[String: Any]] else { return try await listing(base: base, branch: branch, under: under) }
-        let prefix = under.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        let skip = ["node_modules/", ".git/", "dist/", "build/", ".next/", "vendor/", "Pods/"]
-        let lines = items.compactMap { i -> String? in
-            guard let p = i["path"] as? String else { return nil }
-            if !prefix.isEmpty, !(p == prefix || p.hasPrefix(prefix + "/")) { return nil }
-            if skip.contains(where: { p.hasPrefix($0) || p.contains("/" + $0) }) { return nil }
-            if (i["type"] as? String) == "tree" { return p + "/" }
-            let size = (i["size"] as? Int).map { $0 > 1024 ? " (\($0 / 1024) KB)" : "" } ?? ""
-            return p + size
-        }
-        let shown = lines.prefix(700)
-        var out = "Branch \(branch) – \(lines.count) Einträge\(prefix.isEmpty ? "" : " unter \(prefix)/"):\n" + shown.joined(separator: "\n")
-        if lines.count > shown.count || (obj["truncated"] as? Bool) == true {
-            out += "\n… (gekürzt – gib einen Unterordner als pfad an)"
-        }
-        return out
-    }
+    private static var space: RepoWorkspace { RepoWorkspace.shared }
 
-    /// Ersatz, wenn der rekursive Baum nicht geht: eine Ordnerebene über die Contents-API.
-    private static func listing(base: String, branch: String?, under: String) async throws -> String {
-        let dir = under.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        let ref = branch.map { "?ref=" + GitHub.path($0) } ?? ""
-        guard let items = try await GitHub.request("\(base)/contents/\(GitHub.path(dir))\(ref)") as? [[String: Any]] else {
-            return "Fehler: \(dir.isEmpty ? "Das Repo" : dir) ist kein Ordner oder nicht lesbar."
-        }
-        let lines = items.compactMap { i -> String? in
-            guard let p = i["path"] as? String else { return nil }
-            return (i["type"] as? String) == "dir" ? p + "/" : p
-        }
-        return "\(dir.isEmpty ? "Hauptordner" : dir + "/") – \(lines.count) Einträge (eine Ebene; Unterordner mit pfad öffnen):\n" + lines.joined(separator: "\n")
+    /// Offene Änderungen als ein Commit hochladen, bei Bedarf vorher den Arbeits-Branch anlegen.
+    static func upload(_ repo: RepoBinding, message: String, merged: Bool, update: @escaping @MainActor (RepoBinding) -> Void) async throws -> (repo: RepoBinding, text: String) {
+        guard await space.openChanges(repo) > 0 else { return (repo, "Es gibt nichts hochzuladen.") }
+        let (r, branch) = try await ensureBranch(repo, update: update)
+        return (r, try await space.push(r, branch: branch, message: message, overwrite: merged))
     }
 
     static func rawFile(base: String, branch: String, path: String) async throws -> String? {
@@ -292,15 +261,13 @@ enum RepoTools {
         }
     }
 
-    private static func read(base: String, branch: String, path: String, from: Int?, to: Int?) async throws -> String {
-        guard let text = try await rawFile(base: base, branch: branch, path: path) else {
-            return "Fehler: \(path) gibt es auf \(branch) nicht (oder es ist ein Ordner – nimm repo__baum)."
-        }
+    private static func numbered(_ text: String?, path: String, from: Int?, to: Int?) -> String {
+        guard let text else { return "Fehler: \(path) gibt es nicht (oder es ist ein Ordner – nimm repo__baum)." }
         let lines = text.components(separatedBy: "\n")
         let start = max(1, from ?? 1)
         let end = min(lines.count, to ?? lines.count)
         guard start <= end else { return "\(path): \(lines.count) Zeilen – Bereich \(start)–\(end) ist leer." }
-        var out = "\(path) (\(lines.count) Zeilen, Branch \(branch)):\n"
+        var out = "\(path) (\(lines.count) Zeilen):\n"
         var used = 0
         for n in start...end {
             let row = "\(n)\t\(lines[n - 1])\n"
@@ -311,19 +278,6 @@ enum RepoTools {
             out += row; used += row.count
         }
         return out
-    }
-
-    private static func search(repo: RepoBinding, text: String) async throws -> String {
-        let q = "\(text) repo:\(repo.fullName)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
-        guard let obj = try await GitHub.request("/search/code?q=\(q)&per_page=20", accept: "application/vnd.github.text-match+json") as? [String: Any],
-              let items = obj["items"] as? [[String: Any]] else { return "Keine Treffer." }
-        if items.isEmpty { return "Keine Treffer für „\(text)“ (die Suche kennt nur den Standard-Branch \(repo.defaultBranch))." }
-        return items.map { i in
-            let path = i["path"] as? String ?? "?"
-            let frags = (i["text_matches"] as? [[String: Any]] ?? []).compactMap { $0["fragment"] as? String }
-                .prefix(2).map { "    " + $0.replacingOccurrences(of: "\n", with: " ⏎ ").prefix(160) }
-            return ([path] + frags).joined(separator: "\n")
-        }.joined(separator: "\n")
     }
 
     /// Branch zum Schreiben: Standard-Branch (direkt) oder eigener Arbeits-Branch, beim ersten Mal angelegt.
@@ -349,27 +303,6 @@ enum RepoTools {
         updated.workBranch = name
         await update(updated)
         return (updated, name)
-    }
-
-    private static func write(base: String, branch: String, path: String, content: String, message: String, repo: RepoBinding) async throws -> String {
-        var body: [String: Any] = ["message": message, "content": Data(content.utf8).base64EncodedString(), "branch": branch]
-        do {
-            if let meta = try await GitHub.request("\(base)/contents/\(GitHub.path(path))?ref=\(GitHub.path(branch))") as? [String: Any],
-               let sha = meta["sha"] as? String { body["sha"] = sha }
-        } catch let e as GitHub.Failure where e.status == 404 || e.status == 409 {}
-        let isNew = body["sha"] == nil
-        var res: [String: Any]?
-        do {
-            res = try await GitHub.request("\(base)/contents/\(GitHub.path(path))", method: "PUT", json: body) as? [String: Any]
-        } catch let e as GitHub.Failure where isNew && branch == repo.defaultBranch && [404, 409, 422].contains(e.status) {
-            // Leeres Repo: erster Commit ohne Branch-Angabe legt den Standard-Branch an.
-            body["branch"] = nil
-            res = try await GitHub.request("\(base)/contents/\(GitHub.path(path))", method: "PUT", json: body) as? [String: Any]
-        }
-        let commit = (res?["commit"] as? [String: Any])
-        let sha = ((commit?["sha"] as? String) ?? "").prefix(7)
-        let lines = content.components(separatedBy: "\n").count
-        return "\(isNew ? "Neu angelegt" : "Geschrieben"): \(path) (\(lines) Zeilen) · Commit \(sha) auf \(branch)"
     }
 
     private static func changes(repo: RepoBinding) async throws -> String {
@@ -852,6 +785,8 @@ struct RepoFileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             do {
+                // Zuerst die Kopie auf dem iPhone: dort stehen auch Änderungen, die noch nicht hochgeladen sind.
+                if let local = try? await RepoWorkspace.shared.text(repo, path: path) { text = local; return }
                 text = try await RepoTools.rawFile(base: "/repos/\(repo.owner)/\(repo.name)", branch: repo.readBranch, path: path) ?? ""
             } catch let e as GitHub.Failure { error = e.message } catch { self.error = error.localizedDescription }
         }

@@ -55,6 +55,18 @@ enum Markdown {
         return prose >= 3 && code * 6 <= prose
     }
 
+    private final class Box { let blocks: [MDBlock]; init(_ b: [MDBlock]) { blocks = b } }
+    private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 120; return c }()
+
+    /// Zerlegte Antwort. Fertige Nachrichten werden beim Neuzeichnen nicht noch einmal zerlegt.
+    static func blocks(_ text: String) -> [MDBlock] {
+        let key = text as NSString
+        if let done = cache.object(forKey: key) { return done.blocks }
+        let result = parse(SmartUI.stripWork(text))
+        cache.setObject(Box(result), forKey: key)
+        return result
+    }
+
     static func parse(_ text: String) -> [MDBlock] {
         var blocks: [MDBlock] = []
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
@@ -98,7 +110,7 @@ enum Markdown {
             }
             if trimmed.isEmpty { flush(); i += 1; continue }
             // Bild aus dem Internet: ![Beschreibung](https://…)
-            if let m = trimmed.range(of: "^!\\[([^\\]]*)\\]\\(((?:https|mythos-bild)://[^)\\s]+)\\)$", options: .regularExpression) {
+            if trimmed.hasPrefix("!["), let m = trimmed.range(of: "^!\\[([^\\]]*)\\]\\(((?:https|mythos-bild)://[^)\\s]+)\\)$", options: .regularExpression) {
                 flush()
                 let t = String(trimmed[m])
                 let alt = t.drop(while: { $0 != "[" }).dropFirst().prefix(while: { $0 != "]" })
@@ -122,7 +134,7 @@ enum Markdown {
                 blocks.append(.heading(level, String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
                 i += 1; continue
             }
-            if trimmed.range(of: "^(-{3,}|\\*{3,}|_{3,})$", options: .regularExpression) != nil {
+            if let c = trimmed.first, "-*_".contains(c), trimmed.range(of: "^(-{3,}|\\*{3,}|_{3,})$", options: .regularExpression) != nil {
                 flush(); blocks.append(.rule); i += 1; continue
             }
             if trimmed.hasPrefix("|"), i + 1 < lines.count, isTableDivider(lines[i + 1]) {
@@ -195,7 +207,7 @@ enum Markdown {
 
     private static func numberedItem(_ line: String) -> (Int, String)? {
         let t = line.trimmingCharacters(in: .whitespaces)
-        guard let r = t.range(of: "^\\d{1,3}[.)] ", options: .regularExpression) else { return nil }
+        guard t.first?.isNumber == true, let r = t.range(of: "^\\d{1,3}[.)] ", options: .regularExpression) else { return nil }
         let n = Int(t[r].dropLast(2)) ?? 1
         return (n, String(t[r.upperBound...]))
     }
@@ -224,9 +236,10 @@ enum Markdown {
     }
 }
 
-struct MarkdownView: View {
+struct MarkdownView: View, Equatable {
     let text: String
-    private var blocks: [MDBlock] { Markdown.parse(SmartUI.stripWork(text)) }
+    static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text }
+    private var blocks: [MDBlock] { Markdown.blocks(text) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -383,6 +396,20 @@ struct CodeBlockView: View {
     @State private var copied = false
     @State private var showCode = false
     @State private var preview = false
+    @State private var showAll = false
+
+    /// Tausende Zeilen in einem Stück zu setzen friert die App ein: im Chat steht der Anfang, alles zeigt der Leser.
+    private static let maxLines = 60
+    private var head: (text: String, lines: Int) {
+        var lines = 1
+        var cut: String.Index?
+        for i in code.utf8.indices where code.utf8[i] == 10 {
+            if lines == Self.maxLines { cut = i }
+            lines += 1
+        }
+        let start = cut.map { String(code[..<$0]) } ?? code
+        return (start.utf8.count > 6000 ? String(start.prefix(6000)) : start, lines)
+    }
 
     private var isSVG: Bool {
         language.lowercased() == "svg" || (language.isEmpty || language.lowercased() == "xml") && code.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<svg")
@@ -451,15 +478,27 @@ struct CodeBlockView: View {
             .padding(.vertical, 7)
             Divider()
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
+                Text(head.text)
                     .font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(12)
+            }
+            if head.text.utf8.count < code.utf8.count {
+                Divider()
+                Button { showAll = true } label: {
+                    Label("Alle \(head.lines) Zeilen ansehen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
             }
         }
         .background(Theme.codeBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border))
+        .sheet(isPresented: $showAll) { TextReader(title: language.isEmpty ? "Code" : language, text: code, mono: true) }
     }
 }
 
@@ -485,6 +524,8 @@ extension CodeBlockView {
 struct HTMLPreview: UIViewRepresentable {
     let html: String
     var scrolls = true
+    /// Nur für die kleine Vorschau im Chat: nach kurzer Zeit anhalten und als Standbild abliefern.
+    var still: ((UIImage) -> Void)?
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -503,7 +544,18 @@ struct HTMLPreview: UIViewRepresentable {
         view.scrollView.bounces = scrolls
         view.loadHTMLString(html, baseURL: nil)
         context.coordinator.last = html
+        if let still { context.coordinator.freeze = Task { @MainActor [weak view] in await Self.freeze(view, still) } }
         return view
+    }
+
+    /// Ein Spiel in der Chatliste darf nicht dauerhaft rechnen: erst die Animation anhalten, dann durch ein Bild ersetzen.
+    @MainActor
+    private static func freeze(_ view: WKWebView?, _ still: (UIImage) -> Void) async {
+        try? await Task.sleep(nanoseconds: 2_600_000_000)
+        guard !Task.isCancelled, let view else { return }
+        _ = try? await view.evaluateJavaScript("window.requestAnimationFrame=function(){return 0};(function(){var n=setTimeout(function(){},0);while(n--){clearTimeout(n);clearInterval(n)}})();document.querySelectorAll('audio,video').forEach(function(m){m.pause()});0")
+        guard !Task.isCancelled, let image = try? await view.takeSnapshot(configuration: nil), image.hasContent else { return }
+        still(image)
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
@@ -513,11 +565,64 @@ struct HTMLPreview: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.freeze?.cancel()
         coordinator.voice?.detach(from: view.configuration.userContentController)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var last = ""; var voice: AnimationVoice? }
+    final class Coordinator { var last = ""; var voice: AnimationVoice?; var freeze: Task<Void, Never>? }
+}
+
+extension UIImage {
+    /// Ist mehr als eine einzige Fläche zu sehen? (Manche 3D-Seiten liefern beim Abfotografieren nur Schwarz.)
+    var hasContent: Bool {
+        let side = 12
+        var px = [UInt8](repeating: 0, count: side * side * 4)
+        guard let cg = cgImage, let ctx = CGContext(data: &px, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let light = stride(from: 0, to: px.count, by: 4).map { Int(px[$0]) + Int(px[$0 + 1]) + Int(px[$0 + 2]) }
+        return (light.max() ?? 0) - (light.min() ?? 0) > 30
+    }
+}
+
+/// Langer Text am Stück, flüssig auch bei zehntausenden Zeilen (UITextView setzt nur, was man sieht).
+struct TextReader: View {
+    let title: String
+    let text: String
+    var mono = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Reader(text: text, mono: mono)
+                .ignoresSafeArea(edges: .bottom)
+                .background(Theme.background.ignoresSafeArea())
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Button("Kopieren") { UIPasteboard.general.string = GameEngine.complete(text); Haptics.success() } }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Fertig") { dismiss() } }
+                }
+        }
+    }
+
+    private struct Reader: UIViewRepresentable {
+        let text: String
+        let mono: Bool
+        func makeUIView(context: Context) -> UITextView {
+            let v = UITextView()
+            v.isEditable = false
+            v.backgroundColor = .clear
+            v.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 40, right: 12)
+            v.layoutManager.allowsNonContiguousLayout = true
+            v.font = mono ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .preferredFont(forTextStyle: .body)
+            v.textColor = .label
+            v.text = text
+            return v
+        }
+        func updateUIView(_ view: UITextView, context: Context) {}
+    }
 }
 
 struct PreviewSheet: View {
@@ -578,10 +683,6 @@ struct FileCardView: View {
     private var isBase64: Bool { spec.lowercased().hasSuffix(";base64") }
     private var name: String { (path as NSString).lastPathComponent.isEmpty ? "datei.txt" : (path as NSString).lastPathComponent }
     private var ext: String { (name as NSString).pathExtension.lowercased() }
-    private var data: Data {
-        if isBase64 { return Data(base64Encoded: content.filter { !$0.isWhitespace }) ?? Data() }
-        return Data(GameEngine.complete(content).utf8)
-    }
     private var canPreview: Bool { ["html", "htm", "svg"].contains(ext) && !isBase64 }
     private var icon: String {
         switch ext {
@@ -593,7 +694,7 @@ struct FileCardView: View {
         default: return "doc"
         }
     }
-    private var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file) }
+    private var sizeText: String { ByteCountFormatter.string(fromByteCount: Int64(isBase64 ? content.utf8.count * 3 / 4 : content.utf8.count), countStyle: .file) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -608,7 +709,7 @@ struct FileCardView: View {
                     Text("\(ext.uppercased()) · \(sizeText)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                ShareLink(item: SharedFile(name: name, data: data), preview: SharePreview(name)) {
+                ShareLink(item: SharedFile(name: name, content: content, base64: isBase64), preview: SharePreview(name)) {
                     Image(systemName: "square.and.arrow.down")
                         .font(.body.weight(.semibold))
                         .frame(width: 38, height: 38)
@@ -653,7 +754,14 @@ struct FileCardView: View {
 /// Datei für das Teilen-Menü („In Dateien sichern“, AirDrop, Mail …).
 struct SharedFile: Transferable {
     let name: String
-    let data: Data
+    let content: String
+    var base64 = false
+
+    /// Erst beim Teilen zusammensetzen, nicht bei jedem Neuzeichnen des Chats.
+    var data: Data {
+        if base64 { return Data(base64Encoded: content.filter { !$0.isWhitespace }) ?? Data() }
+        return Data(GameEngine.complete(content).utf8)
+    }
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .data) { file in

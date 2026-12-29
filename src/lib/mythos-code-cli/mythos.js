@@ -118,6 +118,17 @@ async function syncSkills() {
   const next = kitnode.syncIn((r.settings || {}).skills || null, out.state).state;
   if (JSON.stringify(next) !== JSON.stringify(cfg.skillsSync)) { cfg.skillsSync = next; save(cfg); }
 }
+/** GitHub-Zugang: Der Token bleibt in der Konfigurationsdatei dieses Benutzers, das Modell sieht ihn nie. */
+async function keepGithub(token) {
+  try { const me = await ghApi("/user", token); cfg.github = token; save(cfg); console.log(C.g + "GitHub ist verbunden (" + me.login + ")." + C.x + C.d + " Schreib zum Beispiel: Klone name/repo und behebe den Fehler im Login." + C.x + "\n"); }
+  catch (e) { console.log(C.r + "Der GitHub-Token ging nicht: " + e.message + C.x + "\n"); }
+}
+async function connectGithub(arg) {
+  if (/^(?:abmelden|aus)$/i.test(arg)) { delete cfg.github; save(cfg); return console.log(C.d + "GitHub ist getrennt, der Token ist gelöscht." + C.x + "\n"); }
+  const got = kit.takeToken(arg).token; if (got) return keepGithub(got);
+  if (cfg.github) { const me = await ghApi("/user", cfg.github).catch((e) => ({ error: e.message })); console.log(me.login ? C.g + "Verbunden als " + me.login + C.x + C.d + " · trennen: /github aus" + C.x : C.r + me.error + C.x); }
+  console.log(C.d + "Fine-grained Token erstellen: https://github.com/settings/personal-access-tokens/new\nRechte: Contents und Pull requests, Read and write. Danach: /github <token>" + C.x + "\n");
+}
 /** /skills [github <repo> | an|aus|löschen <name>] */
 async function skillsCommand(arg) {
   const [, verb, rest] = /^(github|laden|an|aus|löschen|loeschen)\s+(.+)$/i.exec(arg) || (/github\.com|^[\w.-]+\/[\w.-]+/i.test(arg) ? [0, "github", arg] : []);
@@ -449,6 +460,31 @@ async function secondOpinion(history, lastResult) {
     return t ? "\n\nZWEITE MEINUNG eines anderen Modells (prüfe sie kritisch am Code, dann handle danach):\n" + t.slice(0, 2500) : "";
   } catch { return ""; } finally { altRoute = null; }
 }
+const projectFiles = (dir) => {
+  const out = [], walk = (d, deep) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { if (out.length >= 120 || /^(?:node_modules|\.git|\.venv|venv|__pycache__|dist|build)$/.test(e.name)) continue; const p = path.join(d, e.name); if (e.isDirectory()) { if (deep < 5) walk(p, deep + 1); } else out.push(p); } };
+  try { walk(dir || ".", 0); } catch { /* Ordner nicht lesbar */ }
+  return out;
+};
+/** Abnahme durch einen frischen Durchgang (anderes Modell, sieht nur Auftrag, Dateien und echte Ergebnisse). */
+async function audit(history, tracker, answer, open, proof) {
+  try {
+    const wish = (goal ? "ZIEL: " + goal + "\n\n" : "") + kit.auditWish(history);
+    say(C.d + "☑ Prüft jeden Punkt deines Auftrags …" + C.x);
+    const files = tracker.files().map((p) => { try { return { path: p, text: fs.readFileSync(path.resolve(ROOT, p), "utf8") }; } catch { return null; } }).filter(Boolean);
+    const list = projectFiles(tracker.projectDir());
+    // Erst unabhängige Prüffälle aus dem Auftrag, wirklich ausgeführt – dann das Urteil. Spätere Runden nehmen dieselben Fälle.
+    if (!proof.calls) {
+      altRoute = { system: kit.TEST_SYSTEM };
+      proof.calls = kit.testPlan(await once([{ role: "user", content: kit.testAsk({ wish, files, list }) }], () => {}, () => {}).catch(() => ""), tracker.projectDir());
+      altRoute = null;
+    }
+    const got = [];
+    for (const t of proof.calls) { if (stopped) return null; const r = await runTool(t); if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String(typeof r === "string" ? r : r.text).slice(0, 5000)); }
+    proof.text = got.join("\n\n");
+    altRoute = { system: kit.AUDIT_SYSTEM };
+    return kit.auditRead(await once([{ role: "user", content: kit.auditAsk({ wish, answer, files, evidence: tracker.evidence(), open, list, proof: proof.text }) }], () => {}, () => {}));
+  } catch { return null; } finally { altRoute = null; }
+}
 async function once(messages, onText, onThink) {
   // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen dauern.
   const c = ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
@@ -553,7 +589,7 @@ function runLive(cmd) {
 async function cliDevTool(t) {
   stopTick();
   const live = t.name === "start" || t.name === "verify" ? (s) => process.stdout.write(C.d + s + C.x) : null;
-  const r = await devTool(t, ROOT, { onChunk: live, track: (p) => { child = p; } });
+  const r = await devTool(t, ROOT, { github: t.name === "github" ? cfg.github || "" : "", onChunk: live, track: (p) => { child = p; } });
   child = null;
   let text = r.result, image = null, images = null;
   if (t.name === "check" && wantsRender(r)) {
@@ -601,6 +637,7 @@ async function runTool(t) {
     : t.name === "start" ? "start (Hintergrund) " + t.cmd
     : t.name === "serve" ? "serve " + (t.path || ".")
     : t.name === "check" ? "check " + (t.url || t.path || "")
+    : t.name === "github" ? "github " + (t.do || "clone") + " " + (t.repo || t.message || t.path || "")
     : t.name === "verify" ? "verify (Build, Typecheck, Tests …)"
     : t.name === "logs" || t.name === "stop" ? t.name + " " + (t.id || "")
     : t.name === "glob" ? "glob " + (t.pattern || "*")
@@ -623,7 +660,7 @@ async function runTool(t) {
     startTick();
     if (a !== "j" && a !== "y") return "Vom Nutzer abgelehnt (Sicherheitsnetz). Finde einen sichereren Weg.";
   }
-  if (["run", "start", "verify", "write", "edit", "cloud", "mcp", "image"].includes(t.name) && !autoYes && !why) {
+  if ((["run", "start", "verify", "write", "edit", "cloud", "mcp", "image"].includes(t.name) || t.name === "github" && /^(?:clone|push|pull|pr)$/.test(t.do || "clone")) && !autoYes && !why) {
     stopTick();
     const a = (await ask(C.d + "   Erlauben? [j/N/a=immer] " + C.x)).trim().toLowerCase();
     startTick();
@@ -675,27 +712,43 @@ const clearRun = () => { try { fs.unlinkSync(RUNFILE); } catch { /* keine da */ 
 function lastRun() { try { const r = JSON.parse(fs.readFileSync(RUNFILE, "utf8")); return Date.now() - r.at < 7 * 864e5 && Array.isArray(r.history) && r.history.length ? r : null; } catch { return null; } }
 async function turnInner(history) {
   const max = goal ? 4000 : 1000;
-  let nudges = 0; goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
+  let nudges = 0, rounds = 0, left = [], proof = {}, fresh = 0, queue = [], batch = 0, out = ""; goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
   const tracker = verifyTracker();
   const question = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
   if (!/^(?:Werkzeug-Ergebnis|Bevor du fertig)/.test(question)) autoSkills(question);
   for (let i = 0; i < max && !stopped; i++) {
     skillSteps = i; if (i) saveRun(history);
-    const pr = streamPrinter();
-    let think = null;
-    activity = "denkt nach…";
-    const out = await call(history,
-      (full) => { if (think) think.end(); activity = streamActivity(full); pr.push(full); },
-      (t) => { if (!think) think = thinkPrinter(); think.push(t); });
-    if (think) think.end();
-    pr.end(); activity = "";
-    if (stopped) break;
-    history.push({ role: "assistant", content: out });
-    const pb = parseToolBlock(out);
+    let pb; const queued = queue.length > 0;
+    if (queued) pb = Object.assign({ text: "" }, queue.shift());
+    else {
+      foldResults(history);
+      const pr = streamPrinter();
+      let think = null;
+      activity = "denkt nach…";
+      const raw = await call(history,
+        (full) => { if (think) think.end(); activity = streamActivity(full); pr.push(full); },
+        (t) => { if (!think) think = thinkPrinter(); think.push(t); });
+      if (think) think.end();
+      pr.end(); activity = "";
+      if (stopped) break;
+      const all = parseToolBlocks(raw); out = all.said;
+      history.push({ role: "assistant", content: out });
+      pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length;
+    }
+    const label = (t) => "Werkzeug-Ergebnis" + (batch > 1 && t ? " [" + (batch - queue.length) + "/" + batch + " " + t.name + " " + String(t.path || t.cmd || t.url || "").slice(0, 60) + "]" : "") + ":\n";
+    const drop = () => { const n = queue.length; queue = []; return n ? "\n(Die " + n + " weiteren Schritte aus deiner Antwort sind deshalb NICHT gelaufen. Behebe zuerst das hier und schick sie danach neu.)" : ""; };
     if (!pb.tool && !pb.error) {
-      const nudge = tracker.nudge(out, question);
+      const nudge = tracker.nudge(out, question, rounds < 3 && kit.auditNeeded(kit.auditWish(history), tracker.lines()) ? 1 : 6);
       if (nudge) { say(C.d + "🔎 Mythos prüft seine Arbeit …" + C.x); history.push({ role: "user", content: nudge + (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") + "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“ – ob es gut aussieht und funktioniert, siehst du am Screenshot und Tastatur-Test. Danach KEIN neuer langer Abschlussbericht, nur 1–3 Sätze, was sich geändert hat." }); continue; }
-      if (tracker.pending()) { say(C.y + "⚠ Prüfungen noch offen – nicht fertig. Mit /weiter fortsetzen." + C.x); return "unverified"; }
+      if (tracker.pending() && rounds >= 3) { say(C.y + "⚠ Prüfungen noch offen – nicht fertig. Mit /weiter fortsetzen." + C.x); return "unverified"; }
+      // Abnahme: Punkt für Punkt gegen echte Belege, höchstens dreimal.
+      if ((!goal || /ZIEL ERREICHT/.test(out)) && rounds < 3 && kit.auditNeeded(kit.auditWish(history), tracker.lines())) {
+        const r = await audit(history, tracker, out, left, proof); if (stopped) break;
+        rounds++; left = r ? r.open : [];
+        if (left.length) { say(C.y + "☐ Noch offen: " + left.map((x) => x.what).join(" · ") + C.x); history.push({ role: "user", content: kit.auditTask(r, proof.text) }); tracker.renew(); continue; }
+        if (r) say(C.g + "☑ Alle " + r.yes + " Punkte erfüllt" + C.x);
+        rounds = 3;
+      }
       if (!goal) return "done";
       const gc = kit.goalCheck(out.replace(/\[?ZIEL ERREICHT\]?/g, "[ZIEL ERREICHT]"), { step: goalSeen.step, before: goalSeen.before, image: goalSeen.image, tool: goalSeen.tools > 0 });
       if (/ZIEL ERREICHT/.test(out) && !(gc.nudge && goalSeen.claims++ < 3)) return "reached";
@@ -705,15 +758,17 @@ async function turnInner(history) {
       continue;
     }
     nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
-    if (pb.error) { history.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>." }); continue; }
+    if (pb.error) { history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>." + drop() }); continue; }
     let t = pb.tool; const bad = toolProblem(t, mcpExtra());
     if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
-    if (bad) { history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
+    if (bad) { history.push({ role: "user", batch: queued, content: label(t) + bad + drop() }); continue; }
     const pics = /mythos-bild-\d/.test(JSON.stringify(t)) ? kit.gamePics(history) : [];
     const res = await runTool(pics.length ? { ...t, pics } : t), resText = typeof res === "string" ? res : res.text;
     let loopHint = tracker.note(t, resText) || "";
+    if (stopsBatch(t, resText)) loopHint = drop() + loopHint;
     const stuckWhy = goal ? "" : tracker.stuck();
-    if (stuckWhy) {
+    if (stuckWhy && fresh++ < 1) { tracker.renew(); loopHint = drop() + "\n\n(" + stuckWhy + " So kommst du nicht ans Ziel. Lies die Datei jetzt einmal komplett frisch, such die Ursache und schreib den betroffenen Teil sauber neu, statt weiter zu flicken.)" + await secondOpinion(history, resText); }
+    else if (stuckWhy) {
       history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + String(resText).slice(0, 4000) });
       say(C.y + "⏸ " + stuckWhy + " Sag mir kurz, was genau nicht passt – oder „mach weiter“ für einen ganz anderen Ansatz." + C.x);
       history.push({ role: "assistant", content: "(Angehalten: " + stuckWhy + " Ich habe den Nutzer gefragt, was genau nicht passt.)" });
@@ -722,7 +777,7 @@ async function turnInner(history) {
     if (/Fehlschläge in Folge/.test(loopHint) && !stopped) loopHint += await secondOpinion(history, resText);
     // Screenshot nur in der neuesten Prüfung mitschicken (spart Tokens).
     if (res.image) history.forEach((m) => { if (m.shot) { delete m.images; delete m.shot; } });
-    history.push(res.image ? { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + (res.shotNote ? "\n\n(Bild anbei – sieh es dir genau an: Passt es zu dem, was der Nutzer will? Sonst verbessern.)" : "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)"), images: res.images || [res.image], shot: true } : { role: "user", content: "Werkzeug-Ergebnis:\n" + resText + loopHint });
+    history.push(res.image ? { role: "user", batch: queued, content: label(t) + resText + (res.shotNote ? "\n\n(Bild anbei – sieh es dir genau an: Passt es zu dem, was der Nutzer will? Sonst verbessern.)" : "\n\n(Screenshot der Seite anbei – sieh ihn dir an: Ist das Layout so, wie der Nutzer es will?)"), images: res.images || [res.image], shot: true } : { role: "user", batch: queued, content: label(t) + resText + loopHint });
   }
   if (!stopped) say(C.y + "Schrittlimit (" + max + ") erreicht – mit /weiter macht Mythos weiter." + C.x);
   return stopped ? "stopped" : "limit";
@@ -833,6 +888,7 @@ const HELP = [
   ["/rückblick", "Dein Mythos-Jahresrückblick: dein Jahr in Zahlen, Themen und Rekorden"],
   ["/einstellungen", "Einstellungen auf der Website öffnen"],
   ["/review [schwerpunkt]", "Code-Review der Git-Änderungen (ändert nichts)"],
+  ["/github", "GitHub verbinden (Fine-grained Token): Repos klonen, darin arbeiten, hochladen"],
   ["/pr [branch]", "Branch pushen und Pull Request erstellen"],
   ["/stats", "Projektstatistik: Dateien, Zeilen, Sprachen"],
   ["/export [datei]", "Chat als Markdown-Datei speichern"],
@@ -1019,6 +1075,7 @@ async function command(q, history) {
     if (!diff && !st.out.trim()) return console.log("🔍 Keine Änderungen – nichts zu prüfen.\n");
     return turn(history, REVIEW_PROMPT + (arg ? "\n\nBesonders beachten: " + arg : "") + "\n\n" + st.out + "\n```diff\n" + diff.slice(0, 60000) + "\n```");
   }
+  if (cmd === "/github") return connectGithub(arg);
   if (cmd === "/pr") return pullRequest(arg);
   if (cmd === "/kompakt") {
     if (history.length < 4) return console.log("🗜 Der Chat ist noch kurz – Komprimieren lohnt sich erst später.\n");
@@ -1096,9 +1153,11 @@ async function main() {
   }
   if (args.length) { const { text, images } = extractImages(args.join(" ")); await turn(history, text, images); }
   while (true) {
-    const q = (await framedAsk(goal)).trim();
+    let q = (await framedAsk(goal)).trim();
     if (!q) continue;
     if (q === "/exit") break;
+    // Ein eingefügter GitHub-Token wird gespeichert und geht nie mit der Nachricht raus.
+    if (!/^\/github\b/.test(q)) { const secret = kit.takeToken(q); if (secret.token) { q = secret.text; await keepGithub(secret.token); } }
     if (q.startsWith("/")) { await command(q, history); continue; }
     const { text, images } = extractImages(q);
     rewriteTold.clear();

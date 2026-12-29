@@ -8,15 +8,16 @@
 const PLAYBOOK = /*@@PLAYBOOK@@*/ "";
 
 const TOOL_PROMPT = [
-  "Werkzeuge – antworte pro Schritt mit GENAU EINEM Block:",
+  "Werkzeuge – ein Block je Schritt. Gehören Schritte sicher zusammen (mehrere Dateien anlegen, danach ausführen), schreib bis zu 8 Blöcke hintereinander in EINE Antwort: Sie laufen der Reihe nach, du bekommst alle Ergebnisse. Nach dem letzten Block schreibst du NICHTS mehr, denn Ergebnisse kennst du erst in der nächsten Runde.",
   '<tool>{"name":"run","cmd":"..."}</tool>  Shell-Befehl ausführen und warten, bis er ENDET (Ausgabe läuft live mit). Nicht für Server!',
   '<tool>{"name":"start","cmd":"npm run dev"}</tool>  Lang laufenden Prozess (Dev-Server, node server.js, Watcher, Bot) im HINTERGRUND starten. Wartet, bis die Adresse (z. B. http://localhost:5173) in der Ausgabe steht, und kehrt dann zurück – der Prozess läuft weiter.',
   '<tool>{"name":"logs","id":"p1"}</tool>  Ausgabe eines Hintergrundprozesses lesen (ohne id: alle laufenden auflisten)',
   '<tool>{"name":"stop","id":"p1"}</tool>  Hintergrundprozess beenden ("all" = alle)',
   '<tool>{"name":"serve","path":"."}</tool>  Eingebauter Webserver für statische Seiten (Ordner mit index.html, z. B. "." oder "dist"). Liefert die Adresse. Kein npx/http-server/Express nötig.',
-  '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht Screenshots. url darf auch ein Pfad sein ("index.html"). Bei Spielen spielt check automatisch: Start-Knopf klicken, Tasten/Maus, Screenshots IM Spiel – ein schwarzes/leeres Spielbild ist ein Fehler. Eigener Ablauf mit "steps": [{"click":"Spielen"},{"wait":1500},{"key":["w:1500","space"]},{"mouse":[300,0]},{"click":[640,400]},{"shot":"Nach dem Schießen"},{"eval":"window.game && game.enemies.length"}] – so prüfst du Menüs, Level, Gegner, Treffer, Game Over.',
+  '<tool>{"name":"check","url":"http://localhost:5173"}</tool>  Webseite WIRKLICH prüfen: HTTP-Status, lädt jedes Skript/CSS, Browser-Test mit Konsolenfehlern, erkennt weiße Seiten und „Cannot GET /“, macht Screenshots. url darf auch ein Pfad sein ("index.html"). Bei Spielen spielt check automatisch: Start-Knopf klicken, Tasten/Maus, Screenshots IM Spiel – ein schwarzes/leeres Spielbild ist ein Fehler. Eigener Ablauf mit "steps": [{"click":"Spielen"},{"wait":1500},{"key":["w:1500","space"]},{"mouse":[300,0]},{"click":[640,400]},{"shot":"Nach dem Schießen"},{"eval":"window.game && game.enemies.length"}] – so prüfst du Menüs, Level, Gegner, Treffer, Game Over. Formulare und Apps bedienst du genauso: "steps":[{"fill":"7*6","in":"Aufgabe"},{"key":"enter"},{"see":"42"},{"reload":true},{"see":"7*6"},{"nosee":"Fehler"}] (fill tippt in ein Feld, see/nosee sieht nach, reload prüft das Speichern).',
   '<tool>{"name":"image","prompt":"detailed English description","width":1024,"height":1024,"path":"assets/held.png"}</tool>  Echtes KI-Bild erstellen (path optional: ins Projekt speichern; "photo":"bild.jpg" bearbeitet diese Datei). Für Fotos, Figuren, Hintergründe; Icons und Diagramme zeichnest du als SVG. Behaupte nie ein Bild, das du nicht so erstellt hast.',
   '<tool>{"name":"verify","path":"MeinProjekt"}</tool>  Projekt automatisch prüfen (path = Projektordner, wenn der Arbeitsordner größer ist, z. B. C:\\ oder der Benutzer-Ordner): installiert fehlende Pakete, führt Typecheck, Lint, Build und Tests aus (was es im Projekt gibt) und meldet ✓/✗ je Prüfung mit Fehlerausgabe.',
+  '<tool>{"name":"github","do":"clone","repo":"name/repo"}</tool>  GitHub-Repo in den Arbeitsordner klonen (Zugang des Nutzers ist schon hinterlegt). Dort arbeiten und prüfen, dann {"do":"push","path":"repo","message":"was und warum"}: Commit und Upload auf einen eigenen Branch ("direct":true = direkt auf main, nur wenn der Nutzer das will). Dazu pull, pr (title, body), ci, repos. Nie Token erfragen, ausgeben oder in Adressen schreiben.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
   '<tool>{"name":"edit","path":"...","old":"exakter alter Text","new":"neuer Text"}</tool>  Datei gezielt ändern (bevorzugt! "old" muss genau einmal vorkommen, sonst "all":true). Mehrere Stellen derselben Datei in EINEM Aufruf: "edits":[{"old":"…","new":"…"},{"old":"…","new":"…"}]. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
@@ -59,7 +60,10 @@ const TOOL_PROMPT = [
   "",
   "SERVER: Dev-Server, „npm start“, „node server.js“, Watcher u. Ä. NIE mit run starten – run wartet, bis der Befehl endet, und ein Server endet nie. Immer start (oder serve) nutzen. Der Server läuft nach deiner Antwort weiter, damit der Nutzer die Seite öffnen kann.",
   "",
-  "ANTWORTEN: Vor einem Werkzeug höchstens ein kurzer Satz. Die Abschlussantwort (ohne Werkzeug) knapp und strukturiert in Markdown:",
+  "SO REDEST DU BEIM ARBEITEN: Vor den Blöcken stehen ein bis zwei Sätze an den Nutzer, wie von einem erfahrenen Kollegen, der beim Arbeiten laut mitdenkt: was du gerade herausgefunden hast und was du deshalb als Nächstes tust. Konkret, mit Zahl, Ursache oder Stelle, in Worten, die auch jemand ohne Programmierkenntnis versteht. Bei jedem Schritt etwas Neues; gibt es nichts Neues, lass den Satz weg.",
+  "Gut: „Gefunden: Der Zähler startet bei jedem Klick neu, darum bleibt er bei 1. Ich ziehe ihn vor die Schleife und spiele es noch einmal durch.“ · „61 von 90 Sätzen stimmen. Fast alle Fehler sind Verneinungen, also schreibe ich 40 neue Beispiele damit und trainiere neu.“ · „Auf dem Handy verdeckt die Leiste den Knopf. Ich setze ihn höher und sehe mir beide Größen an.“",
+  "Schlecht: „Ich werde nun die Datei bearbeiten.“ · „Alles klar, los geht's!“ · „Ich führe den Befehl aus.“ · Lob für dich selbst · Erfolge, bevor ein Ergebnis da ist.",
+  "ANTWORTEN: Die Abschlussantwort (ohne Werkzeug) knapp und strukturiert in Markdown:",
   "Zuerst ohne Überschrift ein bis zwei Sätze: was jetzt geht",
   "**Geändert** – Liste: `datei` – was",
   "**Geprüft** – Liste mit ✓/✗: was du ausgeführt bzw. angesehen hast",
@@ -916,14 +920,14 @@ async function serveDir(root, rel) {
 async function getLocal(url, ms, method, accept) {
   const tries = [url];
   if (/\/\/localhost\b/i.test(url)) tries.push(url.replace(/\/\/localhost\b/i, "//127.0.0.1"), url.replace(/\/\/localhost\b/i, "//[::1]"));
-  let last;
+  let last; const rank = (e) => /REFUSED/.test((e.cause && e.cause.code) || "") ? 1 : 0;
   for (const u of tries) {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), ms || 15000);
     try {
       const r = await fetch(u, { method: method || "GET", redirect: "follow", signal: ctl.signal, headers: { "user-agent": WEB_UA, accept: accept || "text/html,*/*" } });
       const text = method === "HEAD" ? "" : Buffer.from(await r.arrayBuffer()).subarray(0, 3e6).toString("utf8");
       return { ok: r.ok, status: r.status, type: r.headers.get("content-type") || "", text, url: r.url || u };
-    } catch (e) { last = e; } finally { clearTimeout(to); }
+    } catch (e) { if (!last || rank(e) >= rank(last)) last = e; } finally { clearTimeout(to); }
   }
   throw last;
 }
@@ -934,7 +938,7 @@ async function httpPageCheck(url) {
   try { r = await getLocal(url, 20000); }
   catch (e) {
     const why = e.name === "AbortError" ? "Zeitüberschreitung" : (e.cause && e.cause.code) || e.message;
-    return { reachable: false, fail: 1, warn: 0, url, html: "", lines: ["✗ Nicht erreichbar (" + why + "). Läuft der Server? Mit start/serve starten und die Adresse aus der Ausgabe nehmen (logs zeigt sie)."] };
+    return { reachable: false, fail: 1, warn: 0, url, html: "", lines: ["✗ " + (/REFUSED/.test(why) ? "Unter dieser Adresse läuft nichts" : "Nicht erreichbar (" + why + ")") + ". Läuft der Server? Mit start/serve starten und die Adresse aus der Ausgabe nehmen (logs zeigt sie)."] };
   }
   const isHtml = /html/i.test(r.type) || /^\s*<(?:!doctype|html)/i.test(r.text);
   lines.push((r.ok ? "✓" : "✗") + " HTTP " + r.status + " · " + (r.type.split(";")[0] || "?") + " · " + (r.text.length / 1024).toFixed(1).replace(".", ",") + " KB" + (r.url.replace(/\/$/, "") !== url.replace(/\/$/, "") ? " · nach Weiterleitung: " + r.url : ""));
@@ -1148,7 +1152,104 @@ async function verifyProject(root, opts) {
 }
 
 // ---------- Werkzeuge start/logs/stop/serve/verify/check (gemeinsamer Teil) ----------
-const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check"];
+// ---------- GitHub: klonen, hier arbeiten, hochladen ----------
+// Der Token des Nutzers geht nur an den git-Prozess (als Umgebungswert, nur für github.com) und an api.github.com.
+// Er steht nie in der Remote-Adresse, in .git/config, in Befehlszeilen oder in einer Ausgabe, die das Modell sieht.
+const GH_ADDR = /^(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:)?([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/tree\/([^?#]+?))?\/?$/i;
+const GH_SECRET = /(?:^|\/)(?:\.env(?!\.(?:example|sample|template|dist)$)[^/]*|id_(?:rsa|ed25519|ecdsa)|[^/]+\.(?:pem|p12|pfx|keystore|jks|mobileprovision)|credentials\.json|\.npmrc|\.netrc)$/i;
+const ghHide = (s, token) => { let t = String(s || ""); if (token) t = t.split(token).join("***").split(Buffer.from("x-access-token:" + token).toString("base64")).join("***"); return t.replace(/(?:github_pat_|gh[pousr]_)\w{16,}/g, "***"); };
+function ghGit(args, cwd, token, ms) {
+  return new Promise((res) => {
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", LC_ALL: "C" };
+    if (token) Object.assign(env, { GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader", GIT_CONFIG_VALUE_0: "Authorization: Basic " + Buffer.from("x-access-token:" + token).toString("base64"),
+      GIT_CONFIG_KEY_1: "http.sslVerify", GIT_CONFIG_VALUE_1: "true", GIT_CONFIG_KEY_2: "core.hooksPath", GIT_CONFIG_VALUE_2: path.join(cwd, ".git", "mythos-keine-hooks") });
+    let out = "", p; const done = (code) => { clearTimeout(to); res({ ok: code === 0, code, out: ghHide(out, token).trim() }); };
+    const to = setTimeout(() => { try { p.kill(); } catch { /* schon zu Ende */ } out += "\nZeitüberschreitung"; }, ms || 60000);
+    try { p = spawn("git", args, { cwd, env, windowsHide: true }); } catch (e) { out = e.message; return done(1); }
+    p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
+    p.on("error", (e) => { out += e.code === "ENOENT" ? "Git ist nicht installiert (https://git-scm.com)." : e.message; done(127); }); p.on("close", done);
+  });
+}
+async function ghApi(route, token, method, json) {
+  const r = await fetch("https://api.github.com" + route, { method: method || "GET", headers: Object.assign({ accept: "application/vnd.github+json", "user-agent": "Mythos-Code", "x-github-api-version": "2022-11-28" }, token ? { authorization: "Bearer " + token } : {}, json ? { "content-type": "application/json" } : {}), body: json ? JSON.stringify(json) : undefined, signal: AbortSignal.timeout(30000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) { const e = new Error("GitHub " + r.status + ": " + ghHide((j && j.message) || "Fehler", token) + (r.status === 401 ? " – der Token ist ungültig oder abgelaufen." : r.status === 403 || r.status === 404 ? " – kein Zugriff: Dem Token fehlt dieses Repo oder das Recht „Contents“ bzw. „Pull requests: Read and write“." : "")); e.status = r.status; throw e; }
+  return j;
+}
+const GH_NEED = "Es ist noch kein GitHub-Zugang hinterlegt. Sag dem Nutzer: „Gib /github ein und füge dort deinen Fine-grained Token ein (Rechte: Contents und Pull requests, Read and write).“ Lass dir den Token nie in den Chat schreiben.";
+/** t = { do: "clone"|"push"|"pull"|"pr"|"ci"|"repos"|"status", repo, branch, path, message, title, body, direct } */
+async function githubTool(t, root, token) {
+  const act = String(t.do || t.action || (t.repo && !t.message ? "clone" : "status")).toLowerCase();
+  const fail = (m) => ({ result: "FEHLER: " + ghHide(m, token) });
+  try {
+    if (act === "repos") {
+      if (!token) return fail(GH_NEED);
+      const l = await ghApi("/user/repos?sort=pushed&per_page=50&affiliation=owner,collaborator,organization_member", token);
+      return { result: l.map((r) => "- " + r.full_name + (r.private ? " (privat)" : "") + (r.description ? ": " + String(r.description).slice(0, 90) : "")).join("\n") || "Keine Repos sichtbar." };
+    }
+    if (act === "clone") {
+      const m = GH_ADDR.exec(String(t.repo || "").trim()); if (!m) return fail("„repo“ fehlt oder ist keine GitHub-Adresse (name/repo).");
+      const full = m[1] + "/" + m[2], sub = String(t.path || m[2]).replace(/[\\/]+$/, "");
+      if (!insideRoot(root, sub) || path.resolve(root, sub) === path.resolve(root)) return fail("path muss ein neuer Unterordner im Arbeitsordner sein.");
+      const dir = path.resolve(root, sub), url = "https://github.com/" + full + ".git", want = t.branch || m[3] || "";
+      if (fs.existsSync(dir) && fs.readdirSync(dir).length) {
+        const o = await ghGit(["config", "--get", "remote.origin.url"], dir); const have = GH_ADDR.exec(o.out);
+        if (!o.ok || !have || (have[1] + "/" + have[2]).toLowerCase() !== full.toLowerCase()) return fail("Der Ordner „" + sub + "“ existiert schon und gehört nicht zu " + full + ". Nimm mit path einen anderen Namen.");
+        const p = await ghGit(["fetch", "--prune", "origin"], dir, token, 300000);
+        return { result: full + " liegt schon in „" + sub + "“" + (p.ok ? ", neuester Stand geholt." : ". Abgleich ging nicht: " + p.out.slice(0, 400)) + "\n" + (await ghGit(["status", "-sb"], dir)).out.slice(0, 1500), dir: sub };
+      }
+      const c = await ghGit(["clone", "--depth", "50", "--no-single-branch"].concat(want ? ["--branch", want] : [], [url, dir]), root, token, 900000);
+      if (!c.ok) return fail(/not found|Authentication failed|could not read Username|403/i.test(c.out) ? (token ? "Kein Zugriff auf " + full + ". Gibt es das Repo, und ist es im Token des Nutzers freigegeben?" : full + " ist nicht öffentlich. " + GH_NEED) : c.out.slice(-800));
+      // Eigener Name für Commits nur, wenn auf dem PC noch keiner eingestellt ist.
+      if (!(await ghGit(["config", "user.email"], dir)).out) {
+        const me = token ? await ghApi("/user", token).catch(() => null) : null;
+        await ghGit(["config", "user.name", me ? me.name || me.login : "Mythos"], dir); await ghGit(["config", "user.email", me ? me.id + "+" + me.login + "@users.noreply.github.com" : "mythos@users.noreply.github.com"], dir);
+      }
+      const files = (await ghGit(["ls-files"], dir)).out.split("\n").filter(Boolean), log = (await ghGit(["log", "--oneline", "-5"], dir)).out, br = (await ghGit(["rev-parse", "--abbrev-ref", "HEAD"], dir)).out;
+      const top = [...new Set(files.map((f) => (f.includes("/") ? f.split("/")[0] + "/" : f)))].slice(0, 60).join("  ");
+      return { result: "Geklont: " + full + " → „" + sub + "“ (Branch " + br + ", " + files.length + " Dateien)\n" + top + "\nLetzte Commits:\n" + log + "\n\nAlle Pfade beginnen ab jetzt mit „" + sub + "/“. Lies zuerst README, AGENTS.md/CLAUDE.md und die betroffenen Dateien. Wenn alles geprüft ist: github push.", dir: sub };
+    }
+    // Ab hier: im geklonten Projekt
+    let dir = root;
+    if (t.path) { if (!insideRoot(root, String(t.path))) return fail("path liegt außerhalb des Arbeitsordners."); dir = path.resolve(root, String(t.path)); }
+    const top = await ghGit(["rev-parse", "--show-toplevel"], dir); if (!top.ok) return fail("„" + (t.path || ".") + "“ ist kein Git-Projekt. Gib mit path den geklonten Ordner an.");
+    dir = path.resolve(top.out); if (!insideRoot(root, path.relative(root, dir) || ".")) return fail("Das Git-Projekt liegt außerhalb des Arbeitsordners.");
+    const origin = GH_ADDR.exec((await ghGit(["config", "--get", "remote.origin.url"], dir)).out); if (!origin) return fail("„origin“ zeigt nicht auf GitHub.");
+    const full = origin[1] + "/" + origin[2], url = "https://github.com/" + full + ".git";
+    let branch = (await ghGit(["rev-parse", "--abbrev-ref", "HEAD"], dir)).out;
+    const main = (await ghGit(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], dir)).out.replace(/^origin\//, "").split("\n")[0] || "main";
+    if (act === "status") return { result: full + " · Branch " + branch + "\n" + ((await ghGit(["status", "-s"], dir)).out.slice(0, 3000) || "Keine offenen Änderungen.") + "\n" + (await ghGit(["diff", "--stat", "HEAD"], dir)).out.slice(-1500) };
+    if (act === "pull") { const p = await ghGit(["pull", "--no-rebase", "--no-edit", url, t.branch || branch], dir, token, 300000); return p.ok ? { result: "Neuester Stand geholt.\n" + p.out.slice(-1200) } : fail(p.out.slice(-1500)); }
+    if (act === "ci") { const j = await ghApi("/repos/" + full + "/actions/runs?per_page=6&branch=" + encodeURIComponent(t.branch || branch), token); return { result: (j.workflow_runs || []).map((r) => "- " + r.name + ": " + (r.conclusion || r.status) + " · " + String(r.head_sha).slice(0, 7) + " · " + r.html_url).join("\n") || "Keine Läufe auf " + (t.branch || branch) + "." }; }
+    if (act === "pr") {
+      if (!token) return fail(GH_NEED); if (branch === main) return fail("Du bist auf " + main + ". Lade zuerst mit github push hoch, das legt einen eigenen Branch an.");
+      const j = await ghApi("/repos/" + full + "/pulls", token, "POST", { title: String(t.title || "Änderungen von Mythos").slice(0, 200), body: String(t.body || ""), head: branch, base: t.base || main });
+      return { result: "Pull Request #" + j.number + " geöffnet: " + j.html_url };
+    }
+    if (act !== "push") return fail("„do“ kennt nur clone, push, pull, pr, ci, repos, status.");
+    if ((await ghGit(["diff", "--name-only", "--diff-filter=U"], dir)).out) return fail("Es sind noch Konflikte offen. Löse die <<<<<<<-Stellen, dann erneut push.");
+    if (branch === main && !t.direct || branch === "HEAD") {
+      const name = String(t.branch && t.branch !== main ? t.branch : "mythos/" + new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-")).replace(/[^\w./-]+/g, "-");
+      const co = await ghGit(["checkout", "-b", name], dir); if (!co.ok) return fail(co.out); branch = name;
+    }
+    await ghGit(["add", "-A", "--", ".", ":!.mythos/pruefung"], dir);
+    const staged = (await ghGit(["diff", "--cached", "--name-only"], dir)).out.split("\n").filter(Boolean), secret = staged.filter((f) => GH_SECRET.test(f) || /(?:^|\/)node_modules\//.test(f));
+    if (secret.length) await ghGit(["reset", "-q", "--"].concat(secret.slice(0, 400)), dir);
+    const leak = (await ghGit(["diff", "--cached", "-U0"], dir)).out; if (/\*\*\*/.test(leak) && token && staged.some((f) => { try { return fs.readFileSync(path.join(dir, f), "utf8").includes(token); } catch { return false; } })) return fail("In den Dateien steht der GitHub-Token des Nutzers. Nimm ihn heraus, vorher wird nichts hochgeladen.");
+    let note = secret.length ? "\nNicht hochgeladen (geheim oder überflüssig, gehört in .gitignore): " + secret.slice(0, 8).join(", ") : "";
+    if ((await ghGit(["diff", "--cached", "--name-only"], dir)).out) { const cm = await ghGit(["commit", "-m", String(t.message || "Änderungen von Mythos").slice(0, 2000)], dir, null, 180000); if (!cm.ok) return fail("Commit ging nicht:\n" + cm.out.slice(-2000)); }
+    let p = await ghGit(["push", url, "HEAD:refs/heads/" + branch], dir, token, 600000);
+    if (!p.ok && /rejected|fetch first|non-fast-forward/i.test(p.out)) {
+      const mg = await ghGit(["pull", "--no-rebase", "--no-edit", url, branch], dir, token, 300000);
+      if (!mg.ok) return fail("Auf GitHub gibt es neuere Änderungen, die sich überschneiden:\n" + mg.out.slice(-1500) + "\nLöse die Konflikte in den Dateien (beide Seiten behalten, was gebraucht wird), prüfe und lade erneut hoch.");
+      note += "\nNeuere Änderungen von GitHub wurden vorher zusammengeführt."; p = await ghGit(["push", url, "HEAD:refs/heads/" + branch], dir, token, 600000);
+    }
+    if (!p.ok) return fail(/403|denied|Authentication|could not read Username/i.test(p.out) ? (token ? "Der Token darf in " + full + " nicht schreiben. Nötig ist „Contents: Read and write“ für dieses Repo." : GH_NEED) : p.out.slice(-1500));
+    const sha = (await ghGit(["rev-parse", "--short", "HEAD"], dir)).out;
+    return { result: "Hochgeladen: " + full + " · Branch " + branch + " · Commit " + sha + "\n" + (await ghGit(["show", "--stat", "--format=%s", "HEAD"], dir)).out.slice(0, 1500) + (branch !== main ? "\nAnsehen/Pull Request: https://github.com/" + full + "/compare/" + main + "..." + branch : "\nhttps://github.com/" + full + "/commit/" + sha) + note };
+  } catch (e) { return fail(e.message || String(e)); }
+}
+const DEV_TOOLS = ["start", "logs", "stop", "serve", "verify", "check", "github"];
 const isDevTool = (t) => DEV_TOOLS.includes(t.name);
 /** Ziel für check: Adresse, Datei/Ordner (→ eingebauter Webserver) oder zuletzt gestarteter Server. */
 async function checkTarget(t, root) {
@@ -1183,6 +1284,7 @@ async function devTool(t, root, opts) {
       if (!t.cmd) return { result: 'FEHLER: "cmd" fehlt.' };
       return await bgStart(String(t.cmd), root, { onChunk: opts.onChunk, wait: t.wait });
     }
+    if (t.name === "github") return await githubTool(t, root, opts.github || "");
     if (t.name === "logs") return { result: bgLogs(t.id) };
     if (t.name === "stop") return { result: bgStop(t.id) };
     if (t.name === "serve") return await serveDir(root, t.path);
@@ -1262,7 +1364,8 @@ const PAGE_INFO_JS = `(() => {
   const ov = document.querySelector("vite-error-overlay");
   const overlay = ov ? ((ov.shadowRoot && ov.shadowRoot.textContent) || "Vite-Fehler").replace(/\\s+/g, " ").trim() : (document.querySelector("nextjs-portal") ? "Next.js-Fehleranzeige" : "");
   const game = canvas > 0 || /\\b(spiel|game|score|punkte|level|leben|lives|highscore)\\b/i.test(t + " " + document.title);
-  return { text: t.length, vis, canvas, game, sample: t.replace(/\\s+/g, " ").slice(0, 200), overlay, title: document.title };
+  const fields = [...document.querySelectorAll("input:not([type=hidden]):not([type=button]):not([type=submit]),textarea")].filter((e) => e.getBoundingClientRect().width > 4).length;
+  return { text: t.length, vis, canvas, game, fields, sample: t.replace(/\\s+/g, " ").slice(0, 200), overlay, title: document.title };
 })()`;
 const PLAY_KEYS = { right: ["ArrowRight", "ArrowRight", 39], left: ["ArrowLeft", "ArrowLeft", 37], up: ["ArrowUp", "ArrowUp", 38], down: ["ArrowDown", "ArrowDown", 40],
   space: [" ", "Space", 32], enter: ["Enter", "Enter", 13], escape: ["Escape", "Escape", 27], esc: ["Escape", "Escape", 27], shift: ["Shift", "ShiftLeft", 16], ctrl: ["Control", "ControlLeft", 17], tab: ["Tab", "Tab", 9] };
@@ -1288,6 +1391,14 @@ const FIND_JS = (label) => `(() => {
   }
   return best;
 })()`;
+// Eingabefeld suchen: nach Selektor, Beschriftung, Platzhalter – ohne Angabe das erste sichtbare.
+const FIELD_JS = (want) => `(() => {
+  const w = ${want ? JSON.stringify(String(want)) : "null"}, all = [...document.querySelectorAll("input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 && !e.disabled; });
+  const name = (e) => (e.labels && e.labels[0] && e.labels[0].innerText || e.getAttribute("aria-label") || e.placeholder || e.name || e.id || "Eingabefeld").trim().slice(0, 40);
+  let e = null; if (w) { try { e = document.querySelector(w); } catch (x) {} const l = w.toLowerCase(); if (!e || !all.includes(e)) e = all.find((x) => name(x).toLowerCase().includes(l) || (x.id + " " + x.name + " " + x.placeholder).toLowerCase().includes(l)); } else e = all[0];
+  if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(r.width / 2, 60)), y: Math.round(r.top + r.height / 2), name: name(e) };
+})()`;
+const SEE_JS = (text) => `(() => { const n = (x) => String(x).toLowerCase().replace(/\\s+/g, " "); const t = [document.body.innerText].concat([...document.querySelectorAll("input,textarea,select")].map((e) => e.value)).join(" "); return n(t).includes(n(${JSON.stringify(String(text))})); })()`;
 // Bildstatistik im Browser selbst ausrechnen (kein Bild-Decoder nötig): dominante Farbe, Anteil, Unterschied zu einem zweiten Bild.
 const STATS_JS = (a, b) => `(async () => {
   const load = (d) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("Bild")); i.src = d; });
@@ -1338,7 +1449,20 @@ async function playTest(cdp, o) {
         if (Array.isArray(s.click)) { await click(Number(s.click[0]) || W / 2, Number(s.click[1]) || H / 2); log.push("Klick bei " + s.click.join(",")); }
         else if (!(await clickText(String(s.click)))) log.push("✗ Kein sichtbares Element mit Text „" + s.click + "“ gefunden");
         await wait(400);
-      } else if (s.key || s.keys) {
+      } else if (s.fill != null || s.type != null) {
+        const v = String(s.fill != null ? s.fill : s.type), at = await cdpEval(cdp, FIELD_JS(s.in != null ? s.in : s.field)).catch(() => null);
+        if (!at) log.push("✗ Kein Eingabefeld" + (s.in ? " „" + s.in + "“" : "") + " gefunden");
+        else {
+          await click(at.x, at.y); await cdpEval(cdp, "(()=>{const e=document.activeElement;if(e&&e.select)e.select();else document.execCommand('selectAll')})()").catch(() => {});
+          await key(playKey("Backspace") || { key: "Backspace", code: "Backspace", vk: 8, ms: 40 }); await cdp("Input.insertText", { text: v }); await wait(300);
+          log.push("„" + v.slice(0, 60) + "“ in „" + at.name + "“ getippt");
+        }
+      } else if (s.see != null || s.nosee != null) {
+        const w = String(s.see != null ? s.see : s.nosee); let has = false;
+        for (let i = 0; i < 6; i++) { has = !!(await cdpEval(cdp, SEE_JS(w)).catch(() => false)); if (has === (s.see != null)) break; await wait(250); }
+        log.push(has === (s.see != null) ? "✓ " + (s.see != null ? "sieht „" : "nicht zu sehen: „") + w + "“" : "✗ Erwartet, aber " + (s.see != null ? "nicht zu sehen: „" : "noch zu sehen: „") + w + "“");
+      } else if (s.reload) { await cdp("Page.reload", {}); await wait(1200); log.push("Seite neu geladen"); }
+      else if (s.key || s.keys) {
         const list = [].concat(s.key || s.keys).map(playKey).filter(Boolean);
         const before = await small();
         for (const k of list) await key(k);
@@ -1444,6 +1568,7 @@ function renderVerdict(r) {
   if (r.overlay) { fail++; lines.push("✗ Fehler-Overlay des Dev-Servers sichtbar: " + r.overlay.slice(0, 800)); }
   if (blank) { fail++; lines.push("✗ WEISSE SEITE: Im Browser erscheint kein Inhalt (kein Text, keine Bilder/Elemente)." + (r.errors.length ? " Ursache steht wahrscheinlich in den Konsolenfehlern unten." : " Prüfe, ob das Skript den Inhalt wirklich ins richtige Element (#root/#app) rendert und ob alle Dateien laden.")); }
   else lines.push("✓ Im Browser sichtbar: " + r.text + " Zeichen Text" + (r.vis ? ", " + r.vis + " Bilder/Bedienelemente" : "") + (r.sample ? " – „" + r.sample.slice(0, 140) + "“" : ""));
+  if (r.fields && !r.game && !r.play) lines.push("⚠ " + r.fields + (r.fields === 1 ? " Eingabefeld wurde" : " Eingabefelder wurden") + " noch nicht ausprobiert. Bediene die Seite wie ein Nutzer: check mit \"steps\", z. B. [{\"fill\":\"…\"},{\"key\":\"enter\"},{\"see\":\"erwarteter Text\"}].");
   const errs = [...new Set(r.errors)];
   if (errs.length) { fail++; lines.push("✗ Konsolenfehler (" + errs.length + "):\n" + errs.slice(0, 12).map((e) => "    " + e.slice(0, 400)).join("\n")); }
   else lines.push("✓ Keine Konsolenfehler");
@@ -1452,12 +1577,17 @@ function renderVerdict(r) {
   const play = r.play;
   if (play && play.error) lines.push("ℹ Spiel-Test nicht möglich: " + play.error);
   if (play && !play.error) {
-    if (play.log && play.log.length) lines.push("ℹ Spiel-Test: " + play.log.join(" → "));
+    if (play.log && play.log.length) lines.push("ℹ Ablauf-Test: " + play.log.join(" → "));
+    // Ein Schritt aus "steps" lief ins Leere: Dann ist auch nichts getestet, egal wie die Bilder aussehen.
+    const missed = (play.log || []).filter((x) => /^✗/.test(x));
+    if (!missed.length && !r.game && play.log.some((x) => /getippt/.test(x)) && !play.log.some((x) => /zu sehen/.test(x))) { fail++; lines.push("✗ Du hast getippt, aber nicht geprüft, was herauskommt. Häng nach jeder Eingabe {\"see\":\"erwartetes Ergebnis\"} an und rechne es vorher selbst aus."); }
+    if (missed.length) { fail++; lines.push("✗ Dein Ablauf hat nicht funktioniert (" + [...new Set(missed)].map((x) => x.slice(2)).join("; ") + "). " + (missed.some((x) => /Erwartet/.test(x)) ? "Beim Bedienen kam nicht heraus, was du erwartet hast: Stimmt die Seite nicht, behebe sie; war die Erwartung falsch, korrigiere den Ablauf." : "Die Bilder danach zeigen deshalb nicht, was du testen wolltest. Nimm die sichtbare Beschriftung des Knopfes oder Koordinaten und prüfe erneut.")); }
     (play.shots || []).forEach((s, i) => {
       const st = s.stats;
       if (!st) return;
       const dark = st.lum < 18, light = st.lum > 240;
-      if (st.uniform >= 0.93) { fail++; lines.push("✗ Bild " + (i + 2) + " „" + s.label + "“ ist fast komplett einfarbig (" + Math.round(st.uniform * 100) + " % " + (dark ? "schwarz" : light ? "weiß" : st.color) + "). Dort wird nichts gezeichnet – Welt, Kamera, Licht, Render-Schleife oder Spielstart prüfen. Ein Spiel ist erst fertig, wenn man im Spiel wirklich etwas sieht."); }
+      if (st.uniform >= 0.93 && !r.game) lines.push("ℹ Bild " + (i + 2) + " „" + s.label + "“ besteht zu " + Math.round(st.uniform * 100) + " % aus einer Farbe. Bei einer schlichten Seite ist das in Ordnung – sieh nach, ob sie gestaltet ist oder nur nacktes HTML.");
+      else if (st.uniform >= 0.93) { fail++; lines.push("✗ Bild " + (i + 2) + " „" + s.label + "“ ist fast komplett einfarbig (" + Math.round(st.uniform * 100) + " % " + (dark ? "schwarz" : light ? "weiß" : st.color) + "). Dort wird nichts gezeichnet – Welt, Kamera, Licht, Render-Schleife oder Spielstart prüfen. Ein Spiel ist erst fertig, wenn man im Spiel wirklich etwas sieht."); }
       else if (st.colors < 6) lines.push("⚠ Bild " + (i + 2) + " „" + s.label + "“ zeigt kaum etwas (" + st.colors + " Farben) – sieh dir den Screenshot genau an.");
       else lines.push("✓ Bild " + (i + 2) + " „" + s.label + "“ zeigt Inhalt (" + st.colors + " Farbtöne, " + Math.round(st.uniform * 100) + " % Hauptfarbe).");
     });
@@ -1472,6 +1602,7 @@ function renderVerdict(r) {
     if (r.input.error) lines.push("ℹ Tastatur-Test nicht möglich: " + r.input.error);
     else if (r.input.moved >= 0.004 && r.input.moved > r.input.idle * 1.5 + 0.002) lines.push("✓ Tastatur-Test (" + keys + "): Das Bild reagiert – " + pct(r.input.moved) + " der Pixel haben sich durch die Eingaben verändert (ohne Eingabe " + pct(r.input.idle) + ").");
     else if (r.input.idle >= 0.02) lines.push("⚠ Tastatur-Test (" + keys + "): Das Bild bewegt sich auch OHNE Eingaben (" + pct(r.input.idle) + ") – ob die Steuerung wirkt, ist so nicht sicher zu sagen. Sieh dir den Screenshot nach den Eingaben genau an.");
+    else if (!r.game) lines.push("ℹ Tasten (" + keys + "): Das Bild blieb fast gleich (" + pct(r.input.moved) + "). Ob etwas passiert ist, zeigt {\"see\":\"…\"}.");
     else { fail++; lines.push("✗ Tastatur-Test (" + keys + "): Das Bild hat sich durch die Eingaben NICHT verändert (" + pct(r.input.moved) + "). Die Steuerung funktioniert vermutlich nicht – prüfe die Tasten-Abfrage (keydown/keyup auf window), ob die Spiel-Schleife läuft und ob der Spieler gezeichnet wird." + (r.input.needsClick ? " (Es gibt einen Start-Knopf/-Bildschirm – der Test hat einmal in die Mitte geklickt.)" : "")); }
     if (!play) lines.push("ℹ Der Screenshot zeigt den Stand NACH dem Tastatur-Test.");
   }

@@ -59,6 +59,7 @@ const GIT = `## Skill: Git und GitHub
 - Commit: nur zusammengehörige Dateien, Nachricht im Stil des Projekts (was und warum). Keine Schlüssel, .env oder node_modules.
 - Branch: auf main/master erst einen Branch anlegen, außer der Nutzer will direkt darauf arbeiten.
 - Konflikte: beide Seiten lesen und verstehen, zusammenführen, danach Build und Tests.
+- Repo des Nutzers auf GitHub: Werkzeug github. do clone (repo „name/repo“) legt es als Unterordner an, dort arbeiten, prüfen, dann do push (path, message), auf Wunsch do pr (title). Den Zugang verwaltet Mythos (/github); frag nie nach dem Token und schreib ihn nirgends hin.
 - Pull Request: mit gh pr create, falls gh da ist, sonst den Link aus der push-Ausgabe nennen.
 - Push abgelehnt: git fetch, die fremden Commits ansehen, dann zusammenführen – nicht erzwingen.`;
 
@@ -144,7 +145,25 @@ Damit Skripte auf jedem Blender laufen (auch auf Deutsch):
 - Lieber bpy.data und Objekt-Eigenschaften als bpy.ops; Animationen mit obj.keyframe_insert. Nach Edit-Modus immer zurück in OBJECT.
 - Bei einem Attribut-Fehler die echten Namen ausgeben lassen, statt zu raten: print([p.identifier for p in obj.bl_rna.properties]), bei Nodes print([s.name for s in n.inputs]).`;
 
+/** Dasselbe für Chat und App: alles in einer HTML-Datei, Training im Browser. */
+const OWN_AI_WEB = `EIGENE KI (ohne PC-Zugriff): eine HTML-Datei, die im Browser wirklich trainiert – keine Wortliste, keine fremde KI-API. Daten: mindestens 80 abwechslungsreiche Beispiele je Klasse, dazu 15 frei geschriebene Testsätze je Klasse, die nie im Training vorkommen. Text: Wort- und Zeichen-n-Gramme (3–5) mit TF-IDF und Softmax-Regression (Gradientenabstieg, L2) in reinem JavaScript. Training beim Laden mit Fortschritt, danach Testgenauigkeit und Verwechslungstabelle anzeigen, ausgerechnet, nie hingeschrieben. Ergebnis mit Balken je Klasse; bei unbekannten Wörtern oder knappem Ergebnis „unsicher“. Sag ehrlich, dass mehr Daten sie besser machen und dass Mythos Code am PC größere Modelle trainieren kann.`;
+
+/** Eigene kleine KI: Klassifikator, Bilderkennung, Vorhersage, Mini-Sprachmodell. */
+const OWN_AI = `## Skill: Eigene KI bauen und trainieren
+Gemeint ist ein Modell, das wirklich aus Daten lernt. Wortlisten, if-Regeln oder eine fremde KI-API sind keine selbst trainierte KI.
+1. Klären, was rein- und rausgeht: Text → Klasse, Bild → Klasse, Zahlen → Zahl, Text → Text.
+2. Daten sind das Wichtigste. Ein Dutzend Beispiele reicht nie: Text mindestens 200 verschiedene Sätze je Klasse, Bilder mindestens 500 je Klasse (oder ein freier Datensatz). Selbst geschriebene Daten abwechslungsreich machen: lange und kurze Sätze, Alltag, Umgangssprache, Verneinung („nicht schlecht“, „gar nicht gut“), Mischfälle, viele Themen je Klasse. Satzbausteine kombinieren ist erlaubt, aber nur fürs Training. Daten in eine eigene Datei, doppelte Sätze entfernen.
+3. Ehrlich messen: Der Testsatz besteht aus frei geschriebenen Beispielen (mindestens 30 je Klasse), die weder wörtlich noch als Baustein im Training vorkommen. Er wird VOR dem Training festgelegt und nie zum Verbessern benutzt; dafür gibt es einen Validierungsteil. Jede Zahl wird vom Skript berechnet, nie hingeschrieben: Das Skript lädt den Testsatz, rechnet und druckt. Sätze kopieren („* 40“) sind keine Daten. Ausgeben: Genauigkeit im Training und im Test, Verwechslungstabelle, Vergleich mit Raten, 10 falsch erkannte Beispiele.
+4. Modell, klein anfangen: Text → Wort- und Zeichen-n-Gramme (Zeichen 3–5 verkraften unbekannte und gebeugte Wörter) mit TF-IDF und logistischer Regression. Bilder → kleines CNN. Zahlen → Gradient Boosting. Python mit scikit-learn/PyTorch, wenn vorhanden oder installierbar; sonst numpy oder reines JavaScript (Softmax-Regression sind 40 Zeilen).
+5. Ist der Test schlecht, ansehen WAS falsch ist, passende Trainingsdaten ergänzen, neu trainieren, mit neuen Testbeispielen messen. Liegt Training bei 99 % und Test weit darunter, hat es auswendig gelernt: mehr Vielfalt, mehr Regularisierung.
+6. In die Webseite: Gewichte und Wortschatz als modell.json (gerundet, unwichtige Merkmale weglassen, unter 3 MB) speichern und im Browser mit GENAU derselben Zerlegung rechnen. Beweisen: dieselben 20 Sätze in Python und im Browser müssen dieselbe Klasse und fast dieselbe Wahrscheinlichkeit ergeben. Lokal über serve, nicht per Doppelklick.
+7. Sicherheit anzeigen: Softmax-Wahrscheinlichkeit je Klasse als Balken. Kennt das Modell fast nichts aus der Eingabe oder liegt alles dicht beieinander, „unsicher“ sagen statt zu raten.
+8. Chat-KI „wie ChatGPT“: Ein eigenes Mini-GPT (ein paar Millionen Parameter, PyTorch) lernt Stil und Wortfolgen, aber kein Weltwissen. Sag das vorher ehrlich. Für einen brauchbaren Assistenten ein offenes Modell feinabstimmen (LoRA, braucht eine Grafikkarte) oder die KI der Mythos Cloud mit eigenem Wissen verbinden.
+Liefern: Trainingsskript, Daten, Modell, Webseite, README mit der gemessenen Genauigkeit. In der Antwort die Testzahl nennen, nicht die Trainingszahl.`;
+
 const PC_SKILLS: Skill[] = [
+  { id: "ki", name: "Eigene KI", when: "eigenes Modell trainieren: Text, Bilder, Vorhersagen", weight: 5, text: OWN_AI_WEB, pc: OWN_AI,
+    test: /(?<!\p{L})(?:eigene|selbst ?trainierte|selbstlernende|kleine)[rsn]?\s+(?:\p{L}+\s+){0,2}ki(?!\p{L}|-gegner)|(?<!\p{L})(?:ki|modell|netz|klassifikator)\p{L}*\s.{0,40}(?:trainier|anlern)|(?:trainier|anlern)\p{L}*\s.{0,40}(?<!\p{L})(?:ki|modell|netz)|neuronal\p{L}* netz|(?<!\p{L})trainier\p{L}*\s+(?:mir\s+)?(?:ein\p{L}*|das|mein\p{L}*|die)\s+(?:\p{L}+\s+){0,2}(?:modell|ki|netz)|machine ?learning|maschinelles lernen|deep ?learning|mini-?gpt|(?<!\p{L})(?:bau|programmier|entwickl|erstell|mach)\p{L}*\s+(?:mir\s+)?(?:eine|ne)\s+ki(?!\p{L}|-)|train (?:a|my|your) (?:own )?(?:model|ai|neural)/iu },
   { id: "blender", name: "Blender", when: "3D direkt im offenen Blender bauen, rendern, exportieren", weight: 4, text: "", pc: BLENDER, test: /blender|(?<!\p{L})bpy(?!\p{L})/iu },
   { id: "site", name: "Websites und Web-Apps", when: "neue Website, Shop, Buchung, Verwaltung, Planer, Dashboard", weight: 4, text: "", pc: SITE_PC, test: /mythos-web\.js/iu },
   { id: "film", name: "Filme und Animationen", when: "Video, Animation, Countdown, Videogruß als MP4", weight: 4, text: "", pc: FILM_PC, test: /mythos-film\.js/iu },

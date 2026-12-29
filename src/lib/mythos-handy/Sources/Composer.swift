@@ -85,6 +85,14 @@ struct Composer: View {
                     .focused(focused)
                     .padding(.vertical, 13)
                     .submitLabel(.return)
+                    .onChange(of: text) { old, new in
+                        guard let cut = Pasted.taken(from: old, to: new) else { return }
+                        text = cut.rest
+                        var entry = PendingAttachment(name: "\(Pasted.lines(cut.pasted)) Zeilen", mime: "text/plain")
+                        entry.pasted = cut.pasted
+                        pending.append(entry)
+                        Haptics.select()
+                    }
                 micButton
                     .padding(.bottom, 4)
                 actionButton

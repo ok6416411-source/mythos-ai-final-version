@@ -62,21 +62,27 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
     (s.files.length ? "\nDu bist zuständig für: " + s.files.join(", ") + ". Ändere keine anderen Dateien – andere Agenten arbeiten gleichzeitig daran." : "") +
     "\nArbeite selbstständig und ohne Rückfragen. Am Ende: kurze Zusammenfassung, was du gemacht hast." }];
   try {
+    let queue = [];
     for (let step = 0; step < (s.maxSteps || 25) && !run.stopped; step++) {
-      s.phase = "denkt …"; update();
-      const out = (await call(s, hist, sys)).text;
-      if (run.stopped) break;
-      hist.push({ role: "assistant", content: out });
-      const pb = parseToolBlock(out), text = pb.text;
+      let pb; const batch = queue.length > 0;
+      if (batch) { pb = Object.assign({ text: "" }, queue.shift()); step--; }
+      else {
+        foldResults(hist); s.phase = "denkt …"; update();
+        const all = parseToolBlocks((await call(s, hist, sys)).text);
+        if (run.stopped) break;
+        hist.push({ role: "assistant", content: all.said });
+        pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1);
+      }
+      const text = pb.text;
       if (!pb.tool && !pb.error) { s.result = text || "(fertig, ohne Bericht)"; break; }
-      if (pb.error) { hist.push({ role: "user", content: pb.error + " Sende den Block vollständig als gültiges JSON." }); continue; }
+      if (pb.error) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON." }); continue; }
       let t = pb.tool; const bad = toolProblem(t, toolExtra());
-      if (bad) { hist.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
+      if (bad) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
       if (t.name === "run" && looksLikeServer(t.cmd)) t = { name: "start", cmd: t.cmd };
       // Dateien eines anderen Agenten sind gesperrt.
       if ((t.name === "write" || t.name === "edit") && s.owner) {
         const k = s.norm(t.path), o = s.owner.get(k);
-        if (o != null && o !== s.i) { hist.push({ role: "user", content: "Werkzeug-Ergebnis:\nBLOCKIERT: " + t.path + " gehört Agent " + (o + 1) + ". Ändere nur deine eigenen Dateien (" + (s.files.join(", ") || "neue Dateien") + "). Brauchst du dort etwas, schreib es in deine Zusammenfassung – der Koordinator fügt es zusammen." }); continue; }
+        if (o != null && o !== s.i) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\nBLOCKIERT: " + t.path + " gehört Agent " + (o + 1) + ". Ändere nur deine eigenen Dateien (" + (s.files.join(", ") || "neue Dateien") + "). Brauchst du dort etwas, schreib es in deine Zusammenfassung – der Koordinator fügt es zusammen." }); continue; }
         if (o == null) s.owner.set(k, s.i);
       }
       s.phase = toolLabel(t); update();
@@ -93,7 +99,8 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
         if ((t.name === "mcp" || t.name === "image") && r.images) r.images.forEach((im) => addTo(c, "gimg", "", { src: "data:" + im.media_type + ";base64," + im.data }));
         if (r.diff && r.diff.lines.length) { addTo(c, "diff", "", { path: tag + t.path, d: r.diff }); s.changed = true; }
       }
-      pushResult(hist, r);
+      const more = queue.length; if (stopsBatch(t, r.result)) queue = [];
+      pushResult(hist, r, more && !queue.length ? "\n(Die " + more + " weiteren Schritte aus deiner Antwort sind deshalb NICHT gelaufen.)" : "", { batch });
     }
     s.status = run.stopped ? "gestoppt" : "fertig"; s.phase = "";
     if (s.result && !run.stopped) addTo(c, "a", "**" + tag + (s.name || "Agent " + (s.i + 1)) + " – " + s.title + ":** " + s.result);

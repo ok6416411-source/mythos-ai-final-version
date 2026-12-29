@@ -12,9 +12,7 @@ enum Kit {
     static let showTool = "werkzeuge_zeigen"
 
     private static let object: JSValue? = {
-        guard !SmartUI.script.isEmpty, let ctx = JSContext() else { return nil }
-        ctx.evaluateScript(SmartUI.script)
-        guard let kit = ctx.objectForKeyedSubscript("MythosKit"), kit.isObject else { return nil }
+        guard let ctx = SmartUI.shared, let kit = ctx.objectForKeyedSubscript("MythosKit"), kit.isObject else { return nil }
         return kit
     }()
 
@@ -46,6 +44,14 @@ enum Kit {
         }
     }
 
+    /// Eingefügter GitHub-Token: kommt in den Schlüsselbund, in der Nachricht steht nur noch ein Hinweis.
+    static func keepToken(in message: String) -> String {
+        guard message.contains("github_pat_") || message.range(of: "\\bgh[pousr]_", options: .regularExpression) != nil,
+              let d = dict("takeToken", [message]), let token = d["token"] as? String, !token.isEmpty else { return message }
+        GitHub.setToken(token)
+        return (d["text"] as? String) ?? "GitHub-Token gespeichert."
+    }
+
     // MARK: Anleitung nach Bedarf
 
     /// „Baut dein cooles Snake-Puzzle …“ – leer, wenn nichts gebaut werden soll.
@@ -70,7 +76,7 @@ enum Kit {
     /// Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht (geht nur an das Modell, nicht in den Verlauf).
     /// `edits`: Will der Nutzer etwas an einer Datei aus dem Chat geändert haben, schreibt Mythos nur die betroffenen Stellen.
     static func lastTurn(_ messages: [[String: Any]], edits: Bool = false) -> [[String: Any]] {
-        (call("lastTurn", [messages, ["edits": edits]]) as? [[String: Any]]) ?? messages
+        (call("lastTurn", [messages, ["edits": edits, "home": Locale.preferredLanguages.first ?? "de"]]) as? [[String: Any]]) ?? messages
     }
 
     // MARK: Gezielte Änderungen (SUCHEN/ERSETZEN statt alles neu)

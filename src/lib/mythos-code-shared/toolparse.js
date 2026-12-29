@@ -4,7 +4,7 @@
 // {"name":…,"arguments":{…}} statt flacher Felder, echte Zeilenumbrüche in Strings oder abgeschnittenes JSON.
 // Nichts davon darf als Rohtext im Chat landen.
 
-const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video", "skill", "image"];
+const TOOL_NAMES = ["run", "start", "logs", "stop", "serve", "check", "verify", "publish", "read", "edit", "write", "search", "glob", "ls", "websearch", "fetch", "cloud", "todo", "video", "skill", "image", "github"];
 const TOOL_OPEN_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>/i;
 // Ein ganzer Block – auch nicht geschlossen (dann bis zum Textende).
 const TOOL_BLOCK_RE = /<(tool_call|tool_use|tool)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi;
@@ -32,7 +32,7 @@ function jsonObjectAt(s) {
     }
     if (ch === '"') { inStr = true; out += ch; continue; }
     if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
-    else if (ch === "}" || ch === "]") { stack.pop(); out += ch; if (!stack.length) return { json: out, complete: true }; continue; }
+    else if (ch === "}" || ch === "]") { stack.pop(); out += ch; if (!stack.length) return { json: out, complete: true, end: i + 1 }; continue; }
     out += ch;
   }
   // Abgeschnitten: offenen String und Klammern schließen, hängendes Komma/Doppelpunkt weg.
@@ -56,10 +56,10 @@ function parseToolBlock(out) {
     return Object.assign(parseToolBlock("<tool>" + out.slice(c.start, c.end).replace(/```[a-z_-]*/gi, "") + "</tool>"), { text: (out.slice(0, c.start) + out.slice(c.end)).trim() });
   }
   let body = out.slice(m.index + m[0].length);
-  const end = body.search(/<\/(?:tool_call|tool_use|tool)\s*>/i);
-  if (end >= 0) body = body.slice(0, end);
-  body = body.replace(/```[a-z]*\s*/gi, "");
-  const raw = jsonObjectAt(body);
+  // Nur ein Zaun VOR dem JSON kommt weg: In einer geschriebenen README gehören ``` und auch „</tool>“ zum Inhalt.
+  body = body.replace(/^\s*```[a-z]*\s*/i, "");
+  let raw = jsonObjectAt(body);
+  if (!raw || !raw.complete) { const end = body.search(/<\/(?:tool_call|tool_use|tool)\s*>/i); if (end >= 0) raw = jsonObjectAt(body.slice(0, end)); }
   if (!raw) return { tool: null, error: "Im Werkzeug-Block steht kein JSON-Objekt.", text };
   let t;
   try { t = JSON.parse(raw.json); } catch (e) { return { tool: null, error: "Werkzeug-JSON ungültig (" + e.message + ").", text }; }
@@ -83,6 +83,44 @@ function parseToolBlock(out) {
   // Abgeschnittene Aufrufe nicht ausführen (sonst z. B. halbe Dateien) – außer harmlose wie todo.
   if (!raw.complete && t.name !== "todo") return { tool: null, error: "Der Werkzeug-Aufruf " + t.name + " ist abgeschnitten.", text };
   return { tool: t, error: "", text };
+}
+
+/** Alle Aufrufe einer Antwort in Reihenfolge. Modelle schreiben oft mehrere Schritte auf einmal (Datei, Datei, starten).
+ *  Früher lief nur der erste, der Rest ging verloren und das Modell hielt ihn für erledigt.
+ *  → { calls: [{tool|null, error}], text: nur was VOR dem letzten Werkzeug steht, said: gekürzte Antwort für den Verlauf }
+ *  Text hinter dem letzten Aufruf („Alles getestet ✓“) ist geschrieben, bevor es ein Ergebnis gab: weder zeigen noch merken. */
+function parseToolBlocks(out) {
+  out = String(out || "");
+  const first = parseToolBlock(out);
+  if (!first.tool && !first.error) return { calls: [], text: first.text, said: out };
+  if (!TOOL_OPEN_RE.test(out)) return { calls: [first], text: first.text, said: out };
+  const calls = [], says = []; let at = 0;
+  while (calls.length < 16) {
+    const rest = out.slice(at), m = TOOL_OPEN_RE.exec(rest);
+    if (!m) break;
+    says.push(rest.slice(0, m.index));
+    const from = m.index + m[0].length, raw = jsonObjectAt(rest.slice(from));
+    // Ende hinter dem JSON suchen: „</tool>“ darf auch IN einer geschriebenen Datei vorkommen.
+    const after = from + (raw && raw.end ? raw.end : 0), close = /<\/(?:tool_call|tool_use|tool)\s*>/i.exec(rest.slice(after));
+    const next = TOOL_OPEN_RE.exec(rest.slice(after)), end = close && (!next || close.index < next.index) ? after + close.index + close[0].length : next ? after + next.index : raw && raw.end ? after : rest.length;
+    if (raw && raw.end) { const c = parseToolBlock(m[0] + rest.slice(from, after)); calls.push({ tool: c.tool, error: c.error }); }
+    else calls.push({ tool: null, error: parseToolBlock(rest.slice(m.index)).error || "Der Werkzeug-Aufruf ist abgeschnitten." });
+    at += Math.max(end, m.index + 1);
+    if (calls[calls.length - 1].error) break;
+  }
+  return { calls, text: stripToolBlocks(says.join("\n")).replace(/\n{3,}/g, "\n\n").trim(), said: out.slice(0, at) };
+}
+/** Muss nach diesem Ergebnis erst nachgedacht werden, bevor die nächsten Schritte derselben Antwort laufen? */
+const stopsBatch = (t, result) => /^\s*(?:FEHLER|BLOCKIERT|Vom Nutzer abgelehnt)/.test(String(result || "")) || /^(?:check|verify)$/.test(t.name) && /ERGEBNIS: ✗/.test(result) || t.name === "run" && /(?:^|\n)\(?(?:Exit|Exit-Code|exit code)[: ]+[1-9]/i.test(String(result || "").slice(-400));
+/** Ergebnisse derselben Antwort zu einer Nachricht zusammenfassen. */
+function foldResults(history) {
+  for (let i = history.length - 1; i > 0; i--) {
+    const b = history[i], a = history[i - 1], is = (m) => m.role === "user" && typeof m.content === "string" && m.content.startsWith("Werkzeug-Ergebnis");
+    if (!is(b)) { if (i === history.length - 1) return; break; }
+    if (!is(a) || !b.batch) break;
+    a.content += "\n\n" + b.content; if (b.images) { a.images = b.images; a.shot = b.shot; } history.splice(i, 1);
+  }
+  history.forEach((m) => { delete m.batch; });
 }
 
 /** Prüfen, ob es das Werkzeug wirklich gibt. extra = { mcp: [{ server, tools: [Namen] }], browser: bool }.
@@ -133,7 +171,7 @@ const DOC_FILE_RE = /\.(?:md|markdown|txt|csv|rtf|srt|vtt)$/i;
 const FERTIG_RE = /^[\s[(*]*fertig[\s\])*.!✓]*$/i;
 const FERTIG_HINWEIS = "\nIst schon alles erledigt und hast du seitdem nichts geändert, antworte NUR mit [FERTIG]: Deine letzte Antwort steht schon im Chat, wiederhole sie nicht.";
 function verifyTracker() {
-  const st = { changed: false, web: false, verified: false, checked: false, nudges: 0, acted: false, tutorNudged: false, edits: new Map(), tweaks: new Map(), lastPath: "" };
+  const st = { changed: false, web: false, verified: false, checked: false, nudges: 0, acted: false, tutorNudged: false, edits: new Map(), tweaks: new Map(), lastPath: "", log: [], lines: 0 };
   // Nur Zahlen geändert? (z. B. Kamera 8 → 12 → 6 …) – Zeichen für Raten statt Rechnen.
   const numbersOnly = (a, b) => { const strip = (x) => String(x || "").replace(/-?\d+(?:\.\d+)?/g, "#").replace(/\s+/g, " ").trim(); return !!a && !!b && a !== b && strip(a) === strip(b); };
   const editPairs = (t) => (Array.isArray(t.edits) ? t.edits : [{ old: t.old, new: t.new }]).filter((e) => e && typeof e.old === "string");
@@ -146,9 +184,19 @@ function verifyTracker() {
       for (const [p, n] of st.edits) if (n >= 16) return "Ich habe " + p + " jetzt " + n + "-mal geändert.";
       return "";
     },
+    /** Für die Abnahme: geänderte Dateien (neueste zuerst), Umfang und echte Ergebnisse. */
+    files() { return [...st.edits.keys()].reverse().filter((p) => !/(?:^|[\\/])mythos-(?:spiel|film|web)\.js$|\.(?:png|jpe?g|webp|gif|mp3|mp4|wav|zip|exe|ico|woff2?)$/i.test(p)).slice(0, 14); },
+    lines() { return st.lines; },
+    evidence() { return st.log.slice(-26); },
     /** Merkt sich den Schritt. Gibt einen Hinweis zurück, wenn Mythos sich im Kreis dreht (sonst ""). */
     note(t, result) {
       if (t.name !== "todo") st.acted = true;
+      if (!/^(?:todo|skill|ls|glob|search|read)$/.test(t.name)) {
+        const what = t.cmd || t.url || t.path || t.query || t.tool || "", r = String(result || "").trim(), big = /^(?:run|check|verify|logs|mcp)$/.test(t.name) ? 1800 : 260;
+        st.log.push("[" + t.name + "] " + String(what).slice(0, 300) + (t.steps ? " steps: " + JSON.stringify(t.steps).slice(0, 400) : "") + "\n→ " + (r.length <= big ? r : r.slice(0, Math.floor(big * .35)) + " … " + r.slice(-Math.floor(big * .65))));
+        const n = (x) => String(x || "").split("\n").length;
+        if (t.name === "write") st.lines += n(t.content); else if (t.name === "edit") st.lines += editPairs(t).reduce((a, e) => a + n(e.new), 0);
+      }
       let hint = "";
       try {
         const key = JSON.stringify(t).slice(0, 2000), bad = /^(?:FEHLER|BLOCKIERT)|(?:^|\n)Exit: [1-9]|ERGEBNIS: ✗|⚠ SYNTAXFEHLER/.test(String(result || ""));
@@ -178,9 +226,12 @@ function verifyTracker() {
       if (t.name === "check") st.checked = ok && /ERGEBNIS: ✓/.test(report) && /Browser-Test \(echt gerendert\)|Seite lädt ohne Fehler und zeigt Inhalt/.test(report);
       return hint;
     },
+    /** Neue Runde nach der Abnahme: wieder ans Prüfen erinnern, Zähler für „dreht sich im Kreis“ zurücksetzen. */
+    renew() { st.nudges = 0; st.fails = 0; st.tweaks.clear(); for (const k of st.edits.keys()) st.edits.set(k, 1); },
     pending() { return st.changed && !st.verified || st.web && !st.checked; },
     /** Hinweise sind keine bestandenen Prüfungen. */
-    nudge(answer, question) {
+    /** max = so oft erinnern; vor der unabhängigen Abnahme reicht einmal, die sagt danach genau, was fehlt. */
+    nudge(answer, question, max) {
       // Anleitung statt Tat: Antwort ohne ein einziges Werkzeug, die dem Nutzer Befehle/Schritte zum Selbermachen gibt
       // (außer der Nutzer hat ausdrücklich nach einer Erklärung gefragt).
       const wantsHowTo = /\b(?:wie (?:geht|mache|kann ich|funktioniert)|erklär|anleitung|tutorial|zeig mir wie|how to|explain)\b/i.test(String(question || ""));
@@ -188,7 +239,7 @@ function verifyTracker() {
         st.tutorNudged = true;
         return "Du hast eine Anleitung geschrieben, statt es selbst zu tun. Der Nutzer will das ERGEBNIS, keine Anleitung – du hast vollen Zugriff auf seinen PC. Führe die Schritte jetzt selbst mit deinen Werkzeugen aus (Dateien anlegen, Pakete installieren, bauen, z. B. die .exe erzeugen), prüfe das Ergebnis (Datei existiert, startet) und antworte dann im Antwortformat mit dem Pfad zum fertigen Ergebnis.";
       }
-      if (st.nudges >= 6) return "";
+      if (st.nudges >= (max || 6)) return "";
       if (st.changed && !st.verified) { st.nudges++; return "Bevor du fertig bist: Du hast Dateien geändert, aber keine erfolgreiche Prüfung vorgelegt. Führe jetzt verify aus (oder passende Build-/Test-Befehle), behebe jedes ✗ und prüfe erneut. Fehlende Tests oder ein Prüfhinweis sind kein Erfolg."; }
       if (st.web && !st.checked) { st.nudges++; return "Bevor du fertig bist: Die Webseite wurde noch nicht erfolgreich im Browser geprüft. Starte sie (serve für statische Seiten, start für Dev-Server) und prüfe mit check. Nur HTTP 200 reicht nicht. Prüfe Screenshot, Hauptinteraktion und bei Spielen Start, Steuerung, Neustart; bei 3D Kamera, sichtbares Objekt und Bewegung. Ohne Browser oder bei Fehlern ehrlich als ungeprüft melden."; }
       return "";

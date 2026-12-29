@@ -314,7 +314,7 @@ final class RemoteStore: ObservableObject {
     // MARK: Senden
 
     func send(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = Kit.keepToken(in: raw.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let keys, !text.isEmpty else { return }
         let task = RemoteTask(id: UUID().uuidString.lowercased(), prompt: text, status: .pending)
         tasks.append(task)

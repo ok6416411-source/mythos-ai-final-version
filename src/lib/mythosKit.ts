@@ -72,7 +72,8 @@ type Kit = {
   /** „Mach das Bild zu 3D“: fertige Antwort samt Datei (pics: Bildadressen, das neueste zuletzt) oder null. */
   modelAnswer(text: string, pics: string[]): string | null;
   editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;
-  langOf(text: string): string;
+  takeToken(text: string): { text: string; token: string }; TEST_DIR: string; TEST_SYSTEM: string; testAsk(o: { wish: string; files?: { path: string; text: string }[]; list?: string[] }): string; testPlan(text: string, dir?: string): { name: string; path?: string; cmd?: string; url?: string; content?: string; steps?: object[] }[];
+  langOf(text: string): string; chatLang(messages: { role: string; content: unknown }[], home?: string): string; langNote(lang: string, last?: string): string; PASTE_MARK: string;
   gameTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   usesGame(html: string): boolean;
   usesFilm(html: string): boolean;
@@ -89,6 +90,11 @@ type Kit = {
   noEmoji(text: string): string; cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
   VOICE_RULES: string;
   /** Regeln fürs Gespräch in einer festen Sprache; info = Stand des Coders. */
+  auditWish(history: { role: string; content: unknown }[]): string; auditNeeded(wish: string, lines: number): boolean; AUDIT_SYSTEM: string;
+  /** Abnahme: Auftrag gegen Dateien und echte Ergebnisse. */
+  auditAsk(o: { proof?: string; wish: string; answer: string; files?: { path: string; text: string }[]; evidence?: string[]; list?: string[]; open?: { what: string; why: string }[] }): string;
+  auditRead(text: string): { yes: number; open: { what: string; why: string }[] } | null;
+  auditTask(r: { yes: number; open: { what: string; why: string }[] }, proof?: string): string;
   VOICE_CLIPS: Record<"de" | "en", Record<string, string>>;
   voiceRules(lang: string, info?: string): string;
   voiceLang(text: string, base: string): string; voiceLocale(lang: string): string;

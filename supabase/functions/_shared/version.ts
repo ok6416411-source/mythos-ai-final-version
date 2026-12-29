@@ -1,2 +1,2 @@
 // Automatisch erzeugt: node scripts/stamp-functions.mjs
-export const BACKEND_VERSION = "c24524ce41a9";
+export const BACKEND_VERSION = "1da90099c07e";

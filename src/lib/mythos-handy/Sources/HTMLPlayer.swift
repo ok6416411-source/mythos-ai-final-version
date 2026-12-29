@@ -110,7 +110,7 @@ struct HTMLPlayer: View {
                 Haptics.select()
                 showPad.toggle()
             }
-            ShareLink(item: SharedFile(name: title.hasSuffix(".html") ? title : "seite.html", data: Data(GameEngine.complete(html).utf8)),
+            ShareLink(item: SharedFile(name: title.hasSuffix(".html") ? title : "seite.html", content: html),
                       preview: SharePreview(title)) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 15, weight: .semibold))
@@ -256,11 +256,21 @@ struct PadButton: View {
 struct HTMLThumbnail: View {
     let html: String
     let open: () -> Void
+    @State private var image: UIImage?
+    private static let shots: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 24; return c }()
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            HTMLPreview(html: HTMLPlayer.prepared(html), scrolls: false)
+            if let image = image ?? Self.shots.object(forKey: html as NSString) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(height: 210).frame(maxWidth: .infinity).clipped()
+            } else {
+                HTMLPreview(html: HTMLPlayer.prepared(html), scrolls: false, still: { shot in
+                    Self.shots.setObject(shot, forKey: html as NSString)
+                    image = shot
+                })
                 .allowsHitTesting(false)
+            }
             Label(html.contains("mythos-film.js") ? "Ansehen" : html.contains("mythos-web.js") ? "Öffnen" : HTMLPlayer.usesKeyboard(html) || html.contains("<canvas") || html.contains("mythos-spiel.js") ? "Spielen" : "Öffnen", systemImage: "play.fill")
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)

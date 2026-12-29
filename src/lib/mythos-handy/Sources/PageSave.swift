@@ -79,11 +79,15 @@ struct SiteServicesCard: View {
     @State private var gone = false
     @State private var busy: String?
 
-    private var list: [Kit.SiteService] { gone ? [] : Kit.siteServices(ask, connected: connectors.items.filter { $0.enabled }.map { $0.name }, html: answer) }
+    @State private var items: [Kit.SiteService] = []
+    private var connected: [String] { connectors.items.filter { $0.enabled }.map { $0.name } }
 
     var body: some View {
-        let items = list
-        if !items.isEmpty {
+        content.task(id: connected) { items = Kit.siteServices(ask, connected: connected, html: answer) }
+    }
+
+    @ViewBuilder private var content: some View {
+        if items.isEmpty || gone { Color.clear.frame(height: 0) } else {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Passt zu deiner Website").font(.caption).foregroundStyle(.secondary)

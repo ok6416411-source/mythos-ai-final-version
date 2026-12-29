@@ -17,9 +17,11 @@ struct PendingAttachment: Identifiable, Equatable {
     var failed: String?
     /// 0…1, sobald wirklich hochgeladen wird (vorher wird die Datei verkleinert).
     var progress: Double?
+    /// Eingefügter Text: bleibt auf dem Gerät und geht mit der Nachricht raus, ohne Upload.
+    var pasted: String?
 
-    var uploading: Bool { uploaded == nil && failed == nil }
-    var ready: Bool { uploaded != nil }
+    var uploading: Bool { uploaded == nil && failed == nil && pasted == nil }
+    var ready: Bool { uploaded != nil || pasted != nil }
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }
 }
@@ -216,7 +218,7 @@ struct AttachmentStrip: View {
                                 Image(uiImage: preview).resizable().scaledToFill()
                             } else {
                                 VStack(spacing: 4) {
-                                    Image(systemName: item.isVideo ? "film" : "doc.text").font(.title3)
+                                    Image(systemName: item.isVideo ? "film" : item.pasted != nil ? "doc.plaintext" : "doc.text").font(.title3)
                                     Text(item.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
                                 }
                                 .padding(6)
