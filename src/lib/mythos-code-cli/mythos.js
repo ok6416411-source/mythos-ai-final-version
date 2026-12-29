@@ -149,7 +149,7 @@ async function skillsCommand(arg) {
 const nodeRequire = createRequire(import.meta.url);
 const { McpManager, mcpPrompt, setAppAccount } = nodeRequire("./mcp.cjs");
 const { createConnSync, connKey } = nodeRequire("./connsync.cjs");
-const blender = nodeRequire("./blender.cjs");
+const blender = nodeRequire("./blender.cjs"), localApps = { blender, bild3d: nodeRequire("./bild3d.cjs") };
 const CONNECTORS = /*@@CLI_CONNECTORS@@*/[];
 const connFile = (n) => path.join(os.homedir(), ".mythos-code-" + n + ".json");
 const conn = createConnSync({
@@ -158,6 +158,8 @@ const conn = createConnSync({
   writeTokens: (all) => { fs.writeFileSync(connFile("mcp-oauth"), JSON.stringify(all), { mode: 0o600 }); },
 });
 const mcp = new McpManager({ onChange: () => {}, store: conn.tokens, before: (c) => (c.catalog === "blender" ? blender.ensureRunning() : ""), openExternal: (u) => { console.log(C.d + "  Falls sich nichts öffnet: " + u + C.x); openBrowser(u); } });
+/** Name des verbundenen Connectors „Bild zu 3D“, "" wenn er noch fehlt. */
+const form3d = () => (mcp.status().find((s) => s.local === "local:bild3d" && s.status === "connected") || { name: "" }).name;
 const mcpExtra = () => ({ mcp: mcp.status().filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })) });
 let connError = null, connAt = 0;
 /** Mit dem Konto abgleichen und verbinden. Ohne erreichbares Konto gelten die Connectoren von diesem Gerät. */
@@ -455,7 +457,7 @@ async function once(messages, onText, onThink) {
     const r = await fetch(API, {
       method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" },
-      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages), stream: true }),
+      body: JSON.stringify({ skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }),
     });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;
@@ -629,7 +631,7 @@ async function runTool(t) {
   }
   if (t.name === "run") return runLive(t.cmd);
   if (t.name === "mcp") {
-    const r = await mcp.call(t.server, t.tool, t.args || {});
+    const r = await mcp.call(t.server, t.tool, t.args || {}, t.pics && ((a) => kit.fillArgs(a, t.pics)));
     say((r.error ? C.r : C.d) + "   " + r.output.replace(/\s+/g, " ").slice(0, 160) + C.x);
     return r.images && r.images.length ? { text: r.output.slice(0, 30000), image: r.images[0], images: r.images, shotNote: true } : r.output.slice(0, 30000);
   }
@@ -915,13 +917,13 @@ async function connectorCommand(arg) {
     return console.log(hint + (lines.length ? lines.join("\n") : "Noch keine Connectoren verbunden.") + "\n\n" + C.d + "Verbinden: /connectoren <name oder https-Adresse> · Auswahl: /connectoren verzeichnis · /connectoren an|aus|entfernen <name>" + C.x + "\n");
   }
   // Verbinden: Name aus dem Verzeichnis, schon vorhandener Connector oder eigene Adresse.
-  const low = arg.toLowerCase().replace(/^blender ?mcp$/, "blender"), entry = CONNECTORS.find((c) => c.id === low || c.name.toLowerCase() === low) || CONNECTORS.find((c) => c.name.toLowerCase().startsWith(low) || connKey(c.url) === connKey(arg));
+  const low = arg.toLowerCase().replace(/^blender ?mcp$/, "blender").replace(/^(?:bild(?: zu)? 3d|image to 3d)$/, "bild3d"), entry = CONNECTORS.find((c) => c.id === low || c.name.toLowerCase() === low) || CONNECTORS.find((c) => c.name.toLowerCase().startsWith(low) || connKey(c.url) === connKey(arg));
   const url = entry ? entry.url : /^https:\/\//i.test(arg) ? arg : null;
   let name = find(arg) || (url && Object.keys(servers).find((n) => servers[n].url && connKey(servers[n].url) === connKey(url)));
   if (!name) {
     if (!url) return console.log("Nicht gefunden: " + arg + ". Die Auswahl zeigt /connectoren verzeichnis.\n");
     if (entry && entry.mode === "local") {
-      const r = await blender.setup((m) => console.log(C.d + "  " + m + C.x));
+      const r = await localApps[entry.id].setup((m) => console.log(C.d + "  " + m + C.x));
       if (r.ok) { conn.add(entry.name, r.entry); mcp.configure(conn.servers()); }
       return console.log((r.ok ? C.g + "✓ " : C.y) + r.message.replace("auf „Verbinden“", "/connectoren blender eingeben") + (r.url ? " " + r.url : "") + C.x + "\n");
     }

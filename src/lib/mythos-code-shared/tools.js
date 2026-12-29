@@ -545,9 +545,9 @@ const gameEngine = { file: "" };
 function gamePictures(to, dir, content, pics) {
   const had = /^window\.__mythosPics=(\{.*\});\n/.exec(readText(to) || ""), all = {}; let old = {}; try { old = had ? JSON.parse(had[1]) : {}; } catch { /* neu anlegen */ }
   for (const m of content.matchAll(/["']([^"'\n]{1,200})["']/g)) {
-    const n = m[1], at = /^mythos-bild-(\d+)$/.exec(n), ext = /^(?!\w+:)[^?#]+\.(png|jpe?g|webp)$/i.exec(n);
+    const n = m[1], at = /^mythos-bild-(\d+)$/.exec(n), ext = /^(?!\w+:)[^?#]+\.(png|jpe?g|webp|glb)$/i.exec(n);
     if (at) { const p = (pics || [])[at[1] - 1] || (pics || [])[(pics || []).length - 1] || old[n]; if (p) all[n] = p; }
-    else if (ext) try { const f = path.resolve(dir, n); if (insideRoot(dir, n) && fs.statSync(f).size < 6e6) all[n] = "data:image/" + (ext[1].toLowerCase() === "jpg" ? "jpeg" : ext[1].toLowerCase()) + ";base64," + fs.readFileSync(f).toString("base64"); } catch { /* gibt es nicht */ }
+    else if (ext) try { const f = path.resolve(dir, n); if (insideRoot(dir, n) && fs.statSync(f).size < (/glb/i.test(ext[1]) ? 2e7 : 6e6)) all[n] = "data:" + ({ glb: "model/gltf-binary", jpg: "image/jpeg" }[ext[1].toLowerCase()] || "image/" + ext[1].toLowerCase()) + ";base64," + fs.readFileSync(f).toString("base64"); } catch { /* gibt es nicht */ }
   }
   return Object.keys(all).length ? "window.__mythosPics=" + JSON.stringify(all) + ";\n" : "";
 }

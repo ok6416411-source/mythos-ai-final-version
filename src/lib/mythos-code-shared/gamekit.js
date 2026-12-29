@@ -217,7 +217,7 @@
     });
   }
   function loadPics(list) {
-    return Promise.all(Object.keys(list || {}).map(function (n) { var v = list[n], src = typeof v === "string" ? v : v && v.src, P = PICS[n] = { cv: null, w: 1, h: 1, cut: false }; src = (root.__mythosPics || {})[src] || src; if (!/^(data:image|https:|blob:)|\.(png|jpe?g|webp|gif)$/i.test(src || "") || /^http:/.test(src)) return null; return new Promise(function (ok) { var im = new Image(); if (/^https:/.test(src)) im.crossOrigin = "anonymous"; im.onload = function () { try { Object.assign(P, cutOut(im, v.cutout)); } catch (e) { } if (P.cv && !P.cut && v.cutout !== false) smartCut(P).then(ok, ok); else ok(); }; im.onerror = function () { ok(); }; im.src = src; setTimeout(ok, 20000); }); }));
+    return Promise.all(Object.keys(list || {}).map(function (n) { var v = list[n], src = typeof v === "string" ? v : v && v.src, P = PICS[n] = { cv: null, w: 1, h: 1, cut: false }; src = (root.__mythosPics || {})[src] || src; if (/^data:model\/|^(?!http:)[^?#]+\.glb$/i.test(src || "")) return loadGLB(src).then(function (m) { P.glb = m; }).catch(function (e) { console.error("[MythosGame] 3D-Modell „" + n + "“: " + e); }); if (!/^(data:image|https:|blob:)|\.(png|jpe?g|webp|gif)$/i.test(src || "") || /^http:/.test(src)) return null; return new Promise(function (ok) { var im = new Image(); if (/^https:/.test(src)) im.crossOrigin = "anonymous"; im.onload = function () { try { Object.assign(P, cutOut(im, v.cutout)); } catch (e) { } if (P.cv && !P.cut && v.cutout !== false) smartCut(P).then(ok, ok); else ok(); }; im.onerror = function () { ok(); }; im.src = src; setTimeout(ok, 20000); }); }));
   }
   function drawPic(c, P, e) {
     if (!P.cv) { rr(c, -.5, -.5, 1, 1, .14); fs(c, "#8d97a5", .04); return; } var bw = e.w || 1, bh = e.h || 1, k = Math.min((P.cut ? 1.7 : 1) * bw / P.w, bh / P.h), w = P.w * k / bw, h = P.h * k / bh; // Figuren zählen nach Höhe, nicht nach der schmalen Trefferfläche
@@ -240,6 +240,24 @@
     // Farben über den Rand ziehen, damit die Kante keinen dunklen Saum bekommt.
     var tc = document.createElement("canvas"); tc.width = P.w; tc.height = P.h; var tx = tc.getContext("2d"); if (P.cut) { var hc = document.createElement("canvas"); hc.width = P.w; hc.height = P.h; var hx = hc.getContext("2d"); hx.drawImage(P.cv, 0, 0); [[2, 0], [-2, 0], [0, 2], [0, -2]].forEach(function (o) { hx.globalCompositeOperation = "destination-in"; hx.drawImage(P.cv, o[0], o[1]); }); var hd = hx.getImageData(0, 0, P.w, P.h); for (i = 3; i < hd.data.length; i += 4) hd.data[i] = hd.data[i] > 235 ? 255 : 0; hx.putImageData(hd, 0, 0); for (var ro = 5; ro > 0; ro--) for (i = 0; i < 16; i++) { var q = i / 16 * TAU, off = P.h / ny * .55 * ro; tx.drawImage(hc, Math.cos(q) * off, Math.sin(q) * off); } tx.drawImage(hc, 0, 0); } else tx.drawImage(P.cv, 0, 0); var tex = new T.CanvasTexture(tc); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
     var mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ map: tex, roughness: .62, metalness: .03 })); mesh.castShadow = mesh.receiveShadow = true; mesh.userData.png = tc; return mesh;
+  }
+  /** Fertiges 3D-Modell (.glb, z. B. aus „Bild zu 3D“) lesen: Teile mit Punkten, Farben und Bild. */
+  function loadGLB(src) {
+    var data = /^data:/.test(src) ? Promise.resolve(Uint8Array.from(atob(src.split(",")[1]), function (c) { return c.charCodeAt(0); }).buffer) : fetch(src).then(function (r) { if (!r.ok) throw new Error("nicht gefunden"); return r.arrayBuffer(); });
+    return data.then(function (b) {
+      var v = new DataView(b); if (v.getUint32(0, true) !== 0x46546C67) throw new Error("keine GLB-Datei"); var jl = v.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 20, jl))), off = 28 + jl;
+      var kinds = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array }, wide = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, acc = function (i) { if (i == null) return null; var a = J.accessors[i], w = J.bufferViews[a.bufferView], K = kinds[a.componentType], n = wide[a.type]; if (!K || (w.byteStride && w.byteStride !== n * K.BYTES_PER_ELEMENT)) throw new Error("Aufbau nicht unterstützt"); var at = off + (w.byteOffset || 0) + (a.byteOffset || 0); return { a: new K(b.slice(at, at + a.count * n * K.BYTES_PER_ELEMENT)), n: n }; };
+      var parts = []; J.meshes.forEach(function (m) { m.primitives.forEach(function (p) { var A = p.attributes, mt = (J.materials || [])[p.material] || {}, pb = mt.pbrMetallicRoughness || {}, tx = pb.baseColorTexture && J.textures[pb.baseColorTexture.index]; parts.push({ pos: acc(A.POSITION), nor: acc(A.NORMAL), uv: acc(A.TEXCOORD_0), col: acc(A.COLOR_0), idx: acc(p.indices), pic: tx ? tx.source : -1, tint: pb.baseColorFactor }); }); });
+      return Promise.all((J.images || []).map(function (im) { var w = J.bufferViews[im.bufferView]; return new Promise(function (ok) { var el = new Image(); el.onload = function () { ok(el); }; el.onerror = function () { ok(null); }; el.src = URL.createObjectURL(new Blob([new Uint8Array(b, off + (w.byteOffset || 0), w.byteLength)], { type: im.mimeType })); }); })).then(function (pics) { return { parts: parts, pics: pics }; });
+    });
+  }
+  function glbMesh(T, P, tall) {
+    if (!P.group) {
+      var texs = P.glb.pics.map(function (im) { if (!im) return null; var x = new T.Texture(im); x.flipY = false; x.colorSpace = T.SRGBColorSpace; x.anisotropy = 4; x.needsUpdate = true; return x; }), inner = new T.Group(); P.group = new T.Group(); P.group.add(inner);
+      P.glb.parts.forEach(function (p) { var geo = new T.BufferGeometry(), set = function (k, x) { if (x) geo.setAttribute(k, new T.BufferAttribute(x.a, x.n, x.a instanceof Uint8Array)); }; set("position", p.pos); set("normal", p.nor); set("uv", p.uv); set("color", p.col); if (p.idx) geo.setIndex(new T.BufferAttribute(p.idx.a, 1)); if (!p.nor) geo.computeVertexNormals(); var mt = new T.MeshStandardMaterial({ map: texs[p.pic] || null, vertexColors: !!p.col, roughness: .7, metalness: .02 }); if (p.tint) mt.color.setRGB(p.tint[0], p.tint[1], p.tint[2]); var me = new T.Mesh(geo, mt); me.castShadow = me.receiveShadow = true; inner.add(me); });
+      var b = new T.Box3().setFromObject(inner), k = 1 / Math.max(.001, b.max.y - b.min.y); inner.position.set(-(b.min.x + b.max.x) / 2 * k, -b.min.y * k, -(b.min.z + b.max.z) / 2 * k); inner.scale.setScalar(k);
+    }
+    var out = P.group.clone(); out.scale.setScalar(tall); return out;
   }
   /** 3D-Modell als GLB (Blender, 3D-Druck-Programme, Unity …). */
   function toGLB(mesh, png) {
@@ -298,7 +316,7 @@
     /** Eigenes Objekt: g.thing({tag, mesh, x, z, …}) mit einem Three.js-Mesh aus g.THREE. */
     g.thing = function (e) { e = g.add(Object.assign({ r: .6, tall: 1.2, vz: 0 }, e)); if (e.y == null) e.y = height(e.x, e.z); e.three = 1; if (e.mesh) scene.add(e.mesh); return e; };
     /** Eigenes Bild als 3D-Figur: g.model("bild", {tag, x, z, tall, depth, …}). */
-    g.model = function (name, e) { e = Object.assign({ tag: "model", x: 0, z: 0, tall: 1.8, hp: 3, yaw: 0, pic: name }, e); var P = PICS[name]; if (e.r == null) e.r = Math.min(1.6, e.tall * .3); e.mesh = new T.Group(); if (P && P.cv) e.mesh.add(picMesh(T, P, e.tall, e.depth || e.tall * .28)); else mesh(bg(), mat("#8d97a5"), 0, e.tall / 2, 0, e.tall * .6, e.tall, .3, e.mesh); return g.thing(e); };
+    g.model = function (name, e) { e = Object.assign({ tag: "model", x: 0, z: 0, tall: 1.8, hp: 3, yaw: 0, pic: name }, e); var P = PICS[name]; if (e.r == null) e.r = Math.min(1.6, e.tall * .3); e.mesh = new T.Group(); if (P && P.glb) e.mesh.add(glbMesh(T, P, e.tall)); else if (P && P.cv) e.mesh.add(picMesh(T, P, e.tall, e.depth || e.tall * .28)); else mesh(bg(), mat("#8d97a5"), 0, e.tall / 2, 0, e.tall * .6, e.tall, .3, e.mesh); return g.thing(e); };
     g.player3 = function (o) { o = Object.assign({ tag: "player", x: 0, z: 0, hp: 100, speed: 7, jump: 9.5, view: "third", invTime: .25, controls: true }, o); player = g.actor(o); player.bar = false; g.cam3 = player; k.yaw = o.yaw || 0; return player; };
     // ---- Strahl gegen Welt und Figuren ----
     function rayBox(o, d, s, pad) { var a = 0, b = 1e9, ax = ["x", "y", "z"]; for (var i = 0; i < 3; i++) { var p = o[ax[i]], v = d[ax[i]], lo = s[ax[i] + "0"] - (pad || 0), hi = s[ax[i] + "1"] + (pad || 0); if (Math.abs(v) < 1e-6) { if (p < lo || p > hi) return -1; continue; } var t1 = (lo - p) / v, t2 = (hi - p) / v; if (t1 > t2) { var q = t1; t1 = t2; t2 = q; } if (t1 > a) a = t1; if (t2 < b) b = t2; if (a > b) return -1; } return a; }

@@ -28,6 +28,7 @@ import APP_ACCOUNT from "./mythos-code-app/account.js?raw";
 import APP_KITUI from "./mythos-code-app/kitui.js?raw";
 import APP_MARKDOWN from "./mythos-code-app/markdown.js?raw";
 import APP_MCP from "./mythos-code-app/mcp.js?raw";
+import BILD_3D from "./mythos-code-shared/bild3d.js?raw";
 import APP_BLENDER from "./mythos-code-app/blender.js?raw";
 import APP_CONNSYNC from "./mythos-code-app/connsync.js?raw";
 import APP_VOICE from "./mythos-code-app/voice.js?raw";
@@ -100,6 +101,7 @@ export async function buildCliZip(site: string): Promise<Blob> {
   // Connectoren: dieselben Module wie in der Desktop-App (CommonJS, deshalb .cjs).
   root.folder("bin")!.file("mcp.cjs", fill(APP_MCP));
   root.folder("bin")!.file("blender.cjs", fill(APP_BLENDER));
+  root.folder("bin")!.file("bild3d.cjs", BILD_3D);
   root.folder("bin")!.file("connsync.cjs", fill(APP_CONNSYNC));
   root.folder("bin")!.file("agentkit.cjs", AGENT_KIT);
   root.folder("bin")!.file("gamekit.cjs", GAME_KIT);
@@ -204,7 +206,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "bild3d.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -268,6 +270,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
   root.file("blender.js", fill(APP_BLENDER));
+  root.file("bild3d.js", BILD_3D);
   root.file("connsync.js", fill(APP_CONNSYNC));
   root.file("voice.js", fill(APP_VOICE));
   root.file("tts-worker.js", await gunzipB64(APP_TTS_WORKER_GZ));

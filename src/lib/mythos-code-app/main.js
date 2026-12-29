@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, na
 const fs = require("fs"); const path = require("path"); const http = require("http"); const crypto = require("crypto"); const { exec, execFile, spawn, execFileSync } = require("child_process");
 const { McpManager, mcpPrompt, probe: mcpProbe, REDIRECT_PORT: MCP_REDIRECT_PORT } = require("./mcp.js");
 const { createConnSync } = require("./connsync.js");
-const blender = require("./blender.js");
+const blender = require("./blender.js"), bild3d = require("./bild3d.js"), locals = { blender, bild3d };
 require("./agentkit.js"); // globalThis.MythosKit
 const kitnode = require("./kitnode.js");
 // Sprachmodus: mehrere Threads für die lokale Spracherkennung, falls keine Grafikkarte (WebGPU) nutzbar ist.
@@ -380,7 +380,7 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
     const ctl = new AbortController(); IMAGES.set(runId, ctl);
     try { r = await kitnode.imageTool(t, { root, inside: insideRoot, signal: ctl.signal, photo: (file) => photoOf(nativeImage.createFromPath(file)) }); } finally { IMAGES.delete(runId); }
   } else if (isWebTool(t)) r = await webTool(t);
-  else if (t.name === "mcp") { const x = await mcp.call(t.server, t.tool, t.args || {}); r = { result: String(x.output).slice(0, 20000), ...(x.images && x.images.length ? { image: x.images[0], images: x.images, shotNote: true } : {}) }; }
+  else if (t.name === "mcp") { const x = await mcp.call(t.server, t.tool, t.args || {}, t.pics && ((a) => globalThis.MythosKit.fillArgs(a, t.pics))); r = { result: String(x.output).slice(0, 20000), ...(x.images && x.images.length ? { image: x.images[0], images: x.images, shotNote: true } : {}) }; }
   else if (t.name === "browser") { const st = bridgeState(); if (!st.paired) r = { result: "FEHLER: Browser-Plugin nicht gekoppelt – der Nutzer muss es unter Anpassungen → Plugins mit dem Code koppeln." }; else { const item = { id: crypto.randomUUID(), task: String(t.task || "").slice(0, 1500), at: Date.now() }; browserBridge.stopped = false; const done = new Promise((res) => { browserBridge.pending.set(item.id, res); setTimeout(() => { if (browserBridge.pending.delete(item.id)) res({ kind: "error", text: "Zeitüberschreitung (5 Min)" }); }, 300000); }); browserBridge.tasks.push(item); bridgeEvent({ kind: "task", text: item.task, taskId: item.id }); const ev = await done; r = { result: (ev.kind === "done" ? "Browser-Ergebnis: " : "FEHLER: ") + String(ev.text || "").slice(0, 8000) }; } }
   else if (t.name === "publish") { const b = bundleSite(root, t.path || "."); r = b.error ? { result: "FEHLER: " + b.error } : { result: "BUNDLE bereit", bundle: b }; }
   else r = fileTool(t, root);
@@ -525,8 +525,8 @@ ipcMain.handle("mcp:add", (_e, name, entry) => !!conn.add(name, entry));
 // Connector für ein Programm auf diesem PC (Blender): einrichten und eintragen.
 let localSetup = null;
 ipcMain.handle("mcp:local", (_e, id, name) => {
-  if (id !== "blender") return { ok: false, message: "Diesen Connector gibt es hier nicht." };
-  return localSetup || (localSetup = blender.setup((text) => send("mcp-local", text)).then((r) => { if (r.ok) conn.add(name, r.entry); return { ok: r.ok, message: r.message, url: r.url || null }; }).finally(() => { localSetup = null; }));
+  if (!Object.hasOwn(locals, id)) return { ok: false, message: "Diesen Connector gibt es hier nicht." };
+  return localSetup || (localSetup = locals[id].setup((text) => send("mcp-local", text)).then((r) => { if (r.ok) conn.add(name, r.entry); return { ok: r.ok, message: r.message, url: r.url || null }; }).finally(() => { localSetup = null; }));
 });
 ipcMain.handle("mcp:remove", (_e, name) => conn.remove(name));
 // Renderer meldet das Konto (nach dem Anmelden, regelmäßig, beim Fokus); null = abgemeldet.

@@ -338,7 +338,7 @@ class McpClient {
   notify(method, params) { return Promise.resolve(this.transport.send({ jsonrpc: "2.0", method, ...(params ? { params } : {}) })); }
   async call(tool, args) {
     if (this.status !== "connected") throw new Error(`MCP-Server "${this.name}" ist nicht verbunden (${this.error || this.status})`);
-    const r = await this.request("tools/call", { name: tool, arguments: args || {} }, 300000);
+    const r = await this.request("tools/call", { name: tool, arguments: args || {} }, this.cfg.catalog === "bild3d" ? 1800000 : 300000);
     const text = contentToText(r);
     // Bilder (z. B. die Blender-Ansicht): im Chat zeigen und dem Modell mitschicken.
     const images = ((r && r.content) || []).filter((c) => c.type === "image" && /^image\/(?:png|jpe?g|webp|gif)$/.test(c.mimeType || "") && c.data && c.data.length < 6e6).slice(0, 4).map((c) => ({ media_type: c.mimeType, data: c.data }));
@@ -391,14 +391,15 @@ class McpManager {
       tools: c.tools.map((t) => ({ name: t.name, description: (t.description || "").slice(0, 300), inputSchema: t.inputSchema })),
     }));
   }
-  async call(server, tool, args) {
+  /** pics: Bilder aus dem Chat. Nur das 3D-Werkzeug auf diesem PC bekommt sie statt des Platzhalters „mythos-bild-n“. */
+  async call(server, tool, args, fill) {
     const cl = this.clients.get(server);
     if (!cl) return { output: `FEHLER: MCP-Server "${server}" ist nicht konfiguriert`, error: true };
     try {
       // Lokale Programme (Blender) müssen laufen, bevor ein Werkzeug sie erreicht.
       const stop = this.before ? await this.before(cl.cfg, tool) : "";
       if (stop) return { output: "FEHLER: " + stop, error: true };
-      return await cl.call(tool, args);
+      return await cl.call(tool, fill && cl.cfg.catalog === "bild3d" ? fill(args) : args);
     } catch (e) { return { output: "FEHLER: " + e.message, error: true }; }
   }
   stopAll() { for (const c of this.clients.values()) c.stop(); }

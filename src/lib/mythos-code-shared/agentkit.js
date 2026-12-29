@@ -417,7 +417,7 @@ art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop co
 **Suchen:** g.all(tag) g.first(tag) g.count(tag) g.nearest(e,tag,max) g.hit(a,b) g.dist(a,b) g.angle(a,b) · **Treffer:** g.on("player","enemy",(p,e)=>{…}) in start().
 **Bewegung:** g.platformer(e,dt,{speed,jump}) (Laufen, Springen, Doppelpuffer) · g.topdown(e,dt,{speed}) · g.chase(e,ziel,tempo,dt) · g.patrol(e,tempo) · g.shoot(e,winkel,{speed,damage,art,tag}) → tag "bullet".
 **Echte Physik** (Stapeln, Kippen, Seile, Kugeln, Fahrzeuge): add({… body:"box" oder "ball", fixed:true (unbewegt), mass, friction, bouncy, breakAt:600 (zerbricht), onHit(e,von,kraft){}}). Schwerkraft gilt dann von selbst (Einstellung gravity:1500), e.vx/e.vy anstoßen. g.ground(y) Boden · g.swing(e,dt,{tag:"hook"}) halten = am Seil schwingen · g.sling(e,{power}) ziehen und schießen, true beim Abschuss · seil = g.rope(a,b oder {x,y}), seil.length, seil.cut() · g.rod(a,b) starr (Räder, Pendel) · g.spring(a,b) Feder · g.launch(e,winkel,tempo) · g.touching(a,b). Mit body kein g.platformer und keine Kacheln mischen.
-**Eigene Bilder:** Einstellung images:{held:"mythos-bild-1"} (angehängte Bilder heißen mythos-bild-1, -2 …; https-Adressen gehen auch), dann überall art:"held". Der Hintergrund wird von selbst entfernt; für ganze Fotos {src:"mythos-bild-1",cutout:false}. In 3D: g.model("held",{x,z,tall:1.8,tag:"enemy"}) stellt es als Figur in die Welt.
+**Eigene Bilder:** Einstellung images:{held:"mythos-bild-1"} (angehängte Bilder heißen mythos-bild-1, -2 …; https-Adressen gehen auch), dann überall art:"held". Fertige 3D-Modelle gehen in 3D-Spielen genauso: images:{held:"modell.glb"}. Der Hintergrund wird von selbst entfernt; für ganze Fotos {src:"mythos-bild-1",cutout:false}. In 3D: g.model("held",{x,z,tall:1.8,tag:"enemy"}) stellt es als Figur in die Welt.
 **Eingabe:** g.input.x / .y (−1…1), g.input.down("Springen"), g.input.pressed("Springen"), pressed("left"/"right"/"up"/"down"), g.input.pointer {x,y,down,pressed}.
 **Kachel-Level:** g.tiles([zeilen], {size:60, spawn:{P(x,y){…}, e(x,y){…}}}) mit # Boden, - Plattform von unten durchlässig, = Plattform, B Ziegel, ? Block, ^ Stacheln (tag "spike"). g.tileAt(x,y), g.setTile(x,y,ch). g.cam.target = spieler.
 **Raster-Spiele** (Snake, Tetris, 2048, Schach, Memory, Minesweeper): b = g.board(spalten, zeilen); b.draw(); b.cell(c,r,farbe); b.x(c), b.y(r) = Mitte; b.size; b.col(px), b.row(py); b.inside(c,r). g.tube(punkte, breite, farbe) zeichnet Schlangen/Seile.
@@ -895,10 +895,25 @@ MythosGame({
     const big = (_a, k, v) => k + ": " + Math.round(v * 1.45);
     return "(Im Chat " + (n > 1 ? "sind " + n + " Bilder: mythos-bild-1 bis mythos-bild-" + n + ", das neueste ist mythos-bild-" + n : "ist ein Bild: mythos-bild-1") + ". Soll es ins Spiel, dann NUR so: Einstellung " + set + " und bei der Figur art: \"held\" (in 3D g.model(\"held\", …))." + (line ? " In der Vorlage wird die Spielfigur damit zu: " + line[0].replace(/art: "\w+"/, "art: \"held\"").replace(/\b(h|size): (\d+)/g, big) + ". Den Rest der Vorlage behalten und ausbauen." : "") + " Der Hintergrund wird von selbst entfernt. Keine anderen Bild-Adressen erfinden.)";
   }
+  const MODEL_3D = /\b3[ -]?d[ -]?(?:modell?e?|figure?n?|objekte?|object|druck\w*|print\w*|scan|version|charakter|character|statue|form)\b|\b(?:in|zu|als|to|into|as|nach)\s+(?:ein(?:e|em|er)?\s+|an?\s+|echte[srmn]?\s+|real\s+)*3[ -]?d\b|\b(?:glb|gltf|stl|obj)[ -]?(?:datei|file|modell?)\b/i;
+  /** Wunsch „mach aus dem Bild ein 3D-Modell“? Dann braucht es ein Bild im Gespräch. */
+  const modelWish = (text, pics) => !!(pics && pics.length) && MODEL_3D.test(str(text)) && !/\b(?:was|wie|warum|what|how|why)\b[^.!?]*\?\s*$/i.test(str(text));
+  /** form3d: Name des verbundenen Connectors „Bild zu 3D“, "" = nicht verbunden (Mythos Code), undefined = Website/iPhone. */
+  function modelNote(messages, form3d) {
+    const list = messages || [], m = list.filter((x) => x && x.role === "user").pop(); if (!m) return ""; const t = textOf(m), pics = gamePics(list);
+    if (AUTO_TURN.test(t) || !pics.length) return ""; const n = pics.length, game = gameWish(t);
+    if (!modelWish(t, pics) && !(form3d && game && gameKind(t) === "three")) return "";
+    if (form3d) return "(Echtes 3D-Modell aus dem Bild: zuerst <tool>" + JSON.stringify({ name: "mcp", server: form3d, tool: "bild_zu_3d", args: { bild: "mythos-bild-" + n, ziel: "modell.glb", ...(game ? { detail: "schnell" } : {}) } }) + "</tool> – das dauert ein paar Minuten und macht auch Seiten und Rückseite." + (game ? " Danach im 3D-Spiel: images: { held: \"modell.glb\" } und g.model(\"held\", { x, z, tall: 1.8 })." : " Danach nur kurz sagen, wo GLB und HTML-Datei liegen. Kein Modell selbst aus Code nachbauen.") + ")";
+    if (game) return "";
+    if (form3d === "") return "(Dafür gibt es den kostenlosen Connector „Bild zu 3D“, er ist hier noch nicht verbunden: Connectoren → „Bild zu 3D“ → Verbinden, im Terminal /connectoren bild3d. Er lädt einmalig rund 545 MB und baut dann ohne Limit echte Modelle samt Rückseite auf diesem PC. Sag das in zwei Sätzen und bau kein Ersatz-Modell aus Code.)";
+    return "(Echte 3D-Modelle samt Rückseite baut Mythos Code am PC kostenlos: dort Connectoren → „Bild zu 3D“ → Verbinden, dann Bild schicken. Hier geht nur eine einfache Figur, die vorne wie das Bild aussieht: eine HTML-Datei mit <script src=\"" + GAME_FILE + "\"></script><script>MythosGame.model({ title: \"…\", image: \"mythos-bild-" + n + "\" })</script>, drehbar und als 3D-Datei speicherbar. Bau genau diese Seite und sag ehrlich in einem Satz dazu, dass die Rückseite nur geschätzt flach ist und das richtige Modell in Mythos Code entsteht.)";
+  }
+  /** Platzhalter „mythos-bild-n“ in Werkzeug-Angaben durch die echten Bilder ersetzen. */
+  const fillArgs = (v, pics) => (typeof v === "string" ? (/^mythos-bild-(\d+)(?:\.\w+)?$/.test(v) && pics && pics.length ? pics[+/\d+/.exec(v)[0] - 1] || pics[pics.length - 1] : v) : Array.isArray(v) ? v.map((x) => fillArgs(x, pics)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillArgs(x, pics)])) : v);
   /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
   function lastTurn(messages, opts) {
-    const change = opts && opts.edits ? editNote(messages) : "";
-    const note = [change, playNote(messages), picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
+    const note = [change, playNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -1183,7 +1198,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { gamePics, fillPics, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

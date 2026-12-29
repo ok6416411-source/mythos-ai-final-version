@@ -458,7 +458,7 @@ async function once(run, messages, system, onText, onThink) {
   try {
     const r = await fetch(CFG.fn + "/v1-messages", { method: "POST", signal: c.signal,
       headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" },
-      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
+      body: JSON.stringify({ model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", think = "", measured = null;
     for (;;) { const x = await rd.read(); if (x.done) break; alive(); buf += dec.decode(x.value, { stream: true }); let i;
@@ -1081,6 +1081,8 @@ async function gitCommit(msg) {
 }
 
 // ---------- MCP ----------
+/** Name des verbundenen Connectors „Bild zu 3D“, "" wenn er noch fehlt. */
+const form3d = () => (mcpStatus.find((s) => s.local === "local:bild3d" && s.status === "connected") || { name: "" }).name;
 async function configureMcp() { mcpStatus = await window.mythos.mcp.configure(cfg.folder || null).catch(() => []); renderMcp(); }
 // Connectoren am Konto: auf der Website verbundene erscheinen hier und umgekehrt.
 let connSyncAt = 0;
@@ -1308,7 +1310,7 @@ async function connectLocal(c, btn) {
   dir.busy = c.id; dir.info = "Wird eingerichtet …"; dir.msg = null; renderDirectory();
   const r = await window.mythos.mcp.local(c.id, connName(c.name)).catch((e) => ({ ok: false, message: e.message }));
   dir.busy = ""; dir.msg = { id: c.id, ok: r.ok, text: r.message, url: r.url };
-  if (r.ok) { await configureMcp(); note("🔌 " + r.message + "\nSag zum Beispiel: „Bau mir in Blender eine kleine Insel mit Palme“."); }
+  if (r.ok) { await configureMcp(); note("🔌 " + r.message + (c.id === "blender" ? "\nSag zum Beispiel: „Bau mir in Blender eine kleine Insel mit Palme“." : "")); }
   renderDirectory();
 }
 // Slack, Google, GitHub …: ein Klick, sobald ein Admin die Mythos-App freigeschaltet hat.
