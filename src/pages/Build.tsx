@@ -310,6 +310,7 @@ export default function Build() {
     } catch (e) {
       if ((e as Error).name !== "AbortError") toast.error((e as Error).message || "Verbindungsfehler");
     }
+    full = kit.fillPics(full, kit.gamePics(history as { role: string; content: unknown }[]));
     let newHtml = extractHtml(full);
     let note: string | undefined;
     // Gezielte Änderungen anwenden; was nicht passt, lässt Mythos bis zu zweimal selbst nachbessern.

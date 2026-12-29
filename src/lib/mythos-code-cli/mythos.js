@@ -707,7 +707,8 @@ async function turnInner(history) {
     let t = pb.tool; const bad = toolProblem(t, mcpExtra());
     if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
     if (bad) { history.push({ role: "user", content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
-    const res = await runTool(t), resText = typeof res === "string" ? res : res.text;
+    const pics = /mythos-bild-\d/.test(JSON.stringify(t)) ? kit.gamePics(history) : [];
+    const res = await runTool(pics.length ? { ...t, pics } : t), resText = typeof res === "string" ? res : res.text;
     let loopHint = tracker.note(t, resText) || "";
     const stuckWhy = goal ? "" : tracker.stuck();
     if (stuckWhy) {

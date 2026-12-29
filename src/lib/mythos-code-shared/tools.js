@@ -541,10 +541,20 @@ function insideRoot(root, p) {
 /** read/write/edit/search/ls ausführen. `run` macht jede Oberfläche selbst (Live-Ausgabe). */
 /** Spiele-Engine: Bindet eine HTML-Datei mythos-spiel.js ein, liegt die Engine von selbst daneben. gameEngine.file setzen App und CLI. */
 const gameEngine = { file: "" };
-function placeEngine(file, content) {
+/** Bilder fürs Spiel: angehängte (mythos-bild-n) und Dateien aus dem Projekt stehen als erste Zeile in der Engine, dann klappen Freistellen und 3D auch ohne Server. */
+function gamePictures(to, dir, content, pics) {
+  const had = /^window\.__mythosPics=(\{.*\});\n/.exec(readText(to) || ""), all = {}; let old = {}; try { old = had ? JSON.parse(had[1]) : {}; } catch { /* neu anlegen */ }
+  for (const m of content.matchAll(/["']([^"'\n]{1,200})["']/g)) {
+    const n = m[1], at = /^mythos-bild-(\d+)$/.exec(n), ext = /^(?!\w+:)[^?#]+\.(png|jpe?g|webp)$/i.exec(n);
+    if (at) { const p = (pics || [])[at[1] - 1] || (pics || [])[(pics || []).length - 1] || old[n]; if (p) all[n] = p; }
+    else if (ext) try { const f = path.resolve(dir, n); if (insideRoot(dir, n) && fs.statSync(f).size < 6e6) all[n] = "data:image/" + (ext[1].toLowerCase() === "jpg" ? "jpeg" : ext[1].toLowerCase()) + ";base64," + fs.readFileSync(f).toString("base64"); } catch { /* gibt es nicht */ }
+  }
+  return Object.keys(all).length ? "window.__mythosPics=" + JSON.stringify(all) + ";\n" : "";
+}
+function placeEngine(file, content, pics) {
   if (!gameEngine.file || !/\.html?$/i.test(file) || !/<script[^>]+mythos-spiel\.js/i.test(content || "")) return "";
   const to = path.join(path.dirname(file), "mythos-spiel.js");
-  try { const src = fs.readFileSync(gameEngine.file, "utf8"); if (readText(to) !== src) fs.writeFileSync(to, src); return "\nDie Engine mythos-spiel.js liegt daneben."; } catch { return ""; }
+  try { const src = gamePictures(to, path.dirname(file), content, pics) + fs.readFileSync(gameEngine.file, "utf8"); if (readText(to) !== src) fs.writeFileSync(to, src); return "\nDie Engine mythos-spiel.js liegt daneben."; } catch { return ""; }
 }
 function fileTool(t, root) {
   const P = (p) => path.resolve(root, p || ".");
@@ -572,12 +582,12 @@ function fileTool(t, root) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, content);
       const d = lineDiff(before ?? "", content);
-      return { result: "OK " + (before == null ? "angelegt" : "überschrieben") + ": " + t.path + " (+" + d.added + " −" + d.removed + ", " + content.split("\n").length + " Zeilen)" + syntaxCheck(file) + placeEngine(file, content), diff: d };
+      return { result: "OK " + (before == null ? "angelegt" : "überschrieben") + ": " + t.path + " (+" + d.added + " −" + d.removed + ", " + content.split("\n").length + " Zeilen)" + syntaxCheck(file) + placeEngine(file, content, t.pics), diff: d };
     }
     if (t.name === "edit") {
       const r = editFile(P(t.path), t.old, t.new, t.all, t.edits);
       if (r.error) return { result: "FEHLER: " + r.error };
-      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + syntaxCheck(P(t.path)) + placeEngine(P(t.path), readText(P(t.path))), diff: r.diff };
+      return { result: "OK geändert: " + t.path + " (" + r.count + "×, +" + r.diff.added + " −" + r.diff.removed + (r.fuzzy ? ", Einrückung automatisch angepasst" : "") + ")" + syntaxCheck(P(t.path)) + placeEngine(P(t.path), readText(P(t.path)), t.pics), diff: r.diff };
     }
     if (t.name === "glob") return { result: globFiles(P(t.path), String(t.pattern || t.glob || "*")) };
     if (t.name === "search") return { result: searchFiles(P(t.path), String(t.pattern || ""), t.glob, 200, t.context) };

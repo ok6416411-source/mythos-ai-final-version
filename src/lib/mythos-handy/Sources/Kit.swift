@@ -49,6 +49,12 @@ enum Kit {
     static func editStarts(_ answer: String) -> Int { answer.contains("<<<<<") ? ((call("editStarts", [answer]) as? NSNumber)?.intValue ?? 0) : 0 }
     static func editProse(_ answer: String) -> String { answer.contains("<<<<<") ? ((call("editProse", [answer]) as? String) ?? answer) : answer }
 
+    /// Eigene Bilder im Spiel: Platzhalter „mythos-bild-1“ durch die echte Adresse ersetzen.
+    static func fillPics(_ answer: String, _ messages: [[String: Any]]) -> String {
+        guard answer.contains("mythos-bild-") else { return answer }
+        return (call("fillPics", [answer, call("gamePics", [messages]) ?? []]) as? String) ?? answer
+    }
+
     // MARK: Edits über Mythos
 
     struct Reel { let id: String, address: String, wait: Double, status: String, text: String }

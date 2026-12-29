@@ -1266,6 +1266,11 @@ const Chat = () => {
         setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], content: res.full }]);
         if (again) patchFix = kit.editFix(patch.failed);
       }
+      // Eigene Bilder im Spiel: Platzhalter „mythos-bild-1“ durch die echte Adresse ersetzen.
+      if (/mythos-bild-\d/.test(res.full)) {
+        res.full = kit.fillPics(res.full, kit.gamePics(history));
+        setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], content: res.full }]);
+      }
       if (res.full || res.image || res.weather) {
         await supabase.from("messages").insert({
           conversation_id: convId, role: "assistant", content: res.full,

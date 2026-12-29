@@ -1191,6 +1191,7 @@ final class ChatStore: ObservableObject {
             full = patch.applied > 0 ? patch.text : patch.text + "\n\nIch habe die Stelle in der Datei nicht sicher gefunden, deshalb ist nichts geändert. Schreib „neu schreiben“, dann baue ich die Datei komplett neu."
             if again { patchFix = patch.fix }
         }
+        full = Kit.fillPics(full, history)
         let call = Self.parseToolCall(full, names: toolNames())
         let answer = (voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)).trimmingCharacters(in: .whitespacesAndNewlines)
         if voice { voiceOrder = Kit.voiceSplit(full).task }

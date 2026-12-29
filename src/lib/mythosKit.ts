@@ -16,6 +16,8 @@ type Kit = {
   cleanReply(text: string, names?: string[]): string;
   hideOpenCall(text: string): string;
   imageWish(text: string, ctx?: { photo?: boolean; last?: boolean }): ImageWish | null;
+  gamePics(messages: { role: string; content: unknown }[]): string[];
+  fillPics(text: string, pics: string[]): string;
   musicWish(text: string, last?: boolean): { prompt?: string; help?: boolean; again?: boolean; command?: boolean } | null;
   musicSaid(spec: { title: string; label: string; bpm: number; keyName: string; wantsVocals?: boolean }): string;
   MUSIC_HELP: string;

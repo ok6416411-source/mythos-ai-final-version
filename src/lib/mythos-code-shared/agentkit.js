@@ -120,6 +120,7 @@
     const out = (mode) => { const [width, height] = size(ask); return { mode, prompt: ask, width, height, command: !!cmd }; };
     if (cmd) return !ask && !c.photo ? { mode: "help", prompt: "", width: 1024, height: 1024, command: true } : out(c.photo ? "edit" : /sticker|aufkleber/i.test(ask) ? "sticker" : "create");
     if (QUESTION.test(t) && !rx("^\\s*(?:kannst|könntest|würdest|can|could)" + R).test(t)) return null;
+    if (c.photo && gameWish(t)) return null; // Foto fürs Spiel, nicht bearbeiten
     if (c.photo) return CHANGE.test(t) && IN_PHOTO.test(t) && !NOT_PIC.test(t) ? out("edit") : null;
     if (!NOT_PIC.test(t) && ASK.some((r) => r.test(t))) return out(/sticker|aufkleber/i.test(t) ? "sticker" : "create");
     // „Mach es bunter“ direkt nach einem erzeugten Bild.
@@ -415,6 +416,8 @@ MythosGame({ title, tagline, theme, … start(g){…}, update(g,dt){…} });
 art: hero knight robot zombie slime bat ghost spider boss ship ufo car cartop coin gem heart star key potion crate chest bomb spike saw bullet fireball asteroid flag door tree pine rock house turret ball sword bird fish cat – oder ein Emoji, "circle", "box" oder eine Funktion (c,e,t) im 1×1-Feld um 0/0.
 **Suchen:** g.all(tag) g.first(tag) g.count(tag) g.nearest(e,tag,max) g.hit(a,b) g.dist(a,b) g.angle(a,b) · **Treffer:** g.on("player","enemy",(p,e)=>{…}) in start().
 **Bewegung:** g.platformer(e,dt,{speed,jump}) (Laufen, Springen, Doppelpuffer) · g.topdown(e,dt,{speed}) · g.chase(e,ziel,tempo,dt) · g.patrol(e,tempo) · g.shoot(e,winkel,{speed,damage,art,tag}) → tag "bullet".
+**Echte Physik** (Stapeln, Kippen, Seile, Kugeln, Fahrzeuge): add({… body:"box" oder "ball", fixed:true (unbewegt), mass, friction, bouncy, breakAt:600 (zerbricht), onHit(e,von,kraft){}}). Schwerkraft gilt dann von selbst (Einstellung gravity:1500), e.vx/e.vy anstoßen. g.ground(y) Boden · g.swing(e,dt,{tag:"hook"}) halten = am Seil schwingen · g.sling(e,{power}) ziehen und schießen, true beim Abschuss · seil = g.rope(a,b oder {x,y}), seil.length, seil.cut() · g.rod(a,b) starr (Räder, Pendel) · g.spring(a,b) Feder · g.launch(e,winkel,tempo) · g.touching(a,b). Mit body kein g.platformer und keine Kacheln mischen.
+**Eigene Bilder:** Einstellung images:{held:"mythos-bild-1"} (angehängte Bilder heißen mythos-bild-1, -2 …; https-Adressen gehen auch), dann überall art:"held". Der Hintergrund wird von selbst entfernt; für ganze Fotos {src:"mythos-bild-1",cutout:false}. In 3D: g.model("held",{x,z,tall:1.8,tag:"enemy"}) stellt es als Figur in die Welt.
 **Eingabe:** g.input.x / .y (−1…1), g.input.down("Springen"), g.input.pressed("Springen"), pressed("left"/"right"/"up"/"down"), g.input.pointer {x,y,down,pressed}.
 **Kachel-Level:** g.tiles([zeilen], {size:60, spawn:{P(x,y){…}, e(x,y){…}}}) mit # Boden, - Plattform von unten durchlässig, = Plattform, B Ziegel, ? Block, ^ Stacheln (tag "spike"). g.tileAt(x,y), g.setTile(x,y,ch). g.cam.target = spieler.
 **Raster-Spiele** (Snake, Tetris, 2048, Schach, Memory, Minesweeper): b = g.board(spalten, zeilen); b.draw(); b.cell(c,r,farbe); b.x(c), b.y(r) = Mitte; b.size; b.col(px), b.row(py); b.inside(c,r). g.tube(punkte, breite, farbe) zeichnet Schlangen/Seile.
@@ -434,6 +437,64 @@ g.player3({x,z,color,hp:100,view:"third"|"first"}) · g.actor({tag:"enemy",kind:
 g.hunt(e,ziel,tempo,dt,abstand) läuft hin und gibt die Entfernung zurück · g.fire({damage,spread,pellets}) schießt ins Fadenkreuz (Kopf zählt doppelt) · g.enemyFire(e,spieler,{damage,accuracy}) · g.explode3(x,y,z) · g.pop3(e,text). Eigene Meshes: g.thing({tag,x,z,mesh}) mit g.THREE.`;
   const page = (title, code) => "```datei:spiel.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\n" + code + "\n</script></body></html>\n```";
   const GAME_EXAMPLES = {
+    swing: page("Hakenflug", `MythosGame({
+  title: "Hakenflug", tagline: "Schwing dich von Haken zu Haken ins Ziel.", theme: "candy", music: "epic", move: "none", buttons: ["Halten"], lives: 3, levels: 3, minWidth: 640, cast: ["stickman", "star", "flag"],
+  help: "Halten zum Schwingen, loslassen zum Fliegen.",
+  start(g) {
+    const s = g.state = { stars: 0, go: false }, n = 7 + g.level * 3;
+    const p = g.add({ tag: "player", art: "stickman", x: 0, y: -10, size: 74, body: "ball", bouncy: .4, color: "#20242c" }); g.cam.target = p; g.cam.ox = g.w * .18; g.cam.lerp = 7;
+    const insel = (x, y) => g.add({ tag: "safe", body: "box", fixed: true, x, y, w: 190, h: 28, color: "#6be3c1" });
+    insel(0, 40); s.save = { x: 0, y: -10 };
+    let x = 200, y = -190;
+    for (let i = 0; i < n; i++) {
+      g.add({ tag: "hook", art: "circle", color: "#ffd23f", x, y, size: 30, z: 2 });
+      if (i % 2) g.add({ tag: "star", art: "star", x: x + 125, y: y + 170, size: 40 });
+      if (i % 3 === 2 && i < n - 1) insel(x + 135, y + 330); // Rettungsinsel und Speicherpunkt
+      else if (g.level > 1 && i % 3 === 1) g.add({ tag: "saw", art: "saw", x: x + 140, y: y + 360, size: 64, baseX: x + 140, update(e) { e.x = e.baseX + Math.sin(g.time * 1.6 + e.id) * 60; } });
+      x += g.rnd(260, 285 + g.level * 10); y = g.clamp(y + g.rnd(-50, 50), -260, -140);
+    }
+    s.goal = x + 60; g.add({ tag: "goal", art: "flag", x: s.goal, y: 55, w: 90, h: 130 }); g.add({ tag: "floor", body: "box", fixed: true, x: s.goal + 60, y: 134, w: 480, h: 30, color: "#6be3c1" });
+    s.aus = () => { if (p.inv > 0) return; g.explode(p.x, p.y); if (p.rope) p.rope.cut(); if (!g.loseLife()) { Object.assign(p, s.save, { vx: 0, vy: 0, rot: 0, spin: 0, inv: 1 }); s.go = false; } };
+    p.update = (e, dt) => {
+      const press = g.input.pointer.down || g.input.down("Halten"); if (press) s.go = true;
+      if (e.grounded && !e.rope) { e.vx = s.go ? 260 : 0; e.rot *= .8; }
+      g.swing(e, dt); if (Math.hypot(e.vx, e.vy) > 560) g.trail(e, "#ffffff");
+      if (e.x > s.goal - 40) { g.addScore(200 + Math.max(0, Math.round(300 - g.time * 5)), e.x, e.y); return g.nextLevel(); }
+      if (e.y > 480) s.aus();
+      const near = g.nearest(e, "hook", 430); g.all("hook").forEach(h => h.size = h.w = h.h = h === near ? 42 : 30);
+    };
+    g.on("player", "safe", (p, i) => { if (p.y < i.y && i.x > s.save.x) { s.save = { x: i.x, y: i.y - 52 }; g.pop(i.x, i.y - 40, "Gespeichert"); g.sfx("power"); s.go = false; p.vx = 0; } });
+    g.on("player", "star", (p, e) => { e.kill(); s.stars++; g.addScore(50, e.x, e.y); g.sfx("coin"); g.burst(e.x, e.y); });
+    g.on("player", "saw", () => s.aus());
+  },
+  status: g => "⭐ " + (g.state.stars || 0),
+  draw(g) { const p = g.first("player"); if (p && !g.state.go && g.level === 1) g.text("Halten = schwingen", p.x + 110, p.y + 120, 26); }
+});`),
+    sling: page("Vogelschleuder", `const TURME = [
+  [[0, 0, 26, 120], [130, 0, 26, 120], [65, -73, 190, 26]],
+  [[0, 0, 26, 120], [130, 0, 26, 120], [65, -73, 190, 26], [20, -146, 26, 120], [110, -146, 26, 120], [65, -219, 150, 26]],
+  [[0, 0, 26, 120], [130, 0, 26, 120], [260, 0, 26, 120], [65, -73, 128, 26], [195, -73, 128, 26], [90, -146, 26, 120], [170, -146, 26, 120], [130, -219, 150, 26]]];
+MythosGame({
+  title: "Vogelschleuder", tagline: "Wirf die Türme um und erwische alle Schleime.", theme: "meadow", music: "happy", move: "none", buttons: [], levels: 3, minWidth: 800, cast: ["bird", "slime", "crate"],
+  help: "Vogel ziehen, zielen, loslassen.",
+  start(g) {
+    const boden = Math.min(g.h / 2 - 50, 430), x0 = -g.w / 2 + 120, bx = Math.min(g.w / 2 - 340, 130), s = g.state = { shots: 4 + g.level, wait: 0, boden, x0 }; g.ground(boden);
+    for (const [x, y, w, h] of TURME[g.level - 1]) g.add({ tag: "block", body: "box", x: bx + x, y: boden - 60 + y, w, h, color: h > w ? "#c98b4d" : "#e0a868", friction: .8, breakAt: 620, onDeath: e => g.addScore(20, e.x, e.y) });
+    const feind = (x, y) => g.add({ tag: "enemy", art: "slime", body: "ball", x, y, size: 48, upright: true, onHit(e, von, f) { if (f > 190) { e.kill(); g.addScore(100, e.x, e.y - 20); g.sfx("pop"); g.burst(e.x, e.y, { color: "#6bd66b" }); g.shake(6); } } });
+    feind(bx + 65, boden - 26); if (g.level > 1) feind(bx + (g.level > 2 ? 130 : 65), boden - 172); if (g.level > 2) feind(bx + 195, boden - 26);
+    s.neu = () => { s.shots--; s.fired = 0; s.bird = g.add({ tag: "bird", art: "bird", body: "ball", x: x0, y: boden - 130, size: 48, mass: 3, bouncy: .4, z: 4 }); };
+    s.neu();
+  },
+  status: g => "Vögel " + (g.state.shots ?? 4),
+  update(g, dt) {
+    const s = g.state, b = s.bird; if (!b) return;
+    if (g.sling(b, { power: 10 })) s.fired = .01;
+    if (s.fired) { s.fired += dt; if (Math.hypot(b.vx, b.vy) > 260) g.trail(b, "#ffffff"); }
+    if (!g.count("enemy")) { if ((s.wait += dt) > 1) { g.addScore(s.shots * 150, 0, 0); g.nextLevel(); } return; }
+    if (s.fired > 3.2 || (s.fired > 1 && Math.hypot(b.vx, b.vy) < 12)) { b.kill(); g.burst(b.x, b.y, { color: "#fff" }); if (s.shots > 0) s.neu(); else { s.bird = null; g.lose(); } }
+  },
+  drawBack(g) { const s = g.state; if (s.boden) g.draw("box", s.x0, s.boden - 62, 18, 124, { color: "#8a5a34" }); }
+});`),
     board: page("Snake", `const DIR = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
 MythosGame({
   title: "Snake", tagline: "Friss Äpfel, wachse, beiß dich nicht selbst.", theme: "meadow", music: "chill", move: "swipe", cast: ["🍎", "star", "🍎"],
@@ -768,7 +829,7 @@ MythosGame({
   /** Anleitung fürs Modell: Schnittstelle plus das Beispiel, das dem Wunsch am nächsten kommt. all = für den Skill-Text (ohne Auswahl). */
   const GAME_3D_RE = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/;
   // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
-  const GAME_KINDS = [["platform", /jump.{0,6}run|mario|sonic|platt?former/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
+  const GAME_KINDS = [["swing", /stickman|haken(?!kreuz)|schwing|\bswing|spider-?man|spinnen.?mensch|lian[ea]|pendel|hook/], ["sling", /angry ?birds|schleuder|slingshot|katapult|umwerfen|umschie/], ["platform", /jump.{0,6}run|mario|sonic|platt?former|(?:münz|coin|stern|sammel).{0,60}(?:ausweich|gegner|sammel|spring)/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
       ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma|restaurant.*(?:auf|bau)|pizzeria/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
       ["cards", /memory|paare|karten|quiz|binär|wort|hangman|galgen|tic.?tac|vier gewinnt|schach|minesweeper|sudoku|rechen|lern/], ["runner", /endless|runner|\brun\b|subway|dino|dachl|geometry|temple/],
       ["board", /snake|schlange|2048|raster|brett|match|pac.?man|labyrinth|sokoban|frogger|puzzle/], ["shmup", /space ?invader|galaga|asteroid|raumschiff|weltraum.*(?:schie|ball|kampf)|shoot.?em|shmup|weltraum|space/],
@@ -812,10 +873,32 @@ MythosGame({
     if (!t || t.length > 1500 || AUTO_TURN.test(t) || gameWish(t)) return "";
     return PRETEND.test(t) || ROLE.test(t) || (WHAT_IF.test(t) && WHAT_IF_YOU.test(t) && !/\b(?:code|datei|programm|website|app|bug|fehler|funktion)\b/i.test(t)) ? PLAY_NOTE + (chatLang(messages) === "Deutsch" ? " (Antworte auf Deutsch.)" : "") : "";
   }
+  /** Alle Bilder des Gesprächs in der Reihenfolge, in der sie kamen: Nummer n heißt in Spielen „mythos-bild-n“. */
+  function gamePics(messages) {
+    const out = [], add = (u) => { if (u && !out.includes(u)) out.push(u); };
+    for (const m of messages || []) {
+      if (!m || m.shot || (m.role === "user" && AUTO_TURN.test(textOf(m)))) continue; // Prüf-Screenshots zählen nicht
+      if (m.role === "user") { (Array.isArray(m.content) ? m.content : []).forEach((x) => { if (x && x.type === "image_url") add(x.image_url && x.image_url.url); else if (x && x.type === "image" && x.source) add(x.source.url || "data:" + x.source.media_type + ";base64," + x.source.data); }); (m.images || []).forEach((x) => add("data:" + x.media_type + ";base64," + x.data)); }
+      else if (typeof m.content === "string") (m.content.match(/https:[^\s)"'<>]+\/chat-uploads\/[^\s)"'<>]+\.(?:png|jpe?g|webp)/gi) || []).forEach(add);
+    }
+    return out;
+  }
+  const PIC_REF = /(["'])mythos-bild-(\d+)(?:\.\w+)?\1/g;
+  /** Platzhalter in fertigen Spielen durch die echten Bilder ersetzen. */
+  const fillPics = (text, pics) => (!pics || !pics.length ? str(text) : str(text).replace(PIC_REF, (_a, q, n) => q + (pics[n - 1] || pics[pics.length - 1]) + q));
+  function picNote(messages) {
+    const list = messages || [], pics = gamePics(list), m = list.filter((x) => x && x.role === "user").pop(); if (!pics.length || !m) return "";
+    const t = textOf(m);
+    if (AUTO_TURN.test(t) || !(gameWish(t) || list.some((x) => x && x.role === "assistant" && typeof x.content === "string" && x.content.includes(GAME_FILE)))) return "";
+    const n = pics.length, kind = gameKind(t), line = kind !== "three" && /g\.add\(\{ tag: "player", art: "\w+"[^}]*\}\)/.exec(GAME_EXAMPLES[kind] || "");
+    const set = "images: { held: \"mythos-bild-" + n + "\" }";
+    const big = (_a, k, v) => k + ": " + Math.round(v * 1.45);
+    return "(Im Chat " + (n > 1 ? "sind " + n + " Bilder: mythos-bild-1 bis mythos-bild-" + n + ", das neueste ist mythos-bild-" + n : "ist ein Bild: mythos-bild-1") + ". Soll es ins Spiel, dann NUR so: Einstellung " + set + " und bei der Figur art: \"held\" (in 3D g.model(\"held\", …))." + (line ? " In der Vorlage wird die Spielfigur damit zu: " + line[0].replace(/art: "\w+"/, "art: \"held\"").replace(/\b(h|size): (\d+)/g, big) + ". Den Rest der Vorlage behalten und ausbauen." : "") + " Der Hintergrund wird von selbst entfernt. Keine anderen Bild-Adressen erfinden.)";
+  }
   /** Alles, was direkt hinter die letzte Nutzer-Nachricht gehört: Spiele-Engine und Sprache. Geht nur ans Modell, nie in den Verlauf. */
   function lastTurn(messages, opts) {
     const change = opts && opts.edits ? editNote(messages) : "";
-    const note = [change, playNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const note = [change, playNote(messages), picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -855,7 +938,7 @@ MythosGame({
     return /name\s*=\s*["']viewport/i.test(out) ? out : out.replace(/<head[^>]*>|$/i, (h) => h + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
   }
   /** Skript, das eine Seite wirklich ausprobiert (Start drücken, Tasten halten, tippen) und window.__mythosPlay(probleme) ruft. */
-  const PAGE_TEST = `(function(){var E=[],done=0,add=function(m){m=String(m).slice(0,260);if(E.length<8&&E.indexOf(m)<0&&!/ResizeObserver|AudioContext|NotAllowed|pointer.?lock|Script error\\.?$|Failed to (load|fetch)|NetworkError|net::/i.test(m))E.push(m)};
+  const PAGE_TEST = `(function(){var E=[],done=0,add=function(m){m=String(m).slice(0,260);if(E.length<8&&E.indexOf(m)<0&&!/^INFO|TensorFlow|ResizeObserver|AudioContext|NotAllowed|pointer.?lock|Script error\\.?$|Failed to (load|fetch)|NetworkError|net::/i.test(m))E.push(m)};
 addEventListener("error",function(e){add((e.message||"")+(e.lineno?" (Zeile "+e.lineno+")":""))});addEventListener("unhandledrejection",function(e){add("Promise: "+(e.reason&&e.reason.message||e.reason))});
 var ce=console.error;console.error=function(){add([].slice.call(arguments).join(" "));ce.apply(console,arguments)};
 var fin=function(){if(done)return;done=1;try{window.__mythosPlay(E)}catch(e){}};
@@ -1100,7 +1183,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { gamePics, fillPics, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

@@ -943,7 +943,8 @@ async function runAgent(c, opts) {
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Mythos möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
       else {
         if (t.name === "run" || t.name === "start" || t.name === "verify") run.out = "";
-        try { r = await runTool(t, run.folder, run.id); }
+        const pics = /mythos-bild-\d/.test(JSON.stringify(t)) ? kit.gamePics(c.history) : null;
+        try { r = await runTool(pics && pics.length ? Object.assign({}, t, { pics }) : t, run.folder, run.id); }
         catch (e) { r = { result: "FEHLER beim Ausführen: " + e.message + " – probiere einen anderen Weg." }; }
         finally { run.out = null; paintRun(run); }
         (r.hooks || []).filter((h) => h.out || h.code).forEach((h) => noteTo(c, "⚓ " + h.event + ": " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : "")));
