@@ -1,3 +1,4 @@
+import { kit } from "@/lib/mythosKit";
 import JSZip from "jszip";
 // Quelltexte von CLI und Desktop-App liegen als echte Dateien daneben und werden roh in die ZIPs gepackt.
 import CLI_JS from "./mythos-code-cli/mythos.js?raw";
@@ -362,6 +363,8 @@ jobs:
           path: Mythos.ipa
 `;
 
+/** Stimmen, zu denen es fertige Aufnahmen gibt (public/stimme/v1). */
+const HANDY_VOICES = ["90042f76", "c5b66a80", "d83fade7", "693f341f", "88b18e0d"];
 export async function buildHandyZip(site: string): Promise<Blob> {
   const zip = new JSZip();
   const root = zip.folder(HANDY_PKG)!;
@@ -385,6 +388,12 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   root.folder("Resources")!.file("musikkit.js", MUSIC_KIT);
   root.folder("Resources")!.file("musikui.js", MUSIC_UI);
   root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG.filter((c) => c.mode !== "local"))); // lokale Programme gibt es nur am PC
+  // Fertige kurze Sätze für den Sprachmodus („Einen Moment bitte.“); fehlt einer, wird er vertont.
+  await Promise.all(HANDY_VOICES.flatMap((v) => (["de", "en"] as const).flatMap((lang) => Object.keys(kit.VOICE_CLIPS[lang]).map(async (key) => {
+    const path = kit.voiceClipPath(v, { key, lang });
+    const clip = await fetch(new URL(path, site)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (clip) root.folder("Resources")!.file(path.split("/").pop()!, clip);
+  }))));
   const assets = root.folder("Resources")!.folder("Assets.xcassets")!;
   assets.file("Contents.json", HANDY_ASSETS_CONTENTS);
   assets.folder("AccentColor.colorset")!.file("Contents.json", HANDY_ACCENT_CONTENTS);

@@ -4,13 +4,14 @@
  * - Erkennung: Browser-Spracherkennung (Chrome/Edge). Wo es die nicht gibt (Firefox, Safari ohne Freigabe,
  *   Brave, Desktop-Apps) automatisch Whisper lokal im Browser (src/lib/mythosStt.worker.ts).
  * - Stimme: Piper/Browser-Stimme über `speaker.stream`, Satz für Satz, sobald die Antwort entsteht.
- * - Unterbrechen: Ein eigener Pegel-Detektor auf dem Mikrofon (mit Echo-Unterdrückung) merkt, wenn man
+ * - Das Mikrofon bleibt das ganze Gespräch offen, auch während Mythos spricht; nur der Nutzer schaltet stumm.
+ * - Unterbrechen: Die Erkennung hört mit und sortiert Mythos eigene Worte aus (kit.voiceHeard). Dazu ein eigener Pegel-Detektor auf dem Mikrofon (mit Echo-Unterdrückung) merkt, wenn man
  *   Mythos ins Wort fällt; dann verstummt Mythos sofort und hört zu.
  * Alles läuft im Browser, es gibt keinen neuen Server-Teil.
  */
 import { speaker, loadVoice } from "@/lib/mythosVoice";
 import { serverTranscribe } from "@/lib/serverStt";
-import { kit } from "@/lib/mythosKit";
+import { kit, type VoiceLine } from "@/lib/mythosKit";
 
 export type CallPhase = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended";
 export type CallTurn = { role: "user" | "assistant"; content: string; cut?: boolean };
@@ -32,6 +33,7 @@ export type AskFn = (
   text: string,
   signal: AbortSignal,
   onText: (full: string) => void,
+  lang: string,
 ) => Promise<string>;
 
 type Opts = {
@@ -40,8 +42,10 @@ type Opts = {
   onState: (s: CallState) => void;
   /** Frage + Antwort sind fertig (zum Speichern im Chat). */
   onExchange?: (user: string, assistant: string) => void;
-  /** Bitte, die echte Arbeit ist: wird im Hintergrund erledigt. Liefert den Satz, den Mythos sofort sagt. */
-  onWork?: (said: string) => string | null;
+  /** Bitte, die echte Arbeit ist: geht als Nachricht an den Coder. Liefert den Satz, den Mythos sofort sagt. */
+  onWork?: (said: string, lang: string) => VoiceLine | null;
+  /** „Wie lange noch?“ / „Stopp den Coder“: liefert die Antwort, null = keine solche Frage. */
+  onCoder?: (said: string, lang: string) => { say: string; ask: boolean } | null;
   /** Mythos hat im Gespräch selbst einen Auftrag erkannt. */
   onOrder?: (task: string) => void;
   /** Bisheriger Chat als Kontext (wird nicht angezeigt). */
@@ -91,15 +95,16 @@ function loadWhisper(onProgress: (pct: number) => void): Promise<Worker> {
   whisper.catch(() => { whisper = null; });
   return whisper;
 }
-async function transcribe(pcm: Float32Array, onProgress: (pct: number) => void): Promise<string> {
+const WHISPER: Record<string, string> = { de: "german", en: "english", es: "spanish", fr: "french", it: "italian", tr: "turkish", pt: "portuguese", pl: "polish", ru: "russian", ar: "arabic", nl: "dutch", ja: "japanese", zh: "chinese", ko: "korean", uk: "ukrainian" };
+async function transcribe(pcm: Float32Array, lang: string, onProgress: (pct: number) => void): Promise<string> {
   // Zuerst der Server: sofort, ohne Download. Nur wenn der nicht geht, lokal mit Whisper.
-  const fast = await serverTranscribe(pcm.slice());
+  const fast = await serverTranscribe(pcm.slice(), lang);
   if (fast != null) return fast;
   const w = await loadWhisper(onProgress);
   return new Promise((res, rej) => {
     const id = whisperId++;
     whisperPending.set(id, { res, rej });
-    w.postMessage({ type: "transcribe", id, audio: pcm, language: "german" }, [pcm.buffer]);
+    w.postMessage({ type: "transcribe", id, audio: pcm, language: WHISPER[lang] ?? "german" }, [pcm.buffer]);
   });
 }
 
@@ -113,6 +118,10 @@ function cleanTranscript(t: string) {
 export class LiveCall {
   private o: Opts;
   private lang: string;
+  /** Sprache des Gesprächs (de, en …): bleibt fest, bis jemand ausdrücklich wechselt. */
+  private talk: string;
+  /** Die KI wurde in diesem Anruf schon etwas gefragt. */
+  private asked = false;
   private s: CallState = { phase: "idle", muted: false, interim: "", turns: [], engine: null, sttLoading: null, startedAt: null, error: null };
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
@@ -139,7 +148,7 @@ export class LiveCall {
   /** Dazwischenreden erkennen (bei Lautsprechern ohne Echo-Unterdrückung abschaltbar). */
   bargeIn = true;
 
-  constructor(o: Opts) { this.o = o; this.lang = o.lang ?? "de-DE"; }
+  constructor(o: Opts) { this.o = o; this.lang = o.lang ?? "de-DE"; this.talk = this.lang.slice(0, 2).toLowerCase(); }
 
   get state() { return this.s; }
   private set(p: Partial<CallState>) { this.s = { ...this.s, ...p }; this.o.onState(this.s); }
@@ -151,7 +160,9 @@ export class LiveCall {
   async start() {
     if (this.s.phase !== "idle" && this.s.phase !== "ended") return;
     this.set({ phase: "connecting", turns: [], interim: "", error: null, muted: false, startedAt: null });
+    this.asked = false;
     speaker.unlock();
+    speaker.warm(this.talk);
     loadVoice()?.catch(() => {});
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
@@ -200,7 +211,7 @@ export class LiveCall {
     this.set({ muted, interim: "" });
     this.segment = []; this.speechOn = false;
     if (muted) this.stopRecognition();
-    else if (this.s.phase !== "speaking") this.startRecognition();
+    else this.startRecognition();
   }
 
   /** Mythos ins Wort fallen (Knopf oder Orb). */
@@ -281,7 +292,7 @@ export class LiveCall {
     this.segBusy = true;
     this.set({ interim: "…" });
     try {
-      const text = cleanTranscript(await transcribe(pcm, (pct) => this.set({ sttLoading: pct < 100 ? pct : null })));
+      const text = cleanTranscript(await transcribe(pcm, this.talk, (pct) => this.set({ sttLoading: pct < 100 ? pct : null })));
       this.set({ interim: "", sttLoading: null });
       if (text) this.heard(text);
     } catch (e: any) {
@@ -304,7 +315,14 @@ export class LiveCall {
           if (e.results[i].isFinal) final += t; else interim += t;
         }
         this.recFails = 0;
-        if (this.s.phase === "speaking") return; // eigenes Echo ignorieren
+        const echo = speaker.echo();
+        if (this.s.phase === "speaking" || echo) {
+          // Das Mikrofon hört Mythos mit: nur weitermachen, wenn wirklich jemand dazwischenredet.
+          const mine = this.bargeIn ? kit.voiceHeard((final + " " + interim).trim(), echo) : "";
+          if (!mine) return;
+          if (this.s.phase === "speaking") this.cutReply();
+          if (final.trim()) final = mine; else interim = mine;
+        }
         window.clearTimeout(this.pause);
         this.set({ interim: final.trim() ? "" : interim });
         if (final.trim()) { this.heard(final.trim()); return; }
@@ -359,13 +377,32 @@ export class LiveCall {
     this.startRecognition();
   }
 
+  private setTalk(l: string) {
+    if (l === this.talk) return;
+    this.talk = l; this.lang = kit.voiceLocale(l);
+    speaker.warm(l);
+    if (this.rec) { this.rec.lang = this.lang; try { this.rec.abort(); } catch { /* startet in onend neu */ } }
+  }
+
   private heard(text: string) {
     const ph = this.s.phase;
     if (ph === "ended" || ph === "idle" || this.s.muted) return;
     if (HANGUP.test(text.trim())) { this.hangUp(); return; }
     if (ph === "thinking" || ph === "speaking") this.cutReply();
-    const say = this.o.onWork?.(text);
-    if (say) { this.set({ turns: [...this.s.turns, { role: "user", content: text }] }); this.say(say); this.o.onExchange?.(text, say); return; }
+    const before = this.talk;
+    this.setTalk(kit.voiceLang(text, before));
+    // Hallo, Datum, Uhrzeit …: sofort, ohne die KI zu fragen.
+    const quick = kit.voiceQuick(text, this.talk);
+    if (quick) { this.set({ turns: [...this.s.turns, { role: "user", content: text }] }); this.say(quick.say, quick); this.o.onExchange?.(text, quick.say); return; }
+    const coder = this.o.onCoder?.(text, this.talk);
+    if (coder) {
+      this.set({ turns: [...this.s.turns, { role: "user", content: text }] });
+      this.say(coder.say, coder.ask ? kit.voiceClip("coder", this.talk) : undefined);
+      this.o.onExchange?.(text, coder.say);
+      return;
+    }
+    const work = before === this.talk ? this.o.onWork?.(text, this.talk) : null;
+    if (work) { this.set({ turns: [...this.s.turns, { role: "user", content: text }] }); this.say(work.say, work); this.o.onExchange?.(text, work.say); return; }
     this.reply(text);
   }
 
@@ -375,21 +412,28 @@ export class LiveCall {
     if (this.s.phase === "listening" && !this.s.interim && !this.speechOn) this.say(text); else this.news.push(text);
   }
 
-  private say(text: string) {
+  /** Einen Satz sagen. `line`: fertige Aufnahme – entweder genau dieser Satz oder „Moment …“ davor. */
+  private say(text: string, line?: VoiceLine) {
     const my = ++this.req;
     this.set({ phase: "thinking", interim: "", turns: [...this.s.turns, { role: "assistant", content: text }] });
     const out = this.voiceOut(my);
-    out.push(text); out.end();
+    if (line) out.line(line, line.say === text);
+    if (line?.say !== text) out.push(text);
+    out.end();
   }
 
   private voiceOut(my: number) {
     return speaker.stream({
       lang: this.lang,
-      onStart: () => { if (my === this.req) { this.stopRecognition(); this.echo = 0.02; this.loudMs = 0; this.speakMs = 0; this.set({ phase: "speaking" }); } },
+      // „Spricht“ steht erst da, wenn wirklich Ton kommt; das Mikrofon bleibt offen.
+      onStart: () => { if (my === this.req && this.s.phase !== "speaking") { this.echo = 0.02; this.loudMs = 0; this.speakMs = 0; this.set({ phase: "speaking" }); } },
+      onWait: () => { if (my === this.req && this.s.phase === "speaking") this.set({ phase: "thinking" }); },
       onEnd: () => {
         if (my !== this.req) return;
         const next = this.news.shift();
         if (next) { this.say(next); return; }
+        // Reste vom eigenen Echo vergessen, dann frisch zuhören.
+        try { this.rec?.abort(); } catch { /* läuft nicht */ }
         this.set({ phase: "listening" }); this.startRecognition();
       },
     });
@@ -403,6 +447,13 @@ export class LiveCall {
     const ac = new AbortController(); this.abort = ac;
     const out = this.voiceOut(my);
     let sent = 0, latest = "";
+    // „Moment, ich schau kurz nach.“ kommt sofort; sonst nur, wenn es ungewöhnlich lange dauert.
+    const start = !this.asked;
+    this.asked = true;
+    speaker.patient = start;
+    const first = kit.voiceFiller(text, this.talk, start);
+    if (first) out.line(first);
+    const slow = window.setTimeout(() => { if (my === this.req && !latest && !first) out.line(kit.voiceClip("wait", this.talk)); }, 2200);
     const setText = (raw: string) => {
       const full = kit.voiceSplit(raw).text;
       latest = full;
@@ -412,7 +463,7 @@ export class LiveCall {
       this.set({ turns });
     };
     try {
-      const raw = await this.o.ask(context, text, ac.signal, setText);
+      const raw = await this.o.ask(context, text, ac.signal, setText, this.talk);
       const { text: full, task } = kit.voiceSplit(raw);
       if (my !== this.req) { if (full) this.o.onExchange?.(text, full + " …"); return; }
       setText(full);
@@ -426,7 +477,7 @@ export class LiveCall {
       if (e?.name === "AbortError") return;
       this.set({ phase: "listening", error: e?.message || "Verbindungsfehler", turns: this.s.turns.filter((t, i, a) => !(i === a.length - 1 && t.role === "assistant" && !t.content)) });
       this.startRecognition();
-    } finally { if (this.abort === ac) this.abort = null; }
+    } finally { window.clearTimeout(slow); if (this.abort === ac) this.abort = null; }
   }
 
   clearError() { if (this.s.error) this.set({ error: null }); }

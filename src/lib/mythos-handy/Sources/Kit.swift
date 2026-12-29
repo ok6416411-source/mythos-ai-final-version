@@ -117,10 +117,30 @@ enum Kit {
     static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }
     static func join(_ before: String, _ more: String) -> String { (call("joinCut", [before, more]) as? String) ?? before + more }
     // Sprachmodus: Arbeit erkennen, Antwort und Auftrag trennen, „fertig“ sagen.
-    static var voiceRules: String { value("VOICE_RULES") ?? "" }
-    static func voiceTask(_ said: String) -> (task: String, say: String)? {
-        guard let d = dict("voiceTask", [said]), let task = d["task"] as? String, let say = d["say"] as? String else { return nil }
-        return (task, say)
+    static func voiceRules(_ lang: String, info: String) -> String { text("voiceRules", [lang, info]) }
+    static func voiceLang(_ said: String, base: String) -> String { let l = text("voiceLang", [said, base]); return l.isEmpty ? base : l }
+
+    /// Kurzer fester Satz; `clip` ist die mitgelieferte Aufnahme dazu.
+    struct VoiceLine { let say: String; let clip: String; let lang: String }
+    private static func line(_ d: [String: Any]?) -> VoiceLine? {
+        guard let d, let say = d["say"] as? String, let lang = d["lang"] as? String else { return nil }
+        return VoiceLine(say: say, clip: (d["key"] as? String) ?? (d["clip"] as? String) ?? "", lang: lang)
+    }
+    static func voiceClip(_ key: String, lang: String) -> VoiceLine? { line(dict("voiceClip", [key, lang])) }
+    static func voiceFiller(_ said: String, lang: String, first: Bool = false) -> VoiceLine? { line(dict("voiceFiller", [said, lang, first])) }
+    /// Hallo, Datum, Uhrzeit …: sofortige Antwort ohne KI (`clip` leer = der Text wird vertont).
+    static func voiceQuick(_ said: String, lang: String) -> VoiceLine? { line(dict("voiceQuick", [said, lang])) }
+    static func voiceDate(_ lang: String) -> String { text("voiceDate", [lang]) }
+    static func voiceAsk(_ said: String, active: Bool) -> String { text("voiceAsk", [said, active]) }
+    static func voiceStatus(active: Bool, queued: Bool = false, seconds: Double = 0, step: String = "", lang: String) -> String {
+        text("voiceStatus", [["active": active, "queued": queued, "seconds": seconds, "step": step] as [String: Any], lang])
+    }
+    /// Was der Mensch gesagt hat, wenn das Mikrofon auch Mythos selbst hört ("" = nur Echo).
+    static func voiceHeard(_ heard: String, spoken: String) -> String { text("voiceHeard", [heard, spoken]) }
+    static func voiceTask(_ said: String, coding: Bool, lang: String) -> (task: String, line: VoiceLine)? {
+        let d = dict("voiceTask", [said, ["coding": coding, "lang": lang] as [String: Any]])
+        guard let task = d?["task"] as? String, let l = line(d) else { return nil }
+        return (task, l)
     }
     static func voiceSplit(_ answer: String) -> (text: String, task: String) {
         guard answer.contains("["), let d = dict("voiceSplit", [answer]) else { return (answer, "") }

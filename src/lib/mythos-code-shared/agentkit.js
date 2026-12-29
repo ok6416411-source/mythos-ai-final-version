@@ -1657,34 +1657,150 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   const CONTINUE = "Deine Antwort wurde unterbrochen. Schreib genau ab dem letzten Zeichen weiter: keine Einleitung, nichts wiederholen, keinen neuen Block öffnen. Schließ am Ende alle offenen Blöcke, Tags und Werkzeug-Aufrufe.";
 
   // ---------- Sprachmodus: sofort antworten, echte Arbeit an die Coding-KI abgeben ----------
-  const VOICE_RULES = "Du führst gerade ein Gespräch mit der Stimme. Fang sofort mit der Antwort an: ein bis drei kurze, gesprochene Sätze, keine Listen, keine Links, kein Code, keine Emojis.\n" +
-    "Braucht die Bitte echte Arbeit (etwas bauen oder programmieren, Dateien und Programme am PC, lange Recherche, ein ausführlicher Text), dann sag in einem Satz, dass du dich darum kümmerst, und häng ganz ans Ende: [AUFTRAG: vollständige Beschreibung mit allen Details aus dem Gespräch]. Das erledigt die Coding-KI im Hintergrund, und ihr redet weiter. Sag nie, dass so etwas nicht geht.";
-  const WORK = /\b(app|apps|spiel|spiele|game|website|webseite|homepage|internetseite|seite|programm|skript|script|bot|plugin|mod|tool|code|datei|dateien|ordner|projekt|repo|branch|feature|funktion|bug|fehler|dashboard|shop|präsentation|datenbank|api|server|animation|video)\w*/i;
-  const DO = /\b(bau|baue|bauen|erstell|erstelle|programmier|programmiere|entwickel|entwickle|code|mach|mache|schreib|schreibe|fix|fixe|behebe|beheb|reparier|repariere|änder|ändere|verbesser|verbessere|teste|deploy|veröffentliche|installier|installiere|bauen|erstellen|programmieren|entwickeln|machen|schreiben|beheben|reparieren|ändern|verbessern|testen|installieren|build|make|create|write|develop)\b/i;
+  // Das Gespräch führt ein kleines, schnelles Modell mit eigenem Verlauf. Es programmiert nie, sondern schickt dem „Coder“
+  // (der Chat, aus dem man spricht, oder Mythos Code am PC) eine Nachricht. So bleibt der Chat mit dem Code sauber.
+  const SPOKEN = { de: ["Deutsch", /deutsch|german/i], en: ["Englisch", /englisch|english/i], es: ["Spanisch", /spanisch|spanish|español/i], fr: ["Französisch", /franz(?:ö|oe)sisch|french|français/i], it: ["Italienisch", /italienisch|italian/i], tr: ["Türkisch", /t(?:ü|ue)rkisch|turkish|türkçe/i], pt: ["Portugiesisch", /portugiesisch|portuguese|português/i], pl: ["Polnisch", /polnisch|polish|polski/i], ru: ["Russisch", /russisch|russian/i], ar: ["Arabisch", /arabisch|arabic/i], nl: ["Niederländisch", /niederl(?:ä|ae)ndisch|holl(?:ä|ae)ndisch|dutch/i], ja: ["Japanisch", /japanisch|japanese/i], zh: ["Chinesisch", /chinesisch|chinese/i], ko: ["Koreanisch", /koreanisch|korean/i], uk: ["Ukrainisch", /ukrainisch|ukrainian/i] };
+  /** Sprache des Gesprächs: bleibt gleich, bis jemand ausdrücklich „red Englisch“ sagt. Einzelne fremde Wörter ändern nichts. */
+  function voiceLang(text, base) {
+    const t = str(text), f = flat(t), b = str(base).slice(0, 2).toLowerCase() || "de";
+    if (!/\b(sprich|sprech\w*|red|rede|reden|antworte\w*|wechsel\w*|speak|talk|answer|switch|habla|parle)\b/i.test(f) || /\b(kannst|wie (?:sagt|heisst)|uebersetz\w*|can you)\b/i.test(f)) return b;
+    for (const k in SPOKEN) if (SPOKEN[k][1].test(t)) return k;
+    return b;
+  }
+  /** Regeln fürs Gespräch. `info`: was der Coder gerade macht oder worum es im Chat geht (kurz). */
+  function voiceRules(lang, info) {
+    const l = SPOKEN[str(lang).slice(0, 2).toLowerCase()] || SPOKEN.de;
+    return "Du führst gerade ein Gespräch mit der Stimme. Sprich nur " + l[0] + ", auch wenn einzelne Wörter fremd klingen oder falsch verstanden wurden.\n" +
+      "Fang sofort mit der Antwort an: ein oder zwei kurze, lockere Sätze wie unter Freunden. Keine Listen, keine Links, kein Code, keine Emojis, keine langen Erklärungen.\n" +
+      "Du programmierst hier nicht selbst. Dafür gibt es den Coder, dem du Nachrichten schickst: Braucht die Bitte echte Arbeit (etwas bauen, ändern oder programmieren, Dateien und Programme am PC, lange Recherche, ein ausführlicher Text), dann sag in einem kurzen Satz, dass du es ihm weitergibst, und häng ganz ans Ende: [AUFTRAG: vollständige Nachricht an den Coder mit allen Details aus dem Gespräch]. Ihr redet währenddessen weiter. Sag nie, dass so etwas nicht geht, und behaupte nie, etwas sei fertig, was hier nicht als fertig steht." +
+      (str(info).trim() ? "\n\nStand im Hintergrund (nur nutzen, wenn danach gefragt wird):\n" + str(info).trim().slice(0, 900) : "");
+  }
+  const VOICE_RULES = voiceRules("de");
+  /** Feste kurze Sätze. Sie liegen als Aufnahmen bei (public/stimme/v1/<stimme>-<sprache>-<name>.mp3) und kommen ohne Warten. */
+  const VOICE_CLIPS = {
+    de: { web: "Moment, ich schau kurz nach.", coder: "Moment, ich frag kurz den Coder.", order: "Alles klar, ich geb das dem Coder weiter. Wir können solange weiterreden.", wait: "Hm, Moment.", first: "Einen Moment bitte.",
+      hello: "Hey! Was gibt's?", how: "Mir geht's super, danke. Und dir?", thanks: "Gerne! Sag Bescheid, wenn noch was ist.", bye: "Bis dann, mach's gut!", hear: "Ja, ich höre dich gut.",
+      who: "Ich bin Mythos, deine KI. Red einfach mit mir, und wenn es was zu bauen gibt, geb ich das dem Coder weiter.",
+      can: "Ich kann mit dir quatschen, Sachen im Internet nachschauen und Spiele, Websites oder Videos vom Coder bauen lassen." },
+    en: { web: "One moment, let me look that up.", coder: "One moment, let me ask the coder.", order: "Got it, I'll pass that on to the coder. We can keep talking.", wait: "Hm, one moment.", first: "One moment, please.",
+      hello: "Hey! What's up?", how: "I'm doing great, thanks. How about you?", thanks: "Anytime! Just let me know if you need anything else.", bye: "See you, take care!", hear: "Yes, I can hear you well.",
+      who: "I'm Mythos, your AI. Just talk to me, and if there's something to build, I'll pass it on to the coder.",
+      can: "I can chat with you, look things up on the internet, and have the coder build games, websites or videos." },
+  };
+  const voiceClip = (key, lang) => ({ key, lang: str(lang).slice(0, 2) === "en" ? "en" : "de", say: (VOICE_CLIPS[str(lang).slice(0, 2) === "en" ? "en" : "de"])[key] });
+  const LOOKUP = /\b(wetter|regnet|regen|temperatur|news|nachrichten|aktuell\w*|neueste\w*|neuigkeiten|preis|preise|kostet|kosten|aktie\w*|b(?:ö|oe)rse|kurs|bitcoin|spielstand|ergebnis\w*|tabelle|gewonnen|ge(?:ö|oe)ffnet|(?:ö|oe)ffnungszeiten|google|googel\w*|internet|such\w*|recherchier\w*|erscheint|release|kommt .{0,30} raus|weather|latest|price|costs?|stock|score|who won|open now|search|look up)\b/i;
+  /** \b kennt keine Umlaute: „ändere“ → „aendere“, damit Wortgrenzen stimmen. */
+  const flat = (t) => str(t).replace(/[äÄ]/g, "ae").replace(/[öÖ]/g, "oe").replace(/[üÜ]/g, "ue").replace(/ß/g, "ss");
+  /** „Moment, ich schau kurz nach.“, bevor im Internet gesucht wird. null, wenn die Antwort sofort kommt. */
+  function voiceFiller(text, lang, first) {
+    const t = flat(text);
+    // Allererste Nachricht: „Einen Moment bitte.“ – so lange wird die Mythos-Stimme für die Antwort geholt.
+    if (first) return voiceClip("first", lang);
+    return LOOKUP.test(t) && !/\b(witz|geschichte|gedicht)\b/i.test(t) ? voiceClip("web", lang) : null;
+  }
+  const QUICK = [
+    ["hello", /^(?:hey|hi|hallo|hallihallo|moin|servus|na|yo|guten (?:morgen|tag|abend)|gruess dich|hello|good (?:morning|evening))(?: (?:du|mythos|na|there|alles klar))*$/],
+    ["how", /^(?:(?:hey|hi|hallo|na|und|hello)\s+)?(?:mythos\s+)?(?:wie geht(?: ?e?s)?(?: dir| ihnen)?(?: so| heute)*|wie laeufts(?: so)?|alles (?:gut|klar)(?: bei dir)?|how are you(?: doing)?|how is it going|hows it going|whats up)(?: mythos)?$/],
+    ["thanks", /^(?:ok(?:ay)? )?(?:vielen dank|danke(?: dir| schoen| mythos| sehr)*|dankeschoen|super danke|perfekt danke|thank you(?: so much)?|thanks(?: a lot)?)$/],
+    ["bye", /^(?:ok(?:ay)? )?(?:tschuess|tschau|ciao|bis (?:dann|spaeter|morgen|bald)|gute nacht|mach.?s gut|auf wiedersehen|bye(?: bye)?|goodbye|good night|see you(?: later)?)(?: mythos)?$/],
+    ["hear", /^(?:(?:hallo|hey|hi) )?(?:kannst du mich hoeren|hoerst du mich|bist du (?:da|noch da)|test(?: test)*|can you hear me|are you (?:there|still there))$/],
+    ["who", /^(?:wer bist du(?: eigentlich)?|was bist du(?: eigentlich)?|wie heisst du|stell dich(?: mal| kurz)* vor|who are you|whats your name|what is your name)$/],
+    ["can", /^(?:was kannst du(?: alles| so| denn| eigentlich)*|what can you do)$/],
+  ];
+  const DATE_ASK = /^(?:(?:hey|hallo|sag mal|mythos|und) )*(?:(?:welche[rsn]?|was fuer ein(?:en)?) (?:tag|datum)(?: ist| haben wir)?(?: es)?(?: heute| denn)*|was ist (?:heute|heute fuer ein tag|das datum(?: heute| von heute)?)|(?:den|der) wievielte[nr]?(?: ist| haben wir)?(?: heute)?|datum|what (?:day|date) is it(?: today)?|whats (?:the date|todays date)(?: today)?|what is (?:the date|todays date)(?: today)?)$/;
+  const TIME_ASK = /^(?:(?:hey|hallo|sag mal|mythos|und) )*(?:wie (?:spaet|viel uhr)(?: ist es| ist| haben wir(?: es)?)?(?: gerade| jetzt| denn)*|uhrzeit|what time is it(?: now)?|whats the time)$/;
+  /** Datum als Satz zum Vorlesen (wird beim Öffnen schon vertont). */
+  function voiceDate(lang, now) {
+    const d = now ? new Date(now) : new Date(), en = str(lang).slice(0, 2) === "en";
+    const day = d.toLocaleDateString(en ? "en-US" : "de-DE", { weekday: "long" }), rest = d.toLocaleDateString(en ? "en-US" : "de-DE", { day: "numeric", month: "long", year: "numeric" });
+    return en ? "Today is " + day + ", " + rest + "." : "Heute ist " + day + ", der " + rest + ".";
+  }
+  /** Einfache Sachen im Gespräch sofort beantworten, ohne die KI zu fragen. `key` = fertige Aufnahme, leer = wird vertont. Sonst null. */
+  function voiceQuick(text, lang, now) {
+    const l = str(lang).slice(0, 2); if (l !== "de" && l !== "en") return null;
+    const t = flat(text).toLowerCase().replace(/['’`]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 60) return null;
+    if (DATE_ASK.test(t)) return { key: "", lang: l, say: voiceDate(l, now) };
+    if (TIME_ASK.test(t)) {
+      const d = now ? new Date(now) : new Date(), h = d.getHours(), m = d.getMinutes();
+      return { key: "", lang: l, say: l === "en" ? "It's " + (h % 12 || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM." : " PM.") : "Es ist " + h + " Uhr" + (m ? " " + m : "") + "." };
+    }
+    for (const [k, re] of QUICK) if (re.test(t)) return voiceClip(k, l);
+    return null;
+  }
+  /** Geht es um den Coder? "status" = wie weit er ist, "stop" = aufhören, "" = nein. */
+  function voiceAsk(text, active) {
+    const t = flat(text), who = /\b(coder|codet|programmier\w*|bau\w*|auftrag|spiel|seite|website|app|er|es|das|noch|coding|build\w*|it|he)\b/i.test(t);
+    if (active && /\b(stopp?|abbrech\w*|brich|hoer auf|cancel)\b/i.test(t) && /\b(coder|auftrag|bauen|programmieren|coding|job|build)\b/i.test(t)) return "stop";
+    if (/\b(wie lange (?:noch|dauert|braucht)|wie weit|schon fertig|bald fertig|fertig\s*\?|ist (?:er|es|das|der coder|das spiel|die seite|die website|die app) (?:schon |bald |jetzt )?fertig|was macht (?:er|der coder)|zwischenstand|fortschritt|how long|how far|(?:is it|are you|is he) (?:done|ready|finished)|done yet|progress)\b/i.test(t) && (active || /\bcoder\b/i.test(t)) && who) return "status";
+    return "";
+  }
+  /** Was der Coder gerade macht, in einem gesprochenen Satz. Erfindet keine Restzeit. */
+  function voiceStatus(job, lang) {
+    const en = str(lang).slice(0, 2) === "en", j = job || {};
+    if (!j.active) return en ? "The coder isn't working on anything right now." : "Der Coder hat gerade nichts zu tun.";
+    const s = Math.max(0, Math.round(+j.seconds || 0)), min = Math.round(s / 60);
+    const time = en ? (s < 50 ? "less than a minute" : min <= 1 ? "about a minute" : min + " minutes") : (s < 50 ? "ein paar Sekunden" : min <= 1 ? "einer Minute" : min + " Minuten");
+    const step = str(j.step).replace(/[…:]+\s*$/, "").replace(/`|\*|https?:\/\/\S+/g, "").trim().slice(0, 90);
+    if (j.queued) return en ? "He's still finishing the previous task, yours is next. I'll tell you when it's done." : "Er macht noch die Aufgabe davor fertig, deine kommt gleich danach. Ich sag dir Bescheid.";
+    return en ? "He's been on it for " + time + (step ? ", right now: " + step : "") + ". I can't tell exactly how long, but I'll let you know when it's done."
+      : "Er ist seit " + time + " dran" + (step ? ", gerade: " + step : "") + ". Genau kann ich es nicht sagen, aber ich geb dir Bescheid, sobald es fertig ist.";
+  }
+  /** Adresse der Aufnahme zu einem festen Satz (voice = Stimmen-ID ohne „cloud:“). */
+  const voiceClipPath = (voice, line) => "/stimme/v1/" + str(voice).slice(0, 8) + "-" + line.lang + "-" + (line.key || line.clip) + ".mp3";
+  const voiceLocale = (l) => ({ en: "en-US", ja: "ja-JP", zh: "zh-CN", ko: "ko-KR", uk: "uk-UA", ar: "ar-SA" })[str(l).slice(0, 2)] || str(l).slice(0, 2) + "-" + str(l).slice(0, 2).toUpperCase();
+  /** Schneller sprechen ohne höhere Stimme: kurze Stücke überlappend so aneinandersetzen, dass die Wellen zusammenpassen. */
+  function stretch(pcm, rate, factor) {
+    const f = +factor || 1; if (Math.abs(f - 1) < .02 || pcm.length < rate * .12) return pcm;
+    const hop = Math.round(rate * .012), size = hop * 2, seek = Math.round(rate * .006), win = new Float32Array(size), n = Math.floor((pcm.length - size - seek) / (hop * f)), out = new Float32Array(n * hop + size);
+    for (let i = 0; i < size; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / size);
+    for (let k = 0, want = 0; k < n; k++) {
+      const base = Math.round(k * hop * f); let at = base;
+      if (k) { let top = -Infinity; for (let o = Math.max(0, base - seek); o <= base + seek; o += 2) { let c = 0; for (let i = 0; i < hop; i += 3) c += pcm[o + i] * pcm[want + i]; if (c > top) { top = c; at = o; } } }
+      for (let i = 0; i < size; i++) out[k * hop + i] += pcm[at + i] * (k || i >= hop ? win[i] : 1);
+      want = Math.min(at + hop, pcm.length - size);
+    }
+    return out;
+  }
+  const STOP_WORDS = /^(stop|stopp|halt|warte|moment|nein|ne|nee|hey|ruhe|sorry|wait|no|mythos|okay|ok|egal|quatsch|genug)$/;
+  const vwords = (t) => str(t).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  /** Dazwischenreden: Was hat der Mensch gesagt, wenn das Mikrofon auch Mythos selbst hört? "" = nur Echo oder ein Geräusch. */
+  function voiceHeard(heard, spoken) {
+    const raw = str(heard).trim().split(/\s+/).filter(Boolean), said = new Set(vwords(spoken)), own = raw.map((w) => vwords(w).every((x) => said.has(x)));
+    let from = 0;
+    for (let i = 0, run = 0; i < raw.length; i++) { run = own[i] ? run + 1 : 0; if (run >= 3) from = i + 1; }
+    const tail = raw.slice(from), fresh = tail.filter((_, i) => !own[from + i]).map((w) => vwords(w).join(""));
+    if (!fresh.length) return "";
+    if (fresh.some((w) => STOP_WORDS.test(w))) return tail.join(" ");
+    return fresh.length >= 2 && fresh.length >= tail.length * .4 ? tail.join(" ") : "";
+  }
+  const WORK = /\b(app|apps|spiel|spiele|game|website|webseite|homepage|internetseite|seite|programm|skript|script|bot|plugin|mod|tool|code|datei|dateien|ordner|projekt|repo|branch|feature|funktion|bug|fehler|dashboard|shop|praesentation|datenbank|api|server|animation|video)\w*/i;
+  const DO = /\b(bau|baue|bauen|erstell|erstelle|programmier|programmiere|entwickel|entwickle|code|mach|mache|schreib|schreibe|fix|fixe|behebe|beheb|reparier|repariere|aender|aendere|verbesser|verbessere|teste|deploy|veroeffentliche|installier|installiere|bauen|erstellen|programmieren|entwickeln|machen|schreiben|beheben|reparieren|aendern|verbessern|testen|installieren|build|make|create|write|develop)\b/i;
   /** Gesprochene Bitte, die Arbeit ist: sofort bestätigen und im Hintergrund erledigen. Sonst null. */
-  function voiceTask(text) {
-    const t = str(text).trim();
-    if (t.length < 12 || !WORK.test(t) || !DO.test(t)) return null;
+  function voiceTask(text, o) {
+    const t = str(text).trim(), f = flat(t), coding = !!(o && o.coding);
+    // Liegt im Chat schon etwas Gebautes, reicht „mach die Schlange schneller“ – auch das geht an den Coder.
+    if (t.length < (coding ? 8 : 12) || !DO.test(f) || (!WORK.test(f) && !coding)) return null;
+    if (!WORK.test(f) && /\b(witz|gedicht|geschichte|lied|song|pause|schluss|weiter|spass|sorgen|vorschlag|beispiel|raetsel|quiz)\b/i.test(f)) return null;
     if (/^(wie|was|warum|wieso|weshalb|wer|wann|wo|welche\w*|ist|sind|hast|how|what|why|who|when|is|are)\b/i.test(t)) return null;
     if (/\b(licht|musik|fernseher|timer|wecker|mach .{0,12}(an|aus|leiser|lauter))\b/i.test(t) && !gameWish(t)) return null;
-    const en = /\b(the|build|make|create|please|for me|write)\b/i.test(t) && !/\b(mir|mich|ein|eine|einen|bitte|das|die|der)\b/i.test(t);
-    const what = gameWish(t) ? (en ? "your game" : "dein Spiel") : (en ? "it" : "das");
-    return { task: t, say: en ? "Alright, I'm working on " + what + " now. It runs in the background, so we can keep talking."
-      : "Alles klar, ich " + (what === "das" ? "kümmere mich darum" : "baue " + what) + ". Das läuft im Hintergrund, wir können weiterreden." };
+    const lang = (o && o.lang) || (/\b(the|build|make|create|please|for me|write)\b/i.test(t) && !/\b(mir|mich|ein|eine|einen|bitte|das|die|der)\b/i.test(t) ? "en" : "de");
+    const c = voiceClip("order", lang);
+    return { task: t, say: c.say, clip: c.key, lang: c.lang };
   }
   /** Gesprochene Antwort vom unsichtbaren Auftrag trennen (auch wenn er noch geschrieben wird). */
   function voiceSplit(answer) {
     const t = str(answer), i = t.search(/\[\s*AUFTRAG\b/i);
     if (i < 0) { const open = t.search(/\[[A-ZÄÖÜ\s]{0,9}$/); return { text: (open >= 0 ? t.slice(0, open) : t).trim(), task: "" }; }
     const m = t.slice(i).match(/^\[\s*AUFTRAG\s*:?\s*([\s\S]*?)\]?\s*$/i);
-    return { text: t.slice(0, i).trim() || "Alles klar, ich kümmere mich darum.", task: m ? m[1].replace(/\]\s*$/, "").trim() : "" };
+    return { text: t.slice(0, i).trim() || "Alles klar, ich geb das weiter.", task: m ? m[1].replace(/\]\s*$/, "").trim() : "" };
   }
   /** Ein Satz, wenn der Auftrag fertig ist. */
   function voiceDone(answer, ok) {
-    if (ok === false) return "Bei deinem Auftrag hat etwas nicht geklappt. Schau bitte kurz in den Chat.";
+    if (ok === false) return "Beim Coder hat etwas nicht geklappt. Schau bitte kurz in den Chat.";
     const s = str(answer).replace(/```[\s\S]*?(```|$)/g, " ").replace(/<[^>]+>/g, " ").replace(/https?:\/\/\S+/g, "").replace(/[#*_`>|]/g, "").replace(/\s+/g, " ").trim();
     const first = (s.match(/^.{10,170}?[.!?](?=\s|$)/) || [""])[0];
-    return "Dein Auftrag ist fertig. " + (first || "Das Ergebnis liegt im Chat.");
+    return "Der Coder ist fertig. " + (first || "Das Ergebnis liegt im Chat.");
   }
 
   // ---------- Gezielt ändern: nur die betroffenen Stellen schicken, die Datei baut das Gerät selbst zusammen ----------
@@ -1853,7 +1969,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

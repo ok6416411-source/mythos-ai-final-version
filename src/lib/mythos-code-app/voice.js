@@ -27,7 +27,7 @@
     { id: "system", label: "Windows-Stimme (ohne Download)" },
   ];
   // Server-Stimme: Adresse und Mythos-Schlüssel setzt renderer.js (MythosVoice.cloud).
-  const cloud = { url: "", key: "" };
+  const cloud = { url: "", key: "", site: "" };
   let cloudDownUntil = 0;
   // Zu spät ist wie gar nicht: Kommt die Server-Stimme nicht in `ms`, spricht sofort die Windows-Stimme.
   let slow = 0;
@@ -35,13 +35,30 @@
     let t; const late = new Promise((r) => { t = setTimeout(() => { if (++slow >= 2) { slow = 0; cloudDownUntil = Date.now() + 120000; } r(null); }, ms); });
     return Promise.race([p.then((x) => { clearTimeout(t); if (x) slow = 0; return x; }), late]);
   }
-  async function cloudAudio(text, voice) {
+  // Fertig aufgenommene kurze Sätze („Moment, ich schau kurz nach“): kommen ohne Warten in derselben Stimme.
+  const clips = new Map();
+  function clip(voice, line) {
+    const url = cloud.site + kit.voiceClipPath(voice, line);
+    if (!clips.has(url)) clips.set(url, new Promise((res) => {
+      const a = new Audio(); a.preload = "auto"; const t = setTimeout(() => res(null), 6000);
+      a.oncanplaythrough = () => { clearTimeout(t); res(a); }; a.onerror = () => { clearTimeout(t); clips.delete(url); res(null); };
+      a.src = url; a.playbackRate = TALK_SPEED;
+    }));
+    return clips.get(url);
+  }
+  const kit = window.MythosKit, TALK_SPEED = 1.15;
+  /** Im Gespräch etwas flotter, ohne dass die Stimme höher wird. */
+  function faster(ctx, b) {
+    const pcm = kit.stretch(b.getChannelData(0), b.sampleRate, TALK_SPEED), out = ctx.createBuffer(1, pcm.length, b.sampleRate);
+    out.getChannelData(0).set(pcm); return out;
+  }
+  async function cloudAudio(text, voice, language) {
     if (!cloud.url || !cloud.key || Date.now() < cloudDownUntil) return null;
     try {
       const r = await fetch(cloud.url, {
         method: "POST", signal: AbortSignal.timeout(40000),
         headers: { "content-type": "application/json", "x-api-key": cloud.key },
-        body: JSON.stringify({ text, voice }),
+        body: JSON.stringify(language ? { text, voice, language } : { text, voice }),
       });
       if (!r.ok) { cloudDownUntil = Date.now() + (r.status === 429 ? 15 * 60000 : 2 * 60000); return null; }
       return await r.arrayBuffer();
@@ -132,7 +149,14 @@
   }
 
   class Speaker {
-    constructor() { this.ctx = null; this.analyser = null; this.source = null; this.token = 0; this.fakeUntil = 0; this.voice = VOICES[0].id; }
+    constructor() { this.ctx = null; this.analyser = null; this.source = null; this.token = 0; this.fakeUntil = 0; this.voice = VOICES[0].id; this.spoken = ""; this.patient = false; this.ready = null; }
+    /** Feste Sätze und das Datum schon laden, damit sie im Gespräch sofort da sind. */
+    warm(lang) {
+      const v = /^cloud:/.test(this.voice) ? this.voice.slice(6) : ""; if (!v) return;
+      if (cloud.site) ["first", "hello", "web", "coder", "order", "wait"].forEach((k) => clip(v, kit.voiceClip(k, lang)));
+      const text = kit.voiceDate(lang);
+      cloudAudio(text, v, lang).then((ab) => (ab ? this.audio().decodeAudioData(ab) : null)).then((b) => { this.ready = b ? { text, voice: v, b } : null; }).catch(() => {});
+    }
     audio() {
       if (!this.ctx) {
         this.ctx = new AudioContext();
@@ -154,7 +178,7 @@
       if (Date.now() < this.fakeUntil) { const t = Date.now() / 1000; return 0.35 + 0.3 * Math.abs(Math.sin(t * 7.3)) * Math.abs(Math.sin(t * 2.1 + 1)); }
       return 0;
     }
-    stop() { this.token++; try { this.source && this.source.stop(); } catch (e) { /* aus */ } this.source = null; this.fakeUntil = 0; try { speechSynthesis.cancel(); } catch (e) { /* egal */ } }
+    stop() { this.token++; if (this.el) { this.el.pause(); this.el.onended && this.el.onended(); } try { this.source && this.source.stop(); } catch (e) { /* aus */ } this.source = null; this.fakeUntil = 0; try { speechSynthesis.cancel(); } catch (e) { /* egal */ } }
     async speak(raw, opts) {
       opts = opts || {};
       this.stop();
@@ -189,7 +213,8 @@
     }
     /** Antwort vorlesen, während sie noch geschrieben wird: jeder fertige Satz sofort. */
     stream(opts) {
-      opts = opts || {}; this.stop();
+      opts = opts || {}; this.stop(); this.spoken = "";
+      let natural = false;
       const my = ++this.token, queue = []; let raw = "", done = 0, ended = false, started = false, wake = null, system = false;
       const go = () => { const w = wake; wake = null; w && w(); };
       const cloudVoice = /^cloud:/.test(this.voice) ? this.voice.slice(6) : "";
@@ -199,39 +224,51 @@
         const piece = cleanForSpeech(rest.slice(0, end)); done += end;
         if (piece) { splitSentences(piece).forEach((t) => queue.push({ text: t })); go(); }
       };
-      const begin = () => { if (!started) { started = true; opts.onStart && opts.onStart(); } };
+      const begin = () => { started = true; opts.onStart && opts.onStart(); };
       const synth = (it) => {
         if (it.buf || system) return it.buf;
+        if (cloudVoice && this.ready && this.ready.text === it.text && this.ready.voice === cloudVoice) return (it.buf = Promise.resolve(this.ready.b));
         const c = cloudVoice ? null : loadTts(this.voice), ctx = this.audio();
-        if (cloudVoice) it.buf = cloudAudio(it.text, cloudVoice).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
+        if (cloudVoice) it.buf = cloudAudio(it.text, cloudVoice, opts.lang).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
         else if (c && ttsState.status === "ready") it.buf = c.request({ type: "predict", text: it.text }).then((m) => ctx.decodeAudioData(m.wav)).catch(() => null);
         return it.buf;
       };
       (async () => {
         while (my === this.token) {
-          if (!queue.length) { if (ended) break; await new Promise((r) => { wake = r; setTimeout(go, 400); }); continue; }
-          const it = queue[0], p = synth(it); if (queue[1]) synth(queue[1]);
-          const buf = p && !system ? await (cloudVoice ? inTime(p, 1500) : p) : null;
+          if (!queue.length) { if (ended) break; if (started) opts.onWait && opts.onWait(); await new Promise((r) => { wake = r; setTimeout(go, 400); }); continue; }
+          const it = queue[0];
+          if (it.line) {
+            const a = cloudVoice && !system && it.line.key && cloud.site && (it.alone || Date.now() >= cloudDownUntil) ? await clip(cloudVoice, it.line) : null;
+            if (my !== this.token) return;
+            if (a) {
+              queue.shift(); this.spoken += " " + it.text; natural = true; begin(); this.fakeUntil = Date.now() + 60000;
+              await new Promise((res) => { this.el = a; a.onended = res; a.currentTime = 0; a.play().catch(res); });
+              this.el = null; this.fakeUntil = 0; continue;
+            }
+          }
+          const p = synth(it); if (queue[1]) synth(queue[1]);
+          // Klang Mythos schon natürlich, lieber kurz warten als mitten im Satz zur Computerstimme wechseln.
+          let buf = p && !system ? await (cloudVoice ? inTime(p, this.patient ? 15000 : natural ? 8000 : 3000) : p) : null;
           if (my !== this.token) return;
-          queue.shift();
+          queue.shift(); this.spoken += " " + it.text;
           if (buf) {
-            begin();
+            natural = true; buf = faster(this.audio(), buf); begin();
             await new Promise((res) => { const s = this.audio().createBufferSource(); s.buffer = buf; s.connect(this.analyser); s.onended = res; this.source = s; s.start(); });
             this.source = null;
-          } else { system = true; await this.saySystem(it.text, my, begin); }
+          } else { system = true; await this.saySystem(it.text, my, begin, opts.lang); }
         }
-        if (my === this.token) { this.fakeUntil = 0; opts.onEnd && opts.onEnd(); }
+        if (my === this.token) { this.fakeUntil = 0; this.patient = false; opts.onEnd && opts.onEnd(); }
       })();
-      return { push: (t) => { if (my === this.token && !ended) { raw += t; cut(false); } }, end: () => { if (my === this.token && !ended) { cut(true); ended = true; go(); } } };
+      return { line: (l, alone) => { if (my === this.token && !ended) { queue.push({ text: l.say, line: l, alone }); go(); } }, push: (t) => { if (my === this.token && !ended) { raw += t; cut(false); } }, end: () => { if (my === this.token && !ended) { cut(true); ended = true; go(); } } };
     }
-    systemVoice() {
-      const voices = speechSynthesis.getVoices().filter((v) => /^de/i.test(v.lang));
+    systemVoice(lang) {
+      const voices = speechSynthesis.getVoices().filter((v) => v.lang.slice(0, 2).toLowerCase() === (lang || "de"));
       return voices.find((x) => /natural|neural|online/i.test(x.name)) || voices[0];
     }
-    saySystem(text, my, onStart) {
+    saySystem(text, my, onStart, lang) {
       return new Promise((res) => {
-        const u = new SpeechSynthesisUtterance(text); u.lang = "de-DE";
-        const v = this.systemVoice(); if (v) u.voice = v;
+        const u = new SpeechSynthesisUtterance(text); u.lang = kit.voiceLocale(lang || "de"); if (lang) u.rate = 1.12;
+        const v = this.systemVoice(lang); if (v) u.voice = v;
         const timer = setTimeout(() => finish(), 4000 + text.length * 110);
         const finish = () => { clearTimeout(timer); this.fakeUntil = 0; res(); };
         u.onstart = () => { if (my !== this.token) return; this.fakeUntil = Date.now() + 60000; onStart(); };
@@ -299,21 +336,22 @@
     let bin = ""; for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
     return btoa(bin);
   }
-  async function serverText(pcm) {
+  async function serverText(pcm, lang) {
     if (!server || Date.now() < serverDownUntil) return null;
     try {
-      const r = await fetch(server.fn + "/stt", { method: "POST", headers: { "content-type": "application/json", "x-api-key": server.key }, body: JSON.stringify({ audio: wavBase64(pcm), lang: "de" }), signal: AbortSignal.timeout(20000) });
+      const r = await fetch(server.fn + "/stt", { method: "POST", headers: { "content-type": "application/json", "x-api-key": server.key }, body: JSON.stringify({ audio: wavBase64(pcm), lang: lang || "de" }), signal: AbortSignal.timeout(20000) });
       if (r.ok) { const j = await r.json(); if (typeof j.text === "string") return j.text.trim(); }
     } catch (e) { /* Ersatz unten */ }
     serverDownUntil = Date.now() + 60000;
     return null;
   }
+  const WHISPER = { de: "german", en: "english", es: "spanish", fr: "french", it: "italian", tr: "turkish", pt: "portuguese", pl: "polish", ru: "russian", ar: "arabic", nl: "dutch" };
   /** localOnly: Weckwort „Hey Mythos“ bleibt auf dem PC (es wird nicht ständig Ton an den Server geschickt). */
-  async function transcribe(pcm, localOnly) {
-    const fast = localOnly ? null : await serverText(pcm);
+  async function transcribe(pcm, localOnly, lang) {
+    const fast = localOnly ? null : await serverText(pcm, lang);
     if (fast != null) return fast;
     const c = await loadStt();
-    const m = await c.request({ type: "transcribe", audio: pcm, language: "german" }, [pcm.buffer]);
+    const m = await c.request({ type: "transcribe", audio: pcm, language: WHISPER[lang] || "german" }, [pcm.buffer]);
     return (m.text || "").trim();
   }
 

@@ -16,7 +16,7 @@ import { toast } from "sonner";
 /**
  * Live-Anruf mit Mythos: wie ein Telefonat. Mythos antwortet Satz für Satz, man kann ihm ins Wort fallen,
  * optional sieht er Kamera oder Bildschirm. Das Gespräch landet automatisch als Chat im Verlauf
- * (oder im Chat, aus dem man angerufen hat: /voice?c=<id>).
+ * Ruft man aus einem Chat an (/voice?c=<id>), bleibt der unberührt: Nur Aufträge gehen als Nachricht an den Coder dorthin.
  */
 const fmt = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const BARGE_KEY = "mythos.call.bargeIn";
@@ -51,7 +51,9 @@ export default function Voice() {
   const [chatTitle, setChatTitle] = useState<string>("");
   const contextRef = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
   const modeRef = useRef("support");
-  const convRef = useRef<string | null>(fromChat);
+  // Das Gespräch bekommt einen eigenen Chat, damit es den Code im offenen Chat nicht durcheinanderbringt.
+  const convRef = useRef<string | null>(null);
+  const coderChat = useRef<string | null>(fromChat);
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const logEnd = useRef<HTMLDivElement>(null);
 
@@ -92,38 +94,56 @@ export default function Voice() {
     if (!fromChat || !user) return;
     (async () => {
       const { data: conv } = await supabase.from("conversations").select("id,title,mode").eq("id", fromChat).maybeSingle();
-      if (!conv) { convRef.current = null; return; }
+      if (!conv) { coderChat.current = null; return; }
       setChatTitle((conv as { title?: string }).title || "");
       modeRef.current = (conv as { mode?: string }).mode || "support";
       const { data } = await supabase.from("messages").select("role,content").eq("conversation_id", fromChat)
         .order("created_at", { ascending: false }).limit(20);
       contextRef.current = ((data as { role: string; content: string }[] | null) ?? [])
         .filter(m => (m.role === "user" || m.role === "assistant") && m.content)
-        .reverse().map(m => ({ role: m.role as "user" | "assistant", content: m.content.slice(0, 4000) }));
+        .reverse().map(m => ({ role: m.role as "user" | "assistant", content: m.content.replace(/```[\s\S]*?(```|$)/g, "[Code]").slice(0, 300) }));
     })();
   }, [fromChat, user]);
 
   // ---------- Frage an Mythos (bestehende chat-Function, Antwort als Stream) ----------
-  const ask: AskFn = async (history, text, signal, onText) => {
+  const ask: AskFn = async (history, text, signal, onText, lang) => {
     const imgs = [grabFrame(camRef.current, 1280), grabFrame(scrRef.current, 1568)].filter((x): x is string => !!x);
     const content = imgs.length ? [{ type: "text", text }, ...imgs.map(url => ({ type: "image_url", image_url: { url } }))] : text;
     // Gespräch: Sofort-Stufe mit kurzem Verlauf – die Antwort soll anfangen, bevor man wartet.
     const short = history.slice(-10).map(m => ({ role: m.role, content: m.content.slice(0, 600) }));
     return streamChat({
       userId: user?.id, mode: modeRef.current, mythos: "v1:instant", voice: true,
-      messages: [...short, { role: "system", content: kit.VOICE_RULES }, { role: "user", content }],
+      messages: [...short, { role: "system", content: kit.voiceRules(lang, coderInfo()) }, { role: "user", content }],
     }, signal, onText);
   };
 
   // ---------- Aufträge im Hintergrund (Coding-KI) ----------
-  const [jobs, setJobs] = useState<{ key: number; title: string }[]>([]);
+  type Job = { key: number; title: string; since: number; queued: boolean; step: string; stop: AbortController; state: "läuft" | "fertig" | "hat nicht geklappt" };
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const allJobs = useRef<Job[]>([]);
+  const showJobs = () => setJobs(allJobs.current.filter(j => j.state === "läuft").map(j => ({ ...j })));
+  const coderInfo = () => allJobs.current.slice(-4).map(j => `- „${j.title}“: ${j.state === "läuft" ? (j.queued ? "kommt als Nächstes dran" : "wird gerade gemacht") : j.state}`).join("\n");
+  /** „Wie lange noch?“ beantwortet die Seite selbst, ehrlich und ohne Wartezeit. */
+  const askCoder = (said: string, lang: string) => {
+    const running = allJobs.current.filter(j => j.state === "läuft"), what = kit.voiceAsk(said, running.length > 0);
+    if (what === "stop") { running.forEach(j => j.stop.abort()); return { say: lang === "en" ? "Okay, I stopped the coder." : "Okay, der Coder hat aufgehört.", ask: false }; }
+    if (what !== "status") return null;
+    const j = running.find(x => !x.queued) ?? running[0];
+    return { say: kit.voiceStatus(j ? { active: true, queued: j.queued, seconds: (Date.now() - j.since) / 1000, step: lang === "en" ? "" : j.step } : { active: false }, lang), ask: !!j };
+  };
   const startWork = (task: string) => {
     if (!user) return;
     const key = Date.now() + Math.random();
-    setJobs(j => [...j, { key, title: task.slice(0, 60) }]);
+    const job: Job = { key, title: task.slice(0, 60), since: Date.now(), queued: allJobs.current.some(j => j.state === "läuft"), step: "", stop: new AbortController(), state: "läuft" };
+    allJobs.current.push(job); showJobs();
     const chosen = localStorage.getItem("mythos.model") || DEFAULT_MYTHOS_ID;
-    runVoiceTask(task, user.id, /instant|^pebble/.test(chosen) ? "code11:normal" : chosen).then((r) => {
-      setJobs(j => j.filter(x => x.key !== key));
+    runVoiceTask(task, user.id, /instant|^pebble/.test(chosen) ? "code11:normal" : chosen, {
+      chatId: coderChat.current, signal: job.stop.signal,
+      onStep: (step) => { if (job.queued) { job.queued = false; job.since = Date.now(); showJobs(); } job.step = step; },
+    }).then((r) => {
+      job.state = r.ok ? "fertig" : "hat nicht geklappt"; showJobs();
+      if (r.id) coderChat.current = r.id;
+      if (job.stop.signal.aborted) return;
       const text = kit.voiceDone(r.text, r.ok);
       call.tell(text);
       toast(r.ok ? "Auftrag fertig" : "Auftrag hat nicht geklappt", { description: task.slice(0, 80), duration: 15_000, action: r.id ? { label: "Öffnen", onClick: () => nav(`/app/c/${r.id}`) } : undefined });
@@ -152,13 +172,15 @@ export default function Voice() {
   };
   const saveRef = useRef(saveExchange); saveRef.current = saveExchange;
   const askRef = useRef(ask); askRef.current = ask;
+  const coderRef = useRef(askCoder); coderRef.current = askCoder;
 
   const call = useMemo(() => new LiveCall({
-    lang: "de-DE",
+    lang: navigator.languages?.find(l => /^de/i.test(l)) ?? navigator.language ?? "de-DE",
     ask: (...a) => askRef.current(...a),
     onState: setSt,
     onExchange: (q, a) => saveRef.current(q, a),
-    onWork: (said) => { const w = kit.voiceTask(said); if (w) workRef.current(w.task); return w?.say ?? null; },
+    onWork: (said, lang) => { const w = kit.voiceTask(said, { coding: !!coderChat.current, lang }); if (w) workRef.current(w.task); return w ? { key: w.clip, lang: w.lang, say: w.say } : null; },
+    onCoder: (said, lang) => coderRef.current(said, lang),
     onOrder: (task) => workRef.current(task),
     get context() { return contextRef.current; },
   }), []);
@@ -199,7 +221,7 @@ export default function Voice() {
     phase === "thinking" ? "Denkt nach …" :
     phase === "speaking" ? "Spricht" : "";
   const orbStatus = phase === "listening" || phase === "speaking" || phase === "thinking" ? phase : "idle";
-  const backTo = savedId ? `/app/c/${savedId}` : fromChat ? `/app/c/${fromChat}` : "/app";
+  const backTo = coderChat.current ? `/app/c/${coderChat.current}` : savedId ? `/app/c/${savedId}` : fromChat ? `/app/c/${fromChat}` : "/app";
 
 
   return (
@@ -258,7 +280,7 @@ export default function Voice() {
                 <p className="text-white/40 text-xs mb-2">Spracherkennung lädt … {st.sttLoading}% (nur beim ersten Mal)</p>
               )}
               {jobs.map(j => (
-                <p key={j.key} className="mx-auto mb-2 max-w-sm truncate rounded-xl bg-white/[0.07] px-3 py-2 text-xs text-white/70">Arbeitet im Hintergrund: {j.title}</p>
+                <p key={j.key} className="mx-auto mb-2 max-w-sm truncate rounded-xl bg-white/[0.07] px-3 py-2 text-xs text-white/70">{j.queued ? "Kommt als Nächstes" : "Der Coder arbeitet"}: {j.title}</p>
               ))}
               {inCall ? (
                 <>

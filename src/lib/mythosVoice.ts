@@ -7,6 +7,8 @@
  * Wiedergabe über Web Audio mit Analyser → der Logo-Orb bewegt sich zur echten Stimme.
  */
 
+import { kit, type VoiceLine } from "@/lib/mythosKit";
+
 export type VoiceOption = { id: string; label: string };
 export const VOICES: VoiceOption[] = [
   { id: "cloud:90042f762dbf49baa2e7776d011eee6b", label: "Jonas – männlich, ruhig (Mythos-Stimme, empfohlen)" },
@@ -44,15 +46,17 @@ export function cloudVoice(): string | null {
 
 // ---------- Server-Stimme (Function "tts") ----------
 let cloudDownUntil = 0;
+/** Im Gespräch etwas flotter als beim Vorlesen. */
+const TALK_SPEED = 1.15;
 let slow = 0;
-/** Zu spät ist wie gar nicht: Kommt die Server-Stimme nicht in `ms`, spricht sofort die Stimme des Geräts. */
+/** Kommt die Server-Stimme nicht in `ms`, spricht die Stimme des Geräts – lieber das als lange Stille. */
 function inTime<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
   let t = 0;
   const late = new Promise<null>((r) => { t = window.setTimeout(() => { if (++slow >= 2) { slow = 0; cloudDownUntil = Date.now() + 120_000; } r(null); }, ms); });
   return Promise.race([p.then((x) => { clearTimeout(t); if (x) slow = 0; return x; }), late]);
 }
 /** Satz über den Server vertonen. null = gerade nicht verfügbar (dann übernimmt die Gerätestimme). */
-export async function cloudAudio(text: string, voice = cloudVoice() || "Charon"): Promise<ArrayBuffer | null> {
+export async function cloudAudio(text: string, voice = cloudVoice() || "Charon", language?: string): Promise<ArrayBuffer | null> {
   if (Date.now() < cloudDownUntil) return null;
   try {
     const { supabase } = await import("@/integrations/supabase/client");
@@ -61,7 +65,7 @@ export async function cloudAudio(text: string, voice = cloudVoice() || "Charon")
     const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/tts`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY },
-      body: JSON.stringify({ text, voice }),
+      body: JSON.stringify({ text, voice, ...(language ? { language: language.slice(0, 2) } : {}) }),
       signal: AbortSignal.timeout(40_000),
     });
     if (!r.ok) { cloudDownUntil = Date.now() + (r.status === 429 ? 15 * 60_000 : 2 * 60_000); return null; }
@@ -200,8 +204,28 @@ function pickBrowserVoice(lang: string): SpeechSynthesisVoice | null {
   return pool.find((v) => !v.localService) ?? pool[0] ?? null;
 }
 
+// ---------- Fertige kurze Sätze und Tempo ----------
+const clips = new Map<string, Promise<AudioBuffer | null>>();
+function clip(ctx: AudioContext, voice: string, l: VoiceLine): Promise<AudioBuffer | null> {
+  const path = kit.voiceClipPath(voice, l);
+  let p = clips.get(path);
+  if (!p) {
+    p = fetch(path).then((r) => (r.ok && /audio|octet/.test(r.headers.get("content-type") || "") ? r.arrayBuffer() : null)).then((b) => (b ? ctx.decodeAudioData(b) : null)).catch(() => null);
+    clips.set(path, p);
+    p.then((x) => { if (!x) clips.delete(path); });
+  }
+  return p;
+}
+/** Schneller sprechen, ohne dass die Stimme höher wird. */
+function faster(ctx: AudioContext, b: AudioBuffer, speed: number): AudioBuffer {
+  const pcm = kit.stretch(b.getChannelData(0), b.sampleRate, speed);
+  const out = ctx.createBuffer(1, pcm.length, b.sampleRate);
+  out.getChannelData(0).set(pcm);
+  return out;
+}
+
 // ---------- Sprecher ----------
-type SpeakOpts = { lang?: string; onStart?: () => void; onEnd?: () => void };
+type SpeakOpts = { lang?: string; onStart?: () => void; onEnd?: () => void; /** Alles bisher Geschriebene ist gesagt, es kommt noch mehr. */ onWait?: () => void };
 
 /**
  * Spricht Text mit Piper (Satz für Satz, der nächste Satz wird schon berechnet während der
@@ -215,6 +239,17 @@ export class MythosSpeaker {
   private token = 0;
   private fakeUntil = 0;
   private streamWake: (() => void) | null = null;
+  private spoken = "";
+  private ready: { text: string; voice: string; b: AudioBuffer } | null = null;
+  /** Erste Antwort im Gespräch: länger auf die Mythos-Stimme warten („Einen Moment bitte“ läuft schon). */
+  patient = false;
+  private sounding = false;
+  private quietAt = 0;
+  private hush() { if (this.sounding) { this.sounding = false; this.quietAt = Date.now(); } }
+  /** Mythos ist gerade oder war eben noch zu hören (die Erkennung hinkt etwas nach). */
+  get echoing() { return this.sounding || Date.now() - this.quietAt < 1500; }
+  /** Was zuletzt laut gesagt wurde, solange es noch als Echo ankommen kann. */
+  echo() { return this.echoing ? this.spoken : ""; }
 
   private audio() {
     if (!this.ctx) {
@@ -233,6 +268,15 @@ export class MythosSpeaker {
   /** Muss einmal in einem Klick-Handler aufgerufen werden (Autoplay-Regeln der Browser). */
   unlock() { try { this.audio(); } catch { /* egal */ } }
 
+  /** Kurze feste Sätze und das Datum schon laden, damit sie im Gespräch sofort da sind. */
+  warm(lang: string) {
+    const voice = cloudVoice();
+    if (!voice) return;
+    for (const k of ["first", "hello", "web", "coder", "order", "wait"] as const) void clip(this.audio(), voice, kit.voiceClip(k, lang));
+    const text = kit.voiceDate(lang);
+    void cloudAudio(text, voice, lang).then((ab) => (ab ? this.audio().decodeAudioData(ab) : null)).then((b) => { this.ready = b ? { text, voice, b } : null; }).catch(() => {});
+  }
+
   /** Lautstärke der Stimme 0..1 (bei der Browser-Stimme angenähert). */
   level(): number {
     if (this.analyser && this.source) {
@@ -246,6 +290,7 @@ export class MythosSpeaker {
   }
 
   stop() {
+    this.hush();
     this.token++;
     this.streamWake?.(); this.streamWake = null;
     try { this.source?.stop(); } catch { /* schon aus */ }
@@ -306,9 +351,11 @@ export class MythosSpeaker {
    */
   stream(opts: SpeakOpts = {}) {
     this.stop();
+    if (!this.echoing) this.spoken = "";
     const my = ++this.token;
     const queue: { text: string; buf?: Promise<AudioBuffer | null> }[] = [];
-    let raw = "", done = 0, ended = false, started = false, device = false;
+    let natural = false;
+    let raw = "", done = 0, ended = false, started = false, device = false; // started = es war schon etwas zu hören
     const wake = () => { const w = this.streamWake; this.streamWake = null; w?.(); };
     const cut = (final: boolean) => {
       const rest = raw.slice(done);
@@ -329,14 +376,14 @@ export class MythosSpeaker {
       done += end;
       if (piece) { for (const s of splitSentences(piece)) queue.push({ text: s }); wake(); }
     };
-    const begin = () => { if (!started) { started = true; opts.onStart?.(); } };
     const piper = () => (state.status === "ready" ? loaded : null);
     const cloud = cloudVoice();
     const synth = (item: { text: string; buf?: Promise<AudioBuffer | null> }) => {
       if (device) return undefined;
+      if (cloud && !item.buf && this.ready?.text === item.text && this.ready.voice === cloud) item.buf = Promise.resolve(this.ready.b);
       if (cloud && !item.buf) {
         const ctx = this.audio();
-        item.buf = cloudAudio(item.text, cloud).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
+        item.buf = cloudAudio(item.text, cloud, opts.lang).then((ab) => (ab ? ctx.decodeAudioData(ab) : null)).catch(() => null);
         return item.buf;
       }
       const p = piper();
@@ -351,33 +398,44 @@ export class MythosSpeaker {
       while (my === this.token) {
         if (!queue.length) {
           if (ended) break;
+          if (started) opts.onWait?.();
           await new Promise<void>((r) => { this.streamWake = r; });
           continue;
         }
         const item = queue[0];
         const bufP = synth(item);
         if (queue[1]) synth(queue[1]); // nächsten Satz schon berechnen
-        const buf = bufP ? await (cloud ? inTime(bufP, 1500) : bufP) : null;
+        const buf = bufP ? await (cloud ? inTime(bufP, this.patient ? 15_000 : natural ? 8000 : 3000) : bufP) : null;
         if (my !== this.token) return;
         if (!buf && cloud) device = true; // Rest der Antwort in derselben Stimme
         queue.shift();
+        this.spoken = (this.spoken + " " + item.text).slice(-600);
+        this.sounding = true;
         if (buf) {
-          begin();
+          natural = started = true;
+          opts.onStart?.();
           const ctx = this.audio();
           await new Promise<void>((res) => {
             const src = ctx.createBufferSource();
-            src.buffer = buf; src.connect(this.analyser as AnalyserNode);
+            src.buffer = faster(ctx, buf, TALK_SPEED); src.connect(this.analyser as AnalyserNode);
             src.onended = () => res();
             this.source = src; src.start();
           });
           this.source = null;
         } else {
-          await this.sayBrowser(item.text, opts.lang || "de-DE", my, begin);
+          await this.sayBrowser(item.text, opts.lang || "de-DE", my, () => opts.onStart?.());
         }
+        if (my !== this.token) return;
+        this.hush();
       }
-      if (my === this.token) { this.fakeUntil = 0; opts.onEnd?.(); }
+      if (my === this.token) { this.fakeUntil = 0; this.patient = false; opts.onEnd?.(); }
     })();
     return {
+      /** Fester kurzer Satz aus der fertigen Aufnahme: kommt ohne Warten. Folgt noch eine Antwort (nicht `alone`), nur wenn die auch in dieser Stimme kommt. */
+      line: (l: VoiceLine, alone = false) => {
+        if (my !== this.token || ended) return;
+        queue.push({ text: l.say, buf: l.key && cloud && (alone || Date.now() >= cloudDownUntil) ? clip(this.audio(), cloud, l) : undefined }); wake();
+      },
       push: (t: string) => { if (my !== this.token || ended) return; raw += t; cut(false); },
       end: () => { if (my !== this.token || ended) return; cut(true); ended = true; wake(); },
     };

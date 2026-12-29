@@ -2698,6 +2698,7 @@ function voiceStart(firstText) {
   wakeOff();
   vm.on = true; document.body.classList.add("voice-on"); $("voicebar").style.display = "flex";
   V.speaker.setVoice(cfg.voice || V.VOICES[0].id); V.speaker.prepare(); V.setServer(CFG.fn, cfg.key); if (!cfg.key) V.loadStt();
+  vm.lang = "de"; vm.asked = false; if (V.cloud) V.cloud.site = CFG.site.replace(/\/$/, ""); V.speaker.warm(vm.lang);
   if (!vm.orbStop) vm.orbStop = V.createOrb($("vorb"), () => ({ status: vm.phase, level: voiceLevel() }));
   // „Hey Mythos, mach …“ – der Rest des Satzes ist schon die erste Aufgabe.
   if (firstText && firstText.length > 2) voiceHandleText(firstText); else voiceListen();
@@ -2727,8 +2728,10 @@ async function voiceHeard(pcm) {
   if (!pcm) return voiceListen();
   vm.phase = "thinking"; setVStatus("Verstehe …", "");
   let text = "";
-  try { text = await V.transcribe(pcm); } catch (e) { note("🎙 Spracherkennung fehlgeschlagen: " + e.message); return voiceStop(); }
+  try { text = await V.transcribe(pcm, false, vm.lang); } catch (e) { note("🎙 Spracherkennung fehlgeschlagen: " + e.message); return voiceStop(); }
   if (!vm.on) return;
+  // Dazwischengeredet: Mythos eigene Worte, die das Mikro mitgehört hat, zählen nicht.
+  if (vm.cut) { const mine = kit.voiceHeard(text, vm.cut); vm.cut = ""; if (!mine) return voiceListen(); text = mine; }
   voiceHandleText(text);
 }
 // Dazwischenreden wie am Telefon: Während Mythos spricht, hört ein zweites, unempfindlicheres Mikro mit.
@@ -2742,7 +2745,7 @@ async function startBarge() {
       learnMs: 600, minRms: 0.045, noiseMult: 2.6, minLoudMs: 350, silenceMs: 700,
       onSpeech: () => {
         if (!vm.on || vm.phase !== "speaking" || vm.barge !== h) return;
-        vm.talk = (vm.talk || 0) + 1; V.speaker.stop(); vm.phase = "listening"; vm.barge = null; vm.rec = h.r;
+        vm.cut = V.speaker.spoken; voiceHush(); vm.phase = "listening"; vm.barge = null; vm.rec = h.r;
         setVStatus("Ich höre zu …", "Kurze Pause = fertig");
       },
       onDone: (pcm) => {
@@ -2767,7 +2770,18 @@ function voiceHandleText(raw) {
   const cam = vm.cam && V.grabFrame($("vcam"), 1280); if (cam) att.push({ name: "Kamera.jpg", image: cam });
   const scr = vm.scr && V.grabFrame($("vscr"), 1568); if (scr) att.push({ name: "Bildschirm.jpg", image: scr });
   // Gespräch: sofort antworten. Echte Arbeit macht die Coding-KI im Hintergrund, während ihr weiterredet.
-  if (!att.length) { const work = kit.voiceTask(text); return work ? voiceWork(text, work.task, work.say) : voiceTalk(text); }
+  if (!att.length) {
+    const before = vm.lang; vm.lang = kit.voiceLang(text, before); if (vm.lang !== before) V.speaker.warm(vm.lang);
+    // Hallo, Datum, Uhrzeit …: sofort, ohne die KI zu fragen.
+    const quick = kit.voiceQuick(text, vm.lang); if (quick) return voiceSay(quick.say, quick);
+    const r = runs.get(chat.id), ask = kit.voiceAsk(text, !!r);
+    if (ask === "stop") { stop(chat); return voiceSay(vm.lang === "en" ? "Okay, I stopped the coder." : "Okay, der Coder hat aufgehört."); }
+    if (ask === "status") {
+      const last = r && (r.activity || [])[(r.activity || []).length - 1];
+      return voiceSay(kit.voiceStatus(r ? { active: true, seconds: (Date.now() - r.t0) / 1000, step: vm.lang === "en" || !last ? "" : last.text || "" } : { active: false }, vm.lang), r ? kit.voiceClip("coder", vm.lang) : null);
+    }
+    const work = before === vm.lang && kit.voiceTask(text, { coding: true, lang: vm.lang }); return work ? voiceWork(text, work) : voiceTalk(text);
+  }
   vm.phase = "thinking";
   setVStatus("„" + text + "“", "Mythos arbeitet …" + (att.length ? " (mit " + att.map((a) => a.name.replace(".jpg", "")).join(" + ") + ")" : ""));
   vm.waitChat = chat;
@@ -2775,22 +2789,33 @@ function voiceHandleText(raw) {
   else submit(chat, text, att, { fresh: true });
 }
 /** Auftrag an die Coding-KI geben, kurz bestätigen, weiter zuhören. */
-function voiceWork(said, task, say) {
-  (vm.turns = vm.turns || []).push({ role: "user", content: said }, { role: "assistant", content: say });
+function voiceWork(said, work) {
+  const task = work.task;
+  (vm.turns = vm.turns || []).push({ role: "user", content: said }, { role: "assistant", content: work.say });
   vm.waitChat = chat;
   if (isBusy(chat)) { (chat.queue = chat.queue || []).push({ q: task, att: [] }); renderQueue(); }
   else submit(chat, task, [], { fresh: true });
-  voiceSay(say);
+  voiceSay(work.say, work);
 }
 /** Einen fertigen Satz sagen, danach wieder zuhören (oder die nächste Neuigkeit). */
-function voiceSay(text) {
+function voiceSay(text, line) {
   if (vm.rec) { vm.rec.cancel(); vm.rec = null; }
-  const s = voiceOut(text); s.push(text); s.end();
+  const s = voiceOut(text);
+  // line = fertige Aufnahme: entweder genau dieser Satz oder „Moment …“ davor.
+  if (line) s.line({ key: line.key || line.clip || "", lang: line.lang, say: line.say }, line.say === text);
+  if (!line || line.say !== text) s.push(text);
+  s.end();
+}
+/** Mythos verstummt, der Coder arbeitet weiter. */
+function voiceHush() {
+  vm.talk = (vm.talk || 0) + 1; V.speaker.stop();
+  if (vm.run) { vm.run.stopped = true; vm.run.ctl && vm.run.ctl.abort(); vm.run = null; }
 }
 function voiceOut(first) {
   vm.phase = "thinking"; if (first) setVStatus(first, "");
   return V.speaker.stream({
-    onStart: () => { if (!vm.on) return; vm.phase = "speaking"; startBarge(); },
+    lang: vm.lang,
+    onStart: () => { if (!vm.on || vm.phase === "speaking") return; vm.phase = "speaking"; startBarge(); },
     onEnd: () => { if (!vm.on || vm.phase === "listening") return; vm.phase = "idle"; stopBarge(); const n = (vm.news || []).shift(); if (n) voiceSay(n); else voiceListen(); },
   });
 }
@@ -2799,18 +2824,23 @@ async function voiceTalk(text) {
   const turns = vm.turns = vm.turns || [], c = chat, my = vm.talk = (vm.talk || 0) + 1;
   turns.push({ role: "user", content: text });
   setVStatus("„" + text + "“", "");
-  const out = voiceOut(""), run = vm.run = { chat: c, model: "v1:instant", voice: true, stopped: false }; let sent = 0, full = "";
+  const start = !vm.asked; vm.asked = true;
+  const out = voiceOut(""), first = kit.voiceFiller(text, vm.lang, start); V.speaker.patient = start;
+  if (first) out.line(first);
+  const slow = setTimeout(() => { if (vm.talk === my && vm.on && !full && !first) out.line(kit.voiceClip("wait", vm.lang)); }, 2200);
+  const run = vm.run = { chat: c, model: "v1:instant", voice: true, stopped: false }; let sent = 0, full = "";
   const show = (raw) => { full = kit.voiceSplit(raw).text; if (vm.talk !== my || full.length <= sent) return; out.push(full.slice(sent)); sent = full.length; setVStatus(full.length > 160 ? "…" + full.slice(-160) : full, ""); };
   const last = (c.history || []).filter((m) => m.role === "assistant" && typeof m.content === "string").slice(-1)[0];
-  const sys = kit.VOICE_RULES + "\nDu bist Mythos in der App Mythos Code am PC des Nutzers." + (cfg.folder ? " Offenes Projekt: " + base(cfg.folder) + "." : "") +
-    (isBusy(c) ? " Gerade läuft im Hintergrund ein Auftrag der Coding-KI." : "") + (last ? "\nStand im Projekt-Chat (gekürzt): " + last.content.replace(/<tool>[\s\S]*?(<\/tool>|$)/g, "").slice(0, 700) : "");
+  const sys = kit.voiceRules(vm.lang, "Du bist Mythos in der App Mythos Code am PC des Nutzers." + (cfg.folder ? " Offenes Projekt: " + base(cfg.folder) + "." : "") +
+    (isBusy(c) ? " Gerade läuft im Hintergrund ein Auftrag der Coding-KI." : "") + (last ? "\nStand im Projekt-Chat (gekürzt): " + last.content.replace(/<tool>[\s\S]*?(<\/tool>|$)/g, "").slice(0, 700) : ""));
   try {
     const r = await once(run, turns.slice(-10), sys, show).catch((e) => { if (e.partial) return { text: e.partial }; if (run.stopped || vm.talk !== my) throw e; return once(run, turns.slice(-10), sys, show); });
-    show(r.text); const task = kit.voiceSplit(r.text).task;
+    clearTimeout(slow); show(r.text); const task = kit.voiceSplit(r.text).task;
     turns.push({ role: "assistant", content: full }); if (vm.talk !== my) return;
     out.end();
     if (task) { vm.waitChat = c; if (isBusy(c)) { (c.queue = c.queue || []).push({ q: task, att: [] }); renderQueue(); } else submit(c, task, [], { fresh: true }); }
   } catch (e) {
+    clearTimeout(slow);
     if (vm.talk !== my || !vm.on) return;
     turns.pop(); out.push(e.limit || /Limit/.test(e.message) ? "Dein Limit ist gerade erreicht." : "Ich bin gerade nicht erreichbar, sag es bitte gleich noch einmal."); out.end();
   }
@@ -2872,7 +2902,7 @@ function voiceReply(c, text) {
 function voiceInterrupt() {
   if (!vm.on) return;
   if (vm.phase === "listening" && vm.rec) vm.rec.stop();
-  else if (vm.phase === "speaking" || vm.run) { vm.talk = (vm.talk || 0) + 1; if (vm.run) { vm.run.stopped = true; vm.run.ctl && vm.run.ctl.abort(); vm.run = null; } V.speaker.stop(); stopBarge(); vm.phase = "idle"; voiceListen(); }
+  else if (vm.phase === "speaking" || vm.run) { voiceHush(); stopBarge(); vm.phase = "idle"; voiceListen(); }
   else if (vm.phase === "thinking" && isBusy(chat)) stop(chat);
 }
 V.onSttState((s) => { if (vm.on && s.status === "loading") $("vsub").textContent = "Spracherkennung wird geladen … " + s.pct + "% (nur beim ersten Mal)"; });

@@ -73,6 +73,8 @@ def assemble(destination: Path, site: str):
     for name in ("musikkit.js", "musikui.js", "filmkit.js", "sitekit.js"):  # Musik (Engine und Player), Filme, Websites
         (destination / "Resources" / name).write_text((shared / name).read_text())
     # Connector-Verzeichnis wie auf der Website.
+    for clip in sorted((ROOT / "public/stimme/v1").glob("*.mp3")):  # fertige kurze Sätze für den Sprachmodus
+        shutil.copy(clip, destination / "Resources" / clip.name)
     (destination / "Resources/connectors.json").write_text(json.dumps(connector_catalog(), ensure_ascii=False))
     with Image.open(ROOT / "public/icon-512.png") as logo:
         logo.convert("RGBA").save(destination / "Resources/Assets.xcassets/Logo.imageset/logo.png")

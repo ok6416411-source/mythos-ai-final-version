@@ -36,15 +36,16 @@ export async function streamChat(body: Record<string, unknown> & { messages: Msg
 }
 
 /** Ganze Antwort holen: Abgebrochenes wird behalten und fortgesetzt, Netzfehler werden wiederholt. */
-async function complete(base: Record<string, unknown>, messages: Msg[]): Promise<string> {
+async function complete(base: Record<string, unknown>, messages: Msg[], signal?: AbortSignal, onPart?: (t: string) => void): Promise<string> {
   let got = "", fails = 0;
   for (let leg = 0; leg < 12; leg++) {
     let part = "";
     try {
-      await streamChat({ ...base, messages: got ? [...messages, { role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }] : messages }, undefined, (t) => { part = t; });
+      await streamChat({ ...base, messages: got ? [...messages, { role: "assistant", content: got }, { role: "user", content: kit.CONTINUE }] : messages }, signal, (t) => { part = t; onPart?.(t); });
       got = got ? kit.joinCut(got, part) : part;
       if (got && !kit.cutOff(got)) return got;
     } catch (e) {
+      if (signal?.aborted) throw e;
       if (part) got = got ? kit.joinCut(got, part) : part;
       if (++fails > 6) { if (got) return got; throw e; }
       await new Promise((r) => setTimeout(r, Math.min(30_000, 2_000 * fails)));
@@ -53,29 +54,58 @@ async function complete(base: Record<string, unknown>, messages: Msg[]): Promise
   return got;
 }
 
-export async function runVoiceTask(task: string, userId: string, model: string): Promise<{ id: string | null; text: string; ok: boolean }> {
-  let id: string | null = null;
+type JobOpts = {
+  /** Chat, aus dem man spricht: Dort liegt der Code, dorthin geht die Nachricht. Ohne: eigener neuer Chat. */
+  chatId?: string | null;
+  /** Was der Coder gerade tut. */
+  onStep?: (step: string) => void;
+  signal?: AbortSignal;
+};
+/** Nachrichten an denselben Chat laufen nacheinander. */
+let line: Promise<unknown> = Promise.resolve();
+export function runVoiceTask(task: string, userId: string, model: string, o: JobOpts = {}) {
+  const run = line.then(() => work(task, userId, model, o));
+  line = run.catch(() => undefined);
+  return run;
+}
+
+async function work(task: string, userId: string, model: string, o: JobOpts): Promise<{ id: string | null; text: string; ok: boolean }> {
+  let id: string | null = o.chatId ?? null;
+  o.onStep?.("");
   const save = async (role: string, content: string, metadata: Record<string, unknown> = {}) => {
     if (id) await supabase.from("messages").insert([{ conversation_id: id, role, content, metadata: { ...metadata, voiceTask: true } }]);
   };
   try {
-    const { data } = await supabase.from("conversations").insert({ user_id: userId, title: task.slice(0, 50), mode: "general" }).select("id").single();
-    id = (data as { id: string } | null)?.id ?? null;
+    let earlier: { role: "user" | "assistant"; content: string }[] = [];
+    if (id) {
+      const { data } = await supabase.from("messages").select("role,content").eq("conversation_id", id).order("created_at", { ascending: false }).limit(12);
+      earlier = ((data as { role: string; content: string }[] | null) ?? []).filter((m) => (m.role === "user" || m.role === "assistant") && m.content).reverse() as typeof earlier;
+    } else {
+      const { data } = await supabase.from("conversations").insert({ user_id: userId, title: task.slice(0, 50), mode: "general" }).select("id").single();
+      id = (data as { id: string } | null)?.id ?? null;
+    }
     await save("user", task);
     const base = { userId, mode: "general", mythos: model };
-    const engine = kit.enginePrompt(task);
-    const messages: Msg[] = [...(engine ? [{ role: "system" as const, content: engine }] : []), ...kit.lastTurn([{ role: "user" as const, content: task }])];
-    let answer = await complete(base, messages), problems: string[] = [];
+    const code = [...earlier].reverse().find((m) => m.role === "assistant" && /```/.test(m.content))?.content ?? "";
+    const engine = kit.enginePrompt(task, code, false, !!code);
+    const messages: Msg[] = [...(engine ? [{ role: "system" as const, content: engine }] : []), ...kit.lastTurn([...earlier, { role: "user" as const, content: task }], { edits: !!code })];
+    const step = (t: string) => o.onStep?.(/```/.test(t) ? "schreibt den Code" : "plant die Änderung");
+    let answer = await complete(base, messages, o.signal, step), problems: string[] = [];
+    // Bei Änderungen kommen nur die geänderten Stellen – daraus die ganze Datei zusammensetzen.
+    const first = code ? kit.applyAnswer(answer, messages as { role: string; content: unknown }[]) : null;
+    if (first?.applied) answer = first.text;
     for (let round = 1; round <= MAX_REPAIRS; round++) {
       problems = await checkAnswer(answer).catch(() => [] as string[]);
       if (!problems.length) break;
       messages.push({ role: "assistant", content: answer }, { role: "user", content: repairPrompt(problems, round) });
+      o.onStep?.("testet und verbessert das Ergebnis");
       const next = await complete(base, kit.lastTurn(messages, { edits: true })), patch = kit.applyAnswer(next, messages);
       answer = patch ? (patch.applied ? patch.text : answer) : next;
     }
     await save("assistant", answer);
     return { id, text: answer, ok: !!answer };
   } catch (e) {
+    if (o.signal?.aborted) { await save("assistant", "Gestoppt.").catch(() => undefined); return { id, text: "", ok: false }; }
     console.error("[voice] Auftrag", e);
     await save("assistant", "Der Auftrag aus dem Gespräch hat nicht geklappt: " + (e instanceof Error ? e.message : "Verbindung unterbrochen") + ". Schreib ihn hier noch einmal, dann mache ich weiter.").catch(() => undefined);
     return { id, text: "", ok: false };

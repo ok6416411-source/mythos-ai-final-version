@@ -84,7 +84,7 @@ final class AnimationVoice: NSObject, WKScriptMessageHandler, AVAudioPlayerDeleg
         let voice = MythosVoice.selected
         let t = Task<Data?, Never> {
             guard voice != MythosVoice.system, !key.isEmpty else { return nil }
-            return try? await Backend.shared.speech(text: key, voice: voice, speed: MythosVoice.speed, language: Speaker.language(of: key))
+            return try? await Backend.shared.speech(text: key, voice: voice, language: Speaker.language(of: key))
         }
         cache[key] = t
         return t

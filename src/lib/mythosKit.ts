@@ -88,9 +88,26 @@ type Kit = {
   gameFix(problems: string[], round: number): string;
   noEmoji(text: string): string; cutOff(text: string): boolean; joinCut(before: string, more: string): string; CONTINUE: string;
   VOICE_RULES: string;
-  voiceTask(text: string): { task: string; say: string } | null;
+  /** Regeln fürs Gespräch in einer festen Sprache; info = Stand des Coders. */
+  VOICE_CLIPS: Record<"de" | "en", Record<string, string>>;
+  voiceRules(lang: string, info?: string): string;
+  voiceLang(text: string, base: string): string; voiceLocale(lang: string): string;
+  voiceClip(key: "web" | "coder" | "order" | "wait" | "first" | "hello", lang: string): VoiceLine;
+  /** first = allererste Nachricht im Gespräch: „Einen Moment bitte.“ */
+  voiceFiller(text: string, lang: string, first?: boolean): VoiceLine | null;
+  /** Hallo, Datum, Uhrzeit …: sofortige Antwort ohne KI (key leer = Text wird vertont). */
+  voiceQuick(text: string, lang: string, now?: number): VoiceLine | null;
+  voiceDate(lang: string, now?: number): string;
+  voiceAsk(text: string, active: boolean): "status" | "stop" | "";
+  voiceStatus(job: { active: boolean; queued?: boolean; seconds?: number; step?: string }, lang: string): string;
+  voiceHeard(heard: string, spoken: string): string;
+  voiceClipPath(voice: string, line: { lang: string; key?: string; clip?: string }): string;
+  stretch(pcm: Float32Array, rate: number, factor: number): Float32Array;
+  voiceTask(text: string, o?: { coding?: boolean; lang?: string }): { task: string; say: string; clip: string; lang: string } | null;
   voiceSplit(answer: string): { text: string; task: string };
   voiceDone(answer: string, ok?: boolean): string;
   skillCommand(text: string, skills: Skill[]): { skill: Skill; task: string } | null;
 };
+/** Fester kurzer Satz mit mitgelieferter Aufnahme. */
+export type VoiceLine = { key: string; lang: string; say: string };
 export const kit = (globalThis as unknown as { MythosKit: Kit }).MythosKit;

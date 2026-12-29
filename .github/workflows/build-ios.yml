@@ -28,8 +28,13 @@ concurrency:
 
 jobs:
   iphone:
-    runs-on: macos-15
-    timeout-minutes: 30
+    # Zwei Mac-Arten gleichzeitig: Sind die Apple-Chip-Macs ausgebucht, liefert der Intel-Mac die gleiche App.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,7 +90,7 @@ jobs:
           cd ipa && zip -qr ../MythosAI.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: MythosAI-ipa
+          name: ${{ matrix.runner == 'macos-15' && 'MythosAI-ipa' || 'MythosAI-ipa-intel' }}
           path: build/ios/MythosAI.ipa
           if-no-files-found: error
           retention-days: 30

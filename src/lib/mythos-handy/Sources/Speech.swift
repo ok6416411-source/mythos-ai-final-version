@@ -16,13 +16,25 @@ final class Dictation: ObservableObject {
     /// Pro Start neu für die gewählte Sprache; bleibt gehalten, solange die Erkennung läuft.
     private var recognizer: SFSpeechRecognizer?
     private let engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// Nimmt den Ton entgegen; die laufende Erkennung lässt sich austauschen, ohne das Mikrofon zu schließen.
+    private let feed = AudioFeed()
     private var task: SFSpeechRecognitionTask?
+    private var turn = 0
+    private var fails = 0
     private var silenceTimer: Timer?
+    private var routeObserver: NSObjectProtocol?
     /// Wird aufgerufen, wenn nach dem Sprechen eine kurze Pause kommt (für den Sprachmodus).
     var onPause: ((String) -> Void)?
-    /// Sprachmodus: Audio-Sitzung offen lassen, damit Zuhören und Sprechen auch bei gesperrtem Bildschirm weiterlaufen.
+    /// Sprachmodus: Das Mikrofon bleibt das ganze Gespräch offen, auch während Mythos spricht und bei gesperrtem Bildschirm.
     var keepSession = false
+    /// Sprachmodus: Was Mythos gerade laut sagt (nil = still). Damit wird das eigene Echo aussortiert.
+    var spokenNow: (() -> String?)?
+    /// Jemand redet dazwischen.
+    var onBarge: (() -> Void)?
+    /// Nur der Nutzer schaltet stumm, nie die App.
+    @Published private(set) var muted = false
+    /// So viele Wörter am Anfang gehören zum Echo.
+    private var skip = 0
 
     func start() async {
         guard !listening else { return }
@@ -45,46 +57,110 @@ final class Dictation: ObservableObject {
         do {
             let session = AVAudioSession.sharedInstance()
             if keepSession {
-                try session.setCategory(.playAndRecord, mode: .default, options: Speaker.conversationOptions)
+                try session.setCategory(.playAndRecord, mode: Speaker.conversationMode, options: Speaker.conversationOptions)
             } else {
                 try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
             }
             try session.setActive(true, options: .notifyOthersOnDeactivation)
-
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-            request.addsPunctuation = true
-            self.request = request
-            text = ""
-
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                request.append(buffer)
-                let level = Dictation.rms(buffer)
-                Task { @MainActor in self?.level = level }
-            }
-            engine.prepare()
-            try engine.start()
+            try openMicrophone()
             listening = true
-
-            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let result {
-                        self.text = result.bestTranscription.formattedString
-                        self.armSilence()
-                        if result.isFinal { self.finish() }
-                    }
-                    if error != nil { self.finish() }
-                }
-            }
+            fails = 0
+            nextTurn()
+            watchRoute()
         } catch {
             problem = "Das Mikrofon konnte nicht gestartet werden."
             stop()
         }
+    }
+
+    private func openMicrophone() throws {
+        let input = engine.inputNode
+        if keepSession, !input.isVoiceProcessingEnabled {
+            // Echo-Unterdrückung wie beim Telefonieren: Mythos hört sich nicht selbst, man kann dazwischenreden.
+            try? input.setVoiceProcessingEnabled(true)
+            input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+        }
+        let hardware = input.outputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
+        let format = hardware.channelCount > 1 ? AVAudioFormat(standardFormatWithSampleRate: hardware.sampleRate, channels: 1) ?? hardware : hardware
+        input.removeTap(onBus: 0)
+        let feed = feed
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            feed.append(buffer)
+            let level = Dictation.rms(buffer)
+            Task { @MainActor in self?.level = self?.muted == true ? 0 : level }
+        }
+        engine.prepare()
+        try engine.start()
+    }
+
+    /// Kopfhörer rein oder raus: iOS hält das Mikrofon an – im Gespräch gleich wieder öffnen.
+    private func watchRoute() {
+        guard keepSession, routeObserver == nil else { return }
+        routeObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.listening, !self.engine.isRunning else { return }
+                do { try self.openMicrophone(); self.nextTurn() } catch { self.problem = "Das Mikrofon ist gerade nicht verfügbar." }
+            }
+        }
+    }
+
+    /// Neue Erkennung für den nächsten Satz; das Mikrofon läuft dabei weiter.
+    private func nextTurn() {
+        turn += 1
+        let mine = turn
+        silenceTimer?.invalidate()
+        silenceTimer = nil
+        feed.end()
+        task?.cancel()
+        task = nil
+        text = ""
+        skip = 0
+        guard listening, !muted, let recognizer else { return }
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        request.addsPunctuation = true
+        feed.use(request)
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self, self.turn == mine, self.listening else { return }
+                if let result {
+                    self.fails = 0
+                    self.heard(result.bestTranscription.formattedString)
+                    if result.isFinal { self.finish(); return }
+                }
+                if error != nil { self.finish(failed: result == nil) }
+            }
+        }
+    }
+
+    private func heard(_ full: String) {
+        if keepSession, let spoken = spokenNow?() {
+            let mine = Kit.voiceHeard(full, spoken: spoken)
+            // Nur Mythos selbst ist zu hören: nichts tun.
+            guard !mine.isEmpty else { return }
+            skip = max(0, full.split(separator: " ").count - mine.split(separator: " ").count)
+            text = mine
+            onBarge?()
+        } else {
+            let own = skip == 0 ? full : full.split(separator: " ").dropFirst(skip).joined(separator: " ")
+            guard !own.isEmpty else { return }
+            text = own
+        }
+        armSilence()
+    }
+
+    /// Mythos ist fertig mit Sprechen: Reste vom Echo vergessen, wenn gerade niemand redet.
+    func settle() {
+        guard keepSession, listening, text.isEmpty else { return }
+        nextTurn()
+    }
+
+    func setMuted(_ on: Bool) {
+        muted = on
+        level = 0
+        nextTurn()
     }
 
     private func armSilence() {
@@ -94,29 +170,48 @@ final class Dictation: ObservableObject {
         // Klingt der Satz fertig, geht es schneller; nach „und …“ oder einem einzelnen Wort lieber noch etwas warten.
         let words = text.split(separator: " ")
         let open = ["und", "oder", "aber", "dass", "weil", "mit", "für", "and", "or", "but", "the"].contains(words.last?.lowercased() ?? "")
-        let pause = !keepSession ? 1.6 : open ? 1.4 : text.last.map { ".!?".contains($0) } == true && words.count >= 3 ? 0.5 : words.count >= 4 ? 0.7 : 0.95
+        let done = text.hasSuffix(".") || text.hasSuffix("!") || text.hasSuffix("?")
+        var pause: TimeInterval = 1.6
+        if keepSession {
+            if open { pause = 1.3 } else if done, words.count >= 3 { pause = 0.45 } else if words.count >= 4 { pause = 0.6 } else { pause = 0.85 }
+        }
         silenceTimer = Timer.scheduledTimer(withTimeInterval: pause, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.finish() }
         }
     }
 
-    private func finish() {
+    private func finish(failed: Bool = false) {
         guard listening else { return }
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        stop()
+        if keepSession {
+            // Die Erkennung endet von selbst, wenn länger niemand spricht – dann einfach weiter zuhören.
+            if failed, spoken.isEmpty {
+                fails += 1
+                turn += 1
+                let mine = turn
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(min(3, 0.25 * Double(fails)) * 1_000_000_000))
+                    if turn == mine { nextTurn() }
+                }
+            } else { nextTurn() }
+        } else { stop() }
         if !spoken.isEmpty { onPause?(spoken) }
     }
 
     func stop() {
+        turn += 1
         silenceTimer?.invalidate()
         silenceTimer = nil
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+        routeObserver = nil
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
-        request?.endAudio()
+        if engine.inputNode.isVoiceProcessingEnabled { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        feed.end()
         task?.cancel()
-        request = nil
         task = nil
         listening = false
+        muted = false
         level = 0
         if !keepSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
@@ -129,6 +224,15 @@ final class Dictation: ObservableObject {
         for i in 0..<n { sum += data[i] * data[i] }
         return min(1, sqrt(sum / Float(n)) * 12)
     }
+}
+
+/// Reicht den Mikrofon-Ton an die gerade laufende Erkennung weiter (wird vom Audio-Thread aufgerufen).
+final class AudioFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    func use(_ r: SFSpeechAudioBufferRecognitionRequest) { lock.lock(); request = r; lock.unlock() }
+    func end() { lock.lock(); request?.endAudio(); request = nil; lock.unlock() }
+    func append(_ buffer: AVAudioPCMBuffer) { lock.lock(); request?.append(buffer); lock.unlock() }
 }
 
 /// Stimmen zum Vorlesen: fünf natürliche Mythos-Stimmen (Fish Audio) und die iPhone-Stimme als Ersatz.
@@ -216,10 +320,20 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private var language: String?
     /// Sprachmodus aktiv: Audio-Sitzung bleibt für Mikrofon + Lautsprecher offen.
     var conversation = false
+    /// Sprache des Gesprächs. Sie steht fest und wird nicht pro Satz geraten.
+    var talkLanguage = "de"
     var onFinish: (() -> Void)?
+    /// Was in diesem Durchgang schon laut gesagt wurde (für die Echo-Erkennung).
+    private(set) var spoken = ""
+    /// Es ist wirklich Ton zu hören (nicht nur Vorbereitung).
+    @Published private(set) var sounding = false { didSet { if oldValue, !sounding { quietAt = Date() } } }
+    private var quietAt = Date.distantPast
+    /// Was noch als Echo im Mikrofon ankommen kann (die Erkennung hinkt etwas nach), sonst nil.
+    var echo: String? { sounding || Date().timeIntervalSince(quietAt) < 1.5 ? spoken : nil }
 
     // Live-Vorlesen: Warteschlange fertiger Sätze, Stand im (bereinigten) Text, kommt noch etwas nach?
-    private var queue: [String] = []
+    private struct Piece { let text: String; var clip: Data? = nil }
+    private var queue: [Piece] = []
     private var consumed = 0
     private var moreComing = false
     private var voice = MythosVoice.selected
@@ -227,6 +341,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     /// Mythos-Stimme kam in dieser Antwort zu spät: Rest mit der iPhone-Stimme, damit die Stimme nicht hin und her springt.
     private var lateIn = -1
     private var lateCount = 0
+    private var natural = -1
 
     override init() {
         super.init()
@@ -246,12 +361,19 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     /// Live-Vorlesen starten (Text kommt mit `feed` nach und nach).
     func begin(id: String, voice: String = MythosVoice.selected) {
+        // Läuft gerade ein „Moment, ich schau kurz nach“, spricht die Antwort direkt danach weiter, statt es abzuschneiden.
+        if conversation, let now = speakingId, now.hasPrefix(Speaker.filler), moreComing {
+            speakingId = id
+            consumed = 0
+            return
+        }
         stopPlayback()
         generation += 1
         queue = []
         consumed = 0
         moreComing = true
-        language = nil
+        language = conversation ? talkLanguage : nil
+        if echo == nil { spoken = "" }
         self.voice = voice
         configureSession()
         KeepAlive.start()
@@ -262,6 +384,36 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         worker = Task { await self.work(gen) }
     }
 
+    static let filler = "moment-"
+
+    /// Kurzer fester Satz aus der mitgelieferten Aufnahme – kommt ohne Warten. `open`: gleich folgt noch eine Antwort.
+    func line(_ l: Kit.VoiceLine, open: Bool) {
+        begin(id: Speaker.filler + UUID().uuidString)
+        queue.append(Piece(text: l.say, clip: l.say == ready?.text && voice == ready?.voice ? ready?.data : clip(l, alone: !open)))
+        moreComing = open
+    }
+
+    /// Erste Antwort im Gespräch: länger auf die Mythos-Stimme warten („Einen Moment bitte“ läuft schon).
+    var patient = false
+    private var ready: (text: String, voice: String, data: Data)?
+    /// Diesen Satz schon beim Öffnen vertonen (z. B. das Datum), damit er sofort da ist.
+    func prepare(_ text: String) {
+        let voice = MythosVoice.selected, language = talkLanguage
+        guard voice != MythosVoice.system, !text.isEmpty, ready?.text != text || ready?.voice != voice else { return }
+        Task {
+            guard let data = try? await Backend.shared.speech(text: text, voice: voice, language: language) else { return }
+            ready = (text, voice, data)
+        }
+    }
+
+    private func clip(_ l: Kit.VoiceLine, alone: Bool) -> Data? {
+        guard !l.clip.isEmpty else { return nil }
+        // Spricht gerade die iPhone-Stimme (Server nicht erreichbar), soll nicht mitten im Gespräch die Stimme wechseln.
+        guard voice != MythosVoice.system, alone || Date() >= fishPausedUntil, language == nil || language == l.lang,
+              let url = Bundle.main.url(forResource: "\(voice.prefix(8))-\(l.lang)-\(l.clip)", withExtension: "mp3") else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
     /// Neuer Stand des Textes. Fertige Sätze kommen sofort in die Warteschlange; `final` = Antwort ist komplett.
     func feed(_ text: String, id: String, final: Bool = false) {
         guard speakingId == id else { return }
@@ -270,21 +422,21 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         if !final, plain.components(separatedBy: "```").count % 2 == 0, let open = plain.range(of: "```", options: .backwards) {
             plain = String(plain[..<open.lowerBound])
         }
-        if language == nil, plain.count >= 40 || final { language = Speaker.language(of: plain) }
+        if language == nil, plain.count >= 40 || final { language = Speaker.language(of: plain) ?? "de" }
         guard plain.count > consumed else { if final { moreComing = false }; return }
         let rest = String(plain.dropFirst(consumed))
         if final {
-            queue.append(contentsOf: Speaker.chunks(rest))
+            queue.append(contentsOf: Speaker.chunks(rest).map { Piece(text: $0) })
             consumed = plain.count
             moreComing = false
             return
         }
         // Bis zum letzten Satzende nehmen; der erste Satz darf kurz sein (schneller Start), danach etwas längere Stücke.
         let first = queue.isEmpty && consumed == 0
-        guard let cut = Speaker.lastBoundary(in: rest, minLength: first ? 12 : 60) ?? (first && conversation ? Speaker.firstPause(in: rest) : nil) else { return }
+        guard let cut = Speaker.lastBoundary(in: rest, minLength: first ? (conversation ? 6 : 12) : conversation ? 30 : 60) ?? (first && conversation ? Speaker.firstPause(in: rest) : nil) else { return }
         let piece = String(rest[..<cut])
         consumed += piece.count
-        queue.append(contentsOf: Speaker.chunks(piece))
+        queue.append(contentsOf: Speaker.chunks(piece).map { Piece(text: $0) })
     }
 
     func stop() {
@@ -305,6 +457,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         player = nil
         playDone?.resume()
         playDone = nil
+        sounding = false
     }
 
     // MARK: Abspielen: nächstes Stück schon laden, während das aktuelle läuft
@@ -314,6 +467,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         while gen == generation {
             guard let next = prefetched ?? takeNext(gen) else {
                 if !moreComing && queue.isEmpty { break }
+                if sounding { sounding = false }
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 continue
             }
@@ -322,10 +476,15 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
             guard gen == generation else { return }
             prefetched = takeNext(gen)
             loading = false
+            spoken = String((spoken + " " + next.text).suffix(600))
+            sounding = true
             if let data, let p = try? AVAudioPlayer(data: data) {
                 notice = nil
                 p.delegate = self
+                // Tempo macht das iPhone (Tonhöhe bleibt); im Gespräch etwas flotter als beim Vorlesen.
+                p.enableRate = true
                 p.prepareToPlay()
+                p.rate = Float(min(1.6, max(0.7, MythosVoice.speed * (conversation ? 1.15 : 1))))
                 player = p
                 await withCheckedContinuation { cont in
                     playDone = cont
@@ -345,9 +504,10 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         final class Box { var data: Data?; var done = false }
         let box = Box()
         Task { @MainActor in box.data = await task.value; box.done = true }
-        let end = Date().addingTimeInterval(conversation ? 1.3 : 7)
+        // Klang Mythos in dieser Antwort schon natürlich, lieber kurz warten als mitten im Satz zur Computerstimme wechseln.
+        let end = Date().addingTimeInterval(conversation ? (patient ? 15 : natural == gen ? 8 : 3) : 7)
         while !box.done, Date() < end, gen == generation { try? await Task.sleep(nanoseconds: 15_000_000) }
-        if box.done { if box.data != nil { lateCount = 0 }; return box.data }
+        if box.done { if box.data != nil { lateCount = 0; natural = gen }; return box.data }
         task.cancel()
         lateIn = gen
         lateCount += 1
@@ -358,14 +518,15 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     /// Nächstes Stück aus der Warteschlange holen und sein Audio laden (Mythos-Stimme) – nil, wenn gerade keins da ist.
     private func takeNext(_ gen: Int) -> (text: String, task: Task<Data?, Never>)? {
         guard gen == generation, !queue.isEmpty else { return nil }
-        let text = queue.removeFirst()
-        let voice = voice, speed = MythosVoice.speed, language = language
+        let piece = queue.removeFirst(), text = piece.text
+        if let clip = piece.clip { return (text, Task<Data?, Never> { clip }) }
+        let voice = voice, language = language
         if voice == MythosVoice.system || Date() < fishPausedUntil || lateIn == gen {
             return (text, Task<Data?, Never> { nil })
         }
         return (text, Task { [weak self] in
             for attempt in 0..<2 {
-                do { return try await Backend.shared.speech(text: text, voice: voice, speed: speed, language: language) }
+                do { return try await Backend.shared.speech(text: text, voice: voice, language: language) }
                 catch {
                     self?.fishFailed(error)
                     if let api = error as? APIError, [401, 502, 503].contains(api.status) { return nil }
@@ -395,7 +556,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private func speakSystem(_ text: String) async {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Speaker.bestVoice(for: language)
-        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.04 * Float(MythosVoice.speed))
+        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * (conversation ? 1.12 : 1.04) * Float(MythosVoice.speed))
         await withCheckedContinuation { cont in
             playDone = cont
             synth.speak(utterance)
@@ -420,6 +581,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         guard gen == generation, speakingId != nil else { return }
         speakingId = nil
         loading = false
+        sounding = false
+        patient = false
         worker = nil
         if !conversation { endSession() }
         onFinish?()
@@ -427,6 +590,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     // MARK: Audio-Sitzung, Hintergrund, Sperrbildschirm
 
+    /// Wie ein Videoanruf: Lautsprecher und Echo-Unterdrückung zusammen.
+    static let conversationMode: AVAudioSession.Mode = .videoChat
     static let conversationOptions: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .duckOthers]
 
     /// Sprachmodus starten/beenden: Sitzung bleibt offen, ein stummer Ton hält die App bei gesperrtem Bildschirm wach.
@@ -445,7 +610,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
         if conversation {
-            try? session.setCategory(.playAndRecord, mode: .default, options: Speaker.conversationOptions)
+            // Steht schon richtig: nicht anfassen, sonst hält iOS das offene Mikrofon an.
+            guard session.category != .playAndRecord || session.mode != Speaker.conversationMode else { return }
+            try? session.setCategory(.playAndRecord, mode: Speaker.conversationMode, options: Speaker.conversationOptions)
         } else {
             try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         }
@@ -492,14 +659,16 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         return matching.first ?? all.first ?? AVSpeechSynthesisVoice(language: lang) ?? AVSpeechSynthesisVoice(language: "de-DE")
     }
 
-    /// Sprache eines Textes (ISO-Code wie "de", "en", "fr"); bei kurzen/unklaren Texten nil.
+    /// Sprache eines Textes (ISO-Code wie "de", "en", "fr"). Kurze Sätze werden leicht verwechselt („Ja, klar“ = Spanisch?):
+    /// Die Sprachen dieses iPhones, Deutsch und Englisch gehen vor, andere nur bei langem, eindeutigem Text.
     static func language(of text: String) -> String? {
         let r = NLLanguageRecognizer()
         r.processString(String(text.prefix(1200)))
-        guard let best = r.languageHypotheses(withMaximum: 1).first, best.value > 0.5 else { return nil }
-        let code = best.key.rawValue
-        if code.hasPrefix("zh") { return "zh" }
-        return String(code.prefix(2))
+        let all = r.languageHypotheses(withMaximum: 4).map { (code: $0.key.rawValue.hasPrefix("zh") ? "zh" : String($0.key.rawValue.prefix(2)), sure: $0.value) }.sorted { $0.sure > $1.sure }
+        guard let best = all.first else { return nil }
+        if best.sure > 0.9, text.count >= 60 { return best.code }
+        let known = Set(Locale.preferredLanguages.map { String($0.prefix(2)) } + ["de", "en"])
+        return all.first { known.contains($0.code) && $0.sure > 0.15 }?.code
     }
 
     static func plain(_ text: String) -> String {
@@ -570,16 +739,31 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     }
 }
 
-/// Sprachmodus: Kreis pulsiert beim Zuhören, Mythos antwortet laut, danach hört er wieder zu.
+/// Sprachmodus wie ein Telefonat: Das Mikrofon bleibt offen, man kann jederzeit dazwischenreden.
+/// Das Gespräch führt ein kleines, schnelles Modell mit eigenem Verlauf (`talk`); echte Arbeit geht als Nachricht an den Coder (`chat`).
 struct VoiceModeView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var remote: RemoteStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var jobs = VoiceJobs.shared
+    @StateObject private var talk = ChatStore(worker: true)
     @StateObject private var dictation = Dictation()
     @ObservedObject private var speaker = Speaker.shared
-    @State private var phase = "Sprich einfach los"
+    @State private var notice = ""
     @State private var lastAnswerId: String?
+    @State private var language = "de"
+
+    private var speaking: Bool { speaker.sounding }
+
+    /// Zeigt nur, was wirklich passiert: „spricht“ erst, wenn Ton zu hören ist.
+    private var phase: String {
+        if dictation.muted { return "Stumm – tippe aufs Mikrofon" }
+        if !dictation.text.isEmpty { return dictation.text }
+        if speaking { return "Mythos spricht …" }
+        if talk.busy || speaker.speakingId != nil { return "Moment …" }
+        if !notice.isEmpty { return notice }
+        return dictation.listening ? "Ich höre zu …" : "Gleich geht’s los …"
+    }
 
     var body: some View {
         VStack(spacing: 28) {
@@ -592,13 +776,13 @@ struct VoiceModeView: View {
                 Circle()
                     .fill(Theme.accent.opacity(0.18))
                     .frame(width: 220, height: 220)
-                    .scaleEffect(1 + CGFloat(dictation.level) * 0.35)
+                    .scaleEffect(1 + CGFloat(speaking ? 0 : dictation.level) * 0.35)
                 Circle()
                     .fill(Theme.accent)
                     .frame(width: 150, height: 150)
-                    .scaleEffect(speaker.speakingId != nil ? 1.06 : 1)
-                    .animation(speaker.speakingId != nil ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: speaker.speakingId)
-                Image(systemName: dictation.listening ? "waveform" : speaker.speakingId != nil ? "speaker.wave.2.fill" : "ellipsis")
+                    .scaleEffect(speaking ? 1.06 : 1)
+                    .animation(speaking ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true) : .default, value: speaking)
+                Image(systemName: speaking ? "speaker.wave.2.fill" : talk.busy ? "ellipsis" : dictation.muted ? "mic.slash" : "waveform")
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(Theme.onAccent)
                     .contentTransition(.symbolEffect(.replace))
@@ -608,7 +792,7 @@ struct VoiceModeView: View {
             .onTapGesture { interrupt() }
             .accessibilityLabel("Unterbrechen und sprechen")
             .accessibilityAddTraits(.isButton)
-            Text(dictation.listening && !dictation.text.isEmpty ? dictation.text : phase)
+            Text(phase)
                 .font(.title3.weight(.medium))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -623,7 +807,7 @@ struct VoiceModeView: View {
                     ProgressView().controlSize(.small)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(job.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                        Text(job.onPC ? "Mythos Code arbeitet am PC" : "Mythos arbeitet im Hintergrund").font(.caption).foregroundStyle(.secondary)
+                        Text(job.queued ? "Kommt als Nächstes dran" : job.onPC ? "Mythos Code arbeitet am PC" : "Der Coder arbeitet im Chat").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -631,8 +815,8 @@ struct VoiceModeView: View {
                 .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             HStack(spacing: 18) {
-                GlassIconButton(systemImage: dictation.listening ? "mic.fill" : "mic.slash", size: 64, label: "Mikrofon") {
-                    if dictation.listening { dictation.stop(); phase = "Pausiert – tippe aufs Mikrofon" } else { listen() }
+                GlassIconButton(systemImage: dictation.muted ? "mic.slash" : "mic.fill", size: 64, label: dictation.muted ? "Mikrofon einschalten" : "Stumm schalten") {
+                    if dictation.listening { dictation.setMuted(!dictation.muted) } else { Task { await dictation.start() } }
                 }
                 GlassIconButton(systemImage: "stop.fill", size: 64, label: "Antwort stoppen") { interrupt() }
             }
@@ -641,98 +825,135 @@ struct VoiceModeView: View {
         .padding()
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
-            dictation.keepSession = true
+            language = String((SpeechLanguage.locale.language.languageCode?.identifier ?? "de").prefix(2))
+            talk.connectors = chat.connectors
+            speaker.talkLanguage = language
             speaker.beginConversation()
-            dictation.onPause = { text in send(text) }
-            speaker.onFinish = { afterSpeaking() }
+            speaker.prepare(Kit.voiceDate(language))
+            dictation.keepSession = true
+            dictation.onPause = { text in said(text) }
+            dictation.onBarge = { if speaker.speakingId != nil { quiet() } }
+            dictation.spokenNow = { speaker.echo }
+            speaker.onFinish = { dictation.settle(); tellNews() }
             jobs.forgetNews()
-            listen()
+            Task { await dictation.start() }
         }
         .onDisappear {
             dictation.stop()
+            dictation.keepSession = false
             speaker.onFinish = nil
             speaker.endConversation()
+            Task { await chat.loadConversations() }
         }
         // Live: Sätze vorlesen, sobald sie geschrieben sind – nicht erst am Ende der Antwort.
-        .onChange(of: chat.messages.last?.content) { _, _ in liveFeed(final: false) }
+        .onChange(of: talk.messages.last?.content) { _, _ in liveFeed(final: false) }
         // Auftrag fertig, während gerade niemand spricht: gleich Bescheid sagen.
-        .onChange(of: jobs.news.count) { _, count in
-            if count > 0, speaker.speakingId == nil, !chat.busy, dictation.text.isEmpty { afterSpeaking() }
-        }
-        .onChange(of: chat.busy) { _, busy in
+        .onChange(of: jobs.news.count) { _, count in if count > 0 { tellNews() } }
+        .onChange(of: talk.busy) { _, busy in
             guard !busy else { return }
             liveFeed(final: true)
-            // Mythos hat gemerkt, dass echte Arbeit nötig ist: an die Coding-KI geben.
-            if !chat.voiceOrder.isEmpty { jobs.start(chat.voiceOrder, chat: chat, remote: remote); chat.voiceOrder = "" }
-            if speaker.speakingId == nil, !dictation.listening { listen() }
+            // Mythos hat gemerkt, dass echte Arbeit nötig ist: Nachricht an den Coder.
+            if !talk.voiceOrder.isEmpty { jobs.start(talk.voiceOrder, chat: chat, remote: remote); talk.voiceOrder = "" }
         }
     }
 
-    /// Dazwischenreden: Mythos verstummt sofort und hört zu.
-    private func interrupt() {
-        if dictation.listening { return }
-        lastAnswerId = chat.messages.last(where: { $0.role == .assistant })?.id
+    /// Mythos verstummt sofort; der Coder im Chat arbeitet weiter.
+    private func quiet() {
+        lastAnswerId = talk.messages.last(where: { $0.role == .assistant })?.id
         speaker.stop()
-        chat.stop()
-        Task {
-            // Kurz warten, bis der Chat die abgebrochene Antwort abgeschlossen hat.
-            for _ in 0..<40 where chat.busy { try? await Task.sleep(nanoseconds: 25_000_000) }
-            listen()
-        }
+        talk.stop()
     }
 
-    /// Fertig gesprochen: erst Neuigkeiten aus dem Hintergrund sagen, dann wieder zuhören.
-    private func afterSpeaking() {
-        if let text = jobs.takeNews() { say(text) } else { listen() }
+    private func interrupt() {
+        quiet()
+        dictation.settle()
+        if dictation.muted { dictation.setMuted(false) }
     }
 
-    private func say(_ text: String) {
-        dictation.stop()
-        phase = text
+    /// Neuigkeiten vom Coder sagen, sobald gerade niemand redet.
+    private func tellNews() {
+        guard speaker.speakingId == nil, !talk.busy, dictation.text.isEmpty, let text = jobs.takeNews() else { return }
         speaker.speak(text, id: "say-" + UUID().uuidString)
     }
 
     private func liveFeed(final: Bool) {
-        guard let last = chat.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
+        guard let last = talk.messages.last, last.role == .assistant, last.id != lastAnswerId else { return }
         if last.failed {
             lastAnswerId = last.id
             speaker.stop()
-            phase = last.content.isEmpty ? "Keine Antwort" : last.content
+            notice = last.content.isEmpty ? "Keine Antwort – sag es noch mal." : last.content
             return
         }
         let done = final || !last.streaming
         if speaker.speakingId != last.id {
             guard !last.content.isEmpty else {
-                if done { lastAnswerId = last.id; phase = "Keine Antwort" }
+                if done { lastAnswerId = last.id; speaker.stop(); notice = "Keine Antwort – sag es noch mal." }
                 return
             }
             speaker.begin(id: last.id)
-            phase = "Mythos spricht …"
         }
         speaker.feed(last.content, id: last.id, final: done)
         if done { lastAnswerId = last.id }
     }
 
-    private func listen() {
-        guard !chat.busy else { return }
-        phase = "Ich höre zu …"
-        Task { await dictation.start() }
-    }
-
-    private func send(_ text: String) {
-        // „Bau mir …“: sofort bestätigen, die Coding-KI arbeitet im Hintergrund, das Gespräch geht weiter.
-        if let work = Kit.voiceTask(text) {
-            jobs.start(work.task, chat: chat, remote: remote)
-            chat.noteVoice(text, reply: work.say)
-            lastAnswerId = chat.messages.last?.id
-            say(work.say)
+    private func said(_ text: String) {
+        notice = ""
+        let before = self.language
+        let language = Kit.voiceLang(text, base: before)
+        self.language = language
+        speaker.talkLanguage = language
+        // Hallo, Datum, Uhrzeit …: sofort, ohne die KI zu fragen.
+        if let quick = Kit.voiceQuick(text, lang: language) {
+            quiet()
+            speaker.line(quick, open: false)
             return
         }
-        phase = "…"
-        chat.send(text, voice: true)
+        let active = !jobs.running.isEmpty || chat.busy
+        switch Kit.voiceAsk(text, active: active) {
+        case "status":
+            quiet()
+            if active, let l = Kit.voiceClip("coder", lang: language) { speaker.line(l, open: true) }
+            let id = "say-" + UUID().uuidString
+            speaker.begin(id: id)
+            speaker.feed(jobs.status(chat: chat, lang: language), id: id, final: true)
+            return
+        case "stop":
+            quiet()
+            jobs.cancel(chat: chat)
+            speaker.speak(language == "en" ? "Okay, I stopped the coder." : "Okay, der Coder hat aufgehört.", id: "say-" + UUID().uuidString)
+            return
+        default: break
+        }
+        // „Bau mir …“, „mach die Schlange schneller“: sofort bestätigen, der Coder bekommt die Nachricht, das Gespräch geht weiter.
+        if before == language, let work = Kit.voiceTask(text, coding: chat.hasBuild || !jobs.jobs.isEmpty, lang: language) {
+            quiet()
+            jobs.start(work.task, chat: chat, remote: remote)
+            speaker.line(work.line, open: false)
+            return
+        }
+        Task {
+            if talk.busy {
+                quiet()
+                for _ in 0..<150 where talk.busy { try? await Task.sleep(nanoseconds: 20_000_000) }
+            }
+            talk.voiceLanguage = language
+            talk.voiceInfo = [jobs.summary, chat.gist].filter { !$0.isEmpty }.joined(separator: "\n")
+            let first = talk.messages.isEmpty
+            speaker.patient = first
+            if let l = Kit.voiceFiller(text, lang: language, first: first) { speaker.line(l, open: true) }
+            talk.send(text, voice: true)
+            guard talk.busy else { speaker.stop(); notice = "Bitte melde dich an, um mit Mythos zu reden."; return }
+            // Dauert es ungewöhnlich lange, kurz Bescheid sagen statt Stille.
+            let count = talk.messages.count
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if talk.busy, talk.messages.count == count, speaker.speakingId == nil, dictation.text.isEmpty, let l = Kit.voiceClip("wait", lang: language) {
+                speaker.line(l, open: true)
+            }
+        }
     }
 
     private func close() {
+        quiet()
         dictation.stop()
         speaker.endConversation()
         dismiss()

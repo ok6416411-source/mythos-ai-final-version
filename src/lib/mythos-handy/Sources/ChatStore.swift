@@ -82,7 +82,8 @@ final class ChatStore: ObservableObject {
     weak var connectors: ConnectorStore?
     private let backend = Backend.shared
     private var sendTask: Task<Void, Never>?
-    private var openEpoch = 0
+    /// Zählt, wie oft ein anderer Chat geöffnet wurde.
+    private(set) var openEpoch = 0
     /// Worum es in dieser Aufgabe geht (für passende Skills) und der mit „/name“ gewählte Skill.
     private var askText = ""
     /// Dienste, die in dieser Aufgabe schon benutzt wurden: Ihre Werkzeuge bleiben in der Anleitung.
@@ -94,6 +95,9 @@ final class ChatStore: ObservableObject {
     private var picturesMade = 0
     /// Auftrag, den Mythos im Gespräch an die Coding-KI weitergibt.
     var voiceOrder = ""
+    /// Sprachmodus: Sprache des Gesprächs und was gerade im Hintergrund passiert (kommt nur in die kurze Anleitung).
+    var voiceLanguage = "de"
+    var voiceInfo = ""
     private static let maxPictures = 6
 
     var modelName: String { modelOptions.first { $0.id == model }?.name ?? "Spark 4" }
@@ -474,6 +478,23 @@ final class ChatStore: ObservableObject {
             await self?.continueGoal(userId: userId)
             await self?.continueAuto(task: question, userId: userId)
         }
+    }
+
+    /// Liegt in diesem Chat etwas Gebautes (Datei, Seite, Spiel) oder ein Repo? Dann gehen Änderungswünsche hierher.
+    var hasBuild: Bool {
+        repo != nil || messages.contains { $0.role == .assistant && $0.content.contains("```") && ($0.content.contains("<html") || $0.content.contains("```datei:") || $0.content.contains("```html")) }
+    }
+
+    /// Was Mythos in diesem Chat gerade tut („Schreibt den Code …“).
+    var workingOn: String { messages.last { $0.role == .assistant && $0.streaming }?.status ?? "" }
+
+    /// Kurz, worum es zuletzt ging – damit das Gespräch Bescheid weiß, ohne den ganzen Code zu schicken.
+    var gist: String {
+        let last = messages.filter { $0.role != .tool && !$0.failed }.suffix(3).map { m in
+            let plain = SmartUI.strip(m.content).replacingOccurrences(of: "```[\\s\\S]*?(```|$)", with: "[Code]", options: .regularExpression)
+            return (m.role == .user ? "Nutzer: " : "Coder: ") + String(plain.prefix(200)).replacingOccurrences(of: "\n", with: " ")
+        }
+        return last.isEmpty ? "" : "Im Chat ging es zuletzt um:\n" + last.joined(separator: "\n")
     }
 
     /// Sprachmodus: Bitte und kurze Bestätigung in den Chat schreiben (die Arbeit läuft woanders).
@@ -1050,7 +1071,7 @@ final class ChatStore: ObservableObject {
                 guard let t = m["content"] as? String, t.count > 500 else { return m }
                 var short = m; short["content"] = String(t.prefix(500)) + " …"; return short
             }
-            msgs.append(["role": "system", "content": Kit.voiceRules])
+            msgs.append(["role": "system", "content": Kit.voiceRules(voiceLanguage, info: voiceInfo)])
         } else if let hints = hints(history, question) { msgs.append(["role": "system", "content": hints]) }
         msgs.append(["role": "user", "content": question])
         let edits = repo == nil && !voice
