@@ -90,7 +90,7 @@ describe("Mythos Code schreibt vorhandene Dateien nicht neu", () => {
     expect(kit.rewriteOf(start.replace("index.html", "neu.html"), [...h, { role: "user", content: "passe das Design an" }])).toBe("");
     expect(kit.rewriteOf(start, [...h, { role: "user", content: "Schreib alles komplett neu" }])).toBe("");
     expect(kit.rewriteOf('<tool>{"name":"edit","path":"index.html","old":"a","new":"b"}</tool>', h)).toBe("");
-    expect(kit.rewriteFix("index.html")).toContain("edits");
+    expect(kit.rewriteFix("index.html")).toContain("mehrere Blöcke");
   });
 });
 

@@ -43,6 +43,55 @@ function jsonObjectAt(s) {
   return { json: out, complete: false };
 }
 
+// ---------- Dateien roh schreiben ----------
+// <tool name="write" path="a.js"> … Inhalt genau so, wie er in der Datei stehen soll … </tool>
+// Code als JSON-Text zu verpacken kostete ganze Dateien (ein ungeschütztes " genügte) und machte aus '\n' im Code echte Umbrüche.
+const RAW_EDIT_RE = /^[ \t]*<{5,9}[^\n]*\n([\s\S]*?)^[ \t]*={5,9}[ \t]*\r?\n([\s\S]*?)^[ \t]*>{5,9}[^\n]*$/gm;
+const tagAttr = (tag, key) => { const m = new RegExp("\\b" + key + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "i").exec(tag); return m ? (m[1] !== undefined ? m[1] : m[2]) : ""; };
+/** Echte Umbrüche im JSON-Text heißen: Das Modell hat den Code roh hineingeschrieben. Dann gehören \n und \d zum Code. */
+function rawInside(s) {
+  if (/[^\\]"/.test(s)) return s; // Auch Anführungszeichen stehen roh da: nichts anfassen.
+  const lone = /(?:^|[^\\])\\[^"\\/]/.test(s);
+  return s.replace(/\\(["\\])/g, (m, c) => (c === "\\" && lone ? m : c));
+}
+const mostlyRaw = (s) => { const real = (s.match(/\n/g) || []).length; return real > 0 && real > (s.match(/(?:^|[^\\])\\n/g) || []).length; };
+/** Roh geschriebener Aufruf ab `rest` (Text hinter dem öffnenden Tag). → { tool, error, end } oder null (dann ist es normales JSON). */
+function rawCallAt(tag, rest) {
+  const close = /<\/tool\s*>(?=[ \t]*(?:\r?\n|$|<tool[\s>]))/i.exec(rest) || /<\/tool\s*>/i.exec(rest), end = close ? close.index + close[0].length : 0;
+  let body = close ? rest.slice(0, close.index) : rest;
+  const name = tagAttr(tag, "name").toLowerCase(), path = tagAttr(tag, "path") || tagAttr(tag, "file");
+  if (path && (name === "write" || name === "edit")) {
+    if (/^\s*\{\s*"(?:name|content|old|edits)"\s*:/.test(body)) { try { const j = JSON.parse(body); if (j.content !== undefined || j.old !== undefined || j.edits) return { tool: Object.assign({ name, path }, j), error: "", end }; } catch { /* dann ist es Dateiinhalt */ } }
+    if (!close) return { tool: null, error: "Der Werkzeug-Aufruf " + name + " ist abgeschnitten.", end: 0 };
+    body = body.replace(/^[ \t]*\r?\n/, "").replace(/\n[ \t]+$/, "\n");
+    if (!/\.(?:md|mdx|markdown)$/i.test(path)) { const f = /^\s*```[\w+#.-]*[ \t]*\n([\s\S]*?\n)```\s*$/.exec(body); if (f) body = f[1]; }
+    if (name === "write") return { tool: { name, path, content: body }, error: "", end };
+    const cut = (x) => x.replace(/\r?\n$/, ""), edits = [...body.matchAll(RAW_EDIT_RE)].map((m) => ({ old: cut(m[1]), new: cut(m[2]) }));
+    if (!edits.length) return { tool: null, error: "Im edit fehlt der Block mit altem und neuem Text (<<<<<<< ALT, =======, >>>>>>> NEU).", end };
+    const t = edits.length > 1 ? { name, path, edits } : { name, path, old: edits[0].old, new: edits[0].new };
+    if (/^(?:true|1|ja)$/i.test(tagAttr(tag, "all"))) t.all = true;
+    return { tool: t, error: "", end };
+  }
+  // JSON-Hülle, aber der Code steht roh darin.
+  if (!close) return null;
+  const w = /^\s*(?:```[a-z]*\s*)?\{\s*"name"\s*:\s*"write"\s*,\s*"path"\s*:\s*"((?:[^"\\]|\\.)+)"\s*,\s*"content"\s*:\s*"([\s\S]*)"\s*\}\s*(?:```\s*)?$/.exec(body);
+  if (w && mostlyRaw(w[2])) return { tool: { name: "write", path: w[1].replace(/\\\\/g, "\\"), content: rawInside(w[2]) }, error: "", end };
+  const e = /^\s*(?:```[a-z]*\s*)?\{\s*"name"\s*:\s*"edit"\s*,\s*"path"\s*:\s*"((?:[^"\\]|\\.)+)"\s*,\s*"old"\s*:\s*"([\s\S]*?)"\s*,\s*"new"\s*:\s*"([\s\S]*)"\s*(?:,\s*"all"\s*:\s*(true|false)\s*)?\}\s*(?:```\s*)?$/.exec(body);
+  if (e && !/"\s*,\s*"(?:old|new)"\s*:\s*"/.test(e[3]) && mostlyRaw(e[2] + e[3])) {
+    // Alt und neu stammen aus derselben Hand: gemeinsam entscheiden, wie sie geschützt sind.
+    const both = rawInside(e[2] + "\u0000" + e[3]).split("\u0000"), t = { name: "edit", path: e[1].replace(/\\\\/g, "\\"), old: both[0], new: both[1] };
+    if (e[4] === "true") t.all = true; return { tool: t, error: "", end };
+  }
+  return null;
+}
+/** Der gerade offene Aufruf einer laufenden Antwort (für die Live-Anzeige) oder null. */
+function openCall(full) {
+  const s = String(full || ""), open = [...s.matchAll(/<(tool(?:_call|_use)?)(?:\s[^>]*)?>/gi)].pop();
+  if (!open || s.indexOf("</" + open[1] + ">", open.index) >= 0) return null;
+  const body = s.slice(open.index + open[0].length), get = (k) => { const m = body.match(new RegExp('"' + k + '"\\s*:\\s*"([^"\\\\]{0,120})')); return tagAttr(open[0], k) || (m ? m[1] : ""); };
+  return { name: get("name"), path: get("path"), cmd: get("cmd"), size: body.length };
+}
+
 /** Ersten Werkzeug-Aufruf aus einer Antwort lesen.
  *  → { tool: {name, …} | null, error: string | "", text: sichtbarer Text ohne Werkzeug-Blöcke } */
 function parseToolBlock(out) {
@@ -56,6 +105,7 @@ function parseToolBlock(out) {
     return Object.assign(parseToolBlock("<tool>" + out.slice(c.start, c.end).replace(/```[a-z_-]*/gi, "") + "</tool>"), { text: (out.slice(0, c.start) + out.slice(c.end)).trim() });
   }
   let body = out.slice(m.index + m[0].length);
+  const direct = rawCallAt(m[0], body); if (direct) return { tool: direct.tool, error: direct.error, text };
   // Nur ein Zaun VOR dem JSON kommt weg: In einer geschriebenen README gehören ``` und auch „</tool>“ zum Inhalt.
   body = body.replace(/^\s*```[a-z]*\s*/i, "");
   let raw = jsonObjectAt(body);
@@ -99,7 +149,9 @@ function parseToolBlocks(out) {
     const rest = out.slice(at), m = TOOL_OPEN_RE.exec(rest);
     if (!m) break;
     says.push(rest.slice(0, m.index));
-    const from = m.index + m[0].length, raw = jsonObjectAt(rest.slice(from));
+    const from = m.index + m[0].length, direct = rawCallAt(m[0], rest.slice(from));
+    if (direct) { calls.push({ tool: direct.tool, error: direct.error }); at += direct.end ? from + direct.end : rest.length; if (direct.error) break; continue; }
+    const raw = jsonObjectAt(rest.slice(from));
     // Ende hinter dem JSON suchen: „</tool>“ darf auch IN einer geschriebenen Datei vorkommen.
     const after = from + (raw && raw.end ? raw.end : 0), close = /<\/(?:tool_call|tool_use|tool)\s*>/i.exec(rest.slice(after));
     const next = TOOL_OPEN_RE.exec(rest.slice(after)), end = close && (!next || close.index < next.index) ? after + close.index + close[0].length : next ? after + next.index : raw && raw.end ? after : rest.length;

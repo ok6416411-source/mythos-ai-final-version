@@ -1890,9 +1890,12 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
 
   // ---------- Abgebrochene Antworten: Geschriebenes behalten und nahtlos fortsetzen ----------
   const fences = (t) => (t.match(/^\s*```/gm) || []).length;
+  /** Letzter Werkzeug-Block: <tool> mit JSON oder <tool name="write" path="…"> mit rohem Inhalt. */
+  const TOOL_TAG = /<tool(?:\s+name="[^"]*"[^>]*)?>/g;
+  const lastTool = (t) => { let at = -1, tag = ""; for (const m of str(t).matchAll(TOOL_TAG)) { at = m.index; tag = m[0]; } return { at, tag }; };
   /** Hört der Text mitten in einem Werkzeug-Aufruf, Codeblock oder einer HTML-Datei auf? */
   function cutOff(text) {
-    const t = str(text), tool = t.lastIndexOf("<tool>");
+    const t = str(text), tool = lastTool(t).at;
     if (tool >= 0 && t.indexOf("</tool>", tool) < 0) return true;
     if (tool >= 0) return false;
     return fences(t) % 2 === 1 || (/<html[\s>]/i.test(t) && !/<\/html>/i.test(t));
@@ -1903,9 +1906,10 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     if (!a) return b;
     const start = a.search(/<!doctype html/i), again = b.search(/<!doctype html/i);
     if (start >= 0 && again >= 0 && b.length > 200) return a.slice(0, start) + b.slice(again);
-    if (a.lastIndexOf("<tool>") > a.lastIndexOf("</tool>")) {
-      const body = a.slice(a.lastIndexOf("<tool>") + 6).trim().slice(0, 40), t = b.indexOf("<tool>");
-      if (t >= 0) { if (body && b.slice(t + 6).trim().startsWith(body.slice(0, 24))) return a.slice(0, a.lastIndexOf("<tool>")) + b.slice(t); b = b.slice(0, t) + b.slice(t + 6); }
+    const open = lastTool(a);
+    if (open.at > a.lastIndexOf("</tool>")) {
+      const body = a.slice(open.at + open.tag.length).trim().slice(0, 40), m = [...b.matchAll(TOOL_TAG)][0];
+      if (m && (m[0] === open.tag || b.slice(0, m.index).trim().length < 200)) { if (body && b.slice(m.index + m[0].length).trim().startsWith(body.slice(0, 24))) return a.slice(0, open.at) + b.slice(m.index); b = b.slice(0, m.index) + b.slice(m.index + m[0].length); }
     }
     if (fences(a) % 2 === 1) b = b.replace(/^\s*```[\w+#.-]*[^\n]*\n/, "");
     for (let k = Math.min(600, a.length, b.length); k >= 12; k--) if (a.endsWith(b.slice(0, k))) return a + b.slice(k);
@@ -2191,23 +2195,23 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   const WRITE_START = /<tool>\s*\{\s*"name"\s*:\s*"write"\s*,\s*"path"\s*:\s*("(?:[^"\\]|\\.)+")\s*,\s*"content"\s*:/;
   /** Mythos Code: Beginnt die Antwort gerade, eine schon bekannte große Datei komplett neu zu schreiben? Dann ihr Pfad. */
   function rewriteOf(out, messages) {
-    const m = WRITE_START.exec(str(out).slice(0, 6000));
-    if (!m) return "";
-    let path = ""; try { path = JSON.parse(m[1]); } catch (e) { return ""; }
-    const list = messages || [], needle = '"path":' + m[1];
+    const head = str(out).slice(0, 6000), m = WRITE_START.exec(head), r = m ? null : /<tool\s+name="write"\s+path="([^"]+)"[^>]*>/.exec(head);
+    if (!m && !r) return "";
+    let path = r ? r[1] : ""; if (m) try { path = JSON.parse(m[1]); } catch (e) { return ""; }
+    const list = messages || [], needle = '"path":' + JSON.stringify(path), raw = 'path="' + path + '"';
     const ask = list.filter((x) => x && x.role === "user" && !AUTO_TURN.test(textOf(x))).map(textOf).pop() || "";
     if (ALL_NEW.test(ask)) return "";
     for (let i = list.length - 1; i >= 0; i--) {
       if (!list[i] || list[i].role !== "assistant") continue;
       const t = textOf(list[i]).replace(/"path"\s*:\s*"/g, '"path":"');
-      if (!t.includes(needle)) continue;
+      if (!t.includes(needle) && !t.includes(raw)) continue;
       const answer = textOf(list[i + 1]);
       if (/FEHLER/.test(answer.slice(0, 80))) continue;
-      if (/"name"\s*:\s*"write"/.test(t) ? t.length > 4000 : /"name"\s*:\s*"read"/.test(t) && answer.length > 4000) return path;
+      if (/"name"\s*:\s*"write"|<tool\s+name="write"/.test(t) ? t.length > 4000 : /"name"\s*:\s*"read"/.test(t) && answer.length > 4000) return path;
     }
     return "";
   }
-  const rewriteFix = (path) => "Stopp: " + path + " gibt es schon. Alles neu zu schreiben dauert viel zu lange und macht Fertiges kaputt. Ändere mit edit nur die betroffenen Stellen, mehrere davon in EINEM Aufruf mit \"edits\". Fehlt dir der genaue Text, lies die Stelle vorher mit read. Nur wenn wirklich mehr als die Hälfte der Datei anders wird, schreib sie mit write neu.";
+  const rewriteFix = (path) => "Stopp: " + path + " gibt es schon. Alles neu zu schreiben dauert viel zu lange und macht Fertiges kaputt. Ändere mit edit nur die betroffenen Stellen, mehrere davon als mehrere Blöcke in EINEM Aufruf. Fehlt dir der genaue Text, lies die Stelle vorher mit read. Nur wenn wirklich mehr als die Hälfte der Datei anders wird, schreib sie mit write neu.";
 
   // ---------- Edit über Mythos: fünf fertige Videos, eines wird zufällig ausgesucht ----------
   const EDITS = [["atlas-1", "Twelve Petals"], ["atlas-2", "The Map"], ["atlas-3", "The Next Word"], ["atlas-4", "Only Characters"], ["atlas-5", "Night Shift"]];

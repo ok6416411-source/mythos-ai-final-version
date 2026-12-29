@@ -653,13 +653,10 @@ function visibleText(full) {
 // Live-Status aus der Antwort, z. B. „Schreibt src/main.js · 12 KB“ (wie streamActivity in tools.js).
 function streamActivity(full) {
   if (!full) return "";
-  const open = [...full.matchAll(/<(tool(?:_call|_use)?)>/gi)].pop();
-  if (!open || full.indexOf("</" + open[1] + ">", open.index) >= 0) return "";
-  const t = full.slice(open.index + open[0].length), kb = (t.length / 1024).toFixed(1).replace(".", ",") + " KB";
-  const f = (key) => { const m = t.match(new RegExp('"' + key + '"\\s*:\\s*"([^"\\\\]{0,120})')); return m ? m[1] : ""; };
-  const name = f("name"), path = f("path");
+  const o = openCall(full); if (!o) return "";
+  const kb = (o.size / 1024).toFixed(1).replace(".", ",") + " KB", name = o.name, path = o.path;
   if (name === "write" || name === "edit") return (name === "write" ? "Schreibt " : "Ändert ") + (path || "eine Datei") + " · " + kb;
-  if (name === "run") return "Bereitet Befehl vor: " + f("cmd").slice(0, 60);
+  if (name === "run") return "Bereitet Befehl vor: " + o.cmd.slice(0, 60);
   return "Bereitet " + (name || "Werkzeug") + " vor …";
 }
 
@@ -975,7 +972,7 @@ async function runAgent(c, opts) {
       }
       nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
       // Kaputte oder erfundene Aufrufe nie anzeigen, sondern dem Modell erklären, was es gibt.
-      if (pb.error) { c.history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>; Zeilenumbrüche in Strings als \\n escapen." + drop() }); continue; }
+      if (pb.error) { c.history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " " + (/^(?:write|edit)|JSON|abgeschnitten|edit fehlt/.test(pb.error) ? RAW_HINT : "Sende den Block vollständig noch einmal") + "." + drop() }); continue; }
       let t = pb.tool; const bad = t && t.name === "team" ? "" : toolProblem(t, toolExtra());
       // verify ohne Ordner im großen Arbeitsordner (z. B. C:\) → automatisch das Projekt nehmen, an dem Mythos gerade arbeitet.
       if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
@@ -2886,7 +2883,7 @@ async function voiceTalk(text) {
   const show = (raw) => { full = kit.voiceSplit(raw).text; if (vm.talk !== my || full.length <= sent) return; out.push(full.slice(sent)); sent = full.length; setVStatus(full.length > 160 ? "…" + full.slice(-160) : full, ""); };
   const last = (c.history || []).filter((m) => m.role === "assistant" && typeof m.content === "string").slice(-1)[0];
   const sys = kit.voiceRules(vm.lang, "Du bist Mythos in der App Mythos Code am PC des Nutzers." + (cfg.folder ? " Offenes Projekt: " + base(cfg.folder) + "." : "") +
-    (isBusy(c) ? " Gerade läuft im Hintergrund ein Auftrag der Coding-KI." : "") + (last ? "\nStand im Projekt-Chat (gekürzt): " + last.content.replace(/<tool>[\s\S]*?(<\/tool>|$)/g, "").slice(0, 700) : ""));
+    (isBusy(c) ? " Gerade läuft im Hintergrund ein Auftrag der Coding-KI." : "") + (last ? "\nStand im Projekt-Chat (gekürzt): " + last.content.replace(TOOL_BLOCK_RE, "").slice(0, 700) : ""));
   try {
     const r = await once(run, turns.slice(-10), sys, show).catch((e) => { if (e.partial) return { text: e.partial }; if (run.stopped || vm.talk !== my) throw e; return once(run, turns.slice(-10), sys, show); });
     clearTimeout(slow); show(r.text); const task = kit.voiceSplit(r.text).task;

@@ -20,8 +20,8 @@ const TOOL_PROMPT = [
   '<tool>{"name":"github","do":"clone","repo":"name/repo"}</tool>  GitHub-Repo in den Arbeitsordner klonen (Zugang des Nutzers ist schon hinterlegt). Dort arbeiten und prüfen, dann {"do":"push","path":"repo","message":"was und warum"}: Commit und Upload auf einen eigenen Branch ("direct":true = direkt auf main, nur wenn der Nutzer das will). Dazu pull, pr (title, body), ci, repos. Nie Token erfragen, ausgeben oder in Adressen schreiben.',
   '<tool>{"name":"publish","path":"MeinSpiel","slug":"mein-spiel","title":"Mein Spiel"}</tool>  Webprojekt WIRKLICH online stellen: bündelt den Ordner (index.html + CSS/JS/Bilder) zu einer Seite und veröffentlicht sie öffentlich unter <Website>/build/<slug> (slug: klein, a-z 0-9 -, frei wählbar; gleicher slug = Update). Liefert den echten Link. „Veröffentlichen/publishen/online stellen“ heißt IMMER dieses Werkzeug – nie nur eine ZIP-Datei.',
   '<tool>{"name":"read","path":"...","from":1,"to":200}</tool>  Datei lesen – mit Zeilennummern („ 12| “ gehört NICHT zum Inhalt). from/to optional für Ausschnitte großer Dateien. Mehrere Dateien auf einmal: "paths":["a.js","b.js"] (bis 8) – spart Schritte.',
-  '<tool>{"name":"edit","path":"...","old":"exakter alter Text","new":"neuer Text"}</tool>  Datei gezielt ändern (bevorzugt! "old" muss genau einmal vorkommen, sonst "all":true). Mehrere Stellen derselben Datei in EINEM Aufruf: "edits":[{"old":"…","new":"…"},{"old":"…","new":"…"}]. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
-  '<tool>{"name":"write","path":"...","content":"..."}</tool>  Neue Datei anlegen. Gibt es die Datei schon, ändere sie IMMER mit edit; write nur, wenn mehr als die Hälfte anders wird',
+  '<tool name="edit" path="...">\n<<<<<<< ALT\nexakter alter Text\n=======\nneuer Text\n>>>>>>> NEU\n</tool>  Datei gezielt ändern (bevorzugt! Der alte Text muss genau einmal vorkommen, sonst all="true" ins Tag). Mehrere Stellen derselben Datei: mehrere solche Blöcke in EINEM Aufruf. Nach jedem edit/write läuft automatisch ein Syntax-Check – meldet er ⚠, behebe das sofort.',
+  '<tool name="write" path="...">\nInhalt der Datei\n</tool>  Neue Datei anlegen. Bei write und edit steht der Text ROH da, genau wie in der Datei: kein JSON, nichts mit \\ schützen, kein Codezaun darum. Gibt es die Datei schon, ändere sie IMMER mit edit; write nur, wenn mehr als die Hälfte anders wird',
   '<tool>{"name":"search","pattern":"regex","path":".","glob":"*.ts","context":2}</tool>  Im Projekt suchen (path, glob, context optional; context = Zeilen davor/danach zeigen – oft reicht das statt read)',
   '<tool>{"name":"glob","pattern":"**/*.tsx"}</tool>  Dateien per Namensmuster finden (neueste zuerst)',
   '<tool>{"name":"ls","path":"."}</tool>  Ordner auflisten',
@@ -161,13 +161,11 @@ const goalPrompt = (goal) => goal
 /** Kurzer Live-Status aus der gerade gestreamten Antwort, z. B. „✍ schreibt src/main.js · 12 KB“. */
 function streamActivity(full) {
   if (!full) return "denkt nach…";
-  const k = full.lastIndexOf("<tool>");
-  if (k < 0 || full.indexOf("</tool>", k) >= 0) return "schreibt Antwort…";
-  const t = full.slice(k + 6), kb = (t.length / 1024).toFixed(1).replace(".", ",") + " KB";
-  const f = (key) => { const m = t.match(new RegExp('"' + key + '"\\s*:\\s*"([^"\\\\]{0,120})')); return m ? m[1] : ""; };
-  const name = f("name"), path = f("path");
+  const o = openCall(full);
+  if (!o) return "schreibt Antwort…";
+  const kb = (o.size / 1024).toFixed(1).replace(".", ",") + " KB", name = o.name, path = o.path;
   if (name === "write" || name === "edit") return "✍ " + (name === "write" ? "schreibt " : "ändert ") + (path || "eine Datei") + " · " + kb;
-  if (name === "run") return "⚙ bereitet Befehl vor: " + f("cmd").slice(0, 60);
+  if (name === "run") return "⚙ bereitet Befehl vor: " + o.cmd.slice(0, 60);
   return "🔧 bereitet " + (name || "Werkzeug") + " vor…";
 }
 const GOAL_NUDGE = "Das Ziel ist noch nicht als erreicht gemeldet. Der Auftraggeber ist nicht da – gib bei Problemen nicht auf, sondern versuche einen anderen Weg, nutze websearch/fetch für Lösungen und arbeite selbstständig weiter, ohne Rückfragen. Wenn es wirklich vollständig erledigt und geprüft ist, schreibe ZIEL ERREICHT.";

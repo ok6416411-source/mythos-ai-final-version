@@ -75,7 +75,7 @@ async function runSubAgent(run, c, s, n, task, sys, update) {
       }
       const text = pb.text;
       if (!pb.tool && !pb.error) { s.result = text || "(fertig, ohne Bericht)"; break; }
-      if (pb.error) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON." }); continue; }
+      if (pb.error) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " " + (/^(?:write|edit)|JSON|abgeschnitten|edit fehlt/.test(pb.error) ? RAW_HINT : "Sende den Block vollständig noch einmal") + "." }); continue; }
       let t = pb.tool; const bad = toolProblem(t, toolExtra());
       if (bad) { queue = []; hist.push({ role: "user", batch, content: "Werkzeug-Ergebnis:\n" + bad }); continue; }
       if (t.name === "run" && looksLikeServer(t.cmd)) t = { name: "start", cmd: t.cmd };

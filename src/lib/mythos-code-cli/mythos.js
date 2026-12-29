@@ -764,7 +764,7 @@ async function turnInner(history) {
       continue;
     }
     nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
-    if (pb.error) { history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " Sende den Block vollständig als gültiges JSON in <tool>…</tool>." + drop() }); continue; }
+    if (pb.error) { history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " " + (/^(?:write|edit)|JSON|abgeschnitten|edit fehlt/.test(pb.error) ? RAW_HINT : "Sende den Block vollständig noch einmal") + "." + drop() }); continue; }
     let t = pb.tool; const bad = toolProblem(t, mcpExtra());
     if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
     if (bad) { history.push({ role: "user", batch: queued, content: label(t) + bad + drop() }); continue; }
