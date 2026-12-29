@@ -53,18 +53,6 @@ const kitnode = kitRequire("./kitnode.cjs"), kit = globalThis.MythosKit;
 let lastImage = ""; // zuletzt erstelltes Bild (Datei) – für „mach es dunkler“
 const connCommands = () => kit.connectorCommands(mcp.status().filter((s) => s.status === "connected").map((s) => ({ name: s.name, tools: s.tools })), HELP.map(([c]) => c.split(" ")[0]));
 /** /image und „mach mir ein Bild von …“: erstellt das Bild, speichert es im Ordner und nennt den Pfad. */
-let lastReel = "";
-/** Fertigen Edit über Mythos aussuchen: ein bis drei Minuten, dann der Link (im Browser abspielbar). */
-async function showReel(reel) {
-  T0 = Date.now(); working = true; stopped = false; activity = reel.status; startTick();
-  while (!stopped && Date.now() - T0 < reel.wait) await new Promise((r) => setTimeout(r, 200));
-  working = false; stopTick();
-  if (stopped) return console.log(C.d + "Gestoppt." + C.x + "\n");
-  lastReel = reel.id;
-  let link = SITE.replace(/\/$/, "") + "/" + reel.file;
-  if (!(await fetch(link, { method: "HEAD", signal: AbortSignal.timeout(5000) }).then((r) => r.ok).catch(() => false))) link = kit.editBackup(link) || link;
-  console.log(reel.text.replace(/\*\*/g, "") + "\n" + C.b + link + C.x + "\n");
-}
 async function makeImage(wish, images, history, q) {
   if (wish.mode === "help") return console.log("Beschreib dein Bild, z. B. /image ein Drache über einer Burg. Ein Foto bearbeiten: Datei mit angeben (JPG) und dazuschreiben, was sich ändern soll.\n");
   const photoFile = wish.mode === "edit" && !images.length ? lastImage : "";
@@ -1168,9 +1156,6 @@ async function main() {
     if (q.startsWith("/")) { await command(q, history); continue; }
     const { text, images } = extractImages(q);
     rewriteTold.clear(); lightTold = false;
-    // „Make an edit about yourself“: einer der fertigen Edits.
-    const reel = goal ? null : kit.editWish(text, lastReel);
-    if (reel) { await showReel(reel); continue; }
     // „Mach mir ein Bild von …“ ohne Bezug zum Projekt: direkt erstellen.
     const tune = goal || images.length ? null : kit.musicWish(text, lastSong && /^Hier ist dein Track/.test(String((history[history.length - 1] || {}).content)));
     if (tune) { await makeSong(tune, history, text); continue; }

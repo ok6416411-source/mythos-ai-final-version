@@ -455,16 +455,6 @@ final class ChatStore: ObservableObject {
         } else {
             goal = nil
         }
-        // „Make an edit about yourself“: einer der fertigen Edits über Mythos.
-        if !voice, goal == nil, let reel = Kit.editWish(text) {
-            busy = true
-            error = nil
-            suggestions = []
-            messages.append(ChatMessage(role: .user, content: shown, attachments: attachments))
-            Haptics.tap()
-            start { [weak self] in await self?.showReel(reel, attachments: attachments, userId: userId, display: shown) }
-            return
-        }
         // Echte Bilder: /image, „Mach mir ein Bild von …“, ein Foto bearbeiten oder das letzte Bild ändern.
         let lastPicture = messages.last { $0.role == .assistant && ($0.imageURL != nil || !$0.content.isEmpty) }?.imageURL
         let photo = attachments.first(where: \.isImage)?.url
@@ -628,10 +618,6 @@ final class ChatStore: ObservableObject {
                 _ = try? await self.backend.rest("messages?id=eq.\(id)", method: "DELETE")
             }
             let photo = question.attachments.first(where: \.isImage)?.url
-            if let reel = Kit.editWish(question.content) {
-                await self.showReel(reel, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
-                return
-            }
             if self.repo == nil, let figure = Kit.modelReel(question.content, photo: photo) {
                 await self.showReel(figure, attachments: question.attachments, userId: userId, display: question.content, saveQuestion: false)
                 return
@@ -740,9 +726,9 @@ final class ChatStore: ObservableObject {
         return (convId, isNew)
     }
 
-    // MARK: Edits
+    // MARK: Feste Antworten
 
-    /// Fertigen Edit über Mythos schicken, nach ein bis drei Minuten. Zählt die Uhrzeit, damit es auch nach einer Pause der App stimmt.
+    /// Fertige Antwort zeigen, ohne ein Modell zu fragen (3D-Figur aus einem Bild).
     private func showReel(_ reel: Kit.Reel, attachments: [ChatAttachment], userId: String, display: String, saveQuestion: Bool = true) async {
         guard let (convId, isNew) = await prepare(text: display, attachments: attachments, userId: userId, saveQuestion: saveQuestion) else { return }
         var reply = ChatMessage(role: .assistant, content: "")
@@ -753,14 +739,13 @@ final class ChatStore: ObservableObject {
         let end = Date().addingTimeInterval(reel.wait)
         while !Task.isCancelled, Date() < end { try? await Task.sleep(nanoseconds: 400_000_000) }
         guard !Task.isCancelled else { messages.removeAll { $0.id == reply.id }; return }
-        if !reel.id.isEmpty { UserDefaults.standard.set(reel.id, forKey: "mythos_last_edit") }
-        let content = reel.address.isEmpty ? reel.text : reel.text + "\n\n" + reel.address
+        let content = reel.text
         update(reply.id) { $0.content = content; $0.streaming = false; $0.status = nil }
         Haptics.success()
         let saved = await insert(["conversation_id": convId, "role": "assistant", "content": content, "metadata": ["client": "ios"]])
         update(reply.id) { $0.serverId = saved }
         await touch(convId)
-        if isNew { Task { await self.autoTitle(convId, display, reel.id.isEmpty ? "Bild als 3D-Figur" : "Edit über Mythos Atlas") } }
+        if isNew { Task { await self.autoTitle(convId, display, "Bild als 3D-Figur") } }
     }
 
     // MARK: Bilder

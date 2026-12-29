@@ -288,8 +288,8 @@ struct ChatView: View {
             return
         }
         guard !chat.busy else { return }
-        // Upload läuft noch: vormerken, die Nachricht geht danach von selbst raus (ein Edit über Mythos braucht die Datei nicht).
-        if pending.contains(where: \.uploading), Kit.editWish(t) == nil {
+        // Upload läuft noch: vormerken, die Nachricht geht danach von selbst raus .
+        if pending.contains(where: \.uploading) {
             Haptics.tap()
             withAnimation(.snappy) { waitingForUpload = true }
             return

@@ -79,7 +79,7 @@ type Kit = {
   rewriteFix(path: string): string;
   /** „Mach das Bild zu 3D“: fertige Antwort samt Datei (pics: Bildadressen, das neueste zuletzt) oder null. */
   modelAnswer(text: string, pics: string[]): string | null;
-  editWish(text: string, last?: string, random?: () => number): { id: string; file: string; title: string; wait: number; status: string; text: string } | null;
+  editFilm(text: string): boolean;
   takeToken(text: string): { text: string; token: string }; TEST_DIR: string; TEST_SYSTEM: string; testAsk(o: { wish: string; files?: { path: string; text: string }[]; list?: string[]; part?: string }): string; ruleParts(wish: string, max?: number): string[];
   recount(wish: string, cases: [string, unknown][], ask: (text: string, i: number) => Promise<string>): Promise<[string, unknown][]>;
   proofCalls(o: { wish: string; files: { path: string; text: string }[]; list?: string[]; dir?: string; ask(system: string, text: string, i: number): Promise<string> }): Promise<ReturnType<typeof kit.testPlan>>;

@@ -55,7 +55,7 @@ function addSkills(loaded, skills, full, ask) {
 function skillText(s, full, craft, ask) {
   // Spiele: die Anleitung zur Engine geht immer mit, passend zum Genre – auch wenn der Server sein eigenes Fachwissen schickt.
   const k = gameKitOf();
-  if (s.id === "film" && k.filmPrompt) return k.filmPrompt() + "\n\n" + s.pc;
+  if (s.id === "film" && k.filmPrompt) return k.filmPrompt(false, ask) + "\n\n" + s.pc;
   // Backend: Ob ein Connector verbunden ist, steht in der Connector-Liste der Anleitung.
   if (s.id === "site" && k.sitePrompt) return k.sitePrompt(ask || "", false, "", [{ name: "supabase" }, { name: "stripe" }]) + "\n\n" + s.pc;
   if (GAME_SKILLS.includes(s.id) && gameKitOf().gamePrompt) return gameKitOf().gamePrompt(ask || "") + (s.pc ? "\n\n" + s.pc : "");

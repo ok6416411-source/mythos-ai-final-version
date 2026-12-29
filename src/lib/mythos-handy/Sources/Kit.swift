@@ -112,24 +112,17 @@ enum Kit {
         return (call("fillPics", [answer, call("gamePics", [messages]) ?? []]) as? String) ?? answer
     }
 
-    // MARK: Edits über Mythos
+    // MARK: Feste Antworten
 
-    struct Reel { let id: String, address: String, wait: Double, status: String, text: String }
+    struct Reel { let wait: Double, status: String, text: String }
 
-    /// Ausweich-Adresse eines Edits, falls die Website noch nicht auf dem neuesten Stand ist.
+    /// Ausweich-Adresse eines früheren Edits in alten Chats, falls die Website noch nicht auf dem neuesten Stand ist.
     static func editBackup(_ url: URL) -> URL? { (call("editBackup", [url.absoluteString]) as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) } }
 
-    /// „Make an edit about yourself“: einer der fertigen Edits, nie zweimal derselbe hintereinander.
-    static func editWish(_ message: String) -> Reel? {
-        let last = UserDefaults.standard.string(forKey: "mythos_last_edit") ?? ""
-        guard let d = dict("editWish", [message, last]), let id = d["id"] as? String, let file = d["file"] as? String, let said = d["text"] as? String else { return nil }
-        return Reel(id: id, address: Config.site.appendingPathComponent(file).absoluteString,
-                    wait: ((d["wait"] as? NSNumber)?.doubleValue ?? 60000) / 1000, status: (d["status"] as? String) ?? "Sucht den passenden Edit aus …", text: said)
-    }
     /// „Mach das Bild zu 3D“: fertige Antwort samt Seite, ohne dass ein Modell sie schreiben muss.
     static func modelReel(_ message: String, photo: String?) -> Reel? {
         guard let photo, let said = call("modelAnswer", [message, [photo]]) as? String, !said.isEmpty else { return nil }
-        return Reel(id: "", address: "", wait: 1.2, status: "Baut die 3D-Figur …", text: said)
+        return Reel(wait: 1.2, status: "Baut die 3D-Figur …", text: said)
     }
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?

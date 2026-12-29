@@ -604,8 +604,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   const send = async (override?: string) => {
     let text = (override ?? input).trim();
     if (!text || sending || sendingRef.current || !user) return;
-    const reel = kit.editWish(text, localStorage.getItem("mythos_last_edit") || "");
-    if (!reel && attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
+    if (attachments.some(a => a.busy)) { waitingSendRef.current = text; setWaitingSend(true); return; }
     // Auto-detect generation commands
     // Alle Befehle auch in normaler Sprache („Erstelle mir ein Pixelbild von …“, „Koppel dich mit meinem PC“ …).
     if (!attachments.length) { const cmd = detectClientCommand(text); if (cmd) text = cmd; }
@@ -834,23 +833,6 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       if (projectId) setProjects(getProjects().map(p => p.id === projectId ? { ...p, chatIds: [data.id, ...p.chatIds] } : p));
       if (visibleRef.current) nav(`/app/c/${convId}`, { replace: true });
       loadConvs();
-    }
-
-    // „Make an edit about yourself“: einer der fertigen Edits, nach ein bis drei Minuten.
-    if (reel) {
-      setAttachments([]);
-      const ctrl = new AbortController(); abortRef.current = ctrl; stopRef.current = false;
-      setMessages(prev => [...prev, { role: "assistant", content: "", status: reel.status }]);
-      await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: text });
-      await new Promise<void>(r => { const t = setTimeout(r, reel.wait); ctrl.signal.addEventListener("abort", () => { clearTimeout(t); r(); }); });
-      const content = ctrl.signal.aborted ? "" : `${reel.text}\n\n${window.location.origin}/${reel.file}`;
-      setMessages(prev => content ? [...prev.slice(0, -1), { role: "assistant", content }] : prev.slice(0, -1));
-      if (content) {
-        localStorage.setItem("mythos_last_edit", reel.id);
-        await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content });
-        await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
-      }
-      loadConvs(); return;
     }
 
     // /browser — echte Browser-Steuerung über die Mythos-Erweiterung

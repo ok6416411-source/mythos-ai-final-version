@@ -1786,9 +1786,18 @@ MythosGame({
   const FILM_WORD = /(?:^|[^\p{L}])(?:animation|animationsvideo|animationsfilm|animierte[nrs]?|kurzfilm|film|filmchen|video|videoclip|clip|mp4|reel|short|tiktok|intro|outro|trailer|teaser|werbespot|spot|story|countdown|feuerwerk|video-?gru(?:ß|ss))s?(?=$|[^\p{L}])|(?:silvester|neujahrs?|geburtstags?|weihnachts?|hochzeits?|oster|halloween|gru(?:ß|ss)|werbe|promo)-?(?:animation|video|film|clip|gru(?:ß|ss)|intro)/iu;
   const FILM_MAKE = /(?:^|[^\p{L}])(?:bau|mach|erstell|generier|produzier|render|animier|dreh|schneid|gestalte|entwirf|programmier|build|make|create|generate|animate|produce|design)\p{L}*|^\s*\/(?:animation|video|film)\b|(?:^|[^\p{L}])(?:ich (?:will|möchte|brauche|hätte gern)|i (?:want|need))/iu;
   const FILM_NOT = /blockbench|bbmodel|minecraft|geckolib|\bskin\b|\bcss\b|hover|lade-?animation|loading|\bspinner\b|webseite|website|landing|homepage|\bapp\b|button|blender|after ?effects|premiere|davinci|capcut|react|flutter|swift|unity|unreal|roblox|python|manim|gsap|lottie|powerpoint|präsentation|youtube-?(?:titel|beschreibung|kanal|link)|https?:|zusammenfass|transkri|untertitel|skript für|drehbuch|video-?idee|runterlad|herunterlad|download/i;
+  // „Edit“ als Hauptwort (ein Edit über …) ist ein kurzes Video im Takt. „Edit this text“ oder „can you edit …“ ist eine Bearbeitung.
+  const EDIT_WORD = "(?:fan-?|tiktok-?|video-?|velocity-?|hype-?)?\\s?edits?";
+  const EDIT_ASK = rx(L + "(?:make|create|do|give|show|drop|cook|want|need|mach\\p{L}*|erstell\\p{L}*|bau\\p{L}*|schneid\\p{L}*|schick\\p{L}*|zeig\\p{L}*|will|möchte|hau)" + R + ".{0,40}" + L + EDIT_WORD + R);
+  const EDIT_NOUN = rx("(?:" + L + "(?:an?|one|another|some|new|\\d|ein\\p{L}*|nen|noch|paar|neue\\p{L}*|krasse\\p{L}*|(?:fan|tiktok|video|velocity|hype)-?)" + R + "[^.!?\\n]{0,40}?" + L + EDIT_WORD + R + "|" + L + EDIT_WORD + " (?:about|of|on|über|von|zu)" + R + ")");
+  const EDIT_NOT = rx(L + "(?:datei|file|code|html|css|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme|to (?:this|that|it|the|my))" + R);
+  const EDIT_VERB = rx(L + "(?:can|could|would|will|please|to|and|bitte|help) (?:you |me |please )*edit" + R + "|^edit" + R + "|" + L + "edit (?:this|that|it|these|my|the|dies\\p{L}*|mein\\p{L}*)" + R + "|(?:make|so|damit) [^.!?\\n]{0,20}edit so" + R);
+  /** „Mach einen Edit über …“: Mythos schneidet ihn selbst mit der Film-Engine. */
+  function editFilm(text) { const t = str(text).trim(); return t.length <= 400 && !/\n\s*\S/.test(t) && !EDIT_VERB.test(t) && EDIT_ASK.test(t) && EDIT_NOUN.test(t) && !EDIT_NOT.test(t); }
   /** Will der Nutzer eine Animation oder ein Video, das Mythos ganz selbst zeichnet? */
   function filmWish(text) {
-    const t = str(text).slice(0, 3000); if (!t.trim() || TEXT_WORK.test(t) || AUTO_TURN.test(t) || FILM_NOT.test(t) || editWish(t) || gameWish(t)) return false;
+    const t = str(text).slice(0, 3000); if (!t.trim() || TEXT_WORK.test(t) || AUTO_TURN.test(t) || FILM_NOT.test(t) || gameWish(t)) return false;
+    if (editFilm(t)) return true;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:geht|funktioniert|viele|lange)|kennst|erklär)/i.test(t)) return false;
     return FILM_WORD.test(t) && FILM_MAKE.test(t);
   }
@@ -1854,7 +1863,146 @@ MythosFilm({ title: "Alles Gute, Oma", seconds: 14, format: "9:16", music: "warm
 \`\`\``;
   /** Heutiges Datum dazu: Sonst schreiben Modelle an Silvester das falsche Jahr. */
   const filmDate = () => { const d = new Date(), y = d.getFullYear(), next = d.getMonth() > 5 ? y + 1 : y; return "\nHeute ist der " + d.getDate() + "." + (d.getMonth() + 1) + "." + y + ". Das neue Jahr, das an Silvester um Mitternacht beginnt, ist " + next + ": Nach dem Countdown steht also " + next + "."; };
-  const filmPrompt = (edit) => FILM_API + filmDate() + (edit ? "" : FILM_EXAMPLE);
+  const EDIT_API = `
+
+## Das wird ein EDIT (TikTok-Stil), kein gemütlicher Film
+Alles hängt am Beat. Der Drop liegt bei 40–50 % der Länge, vorher Spannung, danach jeder Schlag ein neues Bild. Hart geschnitten, wenig Farben (eine Akzentfarbe plus Schwarz und Weiß), riesige Schrift, kein Feuerwerk, kein Konfetti, keine Emojis, kein "gold".
+Takt: f.pulse(1) ist 1 genau auf dem Schlag und fällt ab (für zoom, Größe, Helligkeit) · f.pulse(.5) doppelt so schnell · f.beat = Nummer des Schlags in der Szene (f.beat % 2, f.beat % 4 für Wechsel) · f.cut([a, b, c], .5) = Element des aktuellen Schlags, auch Funktionen: f.cut([() => f.fill("#fff"), () => f.fill("#000")]) · f.beatLen = Sekunden pro Schlag, f.bpm
+Bilder: f.tunnel({color, sides: 3–12, speed, twist}) Fahrt durch Ringe · f.grid({color, y}) Boden, der auf einen zuläuft · f.rays({count, color, spin}) · f.shards({at, colors, count}) Splitter fliegen ab at · f.wall("WORT", {size, color, speed}) Wort-Wand, laufend · f.logo(x, y, größe, {open: 0–1, spin, color, line, glow}) das Mythos-Logo aus zwölf Blättern, klappt mit open auf · f.text(…, {rot, scale, weight: 900, spacing: -.04})
+Nachbearbeitung, immer als Letztes: f.rgb(px) Farbränder · f.glitch(0–1) · f.blur(0–1) Zoom-Wischer, f.blur(k, "x") seitlich · f.invert() · f.mono() · f.bars(.12) Kinobalken · f.grain() · f.flash(at)
+Typisch: f.cam({zoom: 1 + .12 * f.pulse(1), rot: f.beat % 2 ? 2 : -2}); vor dem Drop .3 s Schwarz oder Stille, auf dem Drop f.shards, f.flash(0), f.shake(0, 50), danach alle ein bis zwei Schläge ein anderer Look mit f.cut. music: phonk, trap, hardstyle, drum and bass, techno – passend zur Stimmung.
+Alle Wörter im Bild in der Sprache des Nutzers. Erzähl trotzdem etwas: eine Idee oder Wendung, die nur zu diesem Thema passt (Zahlen, Eigenheiten, ein Widerspruch), kein bloßes Aufzählen von Schlagworten. 5 bis 8 Szenen, 12 bis 20 Sekunden. Kein echtes Filmmaterial: Zeigst du eine reale Person, dann nur mit Worten, Zahlen und Formen.`;
+  /** Jeder Edit bekommt eine andere Richtung mit eigenem Grundgerüst: Schwache Modelle übernehmen den Aufbau ihres Beispiels. */
+  const EDIT_LOOKS = [
+    ["Tunnel und Tiefe: Die Kamera fliegt die ganze Zeit nach vorne, Wörter kommen aus der Ferne", `MythosFilm({ title: "3:47 Uhr", seconds: 15, format: "9:16", music: "phonk dunkel aggressiv", drop: 6, vignette: false, fadeIn: .1, scenes: [
+  { to: 2.6, draw(f, s) {
+    f.fill("#060606"); f.cam({ zoom: 1.2 - s * .05 });
+    f.text("3:47", { y: f.cy, size: 330, font: "mono", in: "type", at: .2, weight: 700 });
+    f.text("alle schlafen", { y: f.cy + 230, size: 64, at: 1.2, color: "#8a8a8a" });
+    f.grain(.14); f.bars(.16);
+  } },
+  { to: 5.6, draw(f, s) {
+    f.fill("#060606"); f.cam({ zoom: 1 + s * s * .09, rot: s * 2 });
+    f.rays({ count: 9, alpha: f.mix(0, .22, 0, 3) });
+    f.text(f.cut(["NUR", "DU", "UND", "DIE", "IDEE"]), { y: f.cy, size: 300, in: "fade", weight: 900, spacing: -.04, scale: 1 + .2 * f.pulse(1) });
+    f.sound("riser", 0, { for: 3 }); f.rgb(s * 9); f.bars(.16 - s * .05);
+  } },
+  { to: 6, draw(f) { f.fill("#000"); } },
+  { to: 9.4, draw(f, s) {
+    const hell = f.beat % 2; f.shake(0, 55); f.fill(hell ? "#ff4a1c" : "#060606");
+    f.cam({ zoom: 1 + .16 * f.pulse(1), rot: hell ? 3 : -3 });
+    f.tunnel({ color: hell ? "#060606" : "#ff4a1c", sides: 4, speed: 2.4, alpha: hell ? .3 : .9 });
+    f.shards({ at: 0, colors: ["#ffffff", "#ff4a1c"] });
+    f.text(f.cut(["SIE", "SAGEN", "SPÄTER", "ICH SAGE", "JETZT"]), { y: f.cy, size: 330, in: "slam", weight: 900, spacing: -.05, color: hell ? "#060606" : "#ffffff" });
+    f.sound("boom", 0); f.glitch(f.pulse(2) * .7); f.flash(0);
+  } },
+  { to: 12.4, draw(f, s) {
+    f.fill("#f2efe8"); f.wall("JETZT", { size: 230, color: "#060606", speed: 2 });
+    f.cam({ zoom: 1.1 + .1 * f.pulse(.5), rot: -8 });
+    f.circle(f.cx, f.cy, 260 + 60 * f.pulse(1), "#ff4a1c");
+    f.text(f.cut(["3", "2", "1", "0"], 2), { y: f.cy, size: 380, in: "fade", weight: 900 });
+    if (f.beat % 4 === 3) f.invert(); f.blur(f.pulse(1) * .6);
+  } },
+  { to: 15, draw(f, s) {
+    f.fill("#060606"); f.cam({ zoom: 1.15 - s * .05 });
+    f.text("6:12", { y: f.cy - 60, size: 330, font: "mono", in: "slam", weight: 700 });
+    f.text("fertig.", { y: f.cy + 190, size: 90, at: .9, color: "#ff4a1c" });
+    f.rgb(12 * f.pulse(2)); f.grain(.14);
+  } }
+] });`],
+    ["Kino: Balken, Körnung, lange ruhige Einstellungen mit einer einzigen Lichtfarbe, danach Bilder im halben Takt", `MythosFilm({ title: "Der letzte Zug", seconds: 16, format: "9:16", music: "epic dunkel trommeln", drop: 7.4, vignette: false, fadeIn: .4, scenes: [
+  { to: 3.4, draw(f, s) {
+    f.sky("#05070d", "#16243d"); f.cam({ zoom: 1.02 + s * .03, x: s * 14 });
+    f.light(f.cx, f.h * .62, 520, "#ffb36b", .35 + .1 * f.pulse(4)); f.hills({ y: f.h * .66, height: 190, layers: 2, color: "#04060b", far: "#0c1424" });
+    f.text("Gleis 4", { x: 120, y: f.h * .3, size: 74, align: "left", in: "fade", at: .4, weight: 500 });
+    f.text("23:58", { x: 120, y: f.h * .37, size: 190, align: "left", in: "fade", at: 1, weight: 300, spacing: -.03 });
+    f.grain(.16); f.bars(.17);
+  } },
+  { to: 6.9, draw(f, s) {
+    f.sky("#05070d", "#0d1526"); f.cam({ zoom: 1.1 + s * .06 });
+    f.line([[f.cx - 60, f.h * .4], [f.cx - 420, f.h]], "#ffb36b", 5, { glow: true }); f.line([[f.cx + 60, f.h * .4], [f.cx + 420, f.h]], "#ffb36b", 5, { glow: true });
+    f.circle(f.cx, f.h * .4, 12 + s * s * 9, "#fff1dc", { glow: true });
+    f.text(s < 1.8 ? "Keiner steigt ein." : "Einer bleibt.", { y: f.h * .7, size: 84, in: "fade", weight: 400 });
+    f.sound("riser", .4, { for: 3 }); f.grain(.16); f.bars(.17 - s * .02);
+  } },
+  { to: 7.4, draw(f) { f.fill("#000"); } },
+  { to: 11, draw(f, s) {
+    f.shake(0, 40); f.cam({ zoom: 1.06 + .1 * f.pulse(1) });
+    f.cut([() => { f.fill("#ffb36b"); f.circle(f.cx, f.cy, 430, "#0a0a0a"); f.text("LOS", { size: 380, weight: 900, in: "fade" }); },
+      () => { f.sky("#05070d", "#16243d"); f.rays({ count: 22, color: "#ffb36b", alpha: .5 }); },
+      () => { f.fill("#0a0a0a"); f.text("200", { y: f.cy - 60, size: 520, weight: 900, in: "fade", color: "#ffb36b" }); f.text("km/h", { y: f.cy + 260, size: 110, in: "fade" }); },
+      () => { f.sky("#16243d", "#05070d"); for (let i = 0; i < 14; i++) f.rect(-200 + ((i * 260 + s * 5200) % (f.w + 400)), f.h * (.1 + i * .06), 420, 10, "#fff1dc", { glow: true }); }], .5);
+    f.sound("boom", 0); f.blur(f.pulse(1) * .5, "x"); f.grain(.12); f.flash(0);
+  } },
+  { to: 16, draw(f, s) {
+    f.sky("#1d1410", "#e08a4a"); f.cam({ zoom: 1.12 - s * .02 }); f.circle(f.cx, f.h * .56 - s * 18, 190, "#fff1dc", { glow: true });
+    f.hills({ y: f.h * .64, height: 170, layers: 3, color: "#0c0807", far: "#6b3a22" });
+    f.text("00:07", { x: 120, y: f.h * .3, size: 190, align: "left", in: "fade", at: .3, weight: 300, spacing: -.03 });
+    f.text("Sieben Minuten reichen.", { x: 120, y: f.h * .37, size: 60, align: "left", in: "fade", at: 1.4 });
+    f.grain(.16); f.bars(.17);
+  } }
+] });`],
+    ["Druck und Papier: heller Hintergrund, schwarze Schrift, Schrägen, eine warme Farbe, Wort-Wände", `MythosFilm({ title: "Zu laut", seconds: 14, format: "9:16", music: "drum and bass druckvoll", drop: 5.5, vignette: false, fadeIn: 0, scenes: [
+  { to: 2.6, draw(f, s) {
+    f.fill("#efe9dc"); f.cam({ zoom: 1 + s * .02 });
+    f.rect(90, 240, 900, 8, "#111"); f.text("Bitte", { x: 90, y: 400, size: 210, align: "left", weight: 900, color: "#111", in: "slam", at: .1 });
+    f.text("leise sein.", { x: 90, y: 600, size: 150, align: "left", weight: 900, color: "#111", in: "slam", at: 1 });
+    f.rect(90, 1500, f.mix(0, 900, 0, 2.6), 130, "#e2341d"); f.grain(.1);
+  } },
+  { to: 5.1, draw(f, s) {
+    f.fill("#efe9dc"); f.cam({ zoom: 1.05 + s * .1, rot: -s * 3 });
+    for (let i = 0; i < 24; i++) f.rect(60 + i * 41, f.cy - (40 + 420 * f.rnd(i + f.beat * 31) * (s / 2.5)), 26, 80 + 840 * f.rnd(i + f.beat * 31) * (s / 2.5), i % 6 ? "#111" : "#e2341d");
+    f.sound("riser", 0, { for: 2.5 }); f.grain(.1);
+  } },
+  { to: 5.5, draw(f) { f.fill("#efe9dc"); f.circle(f.cx, f.cy, 16, "#e2341d"); } },
+  { to: 8.6, draw(f, s) {
+    const rot = f.beat % 2; f.shake(0, 60); f.fill(rot ? "#e2341d" : "#111"); f.cam({ zoom: 1.2 + .1 * f.pulse(1), rot: rot ? 11 : -11 });
+    f.wall(f.cut(["LAUTER", "NOCH LAUTER"], 4), { size: 300, color: "#efe9dc", speed: 5, solid: rot, alpha: 1 });
+    f.sound("boom", 0); f.flash(0, { color: "#efe9dc" });
+  } },
+  { to: 11.4, draw(f, s) {
+    f.fill("#efe9dc"); f.cam({ zoom: 1.05 + .06 * f.pulse(.5) });
+    for (let i = 0; i < 6; i++) f.circle(f.cx, f.cy, 120 + i * 130 + 90 * f.pulse(1), i % 2 ? "#111" : "#e2341d", { line: 34 });
+    f.text(f.cut(["WUMM", "TSCHAK", "WUMM", "WUMM", "TSCHAK"]), { size: 260, weight: 900, color: "#111", in: "fade", rot: f.beat % 2 ? 6 : -6 });
+    if (f.beat % 8 === 7) f.invert();
+  } },
+  { to: 14, draw(f, s) {
+    f.fill("#efe9dc"); f.rect(90, 240, 900, 8, "#111");
+    f.text("Nö.", { x: 90, y: 460, size: 330, align: "left", weight: 900, color: "#e2341d", in: "slam", at: .1 }); f.grain(.1);
+  } }
+] });`],
+    ["Geometrie und Zahlen: Linien, Kreise und riesige Ziffern bauen eine Form, die auf dem Drop zerspringt", `MythosFilm({ title: "Eins zu einer Million", seconds: 15, format: "9:16", music: "techno minimal treibend", drop: 6.4, vignette: false, fadeIn: .1, scenes: [
+  { to: 3, draw(f, s) {
+    f.fill("#101418"); f.cam({ zoom: 1 + s * .03 }); const n = Math.min(12, 3 + f.beat);
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + s * .4; f.line([[f.cx, f.cy], [f.cx + Math.cos(a) * 380, f.cy + Math.sin(a) * 380]], "#e8ecef", 3); f.circle(f.cx + Math.cos(a) * 380, f.cy + Math.sin(a) * 380, 14 + 12 * f.pulse(1), "#d7ff3f"); }
+    f.num(0, 999999, { y: f.h * .84, size: 120, weight: 300, for: 2.9 });
+  } },
+  { to: 6.1, draw(f, s) {
+    f.fill("#101418"); f.cam({ zoom: 1 + s * .16, rot: s * 12 });
+    for (let i = 0; i < 9; i++) { const r = 60 + i * 62 + 26 * f.pulse(i % 2 ? .5 : 1); f.line([0, 1, 2, 3, 4, 5, 6].map((k) => [f.cx + Math.cos(k * 1.0472 + i * .17 + s) * r, f.cy + Math.sin(k * 1.0472 + i * .17 + s) * r]), i % 3 ? "#e8ecef" : "#d7ff3f", 4); }
+    f.sound("riser", 0, { for: 3.1 }); f.rgb(s * 6);
+  } },
+  { to: 6.4, draw(f) { f.fill("#d7ff3f"); } },
+  { to: 9.8, draw(f, s) {
+    f.shake(0, 50); f.cam({ zoom: 1 + .14 * f.pulse(1) });
+    f.fill(f.beat % 4 < 2 ? "#d7ff3f" : "#101418"); f.shards({ at: 0, count: 80, colors: ["#101418", "#ffffff"] });
+    f.text(f.cut(["1", "0", "1", "000"]), { size: 760, weight: 900, in: "fade", color: f.beat % 4 < 2 ? "#101418" : "#d7ff3f", rot: f.cut([0, -12, 0, 12]) });
+    f.sound("boom", 0); f.glitch(f.pulse(4) * .5);
+  } },
+  { to: 12.4, draw(f, s) {
+    f.fill("#101418"); f.grid({ color: "#d7ff3f", y: f.cy, speed: 3 }); f.cam({ zoom: 1.02 + .05 * f.pulse(.5) });
+    f.text(f.cut(["999 998", "mal", "nein"], 2), { y: f.h * .32, size: 230, weight: 900, in: "pop" }); f.blur(f.pulse(2) * .5);
+  } },
+  { to: 15, draw(f, s) {
+    f.fill("#101418"); f.circle(f.cx, f.cy, f.mix(900, 26, 0, .7, "out"), "#d7ff3f");
+    f.text("1 ×", { y: f.h * .3, size: 200, weight: 300, at: .7, in: "fade" }); f.text("ja", { y: f.h * .7, size: 330, weight: 900, at: 1.2, in: "slam" });
+  } }
+] });`],
+  ];
+  const editLook = (t) => { let h = 7; const k = str(t) + Math.floor(Date.now() / 60000); for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) >>> 0; return EDIT_LOOKS[h % EDIT_LOOKS.length]; };
+  const EDIT_ME = "\nGeht es um Mythos (also dich): Die aktuellen Modelle heißen Pebble 3.5, Spark 4, Bolt 4, Amber 4 und Atlas 5.8. Andere Versionsnummern sind veraltet und kommen nicht vor. Zeig f.logo groß als Hauptmotiv.";
+  const editPrompt = (ask) => { const l = editLook(ask); return "\nRichtung für diesen Edit, außer der Nutzer wünscht etwas anderes: " + l[0] + ".\n\nBeispiel in dieser Richtung, anderes Thema. Übernimm Technik und Tempo, aber denk dir eigene Szenen, Wörter, Farben und eine eigene Reihenfolge aus:\n```datei:film.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>Edit</title></head><body>\n<script src=\"" + FILM_FILE + "\"></script>\n<script>\n" + l[1] + "\n</script></body></html>\n```"; };
+  const filmPrompt = (edit, ask) => { const t = str(ask), cut = editFilm(t) || /(?:^|[^\p{L}])edits?(?=$|[^\p{L}])/iu.test(t) && filmWish(t), me = cut && /mythos|atlas|yourself|(?:^|[^\p{L}])(?:dich|dir|you)(?=$|[^\p{L}])/iu.test(t); return FILM_API + (cut ? EDIT_API + (me ? EDIT_ME : "") + (edit ? "" : editPrompt(t)) : filmDate() + (edit ? "" : FILM_EXAMPLE)); };
   // ---------- Websites und Web-Apps: der Baukasten macht Design, Logik, Speicher und Backend ----------
   const SITE_FILE = "mythos-web.js";
   const SITE_TAG = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*mythos-web\.js[^"']*["'][^>]*>\s*<\/script>/i;
@@ -2026,7 +2174,7 @@ ${SITE_SQL}
   function enginePrompt(ask, before, all, edit, connected) {
     const b = str(before), at = [["film", b.lastIndexOf(FILM_FILE)], ["site", b.lastIndexOf(SITE_FILE)], ["game", usesGame(b) ? b.lastIndexOf(GAME_FILE) : -1]].sort((x, y) => y[1] - x[1])[0], now = at[1] >= 0 ? at[0] : "";
     const want = filmWish(ask) ? "film" : gameWish(ask) ? "game" : siteWish(ask) ? "site" : now;
-    if (want === "film") return filmPrompt(edit);
+    if (want === "film") return filmPrompt(edit, ask);
     if (want === "site") return sitePrompt(ask, edit, b, connected);
     return want === "game" ? gamePrompt(str(ask) + (now === "game" && /three:\s*true/.test(b) ? " 3d" : ""), all, edit) : "";
   }
@@ -2453,32 +2601,14 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   }
   const rewriteFix = (path) => "Stopp: " + path + " gibt es schon. Alles neu zu schreiben dauert viel zu lange und macht Fertiges kaputt. Ändere mit edit nur die betroffenen Stellen, mehrere davon als mehrere Blöcke in EINEM Aufruf. Fehlt dir der genaue Text, lies die Stelle vorher mit read. Nur wenn wirklich mehr als die Hälfte der Datei anders wird, schreib sie mit write neu.";
 
-  // ---------- Edit über Mythos: fünf fertige Videos, eines wird zufällig ausgesucht ----------
-  const EDITS = [["atlas-1", "Twelve Petals"], ["atlas-2", "The Map"], ["atlas-3", "The Next Word"], ["atlas-4", "Only Characters"], ["atlas-5", "Night Shift"]];
-  // „edit“ zählt nur als Hauptwort (ein Edit) und nur, wenn er ausdrücklich ÜBER Mythos sein soll. „Edit this text“ oder
-  // „can you edit …“ ist eine ganz normale Bearbeitung.
-  const EDIT_WORD = "(?:fan-?|tiktok-?|video-?)?\\s?edits?", EDIT_ME = "(?:mythos|atlas|yourself|your ?self|dich|dir|you)";
-  const EDIT_ASK = rx(L + "(?:make|create|do|give|show|drop|cook|want|need|mach\\p{L}*|erstell\\p{L}*|bau\\p{L}*|schneid\\p{L}*|schick\\p{L}*|zeig\\p{L}*|will|möchte|hau)" + R + ".{0,40}" + L + EDIT_WORD + R);
-  const EDIT_SELF = rx("(?:" + L + "(?:an?|one|the|another|some|new|your|\\d|ein\\p{L}*|nen|noch|paar|neue\\p{L}*|deine\\p{L}*|den|das|die|(?:fan|tiktok|video)-?)" + R + "[^.!?\\n]{0,30}?" + L + EDIT_WORD + R + "[^.!?\\n]{0,25}?" + L + "(?:about|of|on|über|von|zu)" + R + "[^.!?\\n]{0,15}?" + L + EDIT_ME + R + "|" + L + "(?:mythos|atlas)[\\s\\d.-]{0,8}" + EDIT_WORD + R + ")");
-  const EDIT_NOT = rx(L + "(?:datei|file|code|html|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme)" + R);
-  const EDIT_VERB = rx(L + "(?:can|could|would|will|please|to|and|bitte|help) (?:you |me |please )*edit" + R + "|^edit" + R + "|" + L + "edit (?:this|that|it|these|my|the|dies\\p{L}*|mein\\p{L}*)" + R);
-  /** „make an edit about Mythos Atlas 5.8, yourself“ → welches Video, wie lange warten, welche Sätze dazu. last = zuletzt gezeigtes. */
-  /** Ist die Website noch nicht auf dem neuesten Stand, liegen die fertigen Edits auch im öffentlichen Repo. */
+  /** Alte Chats verweisen noch auf frühere fertige Edits. Fehlt die Datei auf der Website, liegt sie im öffentlichen Repo. */
   const editBackup = (url) => { const m = /\/edits\/(atlas-\d\.mp4)$/.exec(str(url)); return m ? "https://raw.githubusercontent.com/ok6416411-source/mythos-ai-final-version/neu/public/edits/" + m[1] : ""; };
-  function editWish(text, last, random) {
-    const t = str(text).trim(), r = random || Math.random;
-    if (t.length > 240 || /\n\s*\S/.test(t) || EDIT_VERB.test(t) || !EDIT_ASK.test(t) || !EDIT_SELF.test(t) || EDIT_NOT.test(t)) return null;
-    const left = EDITS.filter((e) => e[0] !== last), e = left[Math.floor(r() * left.length) % left.length], de = langOf(t) === "de" || !langOf(t);
-    return { id: e[0], file: "edits/" + e[0] + ".mp4", title: e[1], wait: Math.round(60000 + r() * 120000),
-      status: de ? "Sucht den passenden Edit aus …" : "Picking the right edit …",
-      text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
-  }
 
   W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
-    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
+    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, editFilm, EDIT_LOOKS, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };
 })();
