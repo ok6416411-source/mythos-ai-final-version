@@ -6,7 +6,7 @@ describe("Spiele", () => {
     expect(kit.gameWish("Bau mir ein cooles snake Game")).toBeTruthy();
     const pairs: [string, string][] = [
       ["Bau mir ein cooles snake Game", "Snake"], ["Flappy Bird mit Weltraum-Thema und Power-ups", "Sternenflug"], ["Tetris", "Blockfall"],
-      ["Tycoon Game", "Plätzchenwerk"], ["Autorennen Spiel", "Nachtfahrt"], ["Zombie Spiel wo man Wellen überlebt und Waffen aufrüsten kann", "Nachtwache"],
+      ["Tycoon Game", "Plätzchenwerk"], ["Autorennen Spiel", "Kirschblüten GP"], ["Autorennen von oben Spiel", "Nachtfahrt"], ["Zombie Spiel wo man Wellen überlebt und Waffen aufrüsten kann", "Nachtwache"],
       ["Tower Defense", "Turmwacht"], ["Memory", "Paare"], ["Breakout", "Steinbruch"], ["Endless Runner", "Dachläufer"], ["Mario Klon", "Pilzwald"], ["Fortnite in 3D", "Letzte Insel"], ["Space Invaders", "Sternenjäger"],
     ];
     for (const [wish, title] of pairs) expect(kit.gamePrompt(wish), wish).toContain(`<title>${title}</title>`);

@@ -370,6 +370,7 @@
   const GAME_NOT = /minecraft|roblox|unity|unreal|godot|pygame|python|\bjava\b|discord|plugin|datapack|blender|scratch\b|party-?spiel|imposter|wer bin ich|trinkspiel|brettspiel zum|spielplan|spieltag|bundesliga|\b(?:text|aufsatz|geschichte|gedicht|referat|artikel|liste|tipps|bild|foto|logo|video|song)s?\b.{0,24}(?:über|von|vom|für|zu)\b/i;
   const GAME_WORD = rx("(?:" + L + "(?:mini|browser|handy|arcade|renn|kampf|lern|puzzle|snake|horror|shooter|weltraum|quiz|reaktions|geschicklichkeits|2d|3d)?-?(?:spiel|game)(?:e|s|chen)?" + R +
     "|snake|tetris|pong|flappy|breakout|pac-?man|space ?invaders|asteroids|tower ?defen[cs]e|jump.{0,3}n.{0,3}run|platt?former|endless ?runner|roguelike|battle ?royale|ego-?shooter|\\bshooter|fortnite|mario|doom|geometry ?dash|subway ?surfer|crossy ?road|tycoon|idle ?game|clicker|minesweeper|memory|sudoku|2048|schach|rennspiel|autorennen|vampire ?survivors)");
+  const GAME_ACT = /elfmeterschie|freisto(?:ß|ss)|flug-?simulat|stra(?:ß|ss)enrennen|kampf-?jet|luftkampf|slalom|street ?rac|snowboard/i;
   const GAME_DO = rx(L + "(?:bau|mach|erstell|programmier|entwickl|schreib|cod|generier|zauber|build|make|create|write|will|möchte|brauch|gib|hätte|klon|clone|kopier|nachbau|wie|cool|geil)");
   // ---------- Musik (musikkit.js rechnet auf dem Gerät) ----------
   const SONG = "(?:song|lied|track|beat|banger|musik(?:stück)?|melodie|instrumental|soundtrack|(?:titel|hintergrund|spiel|intro|lern|chill|film)-?musik|jingle|loop|music|tune|instrumental)";
@@ -397,7 +398,7 @@
     if (!t.trim() || GAME_NOT.test(t)) return false;
     if (ROLE.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
     if (/^\s*(?:wer|wann|warum|wieso|was ist|was sind|wie (?:spielt|geht|funktioniert|viele|alt|lange)|kennst|erklär)/i.test(t) && !/\b(?:bau|programmier|erstell|mach mir)/i.test(t)) return false;
-    return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60);
+    return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60) || GAME_ACT.test(t) && /(?:^|[^\p{L}])(?:bau|mach|erstell|programmier|generier|build|make|create)\p{L}*/iu.test(t);
   }
   const GAME_API = `## Spiele bauen mit der Mythos-Engine (geht allen anderen Regeln für Spiele vor)
 Für Browserspiele gibt es die fertige Engine ${GAME_FILE}. Sie bringt mit: Schleife, Skalierung für PC und Handy, Titel, Pause, Game Over, Bestwert, Tastatur/Maus/Touch-Knöpfe/Gamepad, Physik, Level, Kamera, Hintergründe, gezeichnete Figuren, Effekte, Sounds, Musik und 3D. Du schreibst NUR Regeln und Inhalt. Nie selbst bauen: Canvas, CSS, Menüs, Tastenabfrage, Schleife, Ton.
@@ -435,8 +436,63 @@ Antworte mit EINEM Satz, dann der kompletten Datei, dann einem Satz zur Steuerun
 g.world.terrain({size:130,hills:7}) zuerst · g.world.box(x,y,z,b,h,t,farbe) .crate(x,z) .tree(x,z) .rock(x,z) .house(x,z) .wall(x,z,b,h,t) · g.world.scatter("tree",40) · p=g.world.free(minAbstand,maxAbstand) → {x,z}
 g.player3({x,z,color,hp:100,view:"third"|"first"}) · g.actor({tag:"enemy",kind:"human"|"zombie"|"robot"|"monster",x,z,hp,color,scale,update(e,dt){},onDeath(e){}}) · g.pickup({x,z,item:"ammo"|"heart"|"coin"|"gem"|"key"|"star"})
 g.hunt(e,ziel,tempo,dt,abstand) läuft hin und gibt die Entfernung zurück · g.fire({damage,spread,pellets}) schießt ins Fadenkreuz (Kopf zählt doppelt) · g.enemyFire(e,spieler,{damage,accuracy}) · g.explode3(x,y,z) · g.pop3(e,text). Eigene Meshes: g.thing({tag,x,z,mesh}) mit g.THREE.`;
+  const GAME_VISTA = `
+**Große 3D-Welten (three:true):** Erst die Welt, dann das Fahrzeug, dann die Regeln. Kamera, Steuerung, Physik, Tacho, Karte, Zielhilfe und Gegner-KI sind fertig, also nie selbst bauen und e.x/e.vx nicht selbst setzen.
+g.world.landscape({seed, size:3000, mountains:420, biome:"alpine"|"snow"|"desert"|"tropic"|"sakura", mood:"day"|"sunset"|"night"|"storm", trees:2600, city:true, water:true, track:{seed,width:13} (Rennstrecke), slope:.32 (Skihang)}) zuerst. Dieselbe seed ergibt immer dieselbe Welt.
+Fliegen: g.plane({color,hp:100,speed}) mit Bordkanone (von selbst bei Zielerfassung), Knöpfe der Reihe nach Rakete, Turbo, Rolle · g.enemyPlane({hp:2,skill:0–1,missiles:true,color,onDeath(e){}}) tag "enemy" · g.hoop({x,y,z,yaw}) tag "hoop" · g.boom3(x,y,z,größe)
+Fahren: g.car({color,speed:62}), Knöpfe Drift, Turbo · g.rival({color,skill:0–1}) · g.boostPad({at:0–1 der Strecke,side:-1|0|1}) · g.ramp({at,side}) Sprung mit Rolle und Überschlag · g.pickup({at,side,item:"coin"}) auf der Strecke, tag "pickup" (item auch als Emoji: "🍌") · g.race({laps:3,onFinish(platz,zeit){}}) zuletzt; g.state.place = Platz
+Ski/Snowboard: g.skier({color}), Knöpfe Springen, Hocke · g.slalom({gates:28,width:7.5,onGate(ok,n){},onFinish(zeit,verpasst){},onCrash(){}})
+Freistoß/Elfmeter: k = g.freekick({team,rival,keeper:0–1,wall:0–6,dist:[18,26],mood:"day"|"night",onGoal(n,kmh){},onMiss(n,grund){}}); k.keeper und k.wall jederzeit änderbar. Baut Stadion, Tor und Spieler selbst, ohne landscape; nur EINMAL in start() aufrufen, der nächste Schuss kommt von selbst. Elfmeter: wall:0, dist:11, side:0.
+Zu Fuß durch die Landschaft: g.world.landscape({size:900,mountains:90,…}), dann g.player3 an p = g.world.free(0,60).
+Schon eingebaut und immer an, darum nicht selbst schreiben: Instancing, LOD und Clipmaps, Frustum Culling, Erosion, Texture Splatting, Luftperspektive (Rayleigh), Wolken, Umgebungslicht, Lichtstrahlen, Bewegungsunschärfe, Farbkorrektur, Partikel, Kondensstreifen, Dampfkegel, Magnus-Effekt, Stoffnetz, mitdenkender Torwart. Die Auflösung passt sich dem Gerät an.`;
   const page = (title, code) => "```datei:spiel.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\n" + code + "\n</script></body></html>\n```";
   const GAME_EXAMPLES = {
+    jet: page("Himmelsjäger", `MythosGame({
+  title: "Himmelsjäger", tagline: "Hol die Gegner vom Himmel, bevor sie dich holen.", theme: "meadow", three: true, music: "epic", buttons: ["Rakete", "Turbo", "Rolle"],
+  status: g => "Welle " + g.wave + " · Gegner " + g.count("enemy"),
+  start(g) {
+    g.world.landscape({ seed: 7, size: 3000, mountains: 420, biome: "alpine", mood: "day", trees: 2600, city: true });
+    const p = g.plane({ color: "#7d8894", hp: 100 });
+    p.onDeath = () => g.lose("Abgeschossen");
+    g.waves(n => {
+      for (let i = 0; i < Math.min(6, 1 + n); i++) g.enemyPlane({ hp: 2 + n * .5, skill: Math.min(.9, .2 + n * .1), missiles: n > 2, color: g.pick(["#59413d", "#3c4a3f", "#6b3a3a"]), onDeath(e) { g.addScore(100 * n); g.pickup({ x: e.x, y: e.y, z: e.z, item: "heart", r: 40, tall: 60 }); } });
+    });
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; g.hoop({ x: Math.cos(a) * 900, z: Math.sin(a) * 900, yaw: -a }); }
+    g.on("player", "hoop", (p, h) => { h.kill(); g.addScore(50); g.sfx("coin"); p.hp = Math.min(p.maxHp, p.hp + 5); });
+    g.on("player", "pickup", (p, x) => { x.kill(); g.sfx("power"); p.hp = Math.min(p.maxHp, p.hp + 25); });
+  }
+});`),
+    race: page("Kirschblüten GP", `MythosGame({
+  title: "Kirschblüten GP", tagline: "Drei Runden, fünf Gegner, ein Sieger.", theme: "candy", three: true, music: "action", buttons: ["Drift", "Turbo"],
+  start(g) {
+    g.world.landscape({ seed: 4, biome: "sakura", mood: "sunset", mountains: 110, trees: 2600, track: { seed: 4, width: 13 } });
+    g.car({ color: "#e2362f", speed: 62 });
+    ["#2f6fe0", "#f2c230", "#2fae62", "#f4f5f7", "#8a4be0"].forEach((color, i) => g.rival({ color, skill: .4 + i * .1 }));
+    for (let i = 0; i < 6; i++) g.boostPad({ at: (i + .6) / 6, side: g.pick([-1, 0, 1]) });
+    for (let i = 0; i < 30; i++) g.pickup({ at: .06 + i * .03, side: Math.sin(i * .9) * .7, item: "coin" });
+    g.ramp({ at: .3 }); g.ramp({ at: .72, side: .5 });
+    g.on("player", "pickup", (p, x) => { x.kill(); g.addScore(50); g.sfx("coin"); });
+    g.race({ laps: 3, onFinish(platz, zeit) { if (platz <= 3) g.win("Platz " + platz); else g.lose("Platz " + platz); } });
+  }
+});`),
+    ski: page("Pulverblitz", `MythosGame({
+  title: "Pulverblitz", tagline: "Durch die Tore, so schnell du kannst.", theme: "snow", three: true, music: "chill", buttons: ["Springen", "Hocke"],
+  start(g) {
+    g.world.landscape({ seed: 5, slope: .32, size: 1800, biome: "snow", mood: "day", mountains: 140, trees: 3000 });
+    g.skier({ color: "#d8402f" });
+    g.slalom({ gates: 28, onGate(ok, n) { if (ok) g.addScore(50 + n * 5); else g.toast("Tor verpasst!"); }, onFinish(zeit, verpasst) { const t = zeit + verpasst * 2; g.addScore(Math.max(0, Math.round((90 - t) * 100))); g.win(t.toFixed(2) + " s"); } });
+  }
+});`),
+    kick: page("Traumtor", `MythosGame({
+  title: "Traumtor", tagline: "Wisch im Bogen um die Mauer.", theme: "city", three: true, music: "happy", lives: 3, buttons: [], move: "none",
+  status: g => "Tore " + (g.state.tore || 0),
+  start(g) {
+    g.state = { tore: 0 };
+    const k = g.freekick({ team: "#2f6fe0", rival: "#d8322e", keeper: .3, wall: 4, dist: [18, 26],
+      onGoal(n, kmh) { g.state.tore = n; g.addScore(100 + kmh); k.keeper = Math.min(.95, .3 + n * .07); },
+      onMiss() { g.loseLife(); } });
+  }
+});`),
     swing: page("Hakenflug", `MythosGame({
   title: "Hakenflug", tagline: "Schwing dich von Haken zu Haken ins Ziel.", theme: "candy", music: "epic", move: "none", buttons: ["Halten"], lives: 3, levels: 3, minWidth: 640, cast: ["stickman", "star", "flag"],
   help: "Halten zum Schwingen, loslassen zum Fliegen.",
@@ -829,6 +885,10 @@ MythosGame({
   /** Anleitung fürs Modell: Schnittstelle plus das Beispiel, das dem Wunsch am nächsten kommt. all = für den Skill-Text (ohne Auswahl). */
   const GAME_3D_RE = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/;
   // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
+  // Große 3D-Welten; „2D“, „von oben“ oder „retro“ bleiben bei den schlichten Vorlagen
+  const VISTA_KINDS = [["kick", /freisto|elfmeter|torwart|torschie|torschuss|free.?kick|penalty|fu(?:ß|ss)ball|\bfootball|\bsoccer|\bfifa/], ["ski", /\bski|snowboard|slalom|abfahrt|\bpiste/], ["race", /(?:auto|street|straßen|strassen|car|formel|kart|rallye|sport(?:wagen)?|motorsport)[- ]?.{0,14}(?:renn|racing|race)|renn(?:spiel|wagen|auto|strecke|en fahren)|racing|\bdrift|need for speed|\bforza|gran turismo|mario ?kart|asphalt \d|formel ?1|formula ?1/], ["jet", /\bjets?\b|kampf-?jet|flugzeug|düsenj|top ?gun|flug-?sim|flight ?sim|air ?plane|aircraft|dog-?fight|luftkampf|ace combat|\bpilot/]];
+  const VISTA_NOT = /\b2-?d\b|von oben|top.?down|draufsicht|retro|pixel|text-?adventure|flappy|doodle|quiz|manager|tycoon|klicker|clicker|memory|puzzle|karten|tipp-?kick|kicker\b|seitlich/;
+  const isVista = (kind) => VISTA_KINDS.some((k) => k[0] === kind);
   const GAME_KINDS = [["swing", /stickman|haken(?!kreuz)|schwing|\bswing|spider-?man|spinnen.?mensch|lian[ea]|pendel|hook/], ["sling", /angry ?birds|schleuder|slingshot|katapult|umwerfen|umschie/], ["platform", /jump.{0,6}run|mario|sonic|platt?former|(?:münz|coin|stern|sammel).{0,60}(?:ausweich|gegner|sammel|spring)/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
       ["idle", /clicker|klicker|idle|tycoon|cookie|fabrik|imperium|firma|restaurant.*(?:auf|bau)|pizzeria/], ["paddle", /breakout|brick|pong|air.?hockey|paddel|schläger|flipper|pinball/], ["drive", /\bauto(?!m)|rennen|renn(?:spiel|bahn|wagen)|racing|\bcar|verkehr|traffic|fahren|formel/],
       ["cards", /memory|paare|karten|quiz|binär|wort|hangman|galgen|tic.?tac|vier gewinnt|schach|minesweeper|sudoku|rechen|lern/], ["runner", /endless|runner|\brun\b|subway|dino|dachl|geometry|temple/],
@@ -890,7 +950,7 @@ MythosGame({
     const list = messages || [], pics = gamePics(list), m = list.filter((x) => x && x.role === "user").pop(); if (!pics.length || !m) return "";
     const t = textOf(m);
     if (AUTO_TURN.test(t) || !(gameWish(t) || list.some((x) => x && x.role === "assistant" && typeof x.content === "string" && x.content.includes(GAME_FILE)))) return "";
-    const n = pics.length, kind = gameKind(t), line = kind !== "three" && /g\.add\(\{ tag: "player", art: "\w+"[^}]*\}\)/.exec(GAME_EXAMPLES[kind] || "");
+    const n = pics.length, kind = gameKind(t), line = kind !== "three" && !isVista(kind) && /g\.add\(\{ tag: "player", art: "\w+"[^}]*\}\)/.exec(GAME_EXAMPLES[kind] || "");
     const set = "images: { held: \"mythos-bild-" + n + "\" }";
     const big = (_a, k, v) => k + ": " + Math.round(v * 1.45);
     return "(Im Chat " + (n > 1 ? "sind " + n + " Bilder: mythos-bild-1 bis mythos-bild-" + n + ", das neueste ist mythos-bild-" + n : "ist ein Bild: mythos-bild-1") + ". Soll es ins Spiel, dann NUR so: Einstellung " + set + " und bei der Figur art: \"held\" (in 3D g.model(\"held\", …))." + (line ? " In der Vorlage wird die Spielfigur damit zu: " + line[0].replace(/art: "\w+"/, "art: \"held\"").replace(/\b(h|size): (\d+)/g, big) + ". Den Rest der Vorlage behalten und ausbauen." : "") + " Der Hintergrund wird von selbst entfernt. Keine anderen Bild-Adressen erfinden.)";
@@ -923,6 +983,8 @@ MythosGame({
   }
   function gameKind(text) {
     const t = str(text).toLowerCase();
+    const v = !VISTA_NOT.test(t) && VISTA_KINDS.find((k) => k[1].test(t));
+    if (v) return v[0];
     if (GAME_3D_RE.test(t)) return "three";
     return (GAME_KINDS.find((k) => k[1].test(t)) || ["board"])[0];
   }
@@ -938,8 +1000,8 @@ MythosGame({
     return out;
   }
   function gamePrompt(text, all) {
-    const kind = gameKind(text), d3 = kind === "three";
-    return GAME_API + (d3 || all ? GAME_3D : "") + "\n\nGetestetes Grundspiel dieser Art. Nimm es als Grundgerüst: Aufbau, Steuerung und Zeichnen so übernehmen, wo sie zum Wunsch passen, dann Titel, Thema, Figuren und Regeln nach dem Wunsch ändern und mindestens zwei eigene Ideen einbauen. Passt es nicht zum Wunsch, nutze nur den Stil. Ruf nur Funktionen auf, die oben stehen:\n" + GAME_EXAMPLES[kind];
+    const kind = gameKind(text), d3 = kind === "three", big = isVista(kind);
+    return GAME_API + (d3 || all ? GAME_3D : "") + (big || d3 || all ? GAME_VISTA : "") + "\n\nGetestetes Grundspiel dieser Art. Nimm es als Grundgerüst: Aufbau, Steuerung und Zeichnen so übernehmen, wo sie zum Wunsch passen, dann Titel, Thema, Figuren und Regeln nach dem Wunsch ändern und mindestens zwei eigene Ideen einbauen. Passt es nicht zum Wunsch, nutze nur den Stil. Ruf nur Funktionen auf, die oben stehen:\n" + GAME_EXAMPLES[kind];
   }
   /** Emojis aus Sätzen nehmen, Code bleibt unverändert (Spiele zeichnen Emojis als Figuren). */
   const noEmoji = (text) => str(text).split(/(^[ \t]*```[\s\S]*?(?:^[ \t]*```[ \t]*$|$(?![\s\S]))|`[^`\n]+`)/m).map((p, i) => i % 2 ? p : p.replace(/\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*\s?/gu, "")).join("");
@@ -948,6 +1010,8 @@ MythosGame({
   function inlineGame(html, engine) {
     const s = str(html);
     if (!engine || !GAME_TAG.test(s)) return s;
+    // Die großen 3D-Welten (rund 120 KB) nur mitgeben, wenn die Seite sie benutzt
+    if (!/\blandscape\b|\bfreekick\b|\benemyPlane\b|\bg\.(?:plane|car|skier)\b/.test(s)) engine = engine.replace(/\/\*VISTA\*\/[\s\S]*?\/\*ENDVISTA\*\//, "");
     const code = "<script>\n" + engine.replace(/<\/script/gi, "<\\/script") + "\n</script>";
     const out = s.replace(GAME_TAG, () => code);
     return /name\s*=\s*["']viewport/i.test(out) ? out : out.replace(/<head[^>]*>|$/i, (h) => h + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
@@ -1201,6 +1265,6 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup };
 })();
