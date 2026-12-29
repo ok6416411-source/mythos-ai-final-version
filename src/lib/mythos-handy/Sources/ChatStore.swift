@@ -85,6 +85,8 @@ final class ChatStore: ObservableObject {
     private var openEpoch = 0
     /// Worum es in dieser Aufgabe geht (für passende Skills) und der mit „/name“ gewählte Skill.
     private var askText = ""
+    /// Dienste, die in dieser Aufgabe schon benutzt wurden: Ihre Werkzeuge bleiben in der Anleitung.
+    private var usedServices: Set<String> = []
     private var chosenSkill: UserSkill?
     /// Was der letzte Durchlauf wirklich gemacht hat – der Ziel-Modus prüft das.
     private var madeImage = false
@@ -579,7 +581,7 @@ final class ChatStore: ObservableObject {
         let list = end.map { Array(messages[..<$0]) } ?? messages
         // Der Server fasst Älteres selbst zusammen (longMemory.ts): dafür mehr Verlauf mitschicken,
         // vor den letzten 30 Nachrichten aber nur kurzen Text ohne Anhänge.
-        let recent = list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty || $0.imageURL != nil) }.suffix(200)
+        let recent = list.filter { !$0.failed && (!$0.content.isEmpty || !$0.attachments.isEmpty || $0.imageURL != nil) }.suffix(150) // Der Server nimmt höchstens 200 Nachrichten an.
         let fullFrom = recent.count - 30
         return recent.enumerated().compactMap { i, m -> [String: Any]? in
             if i < fullFrom {
@@ -848,6 +850,7 @@ final class ChatStore: ObservableObject {
         var pollWait: Double = 0
         var repairs = 0
         patchTries = 0
+        usedServices = []
         let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
@@ -889,6 +892,14 @@ final class ChatStore: ObservableObject {
                 }
             }
             guard let call = outcome.toolCall, round < rounds - 1 else { break }
+            if call.name == Kit.showTool {
+                let shown = Kit.showTools(kitTools, (call.arguments["dienst"] as? String) ?? (call.arguments["name"] as? String) ?? "")
+                if !shown.server.isEmpty { usedServices.insert(shown.server) }
+                forModel.append(["role": "user", "content": question])
+                forModel.append(["role": "assistant", "content": outcome.raw])
+                question = Self.toolResult(call.name, shown.text, limit: 14000) + "\nRuf jetzt das passende Werkzeug auf und erledige damit die Aufgabe des Nutzers."
+                continue
+            }
             if call.name == Kit.imageTool || call.name == Kit.skillTool {
                 let result = await builtIn(call, convId: convId, asked: display ?? text)
                 forModel.append(["role": "user", "content": question])
@@ -899,6 +910,7 @@ final class ChatStore: ObservableObject {
             }
             guard connectors != nil || repo != nil else { break }
             usedTool = true
+            if let service = connectors?.activeTools.first(where: { $0.key == call.name })?.connector.name { usedServices.insert(service) }
 
             let toolId = UUID().uuidString
             var toolMsg = ChatMessage(id: toolId, role: .tool, content: "", toolName: call.name)
@@ -1024,7 +1036,7 @@ final class ChatStore: ObservableObject {
                 var short = m; short["content"] = String(t.prefix(500)) + " …"; return short
             }
             msgs.append(["role": "system", "content": Kit.voiceRules])
-        } else if let hints = hints() { msgs.append(["role": "system", "content": hints]) }
+        } else if let hints = hints(history, question) { msgs.append(["role": "system", "content": hints]) }
         msgs.append(["role": "user", "content": question])
         let edits = repo == nil && !voice
         msgs = Kit.lastTurn(msgs, edits: edits)
@@ -1045,10 +1057,12 @@ final class ChatStore: ObservableObject {
         // Eine Antwort gibt nicht auf: Reißt die Verbindung ab oder hört der Text mittendrin auf, geht es an derselben Stelle weiter.
         // Aufgaben (Repo, Ziel) warten beliebig lange, normale Chats versuchen es ein paar Mal.
         let patient = repo != nil || goal?.status == .running
-        let taskId = (body["taskId"] as? String) ?? ""
+        var taskId = (body["taskId"] as? String) ?? ""
         let known = Set(messages.compactMap(\.serverId))
         var base = "", legs = 0, misses = 0
         var savedByServer: String?, patchFix: String?
+        var lean = false
+        let box = FirstWord()
         streaming: while true {
         var leg = "", ended = false
         do {
@@ -1056,6 +1070,12 @@ final class ChatStore: ObservableObject {
                 body["messages"] = msgs + [["role": "assistant", "content": base], ["role": "user", "content": Kit.continuePrompt]]
             }
             let (bytes, response) = try await openStream(body: body)
+            // Der Server schickt alle paar Sekunden ein Lebenszeichen, auch wenn der Anbieter hängt. Deshalb eine eigene Frist fürs erste Wort.
+            let waiting = lean || !base.isEmpty || repo != nil ? nil : Task { [box] in
+                try? await Task.sleep(nanoseconds: 40_000_000_000)
+                if !Task.isCancelled, !box.heard { box.late = true; bytes.task.cancel() }
+            }
+            defer { waiting?.cancel() }
             if response.statusCode != 200 {
                 let limit = response.value(forHTTPHeaderField: "x-mythos-limit") != nil
                 let why = await errorText(bytes: bytes, response: response)
@@ -1074,6 +1094,7 @@ final class ChatStore: ObservableObject {
                 if payload == "[DONE]" { ended = true; break }
                 guard let data = payload.data(using: .utf8),
                       let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                box.heard = true
 
                 if let tool = event["tool"] as? String {
                     let step = tool.replacingOccurrences(of: "^\\p{Extended_Pictographic}\\s*", with: "", options: .regularExpression)
@@ -1130,7 +1151,7 @@ final class ChatStore: ObservableObject {
             }
             if !base.isEmpty { full = Kit.join(base, leg) }
             // Mitten im Code oder ohne Ende-Zeichen abgebrochen: weiterschreiben lassen.
-            let broken = Kit.cutOff(full) || (!ended && (full.last.map { $0.isLetter || ",;:(-".contains($0) } ?? false))
+            let broken = Kit.cutOff(full) || (!voice && legs < 2 && Kit.proseCut(full)) || (!ended && (full.last.map { $0.isLetter || ",;:(-".contains($0) } ?? false))
             if broken, legs < 8, full.count > base.count {
                 legs += 1
                 base = full
@@ -1139,6 +1160,18 @@ final class ChatStore: ObservableObject {
             }
             break streaming
         } catch {
+            // Lange kein Wort: dieselbe Frage einmal ganz schlank stellen, statt still zu warten.
+            let slow = box.late || (error as? URLError)?.code == .timedOut
+            if slow, !lean, full.isEmpty, leg.isEmpty, !Task.isCancelled {
+                lean = true
+                box.late = false
+                body["messages"] = Kit.leanTurn(msgs)
+                update(replyId) { $0.status = "Nimmt einen schnelleren Weg …" }
+                dropLate(convId, taskId: taskId)
+                taskId = UUID().uuidString
+                body["taskId"] = taskId
+                continue streaming
+            }
             if !base.isEmpty { full = Kit.join(base, leg) }
             // Verbindung weg: warten, bis sie wieder da ist. Hat der Server die Antwort inzwischen fertig gespeichert, gilt die.
             let gone = !(Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled)
@@ -1229,6 +1262,19 @@ final class ChatStore: ObservableObject {
     }
 
     /// Antwort, die der Server nach einem Abbruch selbst fertig geschrieben und gespeichert hat.
+    /// Merkt sich, ob schon etwas Echtes vom Server kam (Lebenszeichen zählen nicht).
+    private final class FirstWord: @unchecked Sendable { var heard = false, late = false }
+
+    /// Der erste, zu langsame Versuch wird vom Server vielleicht doch noch gespeichert – sonst stünde die Antwort später doppelt da.
+    private func dropLate(_ convId: String, taskId: String) {
+        Task { [backend] in
+            for wait in [60, 120] {
+                try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+                _ = try? await backend.rest("messages?conversation_id=eq.\(convId)&metadata->>task_id=eq.\(taskId)&metadata->>saved_by=eq.server", method: "DELETE")
+            }
+        }
+    }
+
     private func serverAnswer(_ convId: String, taskId: String, known: Set<String>) async -> (String, String)? {
         guard let data = try? await backend.rest("messages?select=id,role,content,metadata&conversation_id=eq.\(convId)&order=created_at.desc&limit=1"),
               let row = ((try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]])?.first,
@@ -1250,7 +1296,14 @@ final class ChatStore: ObservableObject {
     }
 
     /// Zusätzliche Hinweise fürs Modell: eigene Anweisungen und Werkzeuge der Connectoren (wie die Website).
-    private func hints() -> String? {
+    /// Connector-Werkzeuge in der Form, aus der der Werkzeugkasten auswählt.
+    private var kitTools: [[String: Any]] {
+        (connectors?.activeTools ?? []).map {
+            ["key": $0.key, "server": $0.connector.name, "name": $0.tool.name, "description": String($0.tool.description.prefix(400)), "params": Self.paramSignature($0.tool.schema)]
+        }
+    }
+
+    private func hints(_ history: [[String: Any]], _ question: Any) -> String? {
         var parts: [String] = []
         // Der Server kennt neue Modell-Nummern manchmal noch nicht – die App sagt, wer gerade antwortet.
         if let me = modelOptions.first(where: { $0.id.split(separator: ":").first == model.split(separator: ":").first })?.name {
@@ -1268,45 +1321,28 @@ final class ChatStore: ObservableObject {
         parts.append(Kit.toolsPrompt(skills: skills.filter { s in !used.contains { $0.id == s.id } }.prefix(40).map {
             ["name": $0.name, "description": String($0.description.prefix(160))]
         }))
-        let tools = connectors?.activeTools ?? []
-        var toolLines = tools.map { t -> String in
-            "- \(t.key): \(t.tool.description.prefix(300))\n  Parameter: \(Self.paramSignature(t.tool.schema))"
-        }
-        if let repo {
-            parts.append(RepoTools.prompt(repo))
-            toolLines = RepoTools.toolLines + toolLines
-        }
-        if !toolLines.isEmpty {
-            let list = toolLines.joined(separator: "\n")
-            parts.append("""
-            ## Werkzeuge (Connectoren)
-            Du kannst diese Werkzeuge selbst benutzen, wenn sie helfen. Für einen Aufruf schreibst du genau einen Block:
-            <tool_call>{"name": "werkzeug_name", "arguments": { ... }}</tool_call>
-            und hörst danach sofort auf zu schreiben. Du bekommst dann das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort. Erfinde keine Ergebnisse.
-            Kündige einen Aufruf nicht nur an ("Hier ist der Befehl …") – schreib direkt den <tool_call>-Block, ohne Text davor zu wiederholen.
-            Parameter mit * sind Pflicht und müssen immer ausgefüllt sein (z. B. eine ausführliche Beschreibung als "brief"). Meldet ein Werkzeug einen Fehler wegen fehlender oder falscher Parameter, rufe es sofort korrigiert noch einmal auf, statt aufzugeben.
-
-            \(list)
-
-            Es gibt NUR diese und die eingebauten Werkzeuge. Erfinde keine anderen – fehlt etwas, sag es dem Nutzer.
-            """)
-        } else {
-            parts.append("## Werkzeuge\nIn diesem Chat gibt es nur die eingebauten Werkzeuge. Erfinde keine anderen, sondern antworte sonst direkt.")
-        }
+        // Nur mitschicken, was genau diese Frage braucht: Jede Anleitung zu viel kostet Sekunden bis zum ersten Wort.
+        let before = messages.last { $0.role == .assistant && $0.content.count > 40 }?.content ?? ""
+        let edit = repo == nil && Kit.editing(history + [["role": "user", "content": question]])
+        let need = Kit.brief([
+            "text": askText, "recent": before, "ui": SmartUI.prompt ?? "", "work": SmartUI.workPrompt ?? "", "files": Self.filePrompt,
+            "tools": kitTools, "used": Array(usedServices), "busy": repo != nil || goal?.status == .running || !usedServices.isEmpty, "edit": edit,
+        ])
+        if let repo { parts.append(RepoTools.prompt(repo) + "\n" + RepoTools.toolLines.joined(separator: "\n")) }
+        parts.append(need("tools"))
         if let g = goal, g.status == .running, !g.auto {
             parts.append(Kit.goalPrompt(g.text, step: g.step, max: Self.goalMaxSteps))
         }
-        parts.append(Self.filePrompt)
+        parts.append(need("files"))
         // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
-        let before = messages.last { $0.role == .assistant && $0.content.count > 40 }?.content ?? ""
         let game = before.contains("mythos-spiel.js")
         if repo == nil, game || Kit.gameWish(askText) {
-            parts.append(Kit.gamePrompt(askText + (game && before.range(of: "three:\\s*true", options: .regularExpression) != nil ? " 3d" : "")))
+            parts.append(Kit.gamePrompt(askText + (game && before.range(of: "three:\\s*true", options: .regularExpression) != nil ? " 3d" : ""), edit: edit))
         }
-        if let ui = SmartUI.prompt { parts.append(ui) }
-        if let work = SmartUI.workPrompt { parts.append(work) }
+        parts.append(need("ui"))
+        parts.append(need("work"))
         parts.append("## Umgebung\nDer Nutzer schreibt in der iPhone-App von Mythos AI. Halte Antworten gut lesbar für einen kleinen Bildschirm (kurze Absätze, Listen statt breiter Tabellen, wenn möglich). Intelligente Oberflächen (mythos-ui) und Datei-Karten funktionieren hier genauso wie auf der Website; die Checkliste erscheint direkt in der Antwort. Befehle, die der Nutzer in der App tippen kann: \(SlashCommand.all.map(\.cmd).joined(separator: ", ")). Fragt er nach Funktionen, nenne passende davon. Du kannst echte iPhone-Home-Bildschirm-Widgets entwerfen – ausschließlich als Codeblock ```mythos-widget (JSON), niemals als HTML-Datei oder mythos-ui; die App zeigt daraus eine Vorschau mit „Zum Home-Bildschirm hinzufügen“ und eine Anleitung. Widgets können Checklisten abhaken, Zähler mit −/+ haben und 2048 spielen. Außerdem baust du SaaS-Animationen als abspielbare HTML-Datei bauen; Befehle muss er nicht tippen, normale Sätze reichen.")
-        return parts.joined(separator: "\n\n")
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// Wie FILE_PROMPT auf der Website: Dateien als ```datei:name.endung```-Block, die App zeigt eine Datei-Karte.
@@ -1324,7 +1360,7 @@ final class ChatStore: ObservableObject {
     """
 
     private func toolNames() -> [String] {
-        [Kit.imageTool, Kit.skillTool] + (connectors?.activeTools.map { $0.key } ?? [])
+        [Kit.imageTool, Kit.skillTool, Kit.showTool] + (connectors?.activeTools.map { $0.key } ?? [])
             + (repo == nil ? [] : RepoTools.toolLines.compactMap { $0.dropFirst(2).split(separator: ":").first.map(String.init) })
     }
 
@@ -1403,7 +1439,7 @@ final class ChatStore: ObservableObject {
                     return (bytes, response)
                 }
                 lastError = APIError(message: "Server ausgelastet.", status: response.statusCode)
-            } catch let error as URLError where error.code != .cancelled {
+            } catch let error as URLError where error.code != .cancelled && error.code != .timedOut {
                 lastError = APIError(message: Backend.offlineText(error))
             }
             try await Task.sleep(nanoseconds: UInt64([800, 2000, 4000][min(attempt, 2)]) * 1_000_000)

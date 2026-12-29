@@ -5,7 +5,7 @@ import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
 import { wrappedSeason, wrappedYear } from "@/lib/wrapped";
-import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut, stitch } from "@/lib/codeContinue";
+import { MAX_CONTINUE, CONTINUE_PROMPT, looksCut } from "@/lib/codeContinue";
 import { readChatRecovery, writeChatRecovery, shouldFollowChat } from "@/lib/chatRecovery";
 import { useState, useEffect, useRef, useMemo } from "react";
 import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGeneration";
@@ -66,7 +66,7 @@ import StarterPrompts from "@/components/chat/StarterPrompts";
 import { FEATURED_COMMANDS, SLASH_COMMANDS } from "@/lib/slashCommands";
 import { getInstructions, getMcpServers, getProjects, projectOfChat, setMcpServers, setProjects, type McpServer, type Project } from "@/lib/chatPrefs";
 import { Switch } from "@/components/ui/switch";
-import { callTool, collectTools, connectorStates, knownTools } from "@/lib/mcpClient";
+import { callTool, collectTools, connectorStates, knownTools, paramLine } from "@/lib/mcpClient";
 import { FILE_PROMPT } from "@/lib/chatFiles";
 import { defaultChatMode } from "@/lib/entry";
 import { SMART_UI_PROMPT, SMART_UI_SEND, stripSmartUI, smartUIOptions, work } from "@/components/chat/SmartUI";
@@ -144,6 +144,8 @@ const MAX_BAD_TOOLS = 2;
 const MAX_PICTURES = 6;
 
 type ApiMsg = { role: string; content: any };
+/** Connector-Werkzeuge in der Form, aus der das MythosKit auswählt. */
+const kitTools = (tools: Awaited<ReturnType<typeof collectTools>>) => tools.map(t => ({ key: t.key, server: t.server.name, name: t.tool.name, description: t.tool.description || "", params: paramLine(t.tool.inputSchema) }));
 // auto: Mythos hat selbst entschieden, dass die Aufgabe mehrere Schritte braucht ([WEITER: …] am Ende der Antwort).
 type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean; weak?: boolean };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
@@ -971,9 +973,12 @@ const Chat = () => {
       if (!paintTimer) paintTimer = window.setTimeout(() => { paintTimer = 0; if (waitingText !== null) { const t = waitingText; waitingText = null; applyLast({ content: t }); } }, 45);
     };
     const flushText = () => { if (waitingText !== null) setLast({}); };
+    // Kommt lange kein Wort (überlasteter Anbieter), geht dieselbe Frage einmal ganz schlank raus statt still zu hängen.
+    let lean = false, late = false, call = new AbortController();
+    ctrl.signal.addEventListener("abort", () => call.abort());
     const doFetch = () => fetch(fnUrl, {
       method: "POST",
-      signal: ctrl.signal,
+      signal: call.signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
       body: JSON.stringify({
         conversationId: convId,
@@ -982,7 +987,7 @@ const Chat = () => {
         personaId: personaId !== "none" ? personaId : undefined,
         model: modelForCall,
         mythos: modelOverride || mythosId,
-        messages: apiMessages,
+        messages: (lean ? kit.leanTurn(apiMessages) : apiMessages).slice(-150),
         mode,
         weather,
       }),
@@ -999,14 +1004,20 @@ const Chat = () => {
     let agentsData: AgentStatus[] | undefined;
     let videoNotes: { name: string; text: string }[] = [];
     const t0 = Date.now();
+    let firstWord = 0, sawDone = false;
+    const heard = () => { window.clearTimeout(firstWord); firstWord = 0; };
+    const waitForWord = () => { heard(); if (!lean && !prefix) firstWord = window.setTimeout(() => { late = true; call.abort(); }, 40_000); };
     try {
+      reading: while (true) {
+      waitForWord();
+      try {
       // Automatisch neu versuchen: 429 (zu viele Anfragen) und kurze Server-Aussetzer (5xx, Zeitlimit, Netz).
       // Passiert still im Hintergrund – der User merkt davon nichts.
       const transient = (st: number) => st === 429 || st >= 500;
       let resp: Response | null = null;
       for (let attempt = 0; attempt < 4; attempt++) {
         try { resp = await doFetch(); }
-        catch (e) { if ((e as Error)?.name === "AbortError") throw e; resp = null; }
+        catch (e) { if (late || (e as Error)?.name === "AbortError") throw e; resp = null; }
         // Token-Limit erreicht ist kein Aussetzer – nicht still wiederholen.
         if (resp && (!transient(resp.status) || resp.headers.get("x-mythos-limit"))) break;
         if (attempt < 3) await new Promise(r => setTimeout(r, [800, 2000, 4000][attempt]));
@@ -1049,7 +1060,6 @@ const Chat = () => {
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
-      let sawDone = false;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -1063,6 +1073,7 @@ const Chat = () => {
           if (json === "[DONE]") { sawDone = true; break; }
           try {
             const p = JSON.parse(json);
+            heard();
             if (p.mythos_usage) { measuredUsage = p.mythos_usage; setLast({ metadata: { mythos_usage: measuredUsage } }); continue; }
             if (p.imagePending) { pendingImage = p.imagePending.prompt; setLast({ imagePending: p.imagePending }); continue; }
             if (p.imageFailed) {
@@ -1094,10 +1105,18 @@ const Chat = () => {
             if (c) {
               if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
               full += c;
-              if (!expectImage || pendingImage || imageData) paintText(prefix + stitch(prefix, full));
+              if (!expectImage || pendingImage || imageData) paintText(prefix ? kit.joinCut(prefix, full) : full);
             }
           } catch { /* Ignore malformed events rather than blocking every later token. */ }
         }
+      }
+      break;
+      } catch (e) {
+        // Nur die Frist ist abgelaufen (nicht „Stopp“): neu und schlank fragen.
+        if (!late || ctrl.signal.aborted || full || imageData) throw e;
+        lean = true; late = false; call = new AbortController();
+        continue reading;
+      }
       }
       flushText();
       if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
@@ -1123,6 +1142,7 @@ const Chat = () => {
       const interrupted = !sawDone && !!full && !imageData;
       return { full, image: imageData, weather: weatherData, agents: agentsData, thinking, thinkingMs, steps, aborted: false, usage: measuredUsage, interrupted, videoNotes: videoNotes.length ? videoNotes : undefined, workMs: Date.now() - t0 };
     } catch (e) {
+      heard();
       flushText();
       if ((e as Error)?.name === "AbortError") {
         // Gestoppt: was schon da ist, bleibt stehen.
@@ -1156,8 +1176,14 @@ const Chat = () => {
     tools: Awaited<ReturnType<typeof collectTools>>,
     goalNow: { text: string; step: number } | null,
     convId: string,
+    history: ApiMsg[],
+    usedServers: string[],
   ) => {
     const parts: string[] = [];
+    // Nur mitschicken, was genau diese Frage braucht: Jede Anleitung zu viel kostet Sekunden bis zum ersten Wort.
+    const ask = lastUserTextRef.current, before = [...messages].reverse().find(m => m.role === "assistant" && m.content)?.content || "";
+    const edit = kit.editing(history);
+    const need = kit.brief({ text: ask, recent: before, ui: SMART_UI_PROMPT, work: work.PROMPT, files: FILE_PROMPT, tools: kitTools(tools), used: usedServers, busy: !!goalNow || usedServers.length > 0, edit });
     const own = getInstructions();
     if (own) parts.push(`## Anweisungen des Nutzers\n${own}`);
     const proj = projectOfChat(convId);
@@ -1168,32 +1194,20 @@ const Chat = () => {
     const used = forced.length ? forced : skills.filter(s => own2.used.includes(s.name));
     for (const s of used) parts.push(`## Skill des Nutzers: ${s.name}\n${s.text}`);
     parts.push(kit.toolsPrompt({ image: true, skills: skills.filter(s => s.on !== false && !used.includes(s)).slice(0, 40).map(s => ({ name: s.name, description: s.description.slice(0, 160) })) }));
-    if (tools.length) {
-      parts.push(
-        "## Werkzeuge (Connectoren)\n" +
-        "Du kannst diese Werkzeuge selbst benutzen, wenn sie helfen. Für einen Aufruf schreibst du genau einen Block:\n" +
-        '<tool_call>{"name": "werkzeug_name", "arguments": { ... }}</tool_call>\n' +
-        "und hörst danach sofort auf zu schreiben. Du bekommst dann das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort. " +
-        "Erfinde keine Ergebnisse.\n\n" +
-        tools.map(t => `- ${t.key}: ${(t.tool.description || "").slice(0, 300)}\n  Parameter: ${JSON.stringify(t.tool.inputSchema ?? {}).slice(0, 600)}`).join("\n") +
-        "\n\nEs gibt NUR diese und die eingebauten Werkzeuge. Erfinde keine anderen (z. B. todo, run, write) – fehlt etwas, sag es dem Nutzer.",
-      );
-    }
-    parts.push(connectorsHint());
-    parts.push(FILE_PROMPT);
+    parts.push(need.tools);
+    if (need.servers) parts.push(connectorsHint());
+    parts.push(need.files);
     // Spiele: fertige Engine statt alles selbst zu schreiben – auch bei Änderungswünschen an einem Spiel aus diesem Chat.
-    const ask = lastUserTextRef.current, before = [...messages].reverse().find(m => m.role === "assistant" && m.content)?.content || "";
-    if (kit.gameWish(ask) || kit.usesGame(before)) parts.push(kit.gamePrompt(ask + (kit.usesGame(before) && /three:\s*true/.test(before) ? " 3d" : "")));
-    parts.push(SMART_UI_PROMPT);
-    parts.push(work.PROMPT);
+    if (kit.gameWish(ask) || kit.usesGame(before)) parts.push(kit.gamePrompt(ask + (kit.usesGame(before) && /three:\s*true/.test(before) ? " 3d" : ""), false, edit));
+    parts.push(need.ui, need.work);
     const status = checklistStatusPrompt(pinnedRef.current, convId);
     if (status) parts.push(status);
-    parts.push(capabilitiesPrompt(SLASH_COMMANDS, isAdmin));
+    if (need.about) parts.push(capabilitiesPrompt(SLASH_COMMANDS, isAdmin));
     // Modell-/Mythos-Wissen nur mitschicken, wenn es um Mythos selbst geht – hält die Anfrage klein.
     const lastAsk = lastUserTextRef.current.toLowerCase();
     if (/modell|model|mythos|wer bist du|was bist du|wie heißt du|welche ki|amber|spark|bolt|atlas|pebble|aufwand|abo|pro\b|light\b|preis|kostet|kannst du|funktion/.test(lastAsk)) parts.push(identityPrompt(mythosRef.current));
     if (goalNow) parts.push(kit.goalPrompt(goalNow.text, goalNow.step, GOAL_MAX_STEPS));
-    return parts.join("\n\n");
+    return parts.filter(Boolean).join("\n\n");
   };
 
   /** Arbeitet so lange weiter, wie Werkzeug-Aufrufe oder ein /goal es verlangen. */
@@ -1217,16 +1231,17 @@ const Chat = () => {
     let stepImage = false, stepTool = false, weak = 0;
     // Ziele brauchen Platz zum Arbeiten: statt Instant/Low läuft derselbe Modelltyp auf Normal.
     const goalModel = goalText && /:(?:instant|low)$/.test(mythosId) ? mythosId.replace(/:.*/, ":normal") : undefined;
-    const names = [kit.IMAGE_TOOL, kit.SKILL_TOOL, ...tools.map(t => t.key)];
+    const usedServers: string[] = [];
+    const names = [kit.IMAGE_TOOL, kit.SKILL_TOOL, kit.SHOW_TOOL, ...tools.map(t => t.key)];
     // Selbstständige Schritte ohne /goal: nur wenn Mythos am Ende „[WEITER: …]“ schreibt.
     let auto = 0;
     const stopped = () => { if (goalText || auto) setGoal(g => g && { ...g, status: "gestoppt" }); };
     for (let turn = 0; turn < MAX_TURNS; turn++) {
-      const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId);
+      const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId, history, usedServers);
       // Hinweise als eigene System-Nachricht direkt vor der letzten Nutzer-Nachricht – so bleiben Slash-Befehle unverändert.
       const apiMessages = hints && !/^\//.test(userText)
         ? kit.lastTurn([...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]], { edits: true })
-        : history;
+        : kit.slimHistory(history);
       let res = await streamOnce(apiMessages, convId, "", goalModel);
       // Server meldet „Antwort fehlgeschlagen“ (Modell gerade überlastet o. Ä.): still nochmal versuchen –
       // erst mit demselben Modell, dann mit einem robusten Ausweichmodell derselben Art.
@@ -1239,14 +1254,14 @@ const Chat = () => {
       if (!res) { stopped(); break; }
       // Abgeschnittener Code (offener ```-Block, HTML ohne </html>): automatisch an derselben Stelle weiterschreiben lassen.
       // Auch nach Verbindungsabbruch/Zeitlimit (interrupted) unauffällig weiterschreiben lassen.
-      for (let more = 0; more < MAX_CONTINUE && !res.aborted && !stopRef.current && (res.interrupted || looksCut(res.full)); more++) {
+      for (let more = 0; more < MAX_CONTINUE && !res.aborted && !stopRef.current && (res.interrupted || looksCut(res.full) || (more < 2 && kit.proseCut(res.full))); more++) {
         const next = await streamOnce([
           ...apiMessages,
           { role: "assistant", content: res.full },
           { role: "user", content: CONTINUE_PROMPT },
         ], convId, res.full);
         if (!next || !next.full) break;
-        res.full = res.full + stitch(res.full, next.full);
+        res.full = kit.joinCut(res.full, next.full);
         if (next.usage?.measured) res.usage = { measured: true, input_tokens: (res.usage?.input_tokens ?? 0) + (next.usage.input_tokens ?? 0), output_tokens: (res.usage?.output_tokens ?? 0) + (next.usage.output_tokens ?? 0), total_tokens: (res.usage?.total_tokens ?? 0) + (next.usage.total_tokens ?? 0) };
         res.interrupted = next.interrupted;
         if (next.aborted) { res.aborted = true; break; }
@@ -1293,6 +1308,15 @@ const Chat = () => {
 
       const call = kit.findCall(res.full, names);
       // Eingebaute Werkzeuge: Skill nachladen oder ein echtes Bild erstellen.
+      if (call && call.name === kit.SHOW_TOOL) {
+        const args = (call.arguments || {}) as { dienst?: string; name?: string };
+        const shown = kit.showTools(kitTools(tools), String(args.dienst || args.name || ""));
+        if (shown.server && !usedServers.includes(shown.server)) usedServers.push(shown.server);
+        setMessages(prev => [...prev, { role: "assistant", content: "", status: shown.server ? `Öffnet ${shown.server} …` : undefined }]);
+        history.push({ role: "user", content: `Ergebnis von Werkzeug ${call.name}:\n${shown.text}` });
+        if (stopRef.current) { setMessages(prev => prev.slice(0, -1)); stopped(); break; }
+        continue;
+      }
       if (call && (call.name === kit.SKILL_TOOL || call.name === kit.IMAGE_TOOL)) {
         const args = (call.arguments || {}) as { name?: string; prompt?: string; width?: number; height?: number; edit?: boolean };
         let result: string;
@@ -1336,6 +1360,7 @@ const Chat = () => {
       if (call && entry) {
         // Während der Connector arbeitet, sagt die Statuszeile, worauf gewartet wird.
         const setStatus = (status?: string) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status }]);
+        if (!usedServers.includes(entry.server.name)) usedServers.push(entry.server.name);
         setStatus(`Wartet auf ${entry.server.name} …`);
         let result: string;
         try {

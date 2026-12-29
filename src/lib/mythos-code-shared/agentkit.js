@@ -986,6 +986,7 @@ MythosGame({
     return !AUTO_TURN.test(t) && logicWish(t) ? (/reihenfolge|order\b|wer (?:ist|hat|sitzt|wohnt|lügt|sagt)|r(?:ä|ae)tsel|riddle|puzzle|logik/i.test(t) ? LOGIC_NOTE : MATH_NOTE) : "";
   }
   function lastTurn(messages, opts) {
+    messages = slimHistory(messages);
     const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
     const note = [change, playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
@@ -994,6 +995,145 @@ MythosGame({
     const out = list.slice();
     out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + note : m.content.concat({ type: "text", text: note }) });
     return out;
+  }
+  // ---------- Anleitung nach Bedarf ----------
+  // Jede Frage bekam früher alle Anleitungen und alle Werkzeuge mit (bis 100.000 Zeichen). Das kostet Sekunden bis Minuten
+  // vor dem ersten Wort. Hier wird ausgewählt, was genau diese Frage braucht. Der Rest bleibt über werkzeuge_zeigen erreichbar.
+  const SHOW_TOOL = "werkzeuge_zeigen";
+  const UI_TOPICS = [
+    ["cards", /empfehl|vorschl(?:ä|ae)g|ideen|\btipps\b|\bbeste|\btop ?\d|steckbrief|recommend|\bideas\b|\bbest\b/i],
+    ["compare", /vergleich|unterschied|\bvs\.?\b|versus|besser\b|\boder\b.*\?|compare|difference|better/i],
+    ["choice", /vergleich|auswahl|entscheid|compare|choose/i],
+    ["calculator", /rechner|sparplan|zins|pythagoras|\bregler\b|calculator|simulat/i],
+    ["chart", /diagramm|chart|\bgraph|statistik|entwicklung (?:der|von|mein)|verlauf (?:der|von|mein)|ausgaben|plot\b/i],
+    ["stats", /statistik|kennzahl|\bstats\b/i],
+    ["formula", /formel|gleichung|pythagoras|physik|mathe|formula|equation/i],
+    ["table", /tabelle|(?:ü|ue)bersicht|\btable\b|overview/i],
+    ["steps", /anleitung|schritt|rezept|\bwie (?:geht|mach|bau|kann ich|funktioniert)|how (?:to|do)|tutorial|recipe/i],
+    ["timeline", /zeitplan|tagesplan|ablauf|stundenplan|trainingsplan|lernplan|\bplan(?:e|en)?\b|schedule|timeline|itinerary/i],
+    ["map", /karte\b|route|ausflug|reise|urlaub|st(?:ä|ae)dtetrip|sehensw|\bmap\b|\btrip\b|travel/i],
+    ["checklist", /checkliste|packliste|einkaufsliste|to-?do|aufgabenliste|lernplan|trainingsplan|checklist/i],
+    ["question", /\b(?:hilf mir|berate|welche[rs]? .* passt|help me (?:choose|decide))/i],
+    ["quiz", /quiz|frag mich ab|abfragen|teste mich|test me|vokabel/i],
+    ["gallery", /bilder von|fotos|galerie|pictures|photos/i],
+    ["image", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|photo|sehensw|\bhunderasse|\bauto\b|\btier\b/i],
+    ["ECHTE FOTOS", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|photo|sehensw|steckbrief|hunderasse|\btier\b/i],
+    ["prompt", /\bprompt/i],
+    ["draft", /draft|20.?(?:€|euro|dollar).{0,3}(?:spiel|draft)/i],
+    ["SPIELE", /spiel(?:en)? (?:wir|mit mir)|ein spiel spielen|partyspiel|imposter|wer bin ich|play a game/i],
+    ["partygame", /imposter|wer bin ich/i],
+    ["buttons", /quiz|vergleich|\bplan(?:e|en)?\b/i],
+  ];
+  /** Kurzer Gruß oder Dank: braucht gar keine Anleitung. */
+  const smallTalk = (t) => t.length < 60 && !/[?]/.test(t.replace(/wie geht'?s?(?: es)?(?: dir)?(?: heute)?\s*\?|how are you\s*\?|was geht\s*\??|what'?s up\s*\??/i, "")) &&
+    /^\W*(?:hi+|hey+|hallo+|hello|moin|servus|yo|na\b|guten (?:morgen|tag|abend)|gute nacht|good (?:morning|night|evening)|danke|thanks|thank you|ok(?:ay)?|super|cool|nice|passt|perfekt|geil|alles klar|test|wie geht|how are|was geht|what'?s up)/i.test(t);
+  const BUILDS = rx(L + "(?:bau|erstell|mach|schreib|programmier|entwickl|generier|entwirf|(?:ü|ue)berarbeit|(?:ä|ae)nder|reparier|korrigier|fix|build|create|make|write|code|design|develop|add|change)\\p{L}*");
+  const BIG = /projekt|website|webseite|landing|\bapp\b|\bspiel\b|\bgame\b|komplett|ausf(?:ü|ue)hrlich|recherch|referat|hausarbeit|kapitel|mehrere|programm|project|research|full\b|essay|\bcode\b/i;
+  const FILEISH = /datei|\bfile|html|\bpdf\b|word\b|excel|\bcsv\b|\.\w{2,4}\b|tabelle|dokument|document|skript|script|website|webseite|\bseite\b|spiel|\bgame|\bapp\b|\blogo|\bsvg|\bcode\b|programm|download|bewerbung|lebenslauf|pr(?:ä|ae)sentation|kalender|export|\bzip\b/i;
+  /** Welche Teile der Oberflächen-Anleitung braucht die Frage? `recent` = letzte Antwort (laufendes Quiz, Checkliste …). */
+  function uiPart(full, text, recent) {
+    const lines = str(full).split("\n"), first = lines.findIndex((l) => /^- cards:/.test(l)), want = {}, t = str(text), r = str(recent);
+    if (first < 0) return "";
+    for (const [name, re] of UI_TOPICS) if (re.test(t)) want[name] = 1;
+    for (const m of r.matchAll(/"type"\s*:\s*"([a-z]+)"/g)) want[m[1]] = 1;
+    if (want.gamesetup) want.SPIELE = want.partygame = 1;
+    const picked = lines.slice(first).filter((l) => { const m = /^(?:- )?([A-Za-z]+(?: FOTOS)?)(?: \([^)]*\))?:/.exec(l); return m && want[m[1]]; });
+    return picked.length ? lines.slice(0, first).join("\n") + "\n" + picked.join("\n") : "";
+  }
+  function workPart(full, text, recent, busy) {
+    const t = str(text), builds = BUILDS.test(t), big = busy || /\[WEITER/.test(str(recent)) || t.length > 500 || (builds && BIG.test(t));
+    if (big) return str(full);
+    return builds ? str(full).split(/\n(?=## Selbst)/)[0].trim() : "";
+  }
+  // Deutsch gefragt, Dienst englisch benannt: welche Dienste passen zu welchen Wörtern?
+  const SERVICE_WORDS = [
+    [/e-?mail|\bmails?\b|postfach|inbox|newsletter/i, /mail|outlook/], [/kalender|termin|calendar|meeting|steht .{0,20}\ban\b|appointment/i, /calend|outlook|cal\b/],
+    [/\bdrive\b|dokument|\bdocs?\b|cloud|datei(?:en)? (?:in|aus|von)/i, /drive|dropbox|\bbox\b|docs|onedrive|notion/], [/tabelle|spreadsheet|\bsheets?\b|excel/i, /sheet|airtable|excel/],
+    [/poster|plakat|flyer|pr(?:ä|ae)sentation|folien|slides|einladung|banner|vorlage|template|design/i, /canva|figma|gamma/], [/\bissues?\b|\brepo|pull ?request|commit|\bbranch|github/i, /github|gitlab/],
+    [/ticket|\bsprint|\bbug/i, /jira|atlassian|linear|sentry/], [/datenbank|\bsql\b|database|migration/i, /supabase|neon|postgres|mongo/], [/notiz|\bwiki\b|\bnotes?\b/i, /notion|confluence|evernote|obsidian/],
+    [/\bvideo|\bclip/i, /higgs|runway|canva/], [/stimme|vertone|sprachausgabe|voice/i, /fish|eleven/], [/slack|discord|teams|nachricht an|channel/i, /slack|teams|discord/],
+    [/zahlung|rechnung|umsatz|payment|invoice|\babo/i, /stripe|paypal|square|billing/], [/\bkunden?\b|\bcrm\b|customer/i, /hubspot|salesforce|intercom/], [/deploy|ver(?:ö|oe)ffentlich|domain|hosting/i, /vercel|netlify|cloudflare|lovable|wix|webflow|expo/],
+    [/\baufgaben?\b|to-?do|\btasks?\b/i, /asana|todoist|monday|clickup|linear|trello/], [/hotel|\bflug|unterkunft|flight/i, /booking|kayak|expedia|trip|kiwi/], [/fehlerbericht|crash|error log/i, /sentry/],
+  ];
+  const tokens = (t) => new Set((str(t).toLowerCase().match(/[\p{L}\d]{4,}/gu) || []));
+  /** Werkzeuge auswählen: tools = [{key, server, name, description, params}], used = Dienste, die in dieser Aufgabe schon liefen. */
+  function pickTools(tools, text, used, max) {
+    const t = str(text), low = t.toLowerCase(), words2 = tokens(t), by = {}, out = [];
+    for (const x of tools || []) (by[x.server] = by[x.server] || []).push(x);
+    for (const server of Object.keys(by)) {
+      const n = server.toLowerCase(), hot = (used || []).includes(server);
+      const named = n.split(/[^a-z0-9äöüß]+/).some((w) => w.length > 2 && !/^(?:mcp|the|app|api|google|microsoft)$/.test(w) && low.includes(w)) || low.includes(n);
+      const topic = SERVICE_WORDS.some(([a, b]) => a.test(t) && b.test(n));
+      if (!hot && !named && !topic) continue;
+      const ranked = by[server].map((x, i) => { let p = 0; for (const w of tokens(x.name.replace(/[_-]/g, " ") + " " + x.description)) if (words2.has(w)) p++; return { x, i, p }; }).sort((a, b) => b.p - a.p || a.i - b.i);
+      out.push({ server, score: (named ? 4 : 0) + (hot ? 3 : 0) + (topic ? 2 : 0), list: ranked.map((r) => r.x) });
+    }
+    out.sort((a, b) => b.score - a.score);
+    const chosen = [], limit = max || 16;
+    for (const s of out.slice(0, 3)) chosen.push(...s.list.slice(0, Math.max(5, Math.ceil(limit / Math.min(3, out.length)))));
+    return chosen.slice(0, limit);
+  }
+  const toolLine = (x) => "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 220) + "\n  Parameter: " + str(x.params).slice(0, 420);
+  /** Fertiger Werkzeug-Teil der Anleitung: die passenden genau, die übrigen Dienste nur mit Namen. */
+  function toolsPart(tools, text, used) {
+    if (!(tools || []).length) return "";
+    const t = str(text); if (smallTalk(t) && !(used || []).length) return "";
+    const pick = pickTools(tools, t, used), count = {}, shown = {};
+    for (const x of tools) count[x.server] = (count[x.server] || 0) + 1;
+    for (const x of pick) shown[x.server] = (shown[x.server] || 0) + 1;
+    const rest = Object.keys(count).filter((s) => (shown[s] || 0) < count[s]).slice(0, 40).map((s) => s + (shown[s] ? " (weitere)" : ""));
+    return "## Verbundene Dienste (Connectoren)\n" +
+      (pick.length ? 'Diese Werkzeuge kannst du selbst benutzen. Aufruf: genau ein Block, danach sofort aufhören zu schreiben:\n<tool_call>{"name": "werkzeug_name", "arguments": { … }}</tool_call>\nDu bekommst das Ergebnis und machst weiter. Höchstens ein Aufruf pro Antwort, Pflicht-Parameter (*) immer ausfüllen, nichts ankündigen, keine Ergebnisse erfinden. Bei einem Fehler wegen Parametern sofort korrigiert wiederholen.\n\n' + pick.map(toolLine).join("\n") + "\n\n" : "") +
+      (rest.length ? "Ebenfalls verbunden: " + rest.join(", ") + '. Nur wenn die Aufgabe wirklich einen davon braucht, hol dir zuerst seine Werkzeuge: <tool_call>{"name": "' + SHOW_TOOL + '", "arguments": {"dienst": "Name"}}</tool_call>\n' : "") +
+      "Andere Werkzeuge gibt es nicht. Normale Fragen beantwortest du direkt.";
+  }
+  /** Antwort auf werkzeuge_zeigen: alle Werkzeuge eines Dienstes. */
+  function showTools(tools, name) {
+    const n = str(name).toLowerCase().trim(), all = tools || [], hit = all.filter((x) => x.server.toLowerCase() === n), list = hit.length ? hit : all.filter((x) => n && (x.server.toLowerCase().includes(n) || n.includes(x.server.toLowerCase())));
+    if (!list.length) return { server: "", text: "Diesen Dienst gibt es nicht. Verbunden sind: " + [...new Set(all.map((x) => x.server))].join(", ") + "." };
+    return { server: list[0].server, text: "Werkzeuge von " + list[0].server + ":\n" + list.slice(0, 60).map((x) => list.length > 25 ? "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 110) + " | " + str(x.params).slice(0, 160) : toolLine(x)).join("\n").slice(0, 12000) };
+  }
+  /** Alles auf einmal: o = {text, recent, ui, work, files, tools, used, busy, edit}. Liefert die Teile, die mitgehen. */
+  function brief(o) {
+    const t = str(o.text), r = str(o.recent), talk = smallTalk(t), edit = !!o.edit;
+    return {
+      ui: talk || edit ? "" : uiPart(o.ui, t, r),
+      work: talk || edit ? "" : workPart(o.work, t, r, o.busy),
+      files: !talk && !edit && (FILEISH.test(t) || /```datei:/.test(r)) ? str(o.files) : "",
+      tools: edit && !(o.used || []).length ? "" : toolsPart(o.tools, t, o.used),
+      about: /\bmythos\b|connector|konnektor|\bmcp\b|befehl|feature|funktionen|was kannst du|what can you|einstellung|\babo\b|\btarif/i.test(t),
+      servers: /connector|konnektor|\bmcp\b|verbunden|\bdienste?\b|connected/i.test(t),
+    };
+  }
+  /** Von Dateien, die im Chat mehrmals neu geschickt wurden, geht nur die letzte Fassung mit. */
+  function slimHistory(messages) {
+    const list = messages || [], newer = {}, out = list.slice();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i]; if (!m || m.role !== "assistant" || typeof m.content !== "string" || m.content.length < 1500) continue;
+      const here = {};
+      const text = m.content.replace(/(^|\n)```([^\n`]*)\n([\s\S]*?)\n```(?=\n|$)/g, (all, a, info, code) => {
+        const name = (/datei:([^\s;]+)/.exec(info) || [])[1] || (/<html[\s>]/i.test(code) ? "seite.html" : "");
+        if (!name || code.length < 1200) return all;
+        const key = name.toLowerCase(); here[key] = 1;
+        return newer[key] ? a + "(Ältere Fassung von " + name + ". Die aktuelle steht weiter unten.)" : all;
+      });
+      Object.assign(newer, here);
+      if (text !== m.content) out[i] = Object.assign({}, m, { content: text });
+    }
+    return out;
+  }
+  /** Kommt lange kein Wort, geht dieselbe Frage noch einmal ganz schlank raus: ohne Zusatz-Anleitungen, mit kurzem Verlauf. */
+  function leanTurn(messages) {
+    const list = (messages || []).filter((m) => m && m.role !== "system"), last = list.length - 1, file = latestFiles(list.slice(0, last)).length > 0;
+    return list.slice(-(file ? 5 : 7)).map((m, i, all) => i === all.length - 1 || typeof m.content !== "string" || m.content.length < 3000 || (file && /```/.test(m.content)) ? m : Object.assign({}, m, { content: m.content.slice(0, 3000) + " …" }));
+  }
+  /** Endet ein längerer Text mitten im Satz? (Nur Fließtext, keine Listen, Überschriften oder Code.) */
+  function proseCut(text) {
+    const t = str(text).trimEnd(); if (t.length < 240 || cutOff(t)) return false;
+    const line = t.slice(t.lastIndexOf("\n") + 1).trim();
+    if (/^(?:#|\||>|```|[-*+•]\s|\d+[.)]\s)/.test(line) && line.length < 90) return false;
+    if (/https?:\S*$|\*\*$|[.!?:;…)\]"“”'’»*_`|\p{Extended_Pictographic}\uFE0F]$/u.test(line)) return false;
+    return /,$|[-–]$/.test(line) || (line.length >= 60 && /[\p{L}\d]$/u.test(line)) || /(?:^|\s)(?:und|oder|der|die|das|den|dem|ein|eine|einen|mit|für|von|zu|in|auf|ist|sind|the|a|an|and|or|of|to|with|for|is|are)$/i.test(line);
   }
   function gameKind(text) {
     const t = str(text).toLowerCase();
@@ -1013,8 +1153,10 @@ MythosGame({
     out[i] = Object.assign({}, m, { content: typeof m.content === "string" ? m.content + "\n\n" + GAME_NUDGE : m.content.concat({ type: "text", text: GAME_NUDGE }) });
     return out;
   }
-  function gamePrompt(text, all) {
+  /** `edit`: Das Spiel gibt es schon und es soll nur etwas daran anders werden. Dann reicht die Funktionsliste ohne Beispielspiel. */
+  function gamePrompt(text, all, edit) {
     const kind = gameKind(text), d3 = kind === "three", big = isVista(kind);
+    if (edit) return GAME_API + (d3 || big ? GAME_3D : "") + (big ? GAME_VISTA : "");
     return GAME_API + (d3 || all ? GAME_3D : "") + (big || d3 || all ? GAME_VISTA : "") + "\n\nGetestetes Grundspiel dieser Art. Nimm es als Grundgerüst: Aufbau, Steuerung und Zeichnen so übernehmen, wo sie zum Wunsch passen, dann Titel, Thema, Figuren und Regeln nach dem Wunsch ändern und mindestens zwei eigene Ideen einbauen. Passt es nicht zum Wunsch, nutze nur den Stil. Ruf nur Funktionen auf, die oben stehen:\n" + GAME_EXAMPLES[kind];
   }
   /** Emojis aus Sätzen nehmen, Code bleibt unverändert (Spiele zeichnen Emojis als Figuren). */
@@ -1279,6 +1421,8 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
-    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup };
+    SHOW_TOOL, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
+    /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
+    editing: (messages) => !!editNote(messages) };
 })();

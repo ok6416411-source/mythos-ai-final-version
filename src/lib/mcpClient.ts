@@ -161,6 +161,19 @@ export const connectorStates = (servers: McpServer[]): McpState[] =>
 export const knownTools = (servers: McpServer[]) => servers.filter(s => s.enabled)
   .map(s => ({ name: s.name, url: s.url, tools: (toolCache.get(s.url)?.tools || []).map(t => ({ name: t.name, description: t.description })) }));
 
+/** Parameter eines Werkzeugs in einer Zeile: „brief* (string): Beschreibung; …“ (* = Pflicht). */
+export function paramLine(schema: unknown): string {
+  const o = (schema ?? {}) as { properties?: Record<string, { type?: string | string[]; enum?: unknown[]; description?: string }>; required?: string[] };
+  const props = o.properties ?? {}, need = new Set(o.required ?? []);
+  const keys = Object.keys(props).sort((a, b) => Number(need.has(b)) - Number(need.has(a)));
+  if (!keys.length) return "keine";
+  return keys.slice(0, 14).map(k => {
+    const p = props[k] ?? {}, type = p.enum?.length ? p.enum.slice(0, 6).join("|") : Array.isArray(p.type) ? p.type[0] : p.type;
+    const d = (p.description ?? "").replace(/\s+/g, " ").slice(0, 80);
+    return `${k}${need.has(k) ? "*" : ""}${type ? ` (${type})` : ""}${d ? `: ${d}` : ""}`;
+  }).join("; ");
+}
+
 export async function collectTools(servers: McpServer[]) {
   const out: { key: string; server: McpServer; tool: McpTool }[] = [];
   await Promise.all(servers.filter(s => s.enabled).map(async server => {

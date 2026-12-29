@@ -9,6 +9,7 @@ import UIKit
 enum Kit {
     static let imageTool = "bild_erstellen"
     static let skillTool = "skill_laden"
+    static let showTool = "werkzeuge_zeigen"
 
     private static let object: JSValue? = {
         guard !SmartUI.script.isEmpty, let ctx = JSContext() else { return nil }
@@ -28,7 +29,26 @@ enum Kit {
         return v.toString()
     }
     static func gameWish(_ message: String) -> Bool { (call("gameWish", [message]) as? Bool) ?? false }
-    static func gamePrompt(_ message: String) -> String { text("gamePrompt", [message]) }
+    static func gamePrompt(_ message: String, edit: Bool = false) -> String { text("gamePrompt", [message, false, edit]) }
+
+    // MARK: Anleitung nach Bedarf
+
+    /// Welche Anleitungen und Werkzeuge braucht genau diese Frage? Ergebnis: Teil nach Namen („ui“, „work“, „files“, „tools“).
+    static func brief(_ o: [String: Any]) -> (String) -> String {
+        guard let d = dict("brief", [o]) else { return { _ in "" } }
+        return { (d[$0] as? String) ?? "" }
+    }
+    static func showTools(_ tools: [[String: Any]], _ service: String) -> (server: String, text: String) {
+        let d = dict("showTools", [tools, service])
+        return ((d?["server"] as? String) ?? "", (d?["text"] as? String) ?? "Diesen Dienst gibt es nicht.")
+    }
+    /// Dieselbe Frage ganz schlank (ohne Zusatz-Anleitung, kurzer Verlauf).
+    static func leanTurn(_ messages: [[String: Any]]) -> [[String: Any]] { (call("leanTurn", [messages]) as? [[String: Any]]) ?? messages }
+    /// Geht es nur um eine Änderung an einer Datei aus dem Chat?
+    static func editing(_ messages: [[String: Any]]) -> Bool { (call("editing", [messages]) as? Bool) ?? false }
+    /// Endet der Text mitten im Satz?
+    static func proseCut(_ answer: String) -> Bool { (call("proseCut", [answer]) as? Bool) ?? false }
+
     /// Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht (geht nur an das Modell, nicht in den Verlauf).
     /// `edits`: Will der Nutzer etwas an einer Datei aus dem Chat geändert haben, schreibt Mythos nur die betroffenen Stellen.
     static func lastTurn(_ messages: [[String: Any]], edits: Bool = false) -> [[String: Any]] {

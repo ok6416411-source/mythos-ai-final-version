@@ -155,7 +155,8 @@ final class Backend: ObservableObject {
         if Demo.on { throw APIError(message: "Vorschau") }
         var req = URLRequest(url: Config.api("/functions/v1/" + function))
         req.httpMethod = "POST"
-        req.timeoutInterval = 300
+        // Zählt nur, solange gar nichts kommt (auch kein Lebenszeichen).
+        req.timeoutInterval = 75
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")

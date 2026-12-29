@@ -7,6 +7,8 @@ export type ImageWish = { mode: "create" | "edit" | "sticker" | "help"; prompt: 
 export type Photo = { data: string; width: number; height: number };
 export type ImageAnswer = { image?: { data: string; mimeType: string }; error?: string; message?: string };
 export type GoalCheck = { done: boolean; weak: boolean; nudge: string; next: string };
+/** Connector-Werkzeug für die Auswahl nach Bedarf. */
+export type KitTool = { key: string; server: string; name: string; description: string; params: string };
 export type KitCommand = { cmd: string; desc: string; server: string; tool?: string; kind: "connector" | "connector-tool" };
 
 type Kit = {
@@ -38,7 +40,17 @@ type Kit = {
   skillHints(text: string, skills: Skill[]): { used: string[]; text: string; rest: { name: string; description: string }[] };
   GAME_FILE: string; PAGE_TEST: string;
   gameWish(text: string): boolean;
-  gamePrompt(text: string, all?: boolean): string;
+  gamePrompt(text: string, all?: boolean, edit?: boolean): string;
+  SHOW_TOOL: string;
+  /** Welche Anleitungen und Werkzeuge braucht genau diese Frage? */
+  brief(o: { text: string; recent?: string; ui?: string; work?: string; files?: string; tools?: KitTool[]; used?: string[]; busy?: boolean; edit?: boolean }): { ui: string; work: string; files: string; tools: string; about: boolean; servers: boolean };
+  showTools(tools: KitTool[], name: string): { server: string; text: string };
+  /** Dieselbe Frage ganz schlank, wenn lange kein Wort kommt. */
+  leanTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
+  slimHistory<T extends { role: string; content: unknown }>(messages: T[]): T[];
+  proseCut(text: string): boolean;
+  smallTalk(text: string): boolean;
+  editing(messages: { role: string; content: unknown }[]): boolean;
   gameKind(text: string): string;
   /** Erinnerung an die Spiele-Engine hinter der letzten Nutzer-Nachricht (nur bei Spielwünschen). */
   /** Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht. */
