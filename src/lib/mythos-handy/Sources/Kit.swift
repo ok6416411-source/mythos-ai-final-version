@@ -76,7 +76,7 @@ enum Kit {
     }
     /// Anbieter mitten in der Antwort abgerissen: Fehlerzeile weg, danach geht es dort weiter.
     static func dropBroken(_ answer: String) -> (text: String, broken: Bool) {
-        guard answer.suffix(60).contains("❌"), let d = dict("dropBroken", [answer]), let t = d["text"] as? String else { return (answer, false) }
+        guard answer.suffix(60).contains("❌") || (answer.contains("<html") && !answer.contains("```")), let d = dict("dropBroken", [answer]), let t = d["text"] as? String else { return (answer, false) }
         return (t, (d["broken"] as? Bool) ?? false)
     }
     /// Dieselbe Frage ganz schlank (ohne Zusatz-Anleitung, kurzer Verlauf).
@@ -124,6 +124,7 @@ enum Kit {
         guard let photo, let said = call("modelAnswer", [message, [photo]]) as? String, !said.isEmpty else { return nil }
         return Reel(wait: 1.2, status: "Baut die 3D-Figur …", text: said)
     }
+    static func fixStatus(_ problems: [String], round: Int) -> String { text("fixStatus", [problems, round]) }
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?
     static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }

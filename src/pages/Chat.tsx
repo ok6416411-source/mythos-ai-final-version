@@ -1171,7 +1171,8 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       }
       }
       const cut = kit.dropBroken(full);
-      if (cut.broken) { full = cut.text; sawDone = false; paintText(prefix ? kit.joinCut(prefix, full) : full); }
+      if (cut.broken) sawDone = false;
+      if (cut.text !== full) { full = cut.text; paintText(prefix ? kit.joinCut(prefix, full) : full); }
       flushText();
       if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
       // Bild-Wunsch, aber der Server hat nur Text geschickt (alte Server-Version) oder die Verbindung brach ab:
@@ -1446,12 +1447,14 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
 
       // Selbst prüfen: Dateien testen (Würfel zählen, HTML starten) – bei Problemen bessert Mythos selbst nach.
       if (repairs < MAX_REPAIRS && /```/.test(res.full)) {
+        setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status: "Testet das Ergebnis …" }]);
         const problems = await checkAnswer(res.full).catch(() => [] as string[]);
+        setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status: undefined }]);
         if (problems.length && !stopRef.current) {
           repairs++;
           const fix = repairPrompt(problems, repairs);
           const meta = { auto: true, selfCheck: true };
-          setMessages(prev => [...prev, { role: "user", content: fix, metadata: meta }, { role: "assistant", content: "" }]);
+          setMessages(prev => [...prev, { role: "user", content: fix, metadata: meta }, { role: "assistant", content: "", status: kit.fixStatus(problems, repairs) }]);
           await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: fix, metadata: meta });
           history.push({ role: "user", content: fix });
           continue;

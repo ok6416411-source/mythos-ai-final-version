@@ -801,6 +801,7 @@ print("\\n%d von %d Prüffällen bestanden" % (ok, n))
     return GAME_WORD.test(t) && (GAME_DO.test(t) || t.length < 60) || GAME_ACT.test(t) && /(?:^|[^\p{L}])(?:bau|mach|erstell|programmier|generier|build|make|create)\p{L}*/iu.test(t);
   }
   const GAME_API = `## Spiele bauen mit der Mythos-Engine (geht allen anderen Regeln für Spiele vor)
+**Eigenes Spiel:** Nennt der Nutzer ein bekanntes Spiel, einen Film oder eine Figur als Vorbild, übernimm nur das Spielgefühl. Name, Figur, Kostüm, Ort, Level, Gegner und Musik erfindest du neu, auch im Titel und in den Farben. Sag das im ersten Satz offen und freundlich, z. B. „Ich baue dir ein eigenes Spiel mit diesem Schwinggefühl, mit neuem Helden und eigener Stadt.“
 Für Browserspiele gibt es die fertige Engine ${GAME_FILE}. Sie bringt mit: Schleife, Skalierung für PC und Handy, Titel, Pause, Game Over, Bestwert, Tastatur/Maus/Touch-Knöpfe/Gamepad, Physik, Level, Kamera, Hintergründe, gezeichnete Figuren, Effekte, Sounds, Musik und 3D. Du schreibst NUR Regeln und Inhalt. Nie selbst bauen: Canvas, CSS, Menüs, Tastenabfrage, Schleife, Ton.
 Form (genau eine Datei, komplett bis </html>, meist 60–180 Zeilen):
 \`\`\`datei:spiel.html
@@ -845,10 +846,30 @@ Fliegen: g.plane({color,hp:100,speed}) mit Bordkanone (von selbst bei Zielerfass
 Fahren: g.car({color,speed:62}), Knöpfe Drift, Turbo · g.rival({color,skill:0–1}) · g.boostPad({at:0–1 der Strecke,side:-1|0|1}) · g.ramp({at,side}) Sprung mit Rolle und Überschlag · g.pickup({at,side,item:"coin"}) auf der Strecke, tag "pickup" (item auch als Emoji: "🍌") · g.race({laps:3,onFinish(platz,zeit){}}) zuletzt; g.state.place = Platz
 Ski/Snowboard: g.skier({color}), Knöpfe Springen, Hocke · g.slalom({gates:28,width:7.5,onGate(ok,n){},onFinish(zeit,verpasst){},onCrash(){}})
 Freistoß/Elfmeter: k = g.freekick({team,rival,keeper:0–1,wall:0–6,dist:[18,26],mood:"day"|"night",onGoal(n,kmh){},onMiss(n,grund){}}); k.keeper und k.wall jederzeit änderbar. Baut Stadion, Tor und Spieler selbst, ohne landscape; nur EINMAL in start() aufrufen, der nächste Schuss kommt von selbst. Elfmeter: wall:0, dist:11, side:0.
+Schwingen durch eine Stadt: g.world.skyline({seed, mood:"day"|"sunset"|"night"|"storm", blocks:7–15, tall:.5–1.6}) baut Hochhäuser, Straßen, Verkehr und Parks auf einer Insel (statt landscape). g.swinger({color, accent, hair, skin, pants, hp:100}) ist die Figur, ein Mensch mit Jacke, Schal und Seilwinde am Handgelenk (gib ihr einen eigenen Namen und eine Aufgabe wie Kurier, Dachretter, Fotografin): laufen, springen, schwingen, Wände hochlaufen, Rollen; Knöpfe der Reihe nach Seil (halten), Schub, Angriff. Dazu g.drone({x,y,z,hp,skill:0–1,onDeath(e){}}) schießende Drohne, tag "enemy" · g.goal({x,y,z,color}) Leuchtsäule mit Pfeil und Entfernung, tag "goal", ohne Ort auf einem Dach · g.orbs({n:40}) Kugeln in Schwungbögen, tag "pickup" · g.spot("street"|"roof") liefert {x,y,z}. Häuser, Figur, Kamera, Seil und Verkehr nie mit g.THREE selbst bauen.
 Zu Fuß durch die Landschaft: g.world.landscape({size:900,mountains:90,…}), dann g.player3 an p = g.world.free(0,60).
 Schon eingebaut und immer an, darum nicht selbst schreiben: Instancing, LOD und Clipmaps, Frustum Culling, Erosion, Texture Splatting, Luftperspektive (Rayleigh), Wolken, Umgebungslicht, Lichtstrahlen, Bewegungsunschärfe, Farbkorrektur, Partikel, Kondensstreifen, Dampfkegel, Magnus-Effekt, Stoffnetz, mitdenkender Torwart. Die Auflösung passt sich dem Gerät an.`;
   const page = (title, code) => "```datei:spiel.html\n<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>" + title + "</title></head><body>\n<script src=\"" + GAME_FILE + "\"></script>\n<script>\n" + code + "\n</script></body></html>\n```";
   const GAME_EXAMPLES = {
+    city: page("Seilpost", `MythosGame({
+  title: "Seilpost", tagline: "Pakete über den Dächern der Inselstadt. Trag sie, bevor die Drohnen dich holen.", theme: "city", three: true, music: "action", buttons: ["Seil", "Schub", "Angriff"],
+  start(g) {
+    g.state = { zeit: 75, pakete: 0 };
+    g.world.skyline({ seed: 7, mood: "day", blocks: 11 });
+    g.swinger({ color: "#1f6f78", accent: "#ffb02e", hp: 100 });
+    for (let i = 0; i < 7; i++) g.drone({ skill: .3 });
+    g.orbs({ n: 60 });
+    const neuesZiel = () => g.goal({ onReach: 1 }); neuesZiel();
+    g.on("player", "goal", (p, z) => {
+      z.kill(); g.state.pakete++; g.state.zeit += 22; g.addScore(200 + g.state.pakete * 50); g.sfx("power"); g.toast("Paket " + g.state.pakete + " zugestellt, +22 s");
+      if (g.count("enemy") < 14) g.drone({ skill: Math.min(1, .3 + g.state.pakete * .08), hp: g.state.pakete > 4 ? 2 : 1 });
+      neuesZiel();
+    });
+    g.on("player", "pickup", (p, x) => { x.kill(); g.addScore(10); g.sfx("coin"); });
+  },
+  update(g, dt) { g.state.zeit -= dt; if (g.state.zeit <= 0) g.lose("Zeit vorbei"); if (g.count("enemy") < 5) g.drone({ skill: .5 }); },
+  status: g => Math.ceil(g.state.zeit) + " s   " + g.state.pakete + " Pakete"
+});`),
     puzzleRay: page("Lichtpost", `// Spiegel drehen, bis der Strahl alle Kristalle trifft. Ein Prisma teilt den Strahl, Mauern stoppen ihn.
 const strahl = (s, data) => MythosGame.ray({ cols: data.n, rows: data.n }, data.laser, (x, y, dir) => {
   const i = y * data.n + x, k = data.spiegel.indexOf(i);
@@ -1382,7 +1403,7 @@ MythosGame({
   const GAME_3D_RE = /\b3d\b|3-d|fortnite|ego-?shooter|battle ?royale|first.?person|third.?person|minecraft-?klon|doom|call of duty|\bcs\b|open.?world|insel.*(?:gegner|schieß)/;
   // Erste passende Art gewinnt; schwache Modelle halten sich stark an die Vorlage, also muss das Genre stimmen.
   // Große 3D-Welten; „2D“, „von oben“ oder „retro“ bleiben bei den schlichten Vorlagen
-  const VISTA_KINDS = [["kick", /freisto|elfmeter|torwart|torschie|torschuss|free.?kick|penalty|fu(?:ß|ss)ball|\bfootball|\bsoccer|\bfifa/], ["ski", /\bski|snowboard|slalom|abfahrt|\bpiste/], ["race", /(?:auto|street|straßen|strassen|car|formel|kart|rallye|sport(?:wagen)?|motorsport)[- ]?.{0,14}(?:renn|racing|race)|renn(?:spiel|wagen|auto|strecke|en fahren)|racing|\bdrift|need for speed|\bforza|gran turismo|mario ?kart|asphalt \d|formel ?1|formula ?1/], ["jet", /\bjets?\b|kampf-?jet|flugzeug|düsenj|top ?gun|flug-?sim|flight ?sim|air ?plane|aircraft|dog-?fight|luftkampf|ace combat|\bpilot/]];
+  const VISTA_KINDS = [["city", /spider-?\s?man|spinnen.?mensch|superheld|super-?hero|(?:schwing|swing|enterhaken|grappl|seilwinde)[^.!?\n]{0,60}(?:stadt|city|hochh(?:a|ä)us|wolkenkratzer|skyline|dächer|gebäude)|(?:stadt|city|hochh(?:a|ä)us|wolkenkratzer|skyline|dächer|gebäude)[^.!?\n]{0,60}(?:schwing|swing|enterhaken|grappl)/], ["kick", /freisto|elfmeter|torwart|torschie|torschuss|free.?kick|penalty|fu(?:ß|ss)ball|\bfootball|\bsoccer|\bfifa/], ["ski", /\bski|snowboard|slalom|abfahrt|\bpiste/], ["race", /(?:auto|street|straßen|strassen|car|formel|kart|rallye|sport(?:wagen)?|motorsport)[- ]?.{0,14}(?:renn|racing|race)|renn(?:spiel|wagen|auto|strecke|en fahren)|racing|\bdrift|need for speed|\bforza|gran turismo|mario ?kart|asphalt \d|formel ?1|formula ?1/], ["jet", /\bjets?\b|kampf-?jet|flugzeug|düsenj|top ?gun|flug-?sim|flight ?sim|air ?plane|aircraft|dog-?fight|luftkampf|ace combat|\bpilot/]];
   const VISTA_NOT = /\b2-?d\b|von oben|top.?down|draufsicht|retro|pixel|text-?adventure|flappy|doodle|quiz|manager|tycoon|klicker|clicker|memory|puzzle|karten|tipp-?kick|kicker\b|seitlich/;
   const isVista = (kind) => VISTA_KINDS.some((k) => k[0] === kind);
   const GAME_KINDS = [["puzzle", /^(?!.*(?:snake|schlange|tetris|2048|memory|sudoku|kreuzwort|jigsaw|match.?3|schach|pac.?man))(?=[\s\S]*(?:r(?:ä|ae)tsel|knobel|denkspiel|logikspiel|puzzle|sokoban|rush.?hour|kisten.{0,12}schieb|schiebe|rohr|pipes?\b|leitung|spiegel|prisma|laser.{0,40}(?:lenk|kristall|spiegel)|lights? ?out|lichter aus|entwirr|zugzähler|lösbar|solvable|brain))/], ["swing", /stickman|haken(?!kreuz)|schwing|\bswing|spider-?man|spinnen.?mensch|lian[ea]|pendel|hook/], ["sling", /angry ?birds|schleuder|slingshot|katapult|umwerfen|umschie/], ["platform", /jump.{0,6}run|mario|sonic|platt?former|(?:münz|coin|stern|sammel).{0,60}(?:ausweich|gegner|sammel|spring)/], ["blocks", /tetris|blockfall|fallende bl/], ["fly", /flappy|flatter|helikopter|jetpack|fliegen durch|fliege durch/], ["tower", /tower.?def|turm.?(?:verteid|abwehr|wacht)|verteidig/],
@@ -1614,12 +1635,19 @@ MythosGame({
     return { mine: (de ? "d" + de[1].toLowerCase() : "your") + " " + what, de: !!de };
   }
   /** Statuszeile vom ersten Moment an: „Baut dein cooles Snake-Puzzle …“ („“ = kein Bauauftrag). */
-  function buildStatus(text) { const b = buildWish(text); return b ? (b.de ? "Baut " : "Building ") + b.mine + " …" : ""; }
+  function buildStatus(text) { const b = buildWish(text); if (b && gameWish(text) && likeKnown(text)) return b.de ? "Baut dir ein eigenes Spiel …" : "Building you an original game …"; return b ? (b.de ? "Baut " : "Building ") + b.mine + " …" : ""; }
+  /** Große Wünsche verdienen einen kurzen Plan, kleine nicht. */
+  const bigWish = (t) => str(t).length > 170 || /\b3-?d\b|wie (?:in |bei )?[A-ZÄÖÜ]\p{L}+|open.?world|realistisch|richtig (?:gut|krass|geil)|komplett|alle funktionen|mit backend|multiplayer|wie das echte|like [A-Z]\w+|full(?:y)?[- ]featured/u.test(str(t));
+  /** Nennt der Wunsch ein bekanntes Spiel, einen Film oder eine Figur als Vorbild? Dann entsteht ein eigenes Spiel mit diesem Spielgefühl. */
+  const KNOWN = /spider-?\s?man|batman|superman|marvel|\bdc\b|disney|pixar|pok(?:é|e)mon|pikachu|\bmario\b|luigi|zelda|sonic|kirby|minecraft|fortnite|roblox|among us|brawl stars|clash (?:of|royale)|\bgta\b|grand theft|call of duty|\bcod\b|god of war|star ?wars|harry potter|naruto|dragon ?ball|one piece|sims|subway surfers|angry birds|geometry dash|hello kitty|squid game|red dead|elden ring|overwatch|league of legends|valorant/i;
+  const likeKnown = (t) => KNOWN.test(str(t));
+  const OWN_NOTE = " (Wichtig: Es wird ein EIGENES Spiel. Vom Vorbild kommt nur das Spielgefühl. Neu erfunden sind Titel, Held, Kostüm, Farben, Zeichen, Ort, Gegner und Musik. Tabu sind Name und Kosename des Vorbilds, sein Tiermotiv oder Symbol, seine typische Farbkombination und seine typischen Gegenstände, auch als Anspielung im Titel, in Texten und Kommentaren. Der allererste Satz sagt das freundlich, z. B.: „Ich baue dir ein eigenes Spiel mit diesem Gefühl, aber mit neuem Helden und eigener Welt.“)";
+  const PLAN_NOTE = "(Größerer Bauauftrag. Schreib zuerst wie ein erfahrener Kollege 3 bis 5 kurze Sätze: was genau entsteht, wie es sich spielt oder benutzt, welcher Teil am schwierigsten ist und wie du ihn löst. Konkret, mit Zahlen oder Namen, keine Überschriften, keine Funktionsliste, keine Namen von Funktionen, Dateien oder Technik der Engine, kein „out of the box“. So klingt es gut: „Du spielst Mika, eine Dachkurierin mit Seilwinde am Handgelenk. Drei Aufträge pro Runde, jeder bringt 20 Sekunden zurück, ab dem vierten jagen dich bessere Drohnen. Heikel ist das Schwingen mit zwei Daumen: Das Seil sucht sich deshalb selbst den besten Turm.“ Dann SOFORT das vollständige Ergebnis. Ein Spiel oder eine einzelne Seite ist eine HTML-Datei; ein Programm, Bot, Mod oder Projekt besteht aus mehreren Dateien, jede in einem eigenen Block mit Dateinamen. Danach 2 bis 4 Sätze: wie man es bedient, was noch fehlt oder einfacher ist als gewünscht, und EIN guter nächster Schritt. Versprich nichts, was nicht im Code steht, und behaupte keinen Test, den du nicht gemacht hast.)";
   const BUILD_NOTE = "(Bauauftrag: Beginne mit genau einem kurzen Satz wie „Ich baue dir ⟨…⟩.“ und schreib dann SOFORT das fertige, vollständige Ergebnis. Kein Plan, keine Funktionsliste, keine Erklärung davor. Danach höchstens zwei kurze Sätze zur Bedienung. Denk lieber über das Ergebnis selbst nach als über die Antwort.)";
   function buildNote(messages) {
     const m = (messages || []).filter((x) => x && x.role === "user").pop(), t = textOf(m); if (!t || AUTO_TURN.test(t)) return "";
     if (ideaWish(t)) return IDEA_NOTE;
-    const b = buildWish(t); return b ? BUILD_NOTE.replace("Ich baue dir ⟨…⟩", b.de ? "Ich baue dir " + b.mine : "I'm building " + b.mine) : "";
+    const b = buildWish(t); if (!b) return ""; const own = gameWish(t) && likeKnown(t); if (bigWish(t) || own) return PLAN_NOTE + (own ? OWN_NOTE : ""); return BUILD_NOTE.replace("Ich baue dir ⟨…⟩", b.de ? "Ich baue dir " + b.mine : "I'm building " + b.mine);
   }
   /** Welche Teile der Oberflächen-Anleitung braucht die Frage? `recent` = letzte Antwort (laufendes Quiz, Checkliste …). */
   function uiPart(full, text, recent) {
@@ -1704,7 +1732,16 @@ MythosGame({
   const BROKE_RE = /\s*❌\s*Verbindung zur KI unterbrochen\.?\s*$/;
   const noAnswer = (text) => NO_ANSWER_RE.test(str(text).slice(0, 200));
   /** Reißt der Anbieter mitten in der Antwort ab, hängt der Server eine Fehlerzeile an: weg damit, dann geht es dort weiter. */
-  const dropBroken = (text) => { const t = str(text); return BROKE_RE.test(t) && !noAnswer(t) ? { text: t.replace(BROKE_RE, ""), broken: true } : { text: t, broken: false }; };
+  /** Manche Modelle lassen den Dateirahmen weg: eine nackte HTML-Seite bekommt ihn hier, damit eine Datei daraus wird. */
+  function fenceFix(text) {
+    const t = str(text); if (/^[ \t]*```/m.test(t)) return t;
+    const m = /^[ \t]*(?:<!doctype html|<html[\s>])/im.exec(t); if (!m) return t;
+    let head = t.slice(0, m.index), name = "seite.html";
+    head = head.replace(/(?:^|\n)[ \t*`]*(?:datei|file)?[ \t]*:?[ \t]*([\w.-]+\.html?)[ \t*`:]*\s*$/i, (_, n) => { name = n; return "\n"; });
+    const end = t.toLowerCase().lastIndexOf("</html>"), body = end < 0 ? t.slice(m.index) : t.slice(m.index, end + 7), rest = end < 0 ? "" : "\n```\n" + t.slice(end + 7);
+    return head.trimEnd() + (head.trim() ? "\n\n" : "") + "```datei:" + name + "\n" + body.trimStart() + rest;
+  }
+  const dropBroken = (raw) => { const t = fenceFix(raw); return BROKE_RE.test(t) && !noAnswer(t) ? { text: t.replace(BROKE_RE, ""), broken: true } : { text: t, broken: false }; };
   /** Der n-te neue Versuch (ab 0): Pause, Modell, schlank oder nicht, Statuszeile. null = aufgeben und ehrlich sagen.
    *  Zuerst dasselbe Modell, dann abwechselnd die beiden schnellen (andere Anbieter). `patient`: Aufgaben warten beliebig lange. */
   function noAnswerNext(n, model, patient) {
@@ -2229,9 +2266,11 @@ ${SITE_SQL}
       if (!/<meta[^>]+charset/i.test(s)) s = s.replace(/<head[^>]*>|$/i, (h) => h + '<meta charset="utf-8">');
     }
     if (!engine || !GAME_TAG.test(s)) return s;
+    // „status(g) => …“ als Eintrag im Spiel ist kein gültiges JavaScript: gemeint ist „status: (g) => …“
+    s = s.replace(/^([ \t]*)(?!async\b)([a-zA-Z_]\w*)[ \t]*(\([\w\s,={}]*\)\s*=>)/gm, "$1$2: $3");
     s = s.replace(/(<script>)([\s\S]*?)(<\/script>)/gi, (_, a, code, z) => a + (/\b(?:while|for|do)\b/.test(code) && /MythosGame\s*\(/.test(s) ? guardLoops(code) : code) + z);
     // Die großen 3D-Welten (rund 120 KB) nur mitgeben, wenn die Seite sie benutzt
-    if (!/\blandscape\b|\bfreekick\b|\benemyPlane\b|\bg\.(?:plane|car|skier)\b/.test(s)) engine = engine.replace(/\/\*VISTA\*\/[\s\S]*?\/\*ENDVISTA\*\//, "");
+    if (!/\blandscape\b|\bskyline\b|\bswinger\b|\bfreekick\b|\benemyPlane\b|\bg\.(?:plane|car|skier)\b/.test(s)) engine = engine.replace(/\/\*VISTA\*\/[\s\S]*?\/\*ENDVISTA\*\//, "");
     const code = "<script>\n" + engine.replace(/<\/script/gi, "<\\/script") + "\n</script>";
     const out = s.replace(GAME_TAG, () => code);
     return /name\s*=\s*["']viewport/i.test(out) ? out : out.replace(/<head[^>]*>|$/i, (h) => h + '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">');
@@ -2259,8 +2298,13 @@ var a;setTimeout(function(){a=hash();[["ArrowRight","ArrowRight",39],[" ","Space
 setTimeout(function(){var z=hash();if(flat(z))add("Nach dem Start ist nur eine einfarbige Fläche zu sehen – es wird nichts gezeichnet.");else if(same(a,z)&&/spiel|game|score|punkte|level/i.test(document.title+document.body.innerText))add("Das Spiel reagiert nicht: Das Bild bleibt trotz Tasten und Klicks gleich (Start, Schleife und Steuerung prüfen).");fin()},2000)},900)};
 if(document.readyState==="complete")setTimeout(go,500);else addEventListener("load",function(){setTimeout(go,500)});setTimeout(fin,16000)})();`;
   /** Auftrag zum Nachbessern nach einem gescheiterten Test. */
+  /** Statuszeile beim Nachbessern: sagt, was gerade behoben wird, statt wieder „Baut …“. */
+  function fixStatus(problems, round) {
+    const p = (problems || []).join(" "), what = /gibt es (?:in der Engine )?nicht|is not a function|not defined|SyntaxError|Unexpected|Fehler in/.test(p) ? "einen Fehler im Code" : /einfarbig|leer|nichts/.test(p) ? "das leere Bild" : /reagiert nicht|Klicken bewirkt/.test(p) ? "die Steuerung" : /sofort vorbei|startet nach/.test(p) ? "den Start" : /langsam|Objekte/.test(p) ? "das Ruckeln" : "ein Problem aus dem Test";
+    return "Behebt " + what + (round > 1 ? " (Versuch " + round + ")" : "") + " …";
+  }
   const gameFix = (problems, round) => "Automatischer Test: Die Seite wurde gestartet und geprüft. Gefundene Probleme:\n" + problems.map((p) => "- " + p).join("\n") +
-    (round > 1 ? "\n\nDer letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu und schick die KOMPLETTE korrigierte Datei bis </html>. " : "\n\nBehebe die Ursache, der Rest bleibt, wie er ist. ") + "Davor höchstens ein Satz.";
+    (round > 1 ? "\n\nDer letzte Versuch hat nicht gereicht: Bau den betroffenen Teil einfacher neu und schick die KOMPLETTE korrigierte Datei bis </html>. " : "\n\nBehebe die Ursache, der Rest bleibt, wie er ist. ") + "Davor genau ein Satz, der dem Nutzer sagt, was im Test nicht ging und was du jetzt änderst. Danach kein neuer Plan und keine Wiederholung der Bedienung.";
 
   // ---------- Abgebrochene Antworten: Geschriebenes behalten und nahtlos fortsetzen ----------
   const fences = (t) => (t.match(/^\s*```/gm) || []).length;
@@ -2630,7 +2674,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { GITHUB_APP, takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, editFilm, EDIT_LOOKS, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

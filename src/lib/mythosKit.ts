@@ -103,6 +103,7 @@ type Kit = {
   siteSql(site: string): string;
   inlineGame(html: string, engine: string, film?: string, site?: string): string;
   gameFix(problems: string[], round: number): string;
+  fixStatus(problems: string[], round: number): string;
   noEmoji(text: string): string; cutOff(text: string): boolean; runaway(text: string): string | null; joinCut(before: string, more: string): string; CONTINUE: string;
   VOICE_RULES: string;
   /** Regeln fürs Gespräch in einer festen Sprache; info = Stand des Coders. */

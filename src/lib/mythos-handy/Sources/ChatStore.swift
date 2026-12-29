@@ -917,12 +917,14 @@ final class ChatStore: ObservableObject {
         var nudged = false
         var pollWait: Double = 0
         var repairs = 0
+        var fixing = ""
         patchTries = 0
         usedServices = []
         let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
-            let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text)
+            let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text, status: fixing)
+            fixing = ""
             guard let outcome else { break }
             finalAnswer = outcome.text
             forModel = Self.trimmed(forModel)
@@ -948,7 +950,7 @@ final class ChatStore: ObservableObject {
             // Fertige Seite oder fertiges Spiel wirklich ausprobieren. Klappt etwas nicht, bessert Mythos von selbst nach.
             if outcome.toolCall == nil, repairs < 3, !voice, round < rounds - 1, let page = GameEngine.page(in: outcome.raw) {
                 let last = messages.last { $0.role == .assistant }?.id
-                if let last { update(last) { $0.streaming = true; $0.status = "Probiert es aus …" } }
+                if let last { update(last) { $0.streaming = true; $0.status = "Testet das Ergebnis …" } }
                 let problems = await PageTest.run(page)
                 if let last { update(last) { $0.streaming = false; $0.status = nil } }
                 if !problems.isEmpty, !Task.isCancelled {
@@ -956,6 +958,7 @@ final class ChatStore: ObservableObject {
                     forModel.append(["role": "user", "content": question])
                     forModel.append(["role": "assistant", "content": outcome.raw])
                     question = Kit.gameFix(problems, round: repairs)
+                    fixing = Kit.fixStatus(problems, round: repairs)
                     continue
                 }
             }
@@ -1077,10 +1080,10 @@ final class ChatStore: ObservableObject {
     private var patchTries = 0
 
     /// Eine Antwort streamen und speichern. nil = abgebrochen oder fehlgeschlagen.
-    private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String) async -> Outcome? {
+    private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String, status: String = "") async -> Outcome? {
         var reply = ChatMessage(role: .assistant, content: "")
         reply.streaming = true
-        let building = voice || repo != nil ? "" : Kit.buildStatus(lastText)
+        let building = !status.isEmpty ? status : voice || repo != nil ? "" : Kit.buildStatus(lastText)
         reply.status = building.isEmpty ? Self.firstStatus(for: lastText) : building
         reply.startedAt = Date()
         let replyId = reply.id
@@ -1241,7 +1244,8 @@ final class ChatStore: ObservableObject {
                 }
             }
             let cut = Kit.dropBroken(leg)
-            if cut.broken { leg = cut.text; ended = false; if base.isEmpty { full = leg } }
+            if cut.text != leg { leg = cut.text; if base.isEmpty { full = leg } }
+            if cut.broken { ended = false }
             if !base.isEmpty { full = Kit.join(base, leg) }
             if base.isEmpty, Kit.noAnswer(full) {
                 if await askAgain() { continue streaming }
