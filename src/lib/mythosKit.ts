@@ -48,6 +48,12 @@ type Kit = {
   /** Welche Anleitungen und Werkzeuge braucht genau diese Frage? */
   brief(o: { text: string; recent?: string; ui?: string; work?: string; files?: string; tools?: KitTool[]; used?: string[]; busy?: boolean; edit?: boolean }): { ui: string; work: string; files: string; tools: string; about: boolean; servers: boolean };
   showTools(tools: KitTool[], name: string): { server: string; text: string };
+  NO_ANSWER_TEXT: string;
+  /** Hat kein Anbieter geantwortet (Fehlerzeile des Servers statt einer Antwort)? */
+  noAnswer(text: string): boolean;
+  /** Der n-te neue Versuch danach; null = aufgeben. */
+  noAnswerNext(n: number, model: string, patient?: boolean): { wait: number; model: string; lean: boolean; note: string } | null;
+  dropBroken(text: string): { text: string; broken: boolean };
   /** Dieselbe Frage ganz schlank, wenn lange kein Wort kommt. */
   leanTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   slimHistory<T extends { role: string; content: unknown }>(messages: T[]): T[];

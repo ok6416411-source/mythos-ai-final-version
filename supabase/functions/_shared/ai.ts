@@ -407,7 +407,9 @@ async function existingAiChat(
   }
   if (gReady) add(1, () => googleChat(gBody));
   if (nvReady) add(1, (s) => nvidiaChat(body, tier, { signal: s, skip: alt ? 1 : 0 }));
-  for (const p of extras) add(2, (s) => freeChat(p, body, tier, s));
+  // OpenRouter & Co. haben wenige Anfragen am Tag: im Alltag erst dazunehmen, wenn die anderen nicht sofort antworten.
+  const others = !!(key && !skippedGateway) || gReady || nvReady;
+  for (const p of extras) add(p.big ? 1 : 2, async (s) => (!strong && p.big && others && (await waitUnlessAborted(2_000, s))) ? null : await freeChat(p, body, tier, s));
   // Erst-Wort-Garantie: Denkt das gewählte Modell zu lange still nach, starten zeitversetzt schnellere
   // Varianten desselben Auftrags. Das erste echte Wort gewinnt – die Antwort kommt immer an.
   if (cands.length && !isVariant) {

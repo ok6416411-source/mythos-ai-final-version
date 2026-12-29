@@ -62,10 +62,14 @@ export function offloadPlan(body: Record<string, unknown>, have: string[] = [], 
 
 /** Ausgelastete Anbieter (429, zu groß, Fehler) eine Weile überspringen, statt bei jeder Anfrage neu anzuklopfen. */
 const pause = new Map<string, number>();
+const again = new Map<string, { ms: number; at: number }>();
 export const offloadBusy = (id: string, now = Date.now()) => (pause.get(id) ?? 0) > now;
 export function offloadFailed(id: string, status: number, now = Date.now()) {
   if (id === "auto") return;
-  pause.set(id, now + (status === 429 ? 45_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
+  // Wiederholt „zu viele Anfragen“ heißt meist: Tagesmenge leer. Dann nicht jede Minute neu anklopfen.
+  const last = again.get(id), long = status === 429 ? (last && now - last.at < last.ms + 10 * 60_000 ? Math.min(20 * 60_000, last.ms * 2) : 45_000) : 0;
+  if (long) again.set(id, { ms: long, at: now });
+  pause.set(id, now + (long || status === 402 ? long || 60 * 60_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
 }
 
 /** So lange bekommt ein Anbieter allein, bevor der nächste dazustartet. */

@@ -1673,9 +1673,25 @@ MythosGame({
       servers: /connector|konnektor|\bmcp\b|verbunden|\bdienste?\b|connected/i.test(t),
     };
   }
+  // ---------- Kein Anbieter hat geantwortet ----------
+  // Die kostenlosen Anbieter setzen manchmal minutenlang aus. Der Server schickt dann eine Fehlerzeile als Antworttext.
+  // Alle Clients erkennen sie hier, versuchen es von selbst weiter und schicken sie nie als „Antwort“ ans Modell zurück.
+  const NO_ANSWER_TEXT = "Gerade antwortet keiner der KI-Anbieter. Deine Frage ist gespeichert – versuch es gleich noch einmal.";
+  const NO_ANSWER_RE = /^\s*(?:❌\s*(?:Antwort fehlgeschlagen|Die Antwort ist unterwegs abgebrochen|Verbindung zur KI unterbrochen)|⏳\s*Gerade sehr viele Anfragen|⚠️?\s*KI-Guthaben|Gerade antwortet keiner der KI-Anbieter)/;
+  const BROKE_RE = /\s*❌\s*Verbindung zur KI unterbrochen\.?\s*$/;
+  const noAnswer = (text) => NO_ANSWER_RE.test(str(text).slice(0, 200));
+  /** Reißt der Anbieter mitten in der Antwort ab, hängt der Server eine Fehlerzeile an: weg damit, dann geht es dort weiter. */
+  const dropBroken = (text) => { const t = str(text); return BROKE_RE.test(t) && !noAnswer(t) ? { text: t.replace(BROKE_RE, ""), broken: true } : { text: t, broken: false }; };
+  /** Der n-te neue Versuch (ab 0): Pause, Modell, schlank oder nicht, Statuszeile. null = aufgeben und ehrlich sagen.
+   *  Zuerst dasselbe Modell, dann abwechselnd die beiden schnellen (andere Anbieter). `patient`: Aufgaben warten beliebig lange. */
+  function noAnswerNext(n, model, patient) {
+    const wait = [1, 3, 6, 12, 20, 30, 30][n] || (patient ? 60 : 0); if (!wait) return null;
+    const own = str(model) || "v1:normal", quick = n % 2 ? "pebble:normal" : "v1:normal";
+    return { wait: wait * 1000, model: n === 0 || (patient && n % 3 === 0) ? own : quick, lean: n > 0, note: n < 2 ? "Anderer Anbieter wird gefragt …" : "Alle Anbieter sind gerade voll – versucht es weiter …" };
+  }
   /** Von Dateien, die im Chat mehrmals neu geschickt wurden, geht nur die letzte Fassung mit. */
   function slimHistory(messages) {
-    const list = messages || [], newer = {}, out = list.slice();
+    const list = (messages || []).filter((m) => !(m && m.role === "assistant" && typeof m.content === "string" && noAnswer(m.content))), newer = {}, out = list.slice();
     for (let i = list.length - 1; i >= 0; i--) {
       const m = list[i]; if (!m || m.role !== "assistant" || typeof m.content !== "string" || m.content.length < 1500) continue;
       const here = {};
@@ -1692,7 +1708,7 @@ MythosGame({
   }
   /** Kommt lange kein Wort, geht dieselbe Frage noch einmal ganz schlank raus: ohne Zusatz-Anleitungen, mit kurzem Verlauf. */
   function leanTurn(messages) {
-    const list = (messages || []).filter((m) => m && m.role !== "system"), last = list.length - 1, file = latestFiles(list.slice(0, last)).length > 0;
+    const list = slimHistory(messages).filter((m) => m && m.role !== "system"), last = list.length - 1, file = latestFiles(list.slice(0, last)).length > 0;
     return list.slice(-(file ? 5 : 7)).map((m, i, all) => i === all.length - 1 || typeof m.content !== "string" || m.content.length < 3000 || (file && /```/.test(m.content)) ? m : Object.assign({}, m, { content: m.content.slice(0, 3000) + " …" }));
   }
   /** Endet ein längerer Text mitten im Satz? (Nur Fließtext, keine Listen, Überschriften oder Code.) */
@@ -2434,7 +2450,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

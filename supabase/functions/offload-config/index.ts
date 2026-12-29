@@ -2,6 +2,7 @@ import { versionReply } from "../_shared/versionReply.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { OFFLOAD_BASE } from "../_shared/offload.ts";
+import { KEY_SLOTS } from "../_shared/providerList.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -27,6 +28,30 @@ Deno.serve(async (req) => {
     if (roleError || allowed !== true) return json({ error: "Nur für Admins." }, 403);
     let body;
     try { body = await req.json(); } catch { return json({ error: "Ungültige Anfrage." }, 400); }
+    // Weitere Anbieter (OpenRouter, Z.ai, Gemini …): gespeichert wird nur in app_secrets, zurück kommt nie ein Schlüssel.
+    if (body?.action === "providers") {
+      const { data: rows, error: readError } = await db.from("app_secrets").select("name").in("name", KEY_SLOTS.map((k) => k.secret));
+      if (readError) return json({ error: "Status konnte nicht geladen werden." }, 500);
+      const have = new Set((rows ?? []).map((r) => r.name));
+      return json({ providers: KEY_SLOTS.map((k) => ({ id: k.id, name: k.name, configured: have.has(k.secret) || (Deno.env.get(k.secret) ?? "").length > 10 })) });
+    }
+    if (body?.action === "provider-save" || body?.action === "provider-remove") {
+      const slot = KEY_SLOTS.find((k) => k.id === body.id);
+      if (!slot) return json({ error: "Unbekannter Anbieter." }, 400);
+      if (body.action === "provider-remove") {
+        const { error: deleteError } = await db.from("app_secrets").delete().eq("name", slot.secret);
+        return deleteError ? json({ error: "Entfernen fehlgeschlagen." }, 500) : json({ ok: true });
+      }
+      const value = typeof body.value === "string" ? body.value.trim() : "";
+      if (!/^[\w.\-]{16,300}$/.test(value)) return json({ error: "Das sieht nicht nach einem gültigen Schlüssel aus." }, 400);
+      if (slot.check) {
+        const probe = await fetch(slot.check, { headers: slot.google ? { "x-goog-api-key": value } : { Authorization: `Bearer ${value}` }, signal: AbortSignal.timeout(10000) });
+        await probe.body?.cancel();
+        if (probe.status === 400 || probe.status === 401 || probe.status === 403) return json({ error: `${slot.name} lehnt den Schlüssel ab.` }, 400);
+      }
+      const { error: saveError } = await db.from("app_secrets").upsert({ name: slot.secret, value, updated_at: new Date().toISOString() });
+      return saveError ? json({ error: "Speichern fehlgeschlagen." }, 500) : json({ ok: true });
+    }
     if (body?.action === "status") {
       const { data: row, error: readError } = await db.from("app_secrets").select("name").eq("name", "OFFLOAD_CLOUD_KEY").maybeSingle();
       if (readError) return json({ error: "Status konnte nicht geladen werden." }, 500);

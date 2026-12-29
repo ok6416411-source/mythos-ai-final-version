@@ -1,6 +1,6 @@
 // Bausteine für den Chat im Stil von Lovable: aufklappbarer Denk-Block, Schritt-Zeitleiste,
 // Werkzeug-Zeilen, Tages-Trenner, relative Zeit und die Vorschlags-Leiste über dem Eingabefeld.
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRight, RefreshCw, X } from "lucide-react";
 import ConnectorLogo from "@/components/chat/ConnectorLogo";
 import { CONNECTOR_CATALOG } from "@/lib/connectorCatalog";
@@ -56,11 +56,6 @@ function thinkLabel(ms?: number): string {
   if (s < 60) return `Nachgedacht für ${s} ${s === 1 ? "Sekunde" : "Sekunden"}`;
   const m = Math.round(s / 60);
   return `Nachgedacht für ${m} ${m === 1 ? "Minute" : "Minuten"}`;
-}
-
-/** Die große Mythos-Blüte hinter der Begrüßung; `open` (0–1) lässt sie aufblühen (Stile: .bloom). */
-export function Bloom({ open = 0, className = "" }: { open?: number; className?: string }) {
-  return <span className={`bloom ${className}`} style={{ "--t": Math.min(1, Math.max(0, open)) } as CSSProperties} aria-hidden dangerouslySetInnerHTML={{ __html: LOGO_SVG }} />;
 }
 
 /** Mythos-Logo einfarbig in der Akzentfarbe; die Blätter leuchten nacheinander, solange gearbeitet wird (gleich in Mythos Code; Stile: .mlogo). */

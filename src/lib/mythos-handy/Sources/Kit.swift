@@ -66,6 +66,19 @@ enum Kit {
         let d = dict("showTools", [tools, service])
         return ((d?["server"] as? String) ?? "", (d?["text"] as? String) ?? "Diesen Dienst gibt es nicht.")
     }
+    /// Hat kein Anbieter geantwortet? Der Server schickt dann eine Fehlerzeile als Antworttext.
+    static func noAnswer(_ answer: String) -> Bool { answer.utf8.count < 400 && ((call("noAnswer", [answer]) as? Bool) ?? false) }
+    static var noAnswerText: String { value("NO_ANSWER_TEXT") ?? "Gerade antwortet keiner der KI-Anbieter. Versuch es gleich noch einmal." }
+    /// Der n-te neue Versuch danach (Pause, Modell, schlank, Statuszeile); nil = aufgeben.
+    static func noAnswerNext(_ n: Int, model: String, patient: Bool) -> (seconds: Double, model: String, lean: Bool, note: String)? {
+        guard let d = dict("noAnswerNext", [n, model, patient]), let wait = d["wait"] as? Double, let m = d["model"] as? String else { return nil }
+        return (wait / 1000, m, (d["lean"] as? Bool) ?? true, (d["note"] as? String) ?? "Versucht es weiter …")
+    }
+    /// Anbieter mitten in der Antwort abgerissen: Fehlerzeile weg, danach geht es dort weiter.
+    static func dropBroken(_ answer: String) -> (text: String, broken: Bool) {
+        guard answer.suffix(60).contains("❌"), let d = dict("dropBroken", [answer]), let t = d["text"] as? String else { return (answer, false) }
+        return (t, (d["broken"] as? Bool) ?? false)
+    }
     /// Dieselbe Frage ganz schlank (ohne Zusatz-Anleitung, kurzer Verlauf).
     static func leanTurn(_ messages: [[String: Any]]) -> [[String: Any]] { (call("leanTurn", [messages]) as? [[String: Any]]) ?? messages }
     /// Geht es nur um eine Änderung an einer Datei aus dem Chat?

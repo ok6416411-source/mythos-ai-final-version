@@ -74,7 +74,7 @@ struct ChatView: View {
             .ownBottomEdge()
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
-                    EmptyChatView(name: firstName, repo: chat.repo, open: Double(draft.trimmingCharacters(in: .whitespacesAndNewlines).count) / 36) { starter in apply(starter) }
+                    EmptyChatView(name: firstName, repo: chat.repo, typing: !draft.isEmpty) { starter in apply(starter) }
                         .transition(.opacity)
                 }
             }
@@ -378,8 +378,8 @@ struct Starter: Identifiable {
 struct EmptyChatView: View {
     let name: String
     var repo: RepoBinding? = nil
-    /// Wie weit die Blüte offen ist (0–1), wächst mit dem getippten Text.
-    var open: Double = 0
+    /// Beim Tippen treten die Vorschläge zurück.
+    var typing = false
     let onPick: (Starter) -> Void
 
     private var greeting: String {
@@ -391,71 +391,67 @@ struct EmptyChatView: View {
     private var starters: [Starter] { repo == nil ? chatStarters : codeStarters }
 
     private let codeStarters = [
-        Starter(icon: "doc.text.magnifyingglass", title: "Erklär mir dieses Projekt", action: .send("Verschaff dir einen Überblick über das Repo und erklär mir kurz, was das Projekt macht, wie es aufgebaut ist und wo die wichtigsten Teile liegen.")),
-        Starter(icon: "ladybug", title: "Finde und behebe Fehler", action: .fill("Finde und behebe diesen Fehler: ")),
-        Starter(icon: "plus.square.on.square", title: "Neue Funktion bauen", action: .fill("Baue diese Funktion ein: ")),
+        Starter(icon: "doc.text.magnifyingglass", title: "Projekt erklären", action: .send("Verschaff dir einen Überblick über das Repo und erklär mir kurz, was das Projekt macht, wie es aufgebaut ist und wo die wichtigsten Teile liegen.")),
+        Starter(icon: "ladybug", title: "Fehler beheben", action: .fill("Finde und behebe diesen Fehler: ")),
+        Starter(icon: "plus.square.on.square", title: "Neue Funktion", action: .fill("Baue diese Funktion ein: ")),
         Starter(icon: "checkmark.seal", title: "Tests schreiben", action: .send("Schau dir an, welche Teile ungetestet sind, und schreib sinnvolle Tests dafür. Prüf danach mit den GitHub Actions, ob sie durchlaufen.")),
         Starter(icon: "text.book.closed", title: "README verbessern", action: .send("Lies das Projekt und schreib eine bessere, vollständige README.md.")),
     ]
 
     private let chatStarters = [
-        Starter(icon: "cloud.sun", title: "Wie wird das Wetter heute?", action: .send("Wie wird das Wetter heute?")),
-        Starter(icon: "photo.artframe", title: "Erstelle ein Bild", action: .fill("/image ")),
-        Starter(icon: "pencil.line", title: "Schreiben oder bearbeiten", action: .fill("Hilf mir, diesen Text zu verbessern: ")),
+        Starter(icon: "cloud.sun", title: "Wetter heute", action: .send("Wie wird das Wetter heute?")),
+        Starter(icon: "photo.artframe", title: "Bild erstellen", action: .fill("/image ")),
+        Starter(icon: "pencil.line", title: "Text verbessern", action: .fill("Hilf mir, diesen Text zu verbessern: ")),
         Starter(icon: "globe", title: "Im Internet suchen", action: .search),
         Starter(icon: "graduationcap", title: "Etwas lernen", action: .fill("Erklär mir einfach: ")),
     ]
 
+    /// Ruhig wie auf der Website: Logo und Begrüßung in der Mitte, kleine Vorschläge direkt über dem Eingabefeld.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             Spacer()
-            VStack(alignment: .leading, spacing: 10) {
-                Text(repo == nil ? greeting : "Code")
-                    .font(.system(size: 38, weight: .medium))
-                    .tracking(-1.2)
+            VStack(spacing: 16) {
+                MythosMark(active: false).scaleEffect(1.25)
+                Text(repo == nil ? greeting : "Was soll ich im Repo machen?")
+                    .font(.system(size: 28, weight: .medium))
+                    .tracking(-0.7)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.7)
                     .lineLimit(2)
                 if let repo {
                     Label(repo.fullName + " · " + (repo.directPush ? repo.defaultBranch : "eigener Branch"), systemImage: "arrow.triangle.branch")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text("Was soll ich im Repo machen?")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Wobei kann ich helfen?")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
             .padding(.horizontal, 26)
             Spacer()
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(starters) { s in
-                    Button { onPick(s) } label: {
-                        HStack(spacing: 16) {
-                            Image(systemName: s.icon).font(.system(size: 19)).frame(width: 26)
-                            Text(s.title).font(.body)
-                            Spacer()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(starters) { s in
+                        Button { onPick(s) } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: s.icon).font(.system(size: 14))
+                                Text(s.title).font(.subheadline)
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+                            .frame(height: 38)
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                            .contentShape(Capsule())
                         }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 26)
-                        .frame(height: 50)
-                        .contentShape(Rectangle())
+                        .buttonStyle(PressStyle())
                     }
-                    .buttonStyle(PressStyle())
                 }
+                .padding(.horizontal, 16)
             }
-            .padding(.bottom, 8)
+            .opacity(typing ? 0 : 1)
+            .allowsHitTesting(!typing)
+            .animation(.easeOut(duration: 0.15), value: typing)
+            .padding(.bottom, 10)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background {
-            GeometryReader { geo in
-                BloomView(open: open)
-                    .frame(width: geo.size.width * 1.45, height: geo.size.width * 1.45)
-                    .position(x: geo.size.width / 2, y: geo.size.height * 0.42)
-            }
-            .clipped()
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

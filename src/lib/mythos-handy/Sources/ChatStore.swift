@@ -228,6 +228,7 @@ final class ChatStore: ObservableObject {
                     if watch { waitForServer(id: id, since: at) }
                 } else {
                     messages.append(missingAnswer(id))
+                    askOnceMore(id, asked: at)
                 }
             }
         } catch {
@@ -243,6 +244,8 @@ final class ChatStore: ObservableObject {
                             imageURL: row.metadata?.imageURL, attachments: row.metadata?.attachments ?? [],
                             toolName: row.metadata?.tool)
         m.serverId = row.id
+        // Früher gespeicherte Fehlerzeilen sind keine Antworten: als „nicht geklappt“ mit „Erneut versuchen“ zeigen.
+        if role == .assistant, Kit.noAnswer(m.content) { m.content = Kit.noAnswerText; m.failed = true }
         m.thought = row.metadata?.thought
         m.song = row.metadata?.song
         m.toolSeconds = row.metadata?.seconds
@@ -256,6 +259,15 @@ final class ChatStore: ObservableObject {
     private var finishedLocally: [String: Date] = [:]
     /// So lange kann der Server höchstens nachschreiben (Funktionen laufen nur wenige Minuten).
     private static let serverWindow: TimeInterval = 6 * 60
+
+    /// Fragen, die schon einmal von selbst neu gestellt wurden (Chat + Zeitpunkt der Frage).
+    private var askedOnceMore: Set<String> = []
+    /// Auf eine frische Frage kam nie eine Antwort: einmal von selbst neu fragen, statt nur einen Knopf zu zeigen.
+    private func askOnceMore(_ id: String, asked: Date) {
+        guard !worker, currentId == id, !busy, Date().timeIntervalSince(asked) < 3600,
+              askedOnceMore.insert("\(id)|\(Int(asked.timeIntervalSince1970))").inserted else { return }
+        regenerate()
+    }
 
     private func missingAnswer(_ id: String) -> ChatMessage {
         var m = ChatMessage(id: "pending-\(id)", role: .assistant, content: "Hier ist keine Antwort angekommen.")
@@ -284,6 +296,8 @@ final class ChatStore: ObservableObject {
             // Nichts gekommen: statt ewig „schreibt fertig“ ehrlich sagen und „Erneut versuchen“ anbieten.
             if let self, !Task.isCancelled, self.currentId == id, let i = self.messages.lastIndex(where: { $0.id == "pending-\(id)" }), self.messages[i].streaming {
                 self.messages[i] = self.missingAnswer(id)
+                self.serverWait = nil
+                self.askOnceMore(id, asked: since)
             }
             self?.serverWait = nil
         }
@@ -1097,8 +1111,24 @@ final class ChatStore: ObservableObject {
         let known = Set(messages.compactMap(\.serverId))
         var base = "", legs = 0, misses = 0
         var savedByServer: String?, patchFix: String?
-        var lean = false
+        var lean = false, tries = 0
         let box = FirstWord()
+        /// Kein Anbieter hat geantwortet: Pause, dann mit anderem Modell und schlanker Anfrage weiter. false = aufgeben.
+        func askAgain() async -> Bool {
+            guard base.isEmpty, !Task.isCancelled, let next = Kit.noAnswerNext(tries, model: voice ? "v1:instant" : model, patient: patient) else { return false }
+            tries += 1
+            full = ""
+            update(replyId) { $0.content = ""; $0.status = next.note }
+            dropLate(convId, taskId: taskId)
+            try? await Task.sleep(nanoseconds: UInt64(next.seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return false }
+            taskId = UUID().uuidString
+            body["taskId"] = taskId
+            body["mythos"] = next.model
+            body["messages"] = next.lean && repo == nil ? Kit.leanTurn(msgs) : msgs
+            lean = next.lean
+            return true
+        }
         streaming: while true {
         var leg = "", ended = false
         do {
@@ -1107,8 +1137,10 @@ final class ChatStore: ObservableObject {
             }
             let (bytes, response) = try await openStream(body: body)
             // Der Server schickt alle paar Sekunden ein Lebenszeichen, auch wenn der Anbieter hängt. Deshalb eine eigene Frist fürs erste Wort.
-            let waiting = lean || !base.isEmpty ? nil : Task { [box] in
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+            box.heard = false
+            let limit = lean ? 30 : 20
+            let waiting = !base.isEmpty ? nil : Task { [box] in
+                try? await Task.sleep(nanoseconds: UInt64(limit) * 1_000_000_000)
                 if !Task.isCancelled, !box.heard { box.late = true; bytes.task.cancel() }
             }
             defer { waiting?.cancel() }
@@ -1174,6 +1206,7 @@ final class ChatStore: ObservableObject {
                         if !base.isEmpty { full = Kit.join(base, leg) }
                         let changing = edits ? Kit.editStarts(full) : 0
                         let shown = voice ? Kit.voiceSplit(cleanAnswer(full)).text : changing > 0 ? Kit.editProse(cleanAnswer(full)) : cleanAnswer(full)
+                        if Kit.noAnswer(shown) { continue } // Fehlerzeile des Servers nie als Antwort zeigen
                         if shown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let r = full.range(of: "<tool_call>") {
                             let name = full[r.upperBound...].range(of: "\"name\"\\s*:\\s*\"([^\"]+)\"", options: .regularExpression).map { String(full[r.upperBound...][$0]) }
                                 .flatMap { $0.split(separator: "\"").dropFirst(2).first.map(String.init) }
@@ -1188,9 +1221,16 @@ final class ChatStore: ObservableObject {
                     }
                 }
             }
+            let cut = Kit.dropBroken(leg)
+            if cut.broken { leg = cut.text; ended = false; if base.isEmpty { full = leg } }
             if !base.isEmpty { full = Kit.join(base, leg) }
+            if base.isEmpty, Kit.noAnswer(full) {
+                if await askAgain() { continue streaming }
+                if Task.isCancelled { messages.removeAll { $0.id == replyId } } else { fail(replyId, Kit.noAnswerText) }
+                return nil
+            }
             // Mitten im Code oder ohne Ende-Zeichen abgebrochen: weiterschreiben lassen.
-            let broken = Kit.cutOff(full) || (!voice && legs < 2 && Kit.proseCut(full)) || (!ended && (full.last.map { $0.isLetter || ",;:(-".contains($0) } ?? false))
+            let broken = cut.broken || Kit.cutOff(full) || (!voice && legs < 2 && Kit.proseCut(full)) || (!ended && (full.last.map { $0.isLetter || ",;:(-".contains($0) } ?? false))
             if broken, legs < 8, full.count > base.count {
                 legs += 1
                 base = full
@@ -1210,6 +1250,13 @@ final class ChatStore: ObservableObject {
                 taskId = UUID().uuidString
                 body["taskId"] = taskId
                 continue streaming
+            }
+            // Auch schlank kein Wort: anderes Modell, längere Pause.
+            if slow, lean, full.isEmpty, leg.isEmpty, base.isEmpty, !Task.isCancelled {
+                box.late = false
+                if await askAgain() { continue streaming }
+                if Task.isCancelled { messages.removeAll { $0.id == replyId } } else { fail(replyId, Kit.noAnswerText) }
+                return nil
             }
             if !base.isEmpty { full = Kit.join(base, leg) }
             // Verbindung weg: warten, bis sie wieder da ist. Hat der Server die Antwort inzwischen fertig gespeichert, gilt die.

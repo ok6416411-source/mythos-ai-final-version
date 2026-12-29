@@ -671,17 +671,13 @@ body.light .composer .chip,body.light .composer button.chip,body.light #btnUp,bo
 #modelMenu.glass,.slash.glass{box-shadow:0 12px 32px -14px rgba(0,0,0,.45)!important}
 .grad,body.light .grad{background:none;-webkit-text-fill-color:currentColor}
 #themePanel::before,.mfx-layer,.mfx-select{display:none}
-/* Papierkorn und die große Mythos-Blüte: --t (0–1) öffnet sie beim Tippen (wie auf der Website) */
+/* Papierkorn */
 body::after{content:"";position:fixed;inset:0;z-index:99999;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 body.light::after{opacity:.09;mix-blend-mode:multiply}
-.bloom{--t:0;position:absolute;left:50%;top:50%;width:min(112vh,96%);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;color:var(--fg);z-index:0}
-.bloom svg{display:block;width:100%;height:100%;overflow:visible;transform:rotate(calc(var(--t)*22.5deg));transition:transform 1.1s cubic-bezier(.2,.8,.2,1)}
-.bloom .p{transform-origin:12px 12px;transform:scale(calc(.8 + var(--t)*.2)) rotate(calc((1 - var(--t))*-14deg));fill-opacity:calc(.034 + var(--t)*.026);stroke:currentColor;stroke-opacity:calc(.05 + var(--t)*.05);stroke-width:.035;transition:transform 1s cubic-bezier(.2,.8,.2,1),fill-opacity .8s ease,stroke-opacity .8s ease;transition-delay:calc(var(--i)*14ms);animation:bloomIn 1.3s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i)*34ms)}
-.bloom .p.b{transform:scale(calc(.9 + var(--t)*.16));fill-opacity:calc(.02 + var(--t)*.016)}
-@keyframes bloomIn{from{opacity:0;transform:scale(.3) rotate(-60deg)}}
-@media (prefers-reduced-motion:reduce){.bloom .p,.bloom svg{animation:none;transition:none}}
-#log{position:relative}#log:has(#empty){overflow:hidden}#col:has(#empty){position:static;min-height:100%;justify-content:center}
-#empty{padding-top:0;width:100%;margin:0 auto}#empty h2,#empty p,#empty .sugg{position:relative;z-index:1}#empty h2{font-weight:500;font-size:46px;letter-spacing:-.035em;line-height:1.08;margin:0 0 10px}#empty p{font-size:16px;margin:0 0 30px}
+/* Leerer Chat wie auf der Website: Logo, Begrüßung, Eingabefeld in der Mitte, kleine Vorschläge darunter */
+#log{position:relative}#log:has(#empty){flex:none;height:38vh;overflow:hidden;padding-bottom:20px}#col:has(#empty){min-height:100%;justify-content:flex-end}
+#empty{padding:0;width:100%;margin:0 auto;display:flex;align-items:center;justify-content:center;gap:12px}#empty h2{font-weight:500;font-size:32px;letter-spacing:-.025em;line-height:1.15;margin:0}#empty .mlogo{width:31px;height:31px}#empty .mlogo svg{width:30px;height:30px}
+#startSugg{display:none;margin:14px auto 0;max-width:760px}.main:has(#empty) #startSugg{display:flex}.main:has(#empty) .composer,.main:has(#empty) footer>.under{max-width:720px}#startSugg .chip{border-radius:999px}
 #log:not(:has(#empty)){-webkit-mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 26px),transparent)}
 aside{border-color:transparent;background:var(--panel2)}header{border-color:transparent}
 .composer,body.light .composer{border-color:transparent;box-shadow:none}.composer:focus-within,body.light .composer:focus-within{border-color:var(--line2)}
@@ -765,12 +761,7 @@ aside{border-color:transparent;background:var(--panel2)}header{border-color:tran
     <div id="iwrap"></div>
   </section>
   <div id="log"><div class="col" id="col">
-    <div id="empty">
-      <span class="bloom" id="bloom"></span>
-      <h2>Was bauen wir heute?</h2>
-      <p>Beschreib es einfach. Mythos arbeitet, bis es fertig ist.</p>
-      <div class="sugg"></div>
-    </div>
+    <div id="empty"><span class="mlogo"></span><h2>Was bauen wir heute?</h2></div>
   </div></div>
   <footer>
     <div class="under bar" id="resumebar" style="display:none">Mythos wurde unterbrochen (Neustart, Stopp oder Fehler). <button class="chip" id="btnResume">Weitermachen</button></div>
@@ -801,6 +792,7 @@ aside{border-color:transparent;background:var(--panel2)}header{border-color:tran
         <button class="round" id="btnSend" title="Senden">↑</button>
       </div>
     </div>
+    <div class="sugg" id="startSugg"></div>
     <div class="under">
       <label class="switch"><input type="checkbox" id="auto"> Vollzugriff (nicht nachfragen)</label>
       <span class="sp" style="flex:1"></span><span id="files"></span>

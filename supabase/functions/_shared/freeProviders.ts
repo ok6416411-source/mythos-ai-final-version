@@ -1,47 +1,12 @@
-// Weitere kostenlose, OpenAI-kompatible KI-Quellen: OpenRouter (:free-Modelle), Groq und Cerebras.
+// Weitere OpenAI-kompatible KI-Quellen (Liste und Modellwahl: providerList.ts): OpenRouter, Z.ai, Groq, Cerebras, Mistral.
 // Alle laufen im Rennen mit Lovable, Google und NVIDIA mit (siehe ai.ts): wer zuerst echten Text liefert, antwortet.
-// Schlüssel: Secrets OPENROUTER_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY (oder Tabelle app_secrets).
+// Schlüssel: Secrets … _API_KEY oder Tabelle app_secrets (Admin → Offload Cloud → Weitere Anbieter).
 // Die Modell-Listen ändern sich laufend → Katalog live lesen und per Muster das stärkste passende Modell wählen.
 import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { nvidiaCanHandle, thinkStripper, type Tier } from "./nvidia.ts";
+import { pauseFor, pickFrom, PROVIDERS, type Provider } from "./providerList.ts";
 
-type Provider = {
-  id: "openrouter" | "groq" | "cerebras";
-  base: string;
-  secret: string;
-  /** Bevorzugte Modelle (Muster, in Reihenfolge). */
-  strong: RegExp[];
-  fast: RegExp[];
-  /** Ersatzliste, falls der Katalog nicht lesbar ist. */
-  fallback: { strong: string[]; fast: string[] };
-  /** Nur diese Modelle aus dem Katalog nehmen (OpenRouter: nur kostenlose). */
-  allow?: RegExp;
-  headers?: Record<string, string>;
-};
-
-export const PROVIDERS: Provider[] = [
-  {
-    id: "openrouter", base: "https://openrouter.ai/api/v1", secret: "OPENROUTER_API_KEY", allow: /:free$/,
-    strong: [/deepseek[^/]*(v3\.[1-9]|v[4-9]|r1)/i, /qwen[^/]*(3|coder)/i, /kimi-k2/i, /glm-[4-9]/i, /llama-4/i, /gpt-oss-120b/i, /llama-3\.3-70b/i, /mistral[^/]*(large|medium|small-3)/i, /gemma-3-27b/i],
-    fast: [/gpt-oss-20b/i, /gemma-3-(12|27)b/i, /llama-3\.[23]-(3|8|11)b/i, /mistral[^/]*small/i, /qwen[^/]*(7b|8b|14b)/i],
-    fallback: { strong: ["deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-coder:free", "meta-llama/llama-3.3-70b-instruct:free"], fast: ["openai/gpt-oss-20b:free", "google/gemma-3-27b-it:free"] },
-    headers: { "HTTP-Referer": "https://mythos-ai-final-versionolololo.lovable.app", "X-Title": "Mythos AI" },
-  },
-  {
-    id: "groq", base: "https://api.groq.com/openai/v1", secret: "GROQ_API_KEY",
-    strong: [/kimi-k2/i, /gpt-oss-120b/i, /qwen[^/]*3/i, /llama-4-maverick/i, /llama-3\.3-70b/i, /deepseek/i],
-    fast: [/gpt-oss-20b/i, /llama-4-scout/i, /llama-3\.1-8b/i],
-    fallback: { strong: ["moonshotai/kimi-k2-instruct", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"], fast: ["openai/gpt-oss-20b", "llama-3.1-8b-instant"] },
-  },
-  {
-    id: "cerebras", base: "https://api.cerebras.ai/v1", secret: "CEREBRAS_API_KEY",
-    strong: [/qwen-3-(coder|235b)/i, /gpt-oss-120b/i, /glm/i, /llama-4-maverick/i, /llama-3\.3-70b/i],
-    fast: [/llama3?\.1-8b|llama-3\.1-8b/i, /qwen-3-32b/i, /llama-4-scout/i],
-    fallback: { strong: ["gpt-oss-120b", "qwen-3-235b-a22b-instruct-2507", "llama-3.3-70b"], fast: ["llama3.1-8b", "qwen-3-32b"] },
-  },
-];
-
-const NOT_CHAT = /embed|whisper|tts|audio|vision-only|guard|rerank|moderation|image|transcrib/i;
+export { PROVIDERS } from "./providerList.ts";
 
 let secretCache: { at: number; map: Record<string, string> } | null = null;
 async function keyOf(p: Provider): Promise<string | null> {
@@ -81,11 +46,7 @@ async function modelsOf(p: Provider, key: string, tier: Tier): Promise<string[]>
     } catch (e) { console.warn(`[${p.id}] catalog failed`, e instanceof Error ? e.message : String(e)); }
     c = { at: Date.now(), ids }; catalogs.set(p.id, c);
   }
-  const ids = c.ids.filter((id) => !NOT_CHAT.test(id) && (!p.allow || p.allow.test(id)));
-  const pick = (res: RegExp[]) => { const out: string[] = []; for (const re of res) { const hit = ids.find((id) => re.test(id) && !out.includes(id)); if (hit) out.push(hit); } return out; };
-  const kind = tier === "fast" ? "fast" : "strong";
-  const list = ids.length ? [...pick(p[kind]), ...(kind === "fast" ? pick(p.strong) : [])] : [];
-  return (list.length ? list : p.fallback[kind]).slice(0, 3);
+  return pickFrom(p, c.ids, tier === "fast" ? "fast" : "strong");
 }
 
 /** Antworttext ohne <think>-Teile; Denk-Felder entfernen. */
@@ -123,6 +84,8 @@ function cleanStream(src: ReadableStream<Uint8Array>): ReadableStream<Uint8Array
 }
 
 const cooldown = new Map<string, number>();
+/** Letzte Pausenlänge nach „zu viele Anfragen“, damit eine leere Tagesmenge nicht jede Minute neu probiert wird. */
+const lastPause = new Map<string, number>();
 
 /** Anfrage an einen Zusatz-Anbieter (beste Modelle der Stufe der Reihe nach). null = nicht nutzbar/gescheitert. */
 export async function freeChat(p: Provider, body: Record<string, any>, tier: Tier, signal?: AbortSignal): Promise<Response | null> {
@@ -154,6 +117,7 @@ export async function freeChat(p: Provider, body: Record<string, any>, tier: Tie
       });
       clearTimeout(timer);
       if (r.ok && r.body) {
+        lastPause.delete(cd);
         const h = { "x-mythos-provider": p.id, "x-mythos-model": model };
         if (streaming) return new Response(cleanStream(r.body), { headers: { "Content-Type": "text/event-stream", ...h } });
         const j = await r.json();
@@ -164,7 +128,9 @@ export async function freeChat(p: Provider, body: Record<string, any>, tier: Tie
       }
       const info = (await r.text().catch(() => "")).slice(0, 160);
       console.warn(`[${p.id}] failed`, model, r.status, info);
-      cooldown.set(cd, Date.now() + (r.status === 429 ? 60_000 : r.status === 401 || r.status === 403 ? 30 * 60_000 : r.status === 404 || r.status === 400 ? 6 * 3600_000 : 2 * 60_000));
+      const pause = pauseFor(r.status, lastPause.get(cd));
+      if (r.status === 429) lastPause.set(cd, pause);
+      cooldown.set(cd, Date.now() + pause);
     } catch (e) {
       clearTimeout(timer);
       if (signal?.aborted) return null;

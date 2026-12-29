@@ -44,7 +44,7 @@ import {
   Globe2, Compass, ArrowUp, MoreHorizontal, Monitor, Clapperboard, CalendarHeart, Gift, Phone, Pencil, Plug, Store, CloudSun, MapPin,
 } from "lucide-react";
 import { LegalLinks } from "@/components/CookieConsent";
-import { Bloom, DayDivider, SuggestionBar, StepsTimeline, ThinkingBlock, ThinkingLine, TimelineRow, ToolRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
+import { DayDivider, LiveMark, SuggestionBar, StepsTimeline, ThinkingBlock, ThinkingLine, TimelineRow, ToolRow, dayKey, dayLabel, relTime, useMinuteTick } from "@/components/chat/ChatTimeline";
 import { useSubscription } from "@/hooks/useSubscription";
 import Paywall from "@/components/Paywall";
 import { toast } from "sonner";
@@ -91,7 +91,7 @@ import {
 type Persona = { id: string; name: string; avatar_emoji: string | null };
 type Attachment = { url: string; name: string; mime: string; text?: string; /** lädt noch hoch */ busy?: boolean; /** 0–1 */ progress?: number; /** Standbilder eines Videos */ stills?: string };
 type Conv = { id: string; title: string; mode: string; updated_at: string };
-type Msg = { id?: string; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; song?: Song; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
+type Msg = { id?: string; /** Kein Anbieter hat geantwortet: dieselbe Frage noch einmal stellen (Knopf unter der Meldung). */ retry?: () => void; role: "user" | "assistant" | "tool"; content: string; metadata?: any; videoNotes?: { name: string; text: string }[]; image?: GeneratedImage; imagePending?: { prompt: string }; song?: Song; agent?: { task: string }; search?: string; weather?: WeatherData; ext?: { task: string }; attachments?: Attachment[]; agents?: AgentStatus[]; thinking?: string; thinkingMs?: number; steps?: string[]; /** Was gerade passiert, z. B. „Wartet auf Notion …“ (nur während der Antwort). */ status?: string; created_at?: string };
 /** Status eines Teil-Agenten im Multi-Agent-Modus (vom agent-Endpunkt gestreamt). */
 type AgentStatus = { i: number; title: string; status: "läuft" | "fertig" | "fehler"; phase?: string };
 
@@ -1015,7 +1015,7 @@ const Chat = () => {
     const t0 = Date.now();
     let firstWord = 0, sawDone = false;
     const heard = () => { window.clearTimeout(firstWord); firstWord = 0; };
-    const waitForWord = () => { heard(); if (!lean && !prefix) firstWord = window.setTimeout(() => { late = true; call.abort(); }, 20_000); };
+    const waitForWord = () => { heard(); if (!prefix) firstWord = window.setTimeout(() => { late = true; call.abort(); }, lean ? 30_000 : 20_000); };
     try {
       reading: while (true) {
       waitForWord();
@@ -1125,10 +1125,14 @@ const Chat = () => {
       } catch (e) {
         // Nur die Frist ist abgelaufen (nicht „Stopp“): neu und schlank fragen.
         if (!late || ctrl.signal.aborted || full || imageData) throw e;
-        lean = true; late = false; call = new AbortController();
+        late = false; call = new AbortController();
+        if (lean) return { full: "❌ Antwort fehlgeschlagen", thinking: "", aborted: false }; // auch schlank kein Wort: runAgent wechselt Modell und wartet
+        lean = true;
         continue reading;
       }
       }
+      const cut = kit.dropBroken(full);
+      if (cut.broken) { full = cut.text; sawDone = false; paintText(prefix ? kit.joinCut(prefix, full) : full); }
       flushText();
       if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
       // Bild-Wunsch, aber der Server hat nur Text geschickt (alte Server-Version) oder die Verbindung brach ab:
@@ -1254,15 +1258,28 @@ const Chat = () => {
         ? kit.lastTurn([...history.slice(0, -1), { role: "system", content: hints }, history[history.length - 1]], { edits: true })
         : kit.slimHistory(history);
       let res = await streamOnce(apiMessages, convId, "", goalModel);
-      // Server meldet „Antwort fehlgeschlagen“ (Modell gerade überlastet o. Ä.): still nochmal versuchen –
-      // erst mit demselben Modell, dann mit einem robusten Ausweichmodell derselben Art.
-      const FAILED = /^\s*❌ (Antwort fehlgeschlagen|Verbindung zur KI unterbrochen)/;
-      const fallbacks = [mythosId, /^code/.test(mythosId) ? "code11:high" : "v1:high"];
-      for (let i = 0; res && !res.aborted && !stopRef.current && FAILED.test(res.full) && i < fallbacks.length; i++) {
-        await new Promise(r => setTimeout(r, 800 * (i + 1)));
-        res = await streamOnce(apiMessages, convId, "", fallbacks[i]);
+      // Kein Anbieter hat geantwortet: von selbst weiter versuchen (anderes Modell, schlanke Anfrage, längere Pausen).
+      for (let n = 0; res && !res.aborted && !stopRef.current && kit.noAnswer(res.full); n++) {
+        const next = kit.noAnswerNext(n, goalModel || mythosId, !!goalText || auto > 0);
+        if (!next) break;
+        setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: "", status: next.note }]);
+        for (const until = Date.now() + next.wait; Date.now() < until && !stopRef.current;) await new Promise(r => setTimeout(r, 200));
+        if (stopRef.current) { res = null; setMessages(prev => prev.slice(0, -1)); break; }
+        res = await streamOnce(next.lean ? kit.leanTurn(apiMessages) : apiMessages, convId, "", next.model);
       }
       if (!res) { stopped(); break; }
+      if (kit.noAnswer(res.full)) {
+        // Ehrlich sagen und nicht speichern: Eine Fehlerzeile ist keine Antwort und gehört nicht in den Verlauf.
+        const retry = async () => {
+          if (sendingRef.current) return;
+          sendingRef.current = true; setSending(true);
+          setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: "" }]);
+          try { await runAgent(convId, history, userText, goalText); } catch (e) { console.error(e); toast.error("Verbindungsfehler"); }
+          finally { abortRef.current = null; sendingRef.current = false; setSending(false); }
+        };
+        setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content: kit.NO_ANSWER_TEXT, retry }]);
+        stopped(); break;
+      }
       // Abgeschnittener Code (offener ```-Block, HTML ohne </html>): automatisch an derselben Stelle weiterschreiben lassen.
       // Auch nach Verbindungsabbruch/Zeitlimit (interrupted) unauffällig weiterschreiben lassen.
       for (let more = 0; more < MAX_CONTINUE && !res.aborted && !stopRef.current && (res.interrupted || looksCut(res.full) || (more < 2 && kit.proseCut(res.full))); more++) {
@@ -1820,6 +1837,9 @@ const Chat = () => {
   // Befehlsmenü: für Screenreader mit dem Eingabefeld verknüpft (Combobox-Muster).
   const slashQ = input.startsWith("/") ? input.slice(1).split(/\s/)[0].toLowerCase() : null;
   const slashCount = slashQ === null ? 0 : slashItems(slashQ).length;
+  // Leerer Chat: Begrüßung und Eingabefeld stehen am PC in der Mitte, sonst nichts.
+  const starting = messages.length === 0 && !loadingChat && !(chatId && activeId !== chatId);
+  const pickStarter = (text: string) => { setInput(text); setTimeout(() => textareaRef.current?.focus(), 0); };
   return (
     <TooltipProvider delayDuration={200}>
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
@@ -2014,19 +2034,15 @@ const Chat = () => {
             followRef.current = shouldFollowChat(box.scrollTop, box.scrollHeight, box.clientHeight);
             const far = box.scrollHeight - box.scrollTop - box.clientHeight > 400;
             setShowJump(prev => prev === far ? prev : far);
-          }} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0 fade-edges">
+          }} className={`flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain min-h-0 ${starting ? "md:flex-none md:h-[36vh]" : "fade-edges"}`}>
             {messages.length === 0 && (loadingChat || (chatId && activeId !== chatId)) ? (
               <ChatSkeleton />
             ) : messages.length === 0 ? (
-              <div className="relative h-full flex flex-col justify-center overflow-hidden px-4">
-                <Bloom open={input.trim().length / 36} className="left-1/2 top-1/2 w-[min(150vw,860px)] -translate-x-1/2 -translate-y-1/2" />
-                <div className="relative mx-auto w-full max-w-2xl">
-                  <h1 className="!font-sans text-[34px] leading-[1.08] md:text-[46px] font-medium !tracking-[-0.035em] mb-2.5">{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</h1>
-                  <p className="text-muted-foreground text-base mb-9">
-                    Womit kann ich helfen?
-                  </p>
-                  <StarterPrompts titles={convs.map(c => c.title)} onPick={setInput} />
-                </div>
+              <div className="flex h-full flex-col items-center justify-center px-6 md:justify-end md:pb-7">
+                <h1 className="!font-sans flex flex-col items-center gap-4 text-center text-[27px] leading-tight md:flex-row md:gap-3 md:text-[32px] font-medium !tracking-[-0.025em]">
+                  <LiveMark />
+                  <span>{greeting()}{firstName(displayName) ? `, ${firstName(displayName)}` : ""}</span>
+                </h1>
               </div>
             ) : (
               <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6 space-y-6">
@@ -2123,6 +2139,9 @@ const Chat = () => {
                             {/* Beschreibung als Text, darunter das Bild als Karte. */}
                             {!m.content && m.image?.prompt && <p>{m.image.prompt}</p>}
                             {(m.image || m.imagePending) && <ImageGeneration image={m.image} pending={m.imagePending} />}
+                            {m.retry && !sending && i === messages.length - 1 && (
+                              <Button size="sm" variant="outline" className="mt-2 rounded-full" onClick={m.retry}>Erneut versuchen</Button>
+                            )}
                             {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? (kit.editStarts(m.content) ? `Ändert Stelle ${kit.editStarts(m.content)} …` : "Schreibt …")} />}
                             {m.song && <SongPlayer song={m.song} onSpec={(spec) => void keepSong(m, spec)} />}
                             {m.ext && <BrowserExtensionPanel initialTask={m.ext.task || undefined} />}
@@ -2178,7 +2197,7 @@ const Chat = () => {
           </div>
 
           {/* Composer */}
-          <div className="chat-composer relative shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+          <div className={`chat-composer relative shrink-0 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 ${starting ? "md:flex md:flex-1 md:flex-col md:min-h-0" : ""}`}>
             {showJump && messages.length > 0 && (
               <button
                 type="button"
@@ -2190,7 +2209,8 @@ const Chat = () => {
                 <ArrowDown className="h-4 w-4" aria-hidden />
               </button>
             )}
-            <div className="max-w-3xl mx-auto">
+            <div className={starting ? "mx-auto w-full max-w-2xl md:flex md:flex-1 md:flex-col" : "max-w-3xl mx-auto"}>
+              {starting && !input && <StarterPrompts titles={convs.map(c => c.title)} onPick={pickStarter} className="kb-hide -mx-3 mb-3 overflow-x-auto px-3 [scrollbar-width:none] md:hidden" />}
               {myQueue.length > 0 && (
                 <div className="mb-2 rounded-2xl border border-border bg-muted/30 p-2" role="status" aria-live="polite">
                   <div className="px-1.5 pb-1 text-[11px] text-muted-foreground">
@@ -2289,7 +2309,7 @@ const Chat = () => {
               <FileViewer file={viewAtt} onClose={() => setViewAtt(null)} />
               <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
 
-              <div className="chat-composer-box rounded-lg border border-transparent bg-card focus-within:border-input transition-colors">
+              <div className="chat-composer-box rounded-[26px] border border-border bg-card shadow-[0_1px_2px_hsl(0_0%_0%/0.04)] focus-within:border-input transition-colors">
                 <Textarea ref={textareaRef}
                   value={input}
                   aria-label="Nachricht an Mythos"
@@ -2334,10 +2354,10 @@ const Chat = () => {
                     mode === "support" ? "Frage Mythos AI…" :
                     mode === "agent" ? "Was soll der Agent tun?" : "Frag mich alles…"
                   }
-                  className="min-h-[52px] max-h-[200px] overflow-y-auto resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-[16px] px-5 pt-4 pb-1 shadow-none placeholder:text-muted-foreground/70"
+                  className="min-h-[46px] max-h-[200px] overflow-y-auto resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-[16px] px-4 pt-3.5 pb-0.5 shadow-none placeholder:text-muted-foreground/70"
                 />
                 {/* Aktionszeile wie bei Lovable: + · … · Modus links, Mikro und Senden rechts */}
-                <div className="flex items-center gap-2 px-3 pb-3 pt-1">
+                <div className="flex items-center gap-1 px-2 pb-2">
                   <DropdownMenu onOpenChange={(o) => { if (o) setMcpList(getMcpServers()); }}>
                     <DropdownMenuTrigger asChild>
                       <button type="button" aria-label="Hinzufügen" title="Dateien, Connectoren und mehr"
@@ -2412,7 +2432,8 @@ const Chat = () => {
                   )}
                 </div>
               </div>
-              <div className="kb-hide">
+              {starting && <StarterPrompts titles={convs.map(c => c.title)} onPick={pickStarter} className={`mt-4 hidden flex-wrap justify-center transition-opacity md:flex ${input ? "pointer-events-none opacity-0" : ""}`} />}
+              <div className="kb-hide md:mt-auto">
                 <p className="text-[10px] text-muted-foreground text-center mt-2">
                   Mythos AI ist eine KI und kann Fehler machen. Wichtige Infos bitte prüfen.
                 </p>

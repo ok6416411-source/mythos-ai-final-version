@@ -1,6 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 import { offloadBody, offloadBusy, offloadFailed, offloadFirst, offloadPlan, requestTokens } from "../../supabase/functions/_shared/offload";
 
+import { KEY_SLOTS, pauseFor, pickFrom, PROVIDERS } from "../../supabase/functions/_shared/providerList";
+
+describe("Weitere Anbieter", () => {
+  const by = (id: string) => PROVIDERS.find((p) => p.id === id)!;
+  // Echter Gratis-Katalog von OpenRouter vom 29.12.2026
+  const free = ["prime-intellect/intellect-4:free", "~recursive/flint-latest:free", "scaledown/toolcall:free", "nvidia/nemotron-3.5-super-vl:free", "~z-ai/glm-latest:free", "z-ai/glm-5.3:free", "z-ai/glm-5.3", "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free", "openai/gpt-6"];
+  it("nimmt die stärksten kostenlosen Modelle und nie ein bezahltes", () => {
+    expect(pickFrom(by("openrouter"), free, "strong")).toEqual(["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"]);
+    expect(pickFrom(by("openrouter"), free, "fast")[0]).toBe("nvidia/nemotron-3.5-lightning:free");
+    expect(pickFrom(by("zai"), ["glm-5.3", "glm-4.5-flash", "glm-4.7-flash", "glm-4.7"], "strong")).toEqual(["glm-4.7-flash", "glm-4.5-flash"]);
+    for (const p of PROVIDERS) for (const k of ["strong", "fast"] as const) expect(pickFrom(p, [], k).length).toBeGreaterThan(0);
+  });
+  it("klopft bei leerer Tagesmenge immer seltener an", () => {
+    let last = 0; const steps = []; for (let i = 0; i < 7; i++) steps.push(last = pauseFor(429, last));
+    expect(steps[0]).toBe(60_000); expect(steps[1]).toBe(120_000); expect(steps[6]).toBe(20 * 60_000); expect(pauseFor(402)).toBe(3600_000);
+  });
+  it("verwaltet jeden Schlüssel genau einmal", () => { expect(new Set(KEY_SLOTS.map((k) => k.secret)).size).toBe(KEY_SLOTS.length); });
+});
+
 describe("Offload primary routing", () => {
   it("uses Offload first without calling other providers on success", async () => {
     const fallback = vi.fn();

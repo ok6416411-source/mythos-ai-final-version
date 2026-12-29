@@ -286,9 +286,6 @@ function fillSugg(box, again) {
   suggFor.items.forEach(([label, text]) => { const b = el("button", "chip", label); b.title = text; b.onclick = () => { $("inp").value = text; grow(); $("inp").focus(); }; box.appendChild(b); });
   const r = el("button", "chip icon", "↻"); r.title = "Andere Vorschläge"; r.onclick = () => fillSugg(box, true); box.appendChild(r);
 }
-/** Die Blüte auf dem Startbildschirm öffnet sich beim Tippen. */
-function bloom() { const b = document.querySelector("#col .bloom"); if (b) b.style.setProperty("--t", Math.min(1, $("inp").value.trim().length / 36).toFixed(3)); }
-$("inp").addEventListener("input", bloom);
 function renderChat() { follow = true;
   const col = $("col"); col.textContent = "";
   if (!chat.view.length && !isBusy(chat)) {
@@ -296,9 +293,8 @@ function renderChat() { follow = true;
     const h = new Date().getHours(), first = String(cfg.name || "").trim().split(/\s+/)[0];
     const hi = h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Hallo" : h < 22 ? "Guten Abend" : "Gute Nacht";
     e.querySelector("h2").textContent = first ? `${hi}, ${first}` : hi;
-    fillSugg(e.querySelector(".sugg"));
-    const bl = e.querySelector(".bloom"); if (bl) bl.innerHTML = window.MythosSteps.LOGO;
-    col.appendChild(e); bloom();
+    e.querySelector(".mlogo").innerHTML = window.MythosSteps.LOGO;
+    fillSugg($("startSugg")); col.appendChild(e);
   }
   chat.view.forEach(draw);
   const r = runOf(chat); if (r) { r.els = {}; paintRun(r); }
@@ -2298,7 +2294,7 @@ async function renderSide() {
   if (!q) {
     recentTitles = list.slice(0, 8).map((c) => c.title || "");
     // Erste Vorschläge kamen vor der Chatliste: jetzt einmal passend zu deinen Chats neu wählen.
-    if (recentTitles.length && suggFor && !suggFor.personal && suggFor.id === chat.id) fillSugg(document.querySelector("#col .sugg"), true);
+    if (recentTitles.length && suggFor && !suggFor.personal && suggFor.id === chat.id) fillSugg($("startSugg"), true);
   }
   const cl = $("clist"); cl.textContent = "";
   if (!q) list.sort((a, b) => (pinned().includes(b.id) ? 1 : 0) - (pinned().includes(a.id) ? 1 : 0));

@@ -657,7 +657,18 @@ Die App schickt dir oft eine vollständige Liste deiner Befehle, Bereiche und ve
         c.enqueue(enc.encode(": start\n\n"));
         try {
           await enrich(c);
-          const resp = await startUpstream();
+          let resp = await startUpstream();
+          // Alle Anbieter gerade weg: nicht sofort aufgeben, sondern mit kürzerem Verlauf und schnellem Modell noch zweimal fragen.
+          // Die Pings halten die Verbindung so lange offen.
+          for (const wait of [2_000, 6_000]) {
+            if (resp.ok || gone || (resp.status < 500 && resp.status !== 429 && resp.status !== 402)) break;
+            await resp.body?.cancel().catch(() => {});
+            await new Promise((r) => setTimeout(r, wait));
+            const all = body.messages as { role: string; content: unknown }[];
+            body.messages = [all[0], ...all.slice(1).slice(-6)];
+            body.model = "google/gemini-3.6-flash";
+            resp = await startUpstream();
+          }
           if (!resp.ok || !resp.body) {
             const t = await resp.text().catch(() => "");
             console.error("Gateway error:", resp.status, t.slice(0, 300));
