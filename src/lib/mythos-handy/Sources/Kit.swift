@@ -121,6 +121,8 @@ enum Kit {
     static func gameFix(_ problems: [String], round: Int) -> String { text("gameFix", [problems, round]) }
     /// Mitten in einem Codeblock, Werkzeug-Aufruf oder einer Seite abgebrochen?
     static func cutOff(_ answer: String) -> Bool { (call("cutOff", [answer]) as? Bool) ?? false }
+    /// Schleife („</tool></tool>…“) oder erfundenes Ergebnis: der brauchbare Text davor, sonst nil.
+    static func runaway(_ answer: String) -> String? { call("runaway", [answer]) as? String }
     static func join(_ before: String, _ more: String) -> String { (call("joinCut", [before, more]) as? String) ?? before + more }
     // Sprachmodus: Arbeit erkennen, Antwort und Auftrag trennen, „fertig“ sagen.
     static func voiceRules(_ lang: String, info: String) -> String { text("voiceRules", [lang, info]) }

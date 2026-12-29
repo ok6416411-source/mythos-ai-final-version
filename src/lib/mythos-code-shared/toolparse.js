@@ -119,7 +119,7 @@ function parseToolBlock(out) {
   if (!t || typeof t !== "object" || Array.isArray(t)) return { tool: null, error: "Werkzeug-JSON muss ein Objekt sein.", text };
   // Name auch aus <tool name="…"> oder anderen üblichen Feldern.
   const attr = m[0].match(/\bname\s*=\s*["']([^"']+)["']/i);
-  if (typeof t.name !== "string") t.name = String(t.tool_name || t.function || (attr && attr[1]) || "");
+  if (typeof t.name !== "string") t.name = String(t.tool_name || t.function || (attr && attr[1]) || (/<(?:tool_name|name|function)>\s*([\w.-]+)\s*</i.exec(body) || [])[1] || "");
   // {"name":"x","arguments":{…}} / "input" / "parameters" / "args" flach machen (bei MCP: nach "args").
   for (const k of ["arguments", "input", "parameters", "args"]) {
     const a = t[k];

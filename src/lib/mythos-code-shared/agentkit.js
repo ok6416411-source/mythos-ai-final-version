@@ -1900,6 +1900,21 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     if (tool >= 0) return false;
     return fences(t) % 2 === 1 || (/<html[\s>]/i.test(t) && !/<\/html>/i.test(t));
   }
+  /** Hängt das Modell fest? Es schreibt nur noch dasselbe („</tool></tool>…“) oder erfindet nach einem Aufruf selbst das Ergebnis.
+   *  → der brauchbare Text davor, sonst null. Zahlenreihen, Linien und leere Kartenzeilen sind erlaubt. */
+  function runaway(text) {
+    const t = str(text), n = t.length; if (n < 120) return null;
+    const last = lastTool(t), closed = last.at >= 0 ? t.indexOf("</tool>", last.at) : -1;
+    if (closed >= 0) { const m = /\n\s*(?:Werkzeug-Ergebnis|<tool_result|Human:|User:|Nutzer:)/.exec(t.slice(closed)); if (m) return t.slice(0, closed + m.index).trimEnd(); }
+    const tail = t.slice(-2400), probe = tail.slice(-24), at = tail.lastIndexOf(probe, tail.length - 25);
+    if (at < 0) return null;
+    const p = tail.length - 24 - at, unit = tail.slice(-p); if (p < 3 || p > 400 || !/\p{L}{2}/u.test(unit)) return null;
+    let k = 1; while (tail.length - (k + 1) * p >= 0 && tail.slice(tail.length - (k + 1) * p, tail.length - k * p) === unit) k++;
+    const open = last.at >= 0 && closed < 0;
+    if (k * p < 200 || k < (open ? (p > 80 ? 6 : 40) : p > 40 ? 5 : 12)) return null;
+    let i = n - k * p; while (i - p >= 0 && t.slice(i - p, i) === unit) i -= p;
+    return t.slice(0, open ? i + p : i).trimEnd();
+  }
   /** Fortsetzung anfügen: Wiederholtes am Übergang und neu geöffnete Blöcke fallen weg; fängt das Modell von vorn an, gilt der neue Versuch. */
   function joinCut(before, more) {
     const a = str(before); let b = str(more);
@@ -2230,7 +2245,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
       text: de ? "**" + e[1] + "** – einer meiner fünf fertigen Edits über mich, Atlas 5.8. Ton an.\n\nWillst du einen anderen, schreib es einfach noch mal." : "**" + e[1] + "** – one of my five finished edits about me, Atlas 5.8. Sound on.\n\nWant a different one? Just ask again." };
   }
 
-  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { takeToken, TEST_DIR, TEST_SYSTEM, testAsk, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

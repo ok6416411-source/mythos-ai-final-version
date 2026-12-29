@@ -1114,6 +1114,8 @@ const Chat = () => {
             if (c) {
               if (thinkStart && !thinkingMs) { thinkingMs = Date.now() - thinkStart; setLast({ thinkingMs }); }
               full += c;
+              // Das Modell hängt in einer Schleife: aufhören und den brauchbaren Teil behalten.
+              const good = kit.runaway(full); if (good != null) { full = good; sawDone = true; reader.cancel().catch(() => {}); }
               if (!expectImage || pendingImage || imageData) paintText(prefix ? kit.joinCut(prefix, full) : full);
             }
           } catch { /* Ignore malformed events rather than blocking every later token. */ }

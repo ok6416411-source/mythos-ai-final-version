@@ -1169,6 +1169,8 @@ final class ChatStore: ObservableObject {
                     let size = full.utf8.count
                     if Date().timeIntervalSince(lastPaint) > (size < 4000 ? 0.05 : size < 12000 ? 0.12 : size < 40000 ? 0.25 : 0.5) {
                         lastPaint = Date()
+                        // Das Modell hängt in einer Schleife: aufhören und den brauchbaren Teil behalten.
+                        if let good = Kit.runaway(leg) { leg = good; if base.isEmpty { full = leg }; ended = true; break }
                         if !base.isEmpty { full = Kit.join(base, leg) }
                         let changing = edits ? Kit.editStarts(full) : 0
                         let shown = voice ? Kit.voiceSplit(cleanAnswer(full)).text : changing > 0 ? Kit.editProse(cleanAnswer(full)) : cleanAnswer(full)

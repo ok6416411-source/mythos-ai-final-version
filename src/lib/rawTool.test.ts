@@ -37,6 +37,17 @@ describe("Dateien roh schreiben", () => {
     expect(lib.parseToolBlock('<tool>{"name":"write","path":"a.js"}</tool>').error).toContain("fehlt der Inhalt");
     expect(lib.parseToolBlock('<tool>{"name":"edit","path":"a.js"}\n<<<<<<< ALT\na\n=======\nb\n>>>>>>> NEU\n</tool>').tool).toEqual({ name: "edit", path: "a.js", old: "a", new: "b" });
   });
+  it("versteht die XML-Form und stoppt Endlosschleifen", () => {
+    const x = 'Ich schaue nach.\n<tool><tool_name>ls</tool_name><tool_arguments>{"path": "src"}</tool_arguments></tool>';
+    expect(lib.parseToolBlocks(x).calls[0].tool).toEqual({ name: "ls", path: "src" });
+    const stop = kit.runaway(x + "\n</tool>".repeat(60)); expect(lib.parseToolBlocks(stop!).calls.map((c) => c.tool?.name)).toEqual(["ls"]);
+    expect(kit.runaway(x + "\n\nWerkzeug-Ergebnis:\nsrc/a.js\nDas ist " + "erfunden ".repeat(9))).toBe(x);
+    expect(kit.runaway("So geht es. " + "Ich prüfe das noch einmal genau. ".repeat(20))).toBe("So geht es.");
+    for (const ok of ["-".repeat(900), "0, ".repeat(500), `<tool name="write" path="a.js">\nconst m = [\n${'  "                    ",\n'.repeat(30)}`, `<tool name="write" path="a.js">\nconst n = [${"null, ".repeat(35)}`, CODE.repeat(3), "| --- | --- |\n".repeat(4)]) expect(kit.runaway(ok), ok.slice(0, 40)).toBeNull();
+    for (const f of ["src/lib/mythos-code-shared/gamekit.js", "src/lib/mythos-code-shared/agentkit.js", "src/index.css", "package-lock.json"]) {
+      const s = readFileSync(f, "utf8").slice(0, 90000); for (let i = 200; i < s.length; i += 97) expect(kit.runaway('<tool name="write" path="x">\n' + s.slice(Math.max(0, i - 3000), i)), f + i).toBeNull();
+    }
+  });
   it("führt Abgeschnittenes nicht aus und setzt es fort", () => {
     const half = 'Text\n<tool name="write" path="a.js">\nconst a = 1;\nconst b';
     expect(lib.parseToolBlocks(half).calls[0].error).toContain("abgeschnitten"); expect(kit.cutOff(half)).toBe(true); expect(lib.openCall(half)).toMatchObject({ name: "write", path: "a.js" });

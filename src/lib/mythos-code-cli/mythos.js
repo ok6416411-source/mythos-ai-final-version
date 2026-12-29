@@ -491,8 +491,8 @@ async function audit(history, tracker, answer, open, proof) {
   } catch { return null; } finally { altRoute = null; }
 }
 async function once(messages, onText, onThink) {
-  // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen dauern.
-  const c = ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
+  // Kommt 90 s kein erstes Wort oder stockt eine laufende Antwort 30 s, geht es an derselben Stelle mit einer neuen Anfrage weiter.
+  const c = ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = (ms) => { clearTimeout(to); to = setTimeout(() => c.abort(), ms); }; alive(90000);
   const system = altRoute ? altRoute.system : SYSTEM();
   try {
     // Kein Wort nach 15 s: dieselbe Frage zusätzlich auf dem anderen Weg, die erste mit Text gewinnt.
@@ -500,7 +500,8 @@ async function once(messages, onText, onThink) {
       { skills: skillsLive || undefined, model: normModelId(cfg.model), effort: ({ instant: "low", low: "low", normal: "normal", high: "high" })[modelInfo(cfg.model).eff.id] || "max", route: altRoute ? "alt" : undefined, task_id: currentTaskId, max_tokens: ({ instant: 2000, low: 4000, normal: 8000, high: 16000, ultra: 24000, ultracode: 28000 })[modelInfo(cfg.model).eff.id] || 32000, system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true }, { wait: 15000, signal: c.signal, onLight });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j?.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "", think = "", measured = null;
-    while (true) {
+    let looped = false;
+    while (!looped) {
       const { done, value } = await reader.read(); if (done) break;
       buf += dec.decode(value, { stream: true });
       let i; while ((i = buf.indexOf("\n")) !== -1) {
@@ -512,10 +513,12 @@ async function once(messages, onText, onThink) {
         if (p.type === "message_stop") ended = true;
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         if (p.delta?.text) {
-          alive(); // Nur echter Text zählt, Lebenszeichen schickt der Server auch, wenn nichts mehr kommt.
+          alive(30000); // Nur echter Text zählt, Lebenszeichen schickt der Server auch, wenn nichts mehr kommt.
           out += p.delta.text;
           const f = altRoute || out.length > 7000 ? "" : kit.rewriteOf(out, messages);
           if (f && !rewriteTold.has(f)) { rewriteTold.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; reader.cancel().catch(() => {}); throw e; }
+          // Das Modell hängt in einer Schleife: sofort aufhören und mit dem brauchbaren Teil weiterarbeiten.
+          const good = kit.runaway(out); if (good != null) { out = good; ended = looped = true; reader.cancel().catch(() => {}); break; }
           if (onText) onText(out);
         }
       }

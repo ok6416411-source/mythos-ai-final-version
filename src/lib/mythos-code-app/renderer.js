@@ -481,8 +481,8 @@ async function audit(run, c, tracker, answer, open, proof) {
   } catch (e) { return null; } finally { run.route = ""; run.phase = ""; }
 }
 async function once(run, messages, system, onText, onThink) {
-  // Nur abbrechen, wenn 90 s lang gar nichts kommt – lange Dateien dürfen so lange dauern, wie sie brauchen.
-  const c = run.ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = () => { clearTimeout(to); to = setTimeout(() => c.abort(), 90000); }; alive();
+  // Kommt 90 s kein erstes Wort oder stockt eine laufende Antwort 30 s, geht es an derselben Stelle mit einer neuen Anfrage weiter.
+  const c = run.ctl = new AbortController(); let to = 0, out = "", ended = false; const alive = (ms) => { clearTimeout(to); to = setTimeout(() => c.abort(), ms); }; alive(90000);
   const tok = run.chat.tokens = run.chat.tokens || { in: 0, out: 0 };
   try {
     // Kein Wort nach 15 s (im Gespräch 4 s): dieselbe Frage zusätzlich auf dem anderen Weg, die erste mit Text gewinnt.
@@ -491,7 +491,8 @@ async function once(run, messages, system, onText, onThink) {
       { model: run.model, route: run.route || undefined, skills: skillsLive || undefined, effort: run.voice ? "low" : wireEffort(), task_id: run.taskId, max_tokens: run.voice ? 500 : wireTokens(), system: system, messages: kit.lastTurn(messages, { form3d: form3d() }), stream: true, weather: cfg.weatherPlace ? { place: cfg.weatherPlace } : undefined }, { wait: run.voice ? 4000 : 15000, signal: c.signal, onLight: (on) => { const t = run.id && !run.voice && kit.lightNote(famName(fams().find((x) => x.id === String(run.model).split(":")[0])), on, run.light); run.light = on; if (t) { addTo(run.chat, "interim", t); if (run.chat === chat) renderChat(); } } });
     if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((j.error && j.error.message) || ("HTTP " + r.status)); e.status = r.status; throw e; }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", think = "", measured = null;
-    for (;;) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
+    let looped = false;
+    while (!looped) { const x = await rd.read(); if (x.done) break; buf += dec.decode(x.value, { stream: true }); let i;
       while ((i = buf.indexOf("\n")) !== -1) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!l.startsWith("data:")) continue; let p; try { p = JSON.parse(l.slice(5)); } catch (e) { continue; }
         if (p.type === "error") { const e = new Error((p.error && p.error.message) || "Überlastet"); e.status = 529; throw e; }
@@ -501,7 +502,10 @@ async function once(run, messages, system, onText, onThink) {
         if (p.type === "message_delta" && p.usage) measured = p.usage;
         // Sichtbare Gedanken: kommen als eigener Block VOR der Antwort.
         
-        if (p.delta && p.delta.text) { alive(); out += p.delta.text; if (run.guard && out.length < 7000) { const f = kit.rewriteOf(out, messages); if (f && !run.guard.has(f)) { run.guard.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; rd.cancel().catch(() => {}); throw e; } } if (onText) onText(out); } } }
+        if (p.delta && p.delta.text) { alive(30000); out += p.delta.text; if (run.guard && out.length < 7000) { const f = kit.rewriteOf(out, messages); if (f && !run.guard.has(f)) { run.guard.add(f); const e = new Error("Schreibt neu"); e.rewrite = f; rd.cancel().catch(() => {}); throw e; } }
+          // Das Modell hängt in einer Schleife: sofort aufhören und mit dem brauchbaren Teil weiterarbeiten.
+          const good = kit.runaway(out); if (good != null) { out = good; ended = looped = true; rd.cancel().catch(() => {}); break; }
+          if (onText) onText(out); } } }
     if (!out.trim()) throw new Error("Leere Antwort");
     if (measured && measured.measured) { tok.in += measured.input_tokens || 0; tok.out += measured.output_tokens || 0; }
     else tok.unknown = (tok.unknown || 0) + 1;
