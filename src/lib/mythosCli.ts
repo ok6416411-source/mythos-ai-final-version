@@ -32,6 +32,7 @@ import APP_KITUI from "./mythos-code-app/kitui.js?raw";
 import APP_MARKDOWN from "./mythos-code-app/markdown.js?raw";
 import APP_MCP from "./mythos-code-app/mcp.js?raw";
 import BILD_3D from "./mythos-code-shared/bild3d.js?raw";
+import APP_PC from "./mythos-code-app/pc.js?raw";
 import APP_BLENDER from "./mythos-code-app/blender.js?raw";
 import BLENDER_KIT from "./mythos-code-shared/blenderkit.py?raw";
 import APP_CONNSYNC from "./mythos-code-app/connsync.js?raw";
@@ -213,7 +214,7 @@ const appPkg = () => JSON.stringify({
     appId: "online.mythoscraft.mythoscode",
     productName: "Mythos Code",
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "filmkit.js", "sitekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "blenderkit.py", "bild3d.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "filmkit.js", "sitekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "pc.js", "blender.js", "blenderkit.py", "bild3d.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
@@ -279,6 +280,7 @@ export async function buildAppZip(site: string): Promise<Blob> {
   root.file("markdown.js", fill(APP_MARKDOWN));
   root.file("mcp.js", fill(APP_MCP));
   root.file("blender.js", fill(APP_BLENDER));
+  root.file("pc.js", APP_PC);
   root.file("blenderkit.py", BLENDER_KIT);
   root.file("bild3d.js", BILD_3D);
   root.file("connsync.js", fill(APP_CONNSYNC));

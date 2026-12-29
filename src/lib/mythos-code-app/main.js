@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, nativeImage, powerSaveBlocker, session, desktopCapturer, safeStorage } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, Notification, nativeImage, powerSaveBlocker, session, desktopCapturer, safeStorage, globalShortcut, screen } = require("electron");
 const fs = require("fs"); const path = require("path"); const http = require("http"); const os = require("os"); const crypto = require("crypto"); const { exec, execFile, spawn, execFileSync } = require("child_process");
 const { McpManager, mcpPrompt, probe: mcpProbe, REDIRECT_PORT: MCP_REDIRECT_PORT } = require("./mcp.js");
 const { createConnSync } = require("./connsync.js");
+const { createPc, PC_PROMPT } = require("./pc.js");
 const blender = require("./blender.js"), bild3d = require("./bild3d.js"), locals = { blender, bild3d };
 require("./agentkit.js"); // globalThis.MythosKit
 const kitnode = require("./kitnode.js");
@@ -294,7 +295,7 @@ const FILES_PROMPT = "\n\nDateien schicken: Will der Nutzer eine Datei BEKOMMEN 
   "Dateien im Projekt änderst du weiterhin mit write/edit.";
 ipcMain.handle("bg:list", () => [...BG.values()].filter((j) => j.code == null).map((j) => ({ id: j.id, cmd: j.cmd, url: j.url, cwd: j.cwd })));
 ipcMain.handle("bg:stop", (_e, id) => bgStop(id));
-ipcMain.handle("prompt:system", (_e, folder, goal) => (browserBridge.paired ? "WICHTIG – LIVE-STATUS: Das Mythos-Browser-Plugin ist JETZT VERBUNDEN. Zusätzliches Werkzeug: browser. Auf „bist du mit dem Browser verbunden?“ antwortest du mit JA.\n\n" : "") + TOOL_PROMPT + FILES_PROMPT + projectOverview(folder) + mcpPrompt(mcp.status(), "unter 🔌") + browserPrompt() + memoryPrompt(folder ? readMemory(folder) : "") + goalPrompt(goal));
+ipcMain.handle("prompt:system", (_e, folder, goal) => (browserBridge.paired ? "WICHTIG – LIVE-STATUS: Das Mythos-Browser-Plugin ist JETZT VERBUNDEN. Zusätzliches Werkzeug: browser. Auf „bist du mit dem Browser verbunden?“ antwortest du mit JA.\n\n" : "") + TOOL_PROMPT + FILES_PROMPT + projectOverview(folder) + (process.platform === "win32" ? PC_PROMPT : "") + mcpPrompt(mcp.status(), "unter 🔌") + browserPrompt() + memoryPrompt(folder ? readMemory(folder) : "") + goalPrompt(goal));
 ipcMain.handle("skills:list", (_e, folder) => loadSkills(folder));
 ipcMain.handle("skills:create", (_e, folder, name) => {
   const title = String(name || "Mein Skill").trim().slice(0, 60), safe = title.toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").replace(/^-+|-+$/g, "") || "mein-skill";
@@ -403,6 +404,10 @@ ipcMain.handle("tool", async (_e, t, cwd, runId) => {
   } else if (isWebTool(t)) r = await webTool(t);
   else if (t.name === "mcp") { const x = await mcp.call(t.server, t.tool, t.args || {}, t.pics && ((a) => globalThis.MythosKit.fillArgs(a, t.pics))); r = { result: String(x.output).slice(0, 20000), ...(x.images && x.images.length ? { image: x.images[0], images: x.images, shotNote: true } : {}) }; }
   else if (t.name === "browser") { const st = bridgeState(); if (!st.paired) r = { result: "FEHLER: Browser-Plugin nicht gekoppelt – der Nutzer muss es unter Anpassungen → Plugins mit dem Code koppeln." }; else { const item = { id: crypto.randomUUID(), task: String(t.task || "").slice(0, 1500), at: Date.now() }; browserBridge.stopped = false; const done = new Promise((res) => { browserBridge.pending.set(item.id, res); setTimeout(() => { if (browserBridge.pending.delete(item.id)) res({ kind: "error", text: "Zeitüberschreitung (5 Min)" }); }, 300000); }); browserBridge.tasks.push(item); bridgeEvent({ kind: "task", text: item.task, taskId: item.id }); const ev = await done; r = { result: (ev.kind === "done" ? "Browser-Ergebnis: " : "FEHLER: ") + String(ev.text || "").slice(0, 8000) }; } }
+  else if (t.name === "pc") {
+    if (pcStopped) r = { result: "GESTOPPT: Der Nutzer hat die PC-Steuerung mit Strg+Alt+Esc beendet. Bediene den PC nicht weiter, sag kurz, wie weit du gekommen bist, und frag, wie es weitergehen soll." };
+    else { if (process.platform === "win32") pcShow(); r = await pc.tool(t); if (pcStopped) r = { result: "GESTOPPT: Der Nutzer hat die PC-Steuerung mit Strg+Alt+Esc beendet." }; if (r.image) r.images = [r.image]; }
+  }
   else if (t.name === "publish") { const b = bundleSite(root, t.path || "."); r = b.error ? { result: "FEHLER: " + b.error } : { result: "BUNDLE bereit", bundle: b }; }
   else r = fileTool(t, root);
   const post = await runHooks("PostToolUse", { tool_name: toolName, tool_input: t, tool_output: r.result.slice(0, 4000) }, cwd);
@@ -803,6 +808,33 @@ ipcMain.handle("files:find", (_e, cwd, query) => {
 });
 
 // ---------- Sicherheit ----------
+// ---------- PC-Steuerung: eigener Mythos-Zeiger über allen Fenstern (Klicks gehen hindurch), Strg+Alt+Esc stoppt sofort ----------
+const PC_KEY = "CommandOrControl+Alt+Escape";
+let pcWin = null, pcIdle = null, pcStopped = false;
+const POINTER = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:600 12px system-ui,Segoe UI,sans-serif;user-select:none}
+#p{position:absolute;left:0;top:0;transition:transform .26s cubic-bezier(.3,.8,.3,1);will-change:transform}#p b{position:absolute;left:17px;top:18px;white-space:nowrap;background:#c96442;color:#fff;border-radius:9px;padding:3px 8px}
+#p i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #c96442;opacity:0}#p.k i{animation:k .45s ease-out}@keyframes k{from{opacity:.9;transform:scale(.3)}to{opacity:0;transform:scale(1.5)}}
+#s{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#1d1b19;color:#f4efe6;border-radius:12px;padding:7px 13px}#s u{text-decoration:none;opacity:.65;font-weight:500}</style>
+<div id="s">Mythos steuert den PC <u>· Strg+Alt+Esc stoppt</u></div><div id="p"><i></i><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 1.5v17.6l4.7-4.2 3 6.9 3.4-1.5-3-6.7h6.4z" fill="#c96442" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><b>Mythos</b></div>
+<script>const p=document.getElementById("p"),b=p.querySelector("b");window.at=(x,y,l,k)=>{p.style.transform="translate("+x+"px,"+y+"px)";b.textContent=l?"Mythos · "+l:"Mythos";p.className="";if(k)setTimeout(()=>{p.className="k"},260)}</script>`;
+function pcShow() {
+  clearTimeout(pcIdle); pcIdle = setTimeout(pcHide, 45000);
+  if (pcWin && !pcWin.isDestroyed()) { pcWin.showInactive(); return pcWin; }
+  const all = screen.getAllDisplays().map((d) => d.bounds), x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
+  pcWin = new BrowserWindow({ x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y, transparent: true, frame: false, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, show: false, enableLargerThanScreen: true, webPreferences: { sandbox: true, contextIsolation: true } });
+  pcWin.setIgnoreMouseEvents(true); pcWin.setAlwaysOnTop(true, "screen-saver"); pcWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(POINTER)); pcWin.once("ready-to-show", () => pcWin && !pcWin.isDestroyed() && pcWin.showInactive());
+  try { globalShortcut.register(PC_KEY, () => { pcStopped = true; pc.stop(); pcHide(); send("pc-stop"); }); } catch (e) { logError(e); }
+  return pcWin;
+}
+function pcHide() { clearTimeout(pcIdle); try { globalShortcut.unregister(PC_KEY); } catch { /* nie registriert */ } if (pcWin && !pcWin.isDestroyed()) pcWin.destroy(); pcWin = null; }
+const pc = createPc({
+  own: process.pid, hide: (on) => { if (pcWin && !pcWin.isDestroyed()) on ? pcWin.hide() : pcWin.showInactive(); },
+  onPoint: (q) => { const win = pcShow(), d = process.platform === "win32" ? screen.screenToDipPoint({ x: Math.round(q.x), y: Math.round(q.y) }) : q, o = win.getBounds(); win.webContents.executeJavaScript("window.at&&at(" + (d.x - o.x) + "," + (d.y - o.y) + "," + JSON.stringify(String(q.label || "")) + "," + !!q.click + ")").catch(() => {}); },
+});
+ipcMain.handle("pc:begin", () => { pcStopped = false; });
+ipcMain.handle("pc:end", () => { pc.stop(); pcHide(); });
+ipcMain.handle("pc:risky", (_e, t) => pc.risky(t));
+app.on("will-quit", () => { pc.stop(); globalShortcut.unregisterAll(); });
 ipcMain.handle("safety:check", (_e, cmd) => dangerCheck(cmd));
 /** Hat das Projekt eigene Hooks / MCP-Server, die Befehle ausführen würden? */
 ipcMain.handle("project:config", (_e, cwd) => {

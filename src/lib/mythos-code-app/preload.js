@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("mythos", {
   image: inv("image:make"),
   stats: inv("project:stats"), exportChat: inv("chats:export"),
   safety: { check: inv("safety:check"), status: inv("safety:status"), project: inv("project:config") },
+  pc: { on: process.platform === "win32", begin: inv("pc:begin"), end: inv("pc:end"), risky: inv("pc:risky"), onStop: on("pc-stop") },
   tests: { detect: inv("tests:detect"), run: inv("tests:run") },
   hooks: { run: inv("hooks:run"), list: inv("hooks:list") },
   mcp: { configure: inv("mcp:configure"), status: inv("mcp:status"), restart: inv("mcp:restart"), login: inv("mcp:login"), probe: inv("mcp:probe"), logout: inv("mcp:logout"), add: inv("mcp:add"), local: inv("mcp:local"), onLocal: on("mcp-local"), remove: inv("mcp:remove"), sync: inv("mcp:sync"), apps: inv("mcp:apps"), onChange: on("mcp-changed") },

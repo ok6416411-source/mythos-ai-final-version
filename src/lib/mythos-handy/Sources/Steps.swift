@@ -89,6 +89,10 @@ struct StepInfo {
 
     private static let rules: [(String, String, Color, String)] = [ // Muster, Symbol, Farbe, Satz
         ("^run\\s+([\\s\\S]+)$", "terminal", .green, "Befehl ausgeführt"),
+        ("^PC öffnet\\s*(.*)$", "play", .green, "Programm geöffnet"),
+        ("^PC klickt\\s*(.*)$", "cursorarrow", .orange, "Geklickt"),
+        ("^PC schreibt\\s*(.*)$", "pencil", .orange, "Eingegeben"),
+        ("^PC\\s*(.*)$", "cursorarrow", .orange, "Am PC gearbeitet"),
         ("^startet im Hintergrund:\\s*([\\s\\S]*)$", "play", .green, "Im Hintergrund gestartet"),
         ("^Webserver für\\s*(.*)$", "globe", .teal, "Webserver gestartet"),
         ("^prüft Seite\\s*(.*)$", "eye", .purple, "Seite angesehen"),

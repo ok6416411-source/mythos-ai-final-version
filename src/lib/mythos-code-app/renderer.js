@@ -10,7 +10,7 @@ const runs = new Map();
 
 // @@TOOL_PARSE@@
 /** Was gerade wirklich verfügbar ist (für toolProblem). */
-const toolExtra = () => ({ mcp: mcpStatus.filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })), browser: !!(browserStatus.connected || browserStatus.paired) });
+const toolExtra = () => ({ mcp: mcpStatus.filter((s) => s.status === "connected").map((s) => ({ server: s.name, tools: s.tools.map((t) => t.name) })), browser: !!(browserStatus.connected || browserStatus.paired), pc: window.mythos.pc && window.mythos.pc.on });
 const EMPTY = $("empty").cloneNode(true);
 const fmt = (ms) => { const s = Math.floor(ms / 1000); return (s >= 60 ? Math.floor(s / 60) + "m " : "") + (s % 60) + "s"; };
 const fmtTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " Mio." : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
@@ -746,6 +746,10 @@ function toolLabel(t) {
   if (t.name === "fetch") return "🌐 fetch " + t.url;
   if (t.name === "mcp") return "🔌 " + t.server + " / " + t.tool;
   if (t.name === "todo") return "📋 Aufgabenliste";
+  if (t.name === "pc") {
+    const d = String(t.do || "see"), w = t.on || t.target || (t.id != null ? "Element " + t.id : "");
+    return d === "open" ? "PC öffnet " + (t.app || "") : d === "click" ? "PC klickt " + (w || "auf eine Stelle") : d === "type" ? "PC schreibt " + String(t.text || "").replace(/\s+/g, " ").slice(0, 80) : d === "key" ? "PC Taste " + (t.keys || t.key || "") : d === "shot" ? "PC sieht sich den Bildschirm an" : d === "windows" ? "PC sucht das Fenster" : d === "wait" ? "PC wartet kurz" : d === "scroll" ? "PC scrollt" : "PC liest " + (t.app || "das Fenster");
+  }
   if (t.name === "cloud") return "☁ Mythos Cloud verbinden: " + (t.app || "App");
   if (t.name === "skill") return "📘 Skill " + ((findSkill(knownSkills, t.id || t.skill) || {}).name || t.id || "");
   if (t.name === "image") return "Bild: " + String(t.prompt || t.path || "").slice(0, 160);
@@ -1031,7 +1035,7 @@ async function runAgent(c, opts) {
     }
   } catch (e) { if (!run.stopped) addTo(c, "a", "⚠ " + e.message); }
   run.tool = null; if (c === chat) document.querySelectorAll("#col > .sgroup.now").forEach((g) => paintGroup(g));
-  runs.delete(c.id); clearRunEls(run);
+  runs.delete(c.id); clearRunEls(run); if (c.pcOk) { c.pcOk = false; window.mythos.pc.end(); }
   const took = fmt(Date.now() - run.t0); c.lastTook = took;
   if (run.stopped && c.history[c.history.length - 1].role === "user") c.history.push({ role: "assistant", content: "(Vom Nutzer gestoppt.)" });
   if (reached) { noteTo(c, "🎯 Ziel erreicht nach " + (c.goalStep || 1) + " Schritten: " + goal); c.goal = ""; c.goalStep = 0; }
@@ -2524,6 +2528,7 @@ window.mythos.onOutput((p) => {
 window.mythos.term.onOutput((p) => { if (p.id === "term") termWrite(stripAnsi(p.chunk)); });
 // Status live nachziehen – auch in der offenen Connector-Liste, sonst bleibt dort „Verbinde …“ stehen.
 window.mythos.mcp.onLocal((text) => { dir.info = String(text || ""); renderDirectory(); });
+if (window.mythos.pc) window.mythos.pc.onStop(() => { runs.forEach((r) => { if (r.chat.pcOk) { noteTo(r.chat, "PC-Steuerung gestoppt (Strg+Alt+Esc)."); stop(r.chat); } }); });
 window.mythos.mcp.onChange((s) => { mcpStatus = s; renderMcp(); if ($("connections").classList.contains("open")) renderConnections(); renderDirectory(); });
 window.mythos.browser.onEvent((ev) => { const r = runOf(chat); if (r) activityPush(r, ev.kind === "error" ? "⚠" : ev.kind === "action" ? "↗" : "◎", ev.text || "Browser-Aktivität"); else note("◎ Browser: " + (ev.text || ev.kind)); refreshBrowser(); });
 // ---------- Updates: Hinweis oben + Knopf „Jetzt updaten“ (main.js lädt und installiert) ----------
@@ -3253,6 +3258,18 @@ async function compactChat() {
  * zum Abbrechen oder null zum Weitermachen.
  */
 async function safetyGate(c, t, who) {
+  if (t.name === "pc") {
+    // Einmal je Chat fragen, bevor Mythos den PC bedient; Kaufen, Löschen und Ähnliches jedes Mal.
+    if (/^(?:see|windows|wait)$/.test(t.do || "see")) return null;
+    if (!c.pcOk) {
+      if (!confirm("Mythos möchte Programme auf deinem PC bedienen.\n\nEs benutzt dafür einen eigenen Zeiger, deine Maus bleibt frei. Mit Strg+Alt+Esc stoppst du es jederzeit.\n\nErlauben?")) return { result: "Vom Nutzer abgelehnt: Bediene den PC nicht. Sag kurz, wie der Nutzer es selbst macht." };
+      c.pcOk = true; await window.mythos.pc.begin();
+    }
+    const risk = await window.mythos.pc.risky(t).catch(() => "");
+    if (risk && c.goal) return { result: "BLOCKIERT: " + risk + " Das darf nur der Nutzer selbst entscheiden, und er ist gerade nicht da." };
+    if (risk && !confirm(risk + "\n\nWirklich?")) return { result: "Vom Nutzer abgelehnt. Klicke das nicht an." };
+    return null;
+  }
   if (t.name !== "run" && t.name !== "start") return null;
   const why = await window.mythos.safety.check(t.cmd).catch(() => null);
   if (!why) return null;

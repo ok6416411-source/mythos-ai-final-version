@@ -2,6 +2,7 @@
 // Gemeinsame Quelle für Mythos Code (Skript-Tag) und die Website (src/lib/steps.ts). Symbole: Lucide (ISC-Lizenz).
 (function (root) {
   const ICONS = {
+    pointer: '<path d="M5 3v15l4-3.6L11.7 21l3-1.3-2.6-5.9H18z"/>',
     terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
     play: '<path d="M6 3v18l14-9z"/>',
     stop: '<rect width="14" height="14" x="5" y="5" rx="2"/>',
@@ -29,7 +30,7 @@
     music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   };
   // Farbton je Art: Lesen blau, Schreiben gelb, Befehle grün, Prüfen violett, Netz türkis, Medien rosa.
-  const TONE = { terminal: "green", play: "green", stop: "red", globe: "teal", link: "teal", cloud: "teal", rocket: "teal", sun: "amber", eye: "violet", flask: "violet", folder: "blue", file: "blue", book: "violet", search: "blue", pencil: "amber", film: "rose", image: "rose", music: "rose" };
+  const TONE = { pointer: "amber", terminal: "green", play: "green", stop: "red", globe: "teal", link: "teal", cloud: "teal", rocket: "teal", sun: "amber", eye: "violet", flask: "violet", folder: "blue", file: "blue", book: "violet", search: "blue", pencil: "amber", film: "rose", image: "rose", music: "rose" };
   const VERBS = {
     search: "gesucht", find: "gesucht", query: "abgefragt", fetch: "gelesen", get: "gelesen", read: "gelesen", retrieve: "gelesen", view: "angesehen", list: "aufgelistet",
     create: "erstellt", generate: "erstellt", new: "erstellt", design: "gestaltet", add: "hinzugefügt", insert: "eingefügt", update: "geändert", edit: "bearbeitet", patch: "geändert", set: "gesetzt",
@@ -61,6 +62,7 @@
     [/^write\s+(.*)$/, "pencil", "Geschrieben"],
     [/^websearch\s+(.*)$/, "globe", "Im Internet gesucht"],
     [/^fetch\s+(.*)$/, "link", "Webseite gelesen"],
+    [/^PC öffnet\s*(.*)$/, "play", "Programm geöffnet"], [/^PC klickt\s*(.*)$/, "pointer", "Geklickt"], [/^PC schreibt\s*(.*)$/, "pencil", "Eingegeben"], [/^PC\s*(.*)$/, "pointer", "Am PC gearbeitet"],
     [/^browser\s*(.*)$/, "globe", "Im Browser gearbeitet"],
     [/^publish\s*(.*)$/, "rocket", "Veröffentlicht"],
     [/^github clone\s*(.*)$/, "download", "Repo geklont"], [/^github push\s*(.*)$/, "upload", "Auf GitHub hochgeladen"], [/^github pr\s*(.*)$/, "upload", "Pull Request geöffnet"], [/^github \w+\s*(.*)$/, "search", "Auf GitHub nachgesehen"],

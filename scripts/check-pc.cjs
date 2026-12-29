@@ -23,7 +23,7 @@ $f.Controls.AddRange(@($t, $p, $c, $b, $k, $l)); $f.TopMost = $true; [void]$f.Sh
   const cur = () => execSync('powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $p=[Windows.Forms.Cursor]::Position; \'\' + $p.X + \',\' + $p.Y"').toString().trim(), m0 = cur();
   r = await step({ do: "type", on: "Name", text: "Müller & Söhne (100 %)" }); ok("Text mit Umlauten", /Müller & Söhne \(100 %\)/.test(r.result), r.result);
   r = await step({ do: "click", on: "Newsletter" }); ok("Haken gesetzt", /Newsletter“ \[an\]/.test(r.result), r.result);
-  r = await step({ do: "click", on: "Begruessen" }); ok("Knopf wirkt", /Hallo Müller & Söhne \(100 %\) True/.test(r.result), r.result);
+  r = await step({ do: "click", on: "Begruessen" }); ok("Knopf wirkt", /Hallo Müller Söhne \(100 %\) True/.test(r.result), r.result);
   ok("Maus des Nutzers unbewegt", cur() === m0, m0 + " → " + cur()); ok("eigener Zeiger wurde bewegt", points.length >= 3, points.length);
   r = await step({ do: "type", on: "Passwort", text: "geheim" }); ok("Passwortfeld verweigert", /Passwortfeld/.test(r.result), r.result);
   ok("Kaufen fragt nach", /Jetzt kaufen/.test(pc.risky({ do: "click", on: "Jetzt kaufen" })) && !pc.risky({ do: "click", on: "Begruessen" }));

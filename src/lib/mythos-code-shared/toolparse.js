@@ -129,7 +129,7 @@ function parseToolBlock(out) {
   const m = TOOL_OPEN_RE.exec(out);
   if (!m) {
     // Manche Modelle vergessen die <tool>-Marke und schreiben nur das JSON – dann trotzdem ausführen statt anzeigen.
-    const kit = typeof globalThis !== "undefined" && globalThis.MythosKit, c = kit && kit.findCall(out, TOOL_NAMES.concat("mcp", "bild_erstellen"));
+    const kit = typeof globalThis !== "undefined" && globalThis.MythosKit, c = kit && kit.findCall(out, TOOL_NAMES.concat("mcp", "pc", "bild_erstellen"));
     if (!c || !c.name) return { tool: null, error: "", text };
     return Object.assign(parseToolBlock("<tool>" + out.slice(c.start, c.end).replace(/```[a-z_-]*/gi, "") + "</tool>"), { text: (out.slice(0, c.start) + out.slice(c.end)).trim() });
   }
@@ -209,7 +209,7 @@ function foldResults(history) {
 function toolProblem(t, extra) {
   extra = extra || {};
   const mcp = extra.mcp || [];
-  const avail = TOOL_NAMES.concat(mcp.length ? ["mcp"] : [], extra.browser ? ["browser"] : []);
+  const avail = TOOL_NAMES.concat(mcp.length ? ["mcp"] : [], extra.browser ? ["browser"] : [], extra.pc ? ["pc"] : []);
   const list = "Verfügbar sind nur: " + avail.join(", ") + (mcp.length ? " · MCP: " + mcp.map((s) => s.server + " (" + s.tools.join(", ") + ")").join("; ") : " · keine MCP-Connectoren verbunden") + ".";
   const tail = " Erfinde keine Werkzeuge. Wenn etwas damit nicht geht, sag das dem Nutzer kurz und mach mit dem Rest weiter.";
   if (t.name === "mcp") {
@@ -219,6 +219,7 @@ function toolProblem(t, extra) {
     if (!s.tools.includes(t.tool)) return "FEHLER: MCP-Werkzeug „" + t.tool + "“ gibt es bei " + s.server + " nicht. " + list + tail;
     return "";
   }
+  if (t.name === "pc") return extra.pc ? "" : "FEHLER: Die PC-Steuerung gibt es nur in Mythos Code unter Windows. " + list + tail;
   if (t.name === "browser") return extra.browser ? "" : "FEHLER: Das Browser-Plugin ist nicht verbunden. " + list + tail;
   return TOOL_NAMES.includes(t.name) ? "" : "FEHLER: Werkzeug „" + t.name + "“ gibt es nicht. " + list + tail;
 }

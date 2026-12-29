@@ -87,14 +87,14 @@ write(app, "package.json", JSON.stringify({
     productName: "Mythos Code",
     // Update-Quelle für electron-updater: das Release "code-latest" (latest.yml + versionierte Setup-EXE).
     publish: { provider: "generic", url: "https://github.com/ok6416411-source/mythos-ai-final-version/releases/download/code-latest" },
-    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "filmkit.js", "sitekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "blender.js", "blenderkit.py", "bild3d.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
+    files: ["main.js", "preload.js", "index.html", "agentkit.js", "gamekit.js", "filmkit.js", "sitekit.js", "musikkit.js", "musikui.js", "kitnode.js", "smartui.js", "steps.js", "markdown.js", "mcp.js", "pc.js", "blender.js", "blenderkit.py", "bild3d.js", "connsync.js", "voice.js", "tts-worker.js", "stt-worker.js", "renderer.js", "config.json", "icon.png"],
     win: { target: "nsis", icon: "icon.png" },
     nsis: { oneClick: false, allowToChangeInstallationDirectory: true, createDesktopShortcut: true, shortcutName: "Mythos Code", artifactName: "MythosCode-Setup-${version}.exe" },
   },
 }, null, 2));
 fs.copyFileSync(path.join(root, "public/icon.png"), path.join(app, "icon.png"));
 write(app, "main.js", fill(lib("mythos-code-app/main.js"), { "// @@SHARED_TOOLS@@": SHARED_TOOLS }));
-for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "blender.js", "connsync.js", "voice.js"]) write(app, f, fill(lib(`mythos-code-app/${f}`)));
+for (const f of ["preload.js", "index.html", "markdown.js", "mcp.js", "pc.js", "blender.js", "connsync.js", "voice.js"]) write(app, f, fill(lib(`mythos-code-app/${f}`)));
 write(app, "smartui.js", fill(lib("mythos-code-shared/smartui.js")));
 for (const f of ["steps.js", "agentkit.js", "gamekit.js", "filmkit.js", "sitekit.js", "musikkit.js", "musikui.js", "kitnode.js", "bild3d.js", "blenderkit.py"]) write(app, f, lib(`mythos-code-shared/${f}`));
 write(app, "tts-worker.js", gunzipB64(lib("mythos-code-app/tts-worker.js.gz.b64")));
