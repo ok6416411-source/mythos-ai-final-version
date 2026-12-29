@@ -458,20 +458,20 @@ async function audit(run, c, tracker, answer, open, proof) {
     const files = (await Promise.all(tracker.files().map((p) => window.mythos.tool({ name: "read", path: p }, run.folder, run.id).then((r) => ({ path: p, text: String((r && r.result) || r || "") })).catch(() => null)))).filter(Boolean);
     const list = await window.mythos.tool({ name: "glob", pattern: (tracker.projectDir() ? tracker.projectDir() + "/" : "") + "**/*" }, run.folder, run.id).then((r) => String((r && r.result) || r || "").split("\n").slice(0, 120)).catch(() => []);
     const wish = (c.goal ? "ZIEL: " + c.goal + "\n\n" : "") + kit.auditWish(c.history);
+    const shot = (sys, text, i) => kit.oneShot(CFG.fn + "/v1-messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" } }, { model: run.model, effort: "high", route: i % 2 ? "alt" : undefined, task_id: run.taskId, max_tokens: 32000, system: sys, messages: [{ role: "user", content: text }] },
+          { wait: 15000, signal: AbortSignal.timeout(240000), usage: (u) => { const k = c.tokens = c.tokens || { in: 0, out: 0 }; k.in += u.input_tokens || 0; k.out += u.output_tokens || 0; } });
     // Erst unabhängige Prüffälle aus dem Auftrag, wirklich ausgeführt – dann das Urteil. Spätere Runden nehmen dieselben Fälle.
     if (!proof.calls) {
-      run.route = "alt";
-      proof.calls = kit.testPlan((await once(run, [{ role: "user", content: kit.testAsk({ wish, files, list }) }], kit.TEST_SYSTEM, () => {}, () => {}).catch(() => ({ text: "" }))).text, tracker.projectDir());
-      run.route = "";
+      activityPush(run, "☑", "Schreibt zu jeder Regel eigene Prüffälle");
+      proof.calls = await kit.proofCalls({ wish, files, list, dir: tracker.projectDir(), ask: shot }).catch(() => []);
     }
     const got = [];
     for (const t of proof.calls) {
       if (run.stopped) return null;
       activityPush(run, "☑", t.name === "write" ? "Schreibt eigene Prüffälle" : t.name === "check" ? "Bedient die Seite wie ein Nutzer" : "Führt die Prüffälle aus");
       const use = (q) => (q.name === "versuche" ? window.mythos.tool(q, run.folder, run.id) : runTool(q, run.folder, run.id)).catch((e) => ({ result: "FEHLER: " + e.message }));
-      const r = t.module ? { result: await kit.contest({ call: t, wish, files, model: run.model, stopped: () => run.stopped, say: (x) => { addTo(c, "interim", x); if (c === chat) renderChat(); }, tool: async (q) => String(((await use(q)) || {}).result || ""),
-        ask: (sys, text, i) => kit.oneShot(CFG.fn + "/v1-messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "app" } }, { model: run.model, effort: "high", route: i % 2 ? "alt" : undefined, task_id: run.taskId, max_tokens: 32000, system: sys, messages: [{ role: "user", content: text }] },
-          { wait: 15000, signal: AbortSignal.timeout(240000), usage: (u) => { const k = c.tokens = c.tokens || { in: 0, out: 0 }; k.in += u.input_tokens || 0; k.out += u.output_tokens || 0; } }) }) } : await use(t);
+      const r = t.module ? { result: await kit.contest({ call: t, write: proof.calls.find((w) => w.name === "write" && w.path === t.test), wish, files, model: run.model, stopped: () => run.stopped, say: (x) => { addTo(c, "interim", x); if (c === chat) renderChat(); }, tool: async (q) => String(((await use(q)) || {}).result || ""),
+        ask: shot }) } : await use(t);
       if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String((r && r.result) || "").slice(0, 5000));
     }
     proof.text = got.join("\n\n");

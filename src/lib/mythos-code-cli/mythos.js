@@ -472,18 +472,16 @@ async function audit(history, tracker, answer, open, proof) {
     say(C.d + "☑ Prüft jeden Punkt deines Auftrags …" + C.x);
     const files = tracker.files().map((p) => { try { return { path: p, text: fs.readFileSync(path.resolve(ROOT, p), "utf8") }; } catch { return null; } }).filter(Boolean);
     const list = projectFiles(tracker.projectDir());
-    // Erst unabhängige Prüffälle aus dem Auftrag, wirklich ausgeführt – dann das Urteil. Spätere Runden nehmen dieselben Fälle.
-    if (!proof.calls) {
-      altRoute = { system: kit.TEST_SYSTEM };
-      proof.calls = kit.testPlan(await once([{ role: "user", content: kit.testAsk({ wish, files, list }) }], () => {}, () => {}).catch(() => ""), tracker.projectDir());
-      altRoute = null;
-    }
-    const got = [];
     const shot = (system, text, i) => kit.oneShot(API, { method: "POST", headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" } },
       { model: normModelId(cfg.model), effort: "high", route: i % 2 ? "alt" : undefined, task_id: currentTaskId, max_tokens: 32000, system, messages: [{ role: "user", content: text }] }, { wait: 15000, signal: AbortSignal.timeout(240000), usage: (u) => { tokens.in += u.input_tokens || 0; tokens.out += u.output_tokens || 0; } });
+    // Erst unabhängige Prüffälle aus dem Auftrag, wirklich ausgeführt – dann das Urteil. Spätere Runden nehmen dieselben Fälle.
+    if (!proof.calls) {
+      proof.calls = await kit.proofCalls({ wish, files, list, dir: tracker.projectDir(), ask: shot }).catch(() => []);
+    }
+    const got = [];
     for (const t of proof.calls) {
       if (stopped) return null;
-      const r = t.module ? await kit.contest({ call: t, wish, files, model: cfg.model, ask: shot, stopped: () => stopped, say: (x) => say(C.b + "Mythos: " + C.x + x), tool: async (q) => { const a = await (q.name === "versuche" ? devTool(q, ROOT, {}) : runTool(q)); return typeof a === "string" ? a : a.text || a.result || ""; } }) : await runTool(t); if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String(typeof r === "string" ? r : r.text).slice(0, 5000));
+      const r = t.module ? await kit.contest({ call: t, write: proof.calls.find((w) => w.name === "write" && w.path === t.test), wish, files, model: cfg.model, ask: shot, stopped: () => stopped, say: (x) => say(C.b + "Mythos: " + C.x + x), tool: async (q) => { const a = await (q.name === "versuche" ? devTool(q, ROOT, {}) : runTool(q)); return typeof a === "string" ? a : a.text || a.result || ""; } }) : await runTool(t); if (t.name !== "write") got.push("[" + t.name + "] " + (t.cmd || t.url || t.path) + (t.steps ? " " + JSON.stringify(t.steps).slice(0, 500) : "") + "\n" + String(typeof r === "string" ? r : r.text).slice(0, 5000));
     }
     proof.text = got.join("\n\n");
     altRoute = { system: kit.AUDIT_SYSTEM };

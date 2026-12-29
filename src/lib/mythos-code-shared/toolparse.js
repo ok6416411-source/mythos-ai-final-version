@@ -261,6 +261,17 @@ function verifyTracker() {
         if (t.name !== "todo" && t.name !== "logs" && n === 3) hint = "\n\n(Hinweis: Genau diesen Aufruf hast du jetzt 3-mal gemacht – das Ergebnis ändert sich nicht. Ändere deinen Ansatz: andere Datei/Stelle ansehen, anders suchen oder die Ursache neu überdenken.)";
         else if (n > 4 && t.name !== "todo" && t.name !== "logs") hint = "\n\n(STOPP: Du wiederholst denselben Aufruf. Tu jetzt etwas ANDERES.)";
         else if (st.fails === 4) hint = "\n\n(Hinweis: 4 Fehlschläge in Folge. Halte kurz an: Was genau sagt die Fehlermeldung? Welche Annahme ist falsch? Lies die betroffene Datei frisch mit read, such die Fehlermeldung ggf. per websearch und wähle einen grundlegend anderen Weg.)";
+        // Dieselbe Meldung überlebt mehrere Änderungen: Dann stimmt oft die Erwartung im eigenen Test nicht.
+        if (bad && t.name === "run") {
+          st.same = st.same || new Map();
+          const lines = [...new Set(String(result).split("\n").map((l) => l.trim()).filter((l) => l.length > 8 && /FEHLER|Fail|✗|✖|not ok|AssertionError|Expected|erwartet|Error:/i.test(l)))].slice(0, 12);
+          for (const l of lines) {
+            const k = l.slice(0, 160), c = (st.same.get(k) || 0) + 1; st.same.set(k, c);
+            if (hint || (c !== 2 && c !== 4)) continue;
+            hint = c === 2 ? "\n\n(Hinweis: Diese Meldung ist trotz deiner Änderung geblieben: „" + k + "“. Nicht weiter dieselben Dateien lesen. Rechne genau diesen Fall einmal Schritt für Schritt nach dem Auftrag nach und vergleiche: Ist der CODE falsch oder die ERWARTUNG im Test? Es gilt der Auftrag. Ändere dann nur das, was falsch ist.)"
+              : "\n\n(STOPP: Zum 4. Mal dieselbe Meldung: „" + k + "“. Lass dir für genau diesen Fall die Zwischenwerte ausgeben (kleiner Befehl mit console.log oder print), schreib in einem Satz, an welcher Stelle der Wert zum ersten Mal vom Auftrag abweicht, und behebe nur diese Stelle, im Code oder im Test.)";
+          }
+        }
       } catch { /* nie stören */ }
       st.lastHint = hint;
       const report = String(result || "");
@@ -269,7 +280,7 @@ function verifyTracker() {
       if ((t.name === "write" || t.name === "edit") && ok) {
         if (!DOC_FILE_RE.test(String(t.path || ""))) { st.changed = true; st.verified = false; } if (WEB_FILE_RE.test(String(t.path || ""))) { st.web = true; st.checked = false; }
         const p = String(t.path || ""); st.lastPath = p;
-        st.edits.set(p, (st.edits.get(p) || 0) + 1);
+        st.edits.set(p, (st.edits.get(p) || 0) + 1); if (st.seen) for (const k of [...st.seen.keys()]) if (/"name":"(?:run|read|check|verify)"/.test(k)) st.seen.delete(k); // Nach einer Änderung ist derselbe Aufruf keine Wiederholung.
         const pairs = t.name === "edit" ? editPairs(t) : [];
         if (pairs.length && pairs.every((e) => numbersOnly(e.old, e.new))) {
           const n = (st.tweaks.get(p) || 0) + 1; st.tweaks.set(p, n);

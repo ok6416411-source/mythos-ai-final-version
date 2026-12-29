@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { kit } from "@/lib/mythosKit";
 
 type Tool = Record<string, unknown> & { name: string };
-const lib = new Function(`${readFileSync("src/lib/mythos-code-shared/toolparse.js", "utf8")}; return { parseToolBlocks, parseToolBlock, openCall };`)() as {
+const lib = new Function(`${readFileSync("src/lib/mythos-code-shared/toolparse.js", "utf8")}; return { parseToolBlocks, parseToolBlock, openCall, verifyTracker };`)() as {
   parseToolBlocks(t: string): { calls: { tool: Tool | null; error: string }[]; text: string; said: string }; parseToolBlock(t: string): { tool: Tool | null; error: string };
+  verifyTracker(): { note(t: object, r: string): string };
   openCall(t: string): { name: string; path: string; size: number } | null;
 };
 const CODE = "console.log('\\n' + \"zwei\" + `\\d${1}`);\nif (a) { b(\"}\"); }\n";
@@ -57,5 +58,12 @@ describe("Dateien roh schreiben", () => {
   it("erkennt, wenn eine große Datei unnötig neu geschrieben wird", () => {
     const h = [{ role: "user", content: "Mach den Knopf blau" }, { role: "assistant", content: `<tool name="write" path="a.js">\n${"x;\n".repeat(2000)}</tool>` }, { role: "user", content: "Werkzeug-Ergebnis:\nOK" }];
     expect(kit.rewriteOf('<tool name="write" path="a.js">\nx;', h)).toBe("a.js"); expect(kit.rewriteOf('<tool name="write" path="b.js">\nx;', h)).toBe("");
+  });
+});
+
+describe("Eigene Tests", () => {
+  it("fragt nach der Erwartung, wenn dieselbe Meldung eine Änderung überlebt", () => {
+    const t = lib.verifyTracker(), run = () => t.note({ name: "run", cmd: "node test.js" }, "OK: eins\nFEHLER: Serie: A = S W N S U\n46 Tests, 1 Fehler\nExit: 1"), edit = () => t.note({ name: "edit", path: "a.js", old: "a" + Math.random(), new: "b" }, "OK geändert: a.js");
+    expect(run()).toBe(""); edit(); expect(run()).toContain("ERWARTUNG im Test"); edit(); run(); edit(); expect(run()).toContain("STOPP");
   });
 });

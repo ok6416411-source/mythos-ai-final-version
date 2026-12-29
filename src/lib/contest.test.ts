@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { kit } from "@/lib/mythosKit";
+import { execFileSync } from "node:child_process"; import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
 
 const stream = (lines: string[], hold = false, onAbort?: () => void, signal?: AbortSignal | null) => new Response(new ReadableStream({ start(c) { signal?.addEventListener("abort", () => { onAbort?.(); try { c.error(new Error("abort")); } catch { /* zu */ } }); for (const l of lines) c.enqueue(new TextEncoder().encode("data: " + l + "\n\n")); if (!hold) c.close(); } }), { status: 200 });
 const TEXT = '{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hallo"}}', PING = '{"type":"ping"}';
@@ -54,5 +55,43 @@ describe("Sport oder Videospiel", () => {
   it("lädt für Turnier und Verein keine Spiele-Anleitung", () => {
     for (const t of ["Baue eine Liga-Verwaltung für unser Hallenturnier: Spiele eintragen. Der Fehlertext nennt das Spiel. Heimspiel und Rückspiel getrennt zählen", "Programmier eine Tabelle für unseren Verein, Spiele eintragen, Punkte ausrechnen", "Baue mir einen Spielplan für 8 Mannschaften"]) { expect(kit.sportPlan(t)).toBe(true); expect(kit.gameWish(t)).toBe(false); }
     for (const t of ["Bau mir ein Fußballspiel mit Liga und Tabelle, in dem ich selbst schieße", "Mach ein Tennis Game", "bau ein spiel wo man eine mannschaft managt"]) { expect(kit.sportPlan(t)).toBe(false); expect(kit.gameWish(t)).toBe(true); }
+  });
+});
+
+describe("Prüffälle Regel für Regel", () => {
+  const wish = "1. preis.js mit preis(menge): Je Stück 2 Euro. Ab 10 Stück gibt es genau 10 % Rabatt. Unter 1 Stück: Error.\n- summe(liste): Zählt alle Preise zusammen, abgesagte Posten zählen nicht. Die Reihenfolge ist egal, leere Liste ergibt 0.\n2. test.js mit eigenen Tests, die ohne Fehler durchlaufen. Alles bleibt nach dem Neuladen erhalten.";
+  it("teilt den Auftrag, ohne einen Satz zu verlieren", () => {
+    const parts = kit.ruleParts(wish), all = parts.join(" "); expect(parts.length).toBeGreaterThan(1);
+    for (const x of ["genau 10 % Rabatt", "Unter 1 Stück: Error.", "leere Liste ergibt 0", "Neuladen erhalten"]) expect(all).toContain(x);
+    expect(kit.ruleParts("Mach den Knopf blau.")).toHaveLength(1); expect(kit.ruleParts("Regel eins gilt immer und überall. ".repeat(200)).length).toBeLessThanOrEqual(10);
+  });
+  it("legt die Fälle aller Tester zusammen und liest auch schlampiges JSON", async () => {
+    const asked: string[] = [];
+    const calls = await kit.proofCalls({ wish, files: [{ path: "preis.js", text: "### preis.js (Zeilen 1–1 von 1)\n1| exports.preis = 1" }], ask: async (_s, t) => { asked.push(t);
+      return t.includes("DEIN TEIL") ? '```json\n{"module":"preis.js","cases":[["preis(1)",2],["preis({a:1})",{x:1}],["typeof module.exports","function"],["f(",]]}\n```' : '```json\n{"module":"preis.js","cases":[["preis(1)",2],["preis(9)",18],["preis(0)","!"]]}\n```'; } });
+    const props = asked.filter((t) => t.includes("DIE EINE REGEL")); expect(props.length).toBeGreaterThan(1); expect(asked.length).toBe(1 + kit.ruleParts(wish).length + props.length); expect(asked[0]).toContain("exports.preis = 1"); expect(asked[0]).not.toContain("1| exports");
+    expect(calls.map((c) => c.name)).toEqual(["write", "run"]); const cases = JSON.parse(/const P = (\{.*?\}); if/s.exec(calls[0].content!)![1]).cases;
+    expect(cases.map((c: unknown[]) => c[0]).sort()).toEqual(["preis(0)", "preis(1)", "preis(9)", "preis({a:1})"]);
+  });
+  it("prüft allgemeine Regeln an vielen Größen und nennt ein Gegenbeispiel", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "regel-")); writeFileSync(join(dir, "paare.js"), "exports.paare = (l) => l.length % 2 ? l.slice(1) : l;");
+    const text = "- paare(liste): Jede Person kommt genau einmal vor, egal wie viele es sind.\n- Die Liste ist nie leer, wenn Leute da sind, und behält die Reihenfolge immer bei.";
+    const calls = await kit.proofCalls({ wish: text.repeat(4), files: [{ path: "paare.js", text: "exports.paare" }], ask: async (_s, t) => t.split("DIE EINE REGEL")[1]?.includes("genau einmal vor")
+      ? "```js\n// MODUL: paare.js\nfunction pruefe({ paare }) {\n  for (const n of [2, 4, 5]) { const l = Array.from({ length: n }, (_, i) => 'P' + i); if (paare(l).length !== n) return 'Bei ' + n + ' fehlt jemand'; }\n  return '';\n}\n```" : t.includes("DIE EINE REGEL") ? "```js\nfunction pruefe({ paare }) { while (true) { paare([]); } }\n```" : "KEINE" });
+    for (const c of calls) if (c.name === "write") { mkdirSync(join(dir, ".mythos/pruefung"), { recursive: true }); writeFileSync(join(dir, c.path!), c.content!); }
+    const out = execFileSync("node", [calls[1].cmd!.split(" ")[1]], { cwd: dir, encoding: "utf8" });
+    expect(out).toContain("Gegenbeispiel: \"Bei 5 fehlt jemand\""); expect(out).toContain("übersprungen"); expect(kit.caseScore(out)).toMatchObject({ ok: 0, n: 1 });
+  });
+  it("wirft nur Prüffälle raus, denen die Gegenrechnung widerspricht", async () => {
+    const answers = ['Rechnung …\n```json\n[2, "!", {"x": 1}]\n```', "```json\n[2, 5, {x: 1}]\n```", "```json\n[3, 5, {x: 2}]\n```"];
+    expect(await kit.recount(wish, [["a()", 2], ["b()", "!"], ["c()", { x: 1 }]], async (_t, i) => answers[i])).toEqual([["a()", 2], ["c()", { x: 1 }]]);
+    const call = { cmd: "node t.mjs", module: "a.js", test: "t.mjs" }, write = { path: "t.mjs", content: 'const P = {"module":"a.js","cases":[["a()",2],["b()",9]],"cmds":[]}; if (1) {}' }, said: string[] = [];
+    let falsch = true; const r = await kit.contest({ call, write, wish, files: [{ path: "a.js", text: "x" }], model: "v2", stopped: () => false, say: (t) => said.push(t), ask: async () => "```json\n[4]\n```", tool: async (t) => { if (t.name === "write") { falsch = false; return "ok"; } return falsch ? "✓ a() = 2\n✗ b() = 9 → bekommen: 4\n" : "✓ a() = 2\n"; } });
+    expect(write.content).not.toContain("b()"); expect(r).toBe("✓ a() = 2\n"); expect(said.join()).toContain("selbst falsch");
+  });
+  it("schreibt eine abgebrochene Antwort zu Ende", async () => {
+    let n = 0; const ev = (t: string) => JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: t } }), STOP = '{"type":"message_stop"}';
+    vi.stubGlobal("fetch", async () => stream(n++ ? [ev(" b = 2;\n```"), STOP] : [ev("```js\nconst a = 1;".padEnd(120, " ") + "\nconst")]));
+    const t = await kit.oneShot("https://x", {}, { model: "pebble", messages: [{ role: "user", content: "x" }] }, {}); expect(n).toBe(2); expect(t).toMatch(/const b = 2;\n```$/); vi.unstubAllGlobals();
   });
 });
