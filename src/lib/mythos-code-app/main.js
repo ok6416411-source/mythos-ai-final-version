@@ -257,10 +257,21 @@ function writeTokens(all) {
 // GitHub-Token: eigene verschlüsselte Datei, bleibt in diesem Prozess. Oberfläche und Modell erfahren nur, ob einer da ist.
 const GITHUB_FILE = () => path.join(app.getPath("userData"), "github.bin");
 function readGithub() { try { const b = fs.readFileSync(GITHUB_FILE()); return (canEncrypt() ? safeStorage.decryptString(b) : b.toString("utf8")).trim(); } catch { return ""; } }
+const saveGithub = (t) => fs.writeFileSync(GITHUB_FILE(), canEncrypt() ? safeStorage.encryptString(t) : Buffer.from(t, "utf8"), { mode: 0o600 });
+// Anmeldung im Browser: Die Oberfläche bekommt nur den Stand und den Kurz-Code, nie den Token.
+let githubLogin = null;
+ipcMain.handle("github:login", async (e) => {
+  if (githubLogin) githubLogin.abort(); const ctl = githubLogin = new AbortController();
+  const r = await ghLogin({ app: globalThis.MythosKit.GITHUB_APP, signal: ctl.signal, open: (u) => /^https:\/\/github\.com\//.test(u) && shell.openExternal(u), say: (x) => { if (!e.sender.isDestroyed()) e.sender.send("github-login", x); } });
+  if (githubLogin === ctl) githubLogin = null;
+  if (r.token) saveGithub(r.token);
+  return { login: r.login || "", error: r.error || "", need: r.need || "" };
+});
+ipcMain.handle("github:cancel", () => { if (githubLogin) githubLogin.abort(); });
 ipcMain.handle("github:set", async (_e, token) => {
   const t = String(token || "").trim();
   if (!t) { try { fs.unlinkSync(GITHUB_FILE()); } catch { /* war keiner da */ } return { ok: true, login: "" }; }
-  try { const me = await ghApi("/user", t); fs.writeFileSync(GITHUB_FILE(), canEncrypt() ? safeStorage.encryptString(t) : Buffer.from(t, "utf8"), { mode: 0o600 }); return { ok: true, login: me.login }; }
+  try { const me = await ghApi("/user", t); saveGithub(t); return { ok: true, login: me.login }; }
   catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle("github:state", async () => { const t = readGithub(); if (!t) return { login: "" }; try { return { login: (await ghApi("/user", t)).login }; } catch (e) { return { login: "", error: e.message }; } });

@@ -76,20 +76,34 @@ async function runImage(c, q, att, wish, photo) {
   if (!run.stopped) processQueue(c); else if (c === chat) renderQueue();
 }
 
-// ---------- GitHub: Fine-grained Token, bleibt verschlüsselt auf diesem PC ----------
+// ---------- GitHub: Anmeldung im Browser oder Token, bleibt verschlüsselt auf diesem PC ----------
 async function keepGithub(token) { const r = await window.mythos.github.set(token); note(r.ok ? "GitHub ist verbunden (" + r.login + "). Der Token liegt verschlüsselt auf diesem PC und wurde nicht mitgeschickt." : "Der GitHub-Token ging nicht: " + r.error); return r; }
+let githubSay = null;
+window.mythos.github.onLogin((x) => { if (githubSay) githubSay(x); });
 async function openGithub(off) {
-  if (off) { await window.mythos.github.set(""); return note("GitHub ist getrennt, der Token ist gelöscht."); }
-  const wrap = el("div", "connect-modal open"), box = el("div", "connect-box glass mcpdlg"); wrap.appendChild(box); document.body.appendChild(wrap); wrap.onclick = (e) => { if (e.target === wrap) wrap.remove(); };
+  if (off) { await window.mythos.github.set(""); return note("GitHub ist getrennt."); }
+  const wrap = el("div", "connect-modal open"), box = el("div", "connect-box glass mcpdlg"); wrap.appendChild(box); document.body.appendChild(wrap);
+  const close = () => { githubSay = null; window.mythos.github.cancel(); wrap.remove(); }; wrap.onclick = (e) => { if (e.target === wrap) close(); };
   const chip = (label, fn, primary) => { const b = el("button", "chip" + (primary ? " primary" : ""), label); b.onclick = fn; return b; };
-  const head = el("div", "connect-head"), x = chip("✕", () => wrap.remove()); x.setAttribute("aria-label", "Schließen"); head.append(el("h2", "serif", "GitHub"), x); box.append(head);
+  const head = el("div", "connect-head"), x = chip("✕", close); x.setAttribute("aria-label", "Schließen"); head.append(el("h2", "serif", "GitHub"), x); box.append(head);
   const state = el("div", "mcp-sub", "Mythos klont deine Repos in den Arbeitsordner, arbeitet dort und lädt auf einen eigenen Branch hoch."); box.append(state);
-  const l = el("label", "sk-field"), i = el("input", "search mcp-field"); i.type = "password"; i.autocomplete = "off"; i.placeholder = "github_pat_…"; l.append(el("span", "", "Fine-grained Token (Rechte: Contents und Pull requests, Read and write)"), i); box.append(l);
-  const err = el("div", "mcp-err"), acts = el("div", "conn-actions");
-  const save = async () => { if (!i.value.trim()) return i.focus(); err.textContent = "Prüft …"; const r = await window.mythos.github.set(i.value); i.value = ""; if (!r.ok) return (err.textContent = r.error); wrap.remove(); note("GitHub ist verbunden (" + r.login + "). Schreib zum Beispiel: „Klone name/repo und behebe den Fehler im Login.“"); };
+  const live = el("div", "mcp-sub"), code = el("button", "gh-code"), err = el("div", "mcp-err"), acts = el("div", "conn-actions"); code.hidden = true; code.title = "Kopieren"; live.setAttribute("aria-live", "polite");
+  const joined = (login) => { githubSay = null; wrap.remove(); note("GitHub ist verbunden (" + login + "). Schreib zum Beispiel: „Klone name/repo und behebe den Fehler im Login.“"); };
+  githubSay = (m) => { live.textContent = m.text; code.hidden = !m.code; code.textContent = m.code || ""; code.onclick = () => navigator.clipboard.writeText(m.code).then(() => { live.textContent = "Kopiert. Füg den Code bei GitHub ein und bestätige."; if (m.url) window.mythos.open(m.url); }); };
+  const go = chip("Mit GitHub anmelden", async () => {
+    go.disabled = true; err.textContent = ""; live.textContent = "Verbindet …";
+    const r = await window.mythos.github.login(); if (!wrap.isConnected) return;
+    go.disabled = false; code.hidden = true; live.textContent = "";
+    if (r.login) return joined(r.login);
+    err.textContent = r.error; if (r.need === "git") { more.open = true; if (!acts.querySelector(".gh-git")) { const g = chip("Git für Windows laden", () => window.mythos.open("https://git-scm.com/download/win")); g.classList.add("gh-git"); acts.append(g); } }
+  }, true);
+  acts.append(go); box.append(acts, live, code, err);
+  const more = el("details", "gh-more"), l = el("label", "sk-field"), i = el("input", "search mcp-field"); i.type = "password"; i.autocomplete = "off"; i.placeholder = "github_pat_…"; l.append(el("span", "", "Fine-grained Token (Rechte: Contents und Pull requests, Read and write)"), i);
+  const save = async () => { if (!i.value.trim()) return i.focus(); err.textContent = "Prüft …"; const r = await window.mythos.github.set(i.value); i.value = ""; if (!r.ok) return (err.textContent = r.error); joined(r.login); };
   i.onkeydown = (e) => { if (e.key === "Enter") save(); };
-  acts.append(chip("Verbinden", save, true), chip("Token bei GitHub erstellen", () => window.mythos.open("https://github.com/settings/personal-access-tokens/new"))); box.append(acts, err); i.focus();
-  const s = await window.mythos.github.state(); if (s.login) { state.textContent = "Verbunden als " + s.login + ". Ein neuer Token ersetzt den alten."; acts.append(chip("Trennen", async () => { await window.mythos.github.set(""); wrap.remove(); note("GitHub ist getrennt, der Token ist gelöscht."); })); } else if (s.error) err.textContent = s.error;
+  const foot = el("div", "conn-actions"); foot.append(chip("Verbinden", save), chip("Token bei GitHub erstellen", () => window.mythos.open("https://github.com/settings/personal-access-tokens/new")));
+  more.append(el("summary", "", "Lieber mit Token"), l, foot); box.append(more); go.focus();
+  const s = await window.mythos.github.state(); if (s.login) { state.textContent = "Verbunden als " + s.login + "."; go.textContent = "Neu anmelden"; acts.append(chip("Trennen", async () => { await window.mythos.github.set(""); githubSay = null; wrap.remove(); note("GitHub ist getrennt."); })); } else if (s.error) err.textContent = s.error;
 }
 
 // ---------- Eigene Skills: schreiben, aus GitHub laden, ein- und ausschalten ----------

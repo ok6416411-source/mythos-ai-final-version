@@ -1218,7 +1218,49 @@ async function tryVersions(root, t) {
   try { return { result: JSON.stringify(await Promise.all((t.versions || []).slice(0, 6).map(one))) }; }
   finally { for (const f of made) try { fs.unlinkSync(f); } catch { /* schon weg */ } }
 }
-const GH_NEED = "Es ist noch kein GitHub-Zugang hinterlegt. Sag dem Nutzer: „Gib /github ein und füge dort deinen Fine-grained Token ein (Rechte: Contents und Pull requests, Read and write).“ Lass dir den Token nie in den Chat schreiben.";
+/** Kurzes Programm ausführen und die Ausgabe zurückgeben (Zeitgrenze, abbrechbar). */
+function ghAsk(cmd, args, input, env, ms, signal) {
+  return new Promise((res) => {
+    let out = "", p; const stop = () => { try { p.kill(); } catch { /* schon zu Ende */ } }, to = setTimeout(stop, ms);
+    const done = (code) => { clearTimeout(to); if (signal) signal.removeEventListener("abort", stop); res({ ok: code === 0, out }); };
+    try { p = spawn(cmd, args, { env: { ...process.env, ...env }, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] }); } catch { return done(1); }
+    p.on("error", () => done(1)); p.on("close", done); p.stdout.on("data", (d) => { out += d; }); p.stdin.on("error", () => {}); p.stdin.end(input || "");
+    if (signal) signal.addEventListener("abort", stop);
+  });
+}
+/** Bei GitHub anmelden, ohne einen Token zu kopieren. say({ text, code, url }) zeigt den Stand, open(url) öffnet den Browser.
+ *  Mit eigener GitHub-App (kit.GITHUB_APP) per Kurz-Code; sonst über die Anmeldung, die GitHub CLI oder Git für Windows mitbringen. */
+async function ghLogin({ app: appId, say = () => {}, open = () => {}, signal } = {}) {
+  const off = () => !!(signal && signal.aborted);
+  const rest = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+  const check = async (token) => { try { return { token, login: (await ghApi("/user", token)).login }; } catch (e) { return { error: e.message }; } };
+  if (appId) {
+    const post = async (url, body) => { const r = await fetch(url, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ client_id: appId, ...body }), signal }); return r.json().catch(() => ({ error: "HTTP " + r.status })); };
+    try {
+      const d = await post("https://github.com/login/device/code", { scope: "repo workflow" });
+      if (!d.device_code) throw new Error(d.error_description || d.error || "GitHub antwortet nicht");
+      say({ text: "Gib bei GitHub diesen Code ein und bestätige:", code: d.user_code, url: d.verification_uri }); open(d.verification_uri);
+      let gap = (d.interval || 5) * 1000; const end = Date.now() + (d.expires_in || 900) * 1000;
+      while (Date.now() < end && !off()) {
+        await rest(gap); if (off()) break;
+        const t = await post("https://github.com/login/oauth/access_token", { device_code: d.device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code" }).catch(() => ({ error: "authorization_pending" }));
+        if (t.access_token) return check(t.access_token);
+        if (t.error === "slow_down") gap += 5000; else if (t.error !== "authorization_pending") return { error: t.error === "access_denied" ? "Du hast die Anmeldung bei GitHub abgelehnt." : "Der Code ist abgelaufen. Versuch es noch einmal." };
+      }
+      return { error: off() ? "Abgebrochen." : "Der Code ist abgelaufen. Versuch es noch einmal." };
+    } catch (e) { if (off()) return { error: "Abgebrochen." }; say({ text: "Der Kurz-Code ging nicht (" + e.message + "). Mythos versucht es über Git …" }); }
+  }
+  const own = (await ghAsk("gh", ["auth", "token", "--hostname", "github.com"], "", {}, 8000, signal)).out.trim();
+  if (/^\S{20,}$/.test(own)) { const r = await check(own); if (r.login) return r; }
+  if (!off() && (await ghAsk("git", ["credential-manager", "--version"], "", {}, 15000, signal)).ok) {
+    say({ text: "Gleich öffnet sich die GitHub-Anmeldung. Wähle dort „Sign in with your browser“." });
+    const r = await ghAsk("git", ["-c", "credential.helper=", "-c", "credential.helper=manager", "credential", "fill"], "protocol=https\nhost=github.com\n\n", { GCM_INTERACTIVE: "always", GIT_TERMINAL_PROMPT: "0", GCM_PROVIDER: "github" }, 300000, signal);
+    const token = (/^password=(.+)$/m.exec(r.out) || [])[1];
+    return token ? check(token.trim()) : { error: off() ? "Abgebrochen." : "Die Anmeldung wurde nicht abgeschlossen." };
+  }
+  return { error: off() ? "Abgebrochen." : "Für die Anmeldung im Browser braucht Mythos Git für Windows (git-scm.com). Bis dahin geht ein Token.", need: "git" };
+}
+const GH_NEED = "Es ist noch kein GitHub-Zugang hinterlegt. Sag dem Nutzer: „Gib /github ein und melde dich dort im Browser an.“ Lass dir nie einen Token in den Chat schreiben.";
 /** t = { do: "clone"|"push"|"pull"|"pr"|"ci"|"repos"|"status", repo, branch, path, message, title, body, direct } */
 async function githubTool(t, root, token) {
   const act = String(t.do || t.action || (t.repo && !t.message ? "clone" : "status")).toLowerCase();

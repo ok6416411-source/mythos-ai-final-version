@@ -114,8 +114,11 @@ async function keepGithub(token) {
 async function connectGithub(arg) {
   if (/^(?:abmelden|aus)$/i.test(arg)) { delete cfg.github; save(cfg); return console.log(C.d + "GitHub ist getrennt, der Token ist gelöscht." + C.x + "\n"); }
   const got = kit.takeToken(arg).token; if (got) return keepGithub(got);
-  if (cfg.github) { const me = await ghApi("/user", cfg.github).catch((e) => ({ error: e.message })); console.log(me.login ? C.g + "Verbunden als " + me.login + C.x + C.d + " · trennen: /github aus" + C.x : C.r + me.error + C.x); }
-  console.log(C.d + "Fine-grained Token erstellen: https://github.com/settings/personal-access-tokens/new\nRechte: Contents und Pull requests, Read and write. Danach: /github <token>" + C.x + "\n");
+  if (cfg.github && !/^(?:neu|login|anmelden)$/i.test(arg)) { const me = await ghApi("/user", cfg.github).catch((e) => ({ error: e.message })); if (me.login) return console.log(C.g + "Verbunden als " + me.login + C.x + C.d + " · neu anmelden: /github neu · trennen: /github aus" + C.x + "\n"); console.log(C.r + me.error + C.x); }
+  const show = (m) => console.log(m.text + (m.code ? "\n\n  " + C.b + m.code + C.x + "\n  " + C.d + m.url + C.x : "") + "\n");
+  const r = await ghLogin({ app: kit.GITHUB_APP, say: show, open: (u) => openBrowser(u) });
+  if (r.token) { cfg.github = r.token; save(cfg); return console.log(C.g + "GitHub ist verbunden (" + r.login + ")." + C.x + C.d + " Schreib zum Beispiel: Klone name/repo und behebe den Fehler im Login." + C.x + "\n"); }
+  console.log(C.r + r.error + C.x + "\n" + C.d + "Oder mit Token: https://github.com/settings/personal-access-tokens/new\nRechte: Contents und Pull requests, Read and write. Danach: /github <token>" + C.x + "\n");
 }
 /** /skills [github <repo> | an|aus|löschen <name>] */
 async function skillsCommand(arg) {
