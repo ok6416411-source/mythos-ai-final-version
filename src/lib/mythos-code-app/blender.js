@@ -165,6 +165,9 @@ function kitParts(kit) {
 function withKit(code, kit = kitText()) {
   let own = String(code || "").replace(/^[ \t]*(?:from\s+\w*(?:kit|mythos|bausteine)\w*\s+import\s+.*|import\s+\w*(?:kit|mythos|bausteine)\w*.*)$/gim, "");
   own = own.replace(/\b(?:round|rounding|chamfer)(\s*=\s*)(?=[\d.])/g, (m, e, i) => (/mk_(?:box|plate)\([^\n]*$/.test(own.slice(0, i)) ? "bevel" + e : m)); // so nennen es Modelle gern
+  own = own.replace(/\.rotation(?=\.[xyz]\b|\s*=[^=]|\[)/g, ".rotation_euler"); // Blender kennt nur rotation_euler
+  own = own.replace(/\b(mk_(?:leg|knob|handle|star|lantern|wreath|lamp|studs)\(\s*)f?(?:"[^"\n]*"|'[^'\n]*')\s*,\s*/g, "$1"); // diese Bausteine haben keinen Namen
+  own = own.replace(/^look\(.*\)[ \t]*$/gm, ""); // look ist ein eigenes Werkzeug, kein Python
   if (!kit || !/\bmk_\w+\s*\(/.test(own)) return { code: own, lines: 0 };
   const { head, defs } = kitParts(kit), need = new Set(), mine = new Set([...own.matchAll(/^def (\w+)/gm)].map((m) => m[1]));
   const add = (text) => { for (const m of text.matchAll(/\b(_?\w+)\b/g)) if (defs.has(m[1]) && !need.has(m[1]) && !mine.has(m[1])) { need.add(m[1]); add(defs.get(m[1]).replace(/^def \w+/, "")); } };

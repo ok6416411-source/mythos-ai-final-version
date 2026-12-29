@@ -78,6 +78,8 @@ import UsageDialog from "@/components/UsageDialog";
 import FeedbackButtons from "@/components/chat/FeedbackButtons";
 import SiteServices from "@/components/chat/SiteServices";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
+import { BankStepRow, ProjectCard } from "@/components/chat/ProjectCard";
+import { bank, bankView, dropBank, loadBank, MAX_STEPS, projectTitle, runBank, saveBank, type BankMeta, type BankProject, type BankState } from "@/lib/werkbank";
 import { filesOfChat, prepareFile } from "@/lib/chatFileParts";
 import { MAX_REPAIRS, checkAnswer, repairPrompt } from "@/lib/selfCheck";
 import { checklistStatusPrompt, latestChecklist } from "@/lib/pinnedChecklist";
@@ -946,7 +948,18 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       loadConvs(); autoTitle(convId, text, "Bild als 3D-Figur").catch(() => {}); return;
     }
     if (wish && convId && !goalText) { await runImage(convId, wish, wish.mode === "edit" ? photoAtt?.url || lastPicture?.url : undefined); return; }
-      if (convId) await runAgent(convId, history, ownSkill || viaConnector ? String(ownSkill?.task || viaConnector?.prompt || "Los geht's") : text, goalText);
+      // Große Bauwünsche (und Änderungen an einem Projekt aus diesem Chat) laufen an der Werkbank.
+      const lastProject = [...messages].reverse().find(m => m.metadata?.projekt)?.metadata?.projekt as BankProject | undefined;
+      const plain = !goalText && !ownSkill && !viaConnector && !attachments.length && !text.startsWith("/");
+      const bigBuild = plain && !!kit.buildStatus(text) && kit.bigWish(text) && (bank.isGame({ wish: text }) || /\bapp\b|programm|tool\b|simulat/i.test(text)) && !kit.siteWish(text) && !kit.filmWish(text);
+      const goesOn = plain && !bigBuild && (lastProject || loadBank(convId)) && kit.projectTalk(text);
+      if (convId && (bigBuild || goesOn)) {
+        const S: BankState = goesOn && !lastProject ? loadBank(convId)! : bank.begin(goesOn ? lastProject!.wish : text);
+        if (goesOn && lastProject) Object.assign(S, { files: { ...lastProject.files }, good: { ...lastProject.files }, log: [...lastProject.log], n: 4 });
+        if (goesOn) { S.wish += "\n\nNEUE NACHRICHT DES NUTZERS (hat jetzt Vorrang): " + text; S.report = "Das Projekt lief zuletzt ohne Fehler. Setz jetzt die neue Nachricht um."; }
+        autoTitle(convId, text, "Projekt").catch(() => {});
+        await runBuild(convId, S);
+      } else if (convId) await runAgent(convId, history, ownSkill || viaConnector ? String(ownSkill?.task || viaConnector?.prompt || "Los geht's") : text, goalText);
     } catch (e) {
       console.error(e);
       toast.error("Verbindungsfehler");
@@ -980,7 +993,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   };
 
   /** Ein Modell-Aufruf mit Streaming in die letzte (leere) Assistent-Nachricht. null = fehlgeschlagen. */
-  const streamOnce = async (apiMessages: ApiMsg[], convId: string, prefix = "", modelOverride?: string): Promise<StreamResult | null> => {
+  const streamOnce = async (apiMessages: ApiMsg[], convId: string, prefix = "", modelOverride?: string, build = false): Promise<StreamResult | null> => {
     const chosenModel = (profile as any)?.ai_model as string | undefined;
     const modelForCall = isPuterModel(chosenModel) ? chosenModel : undefined;
     // Bild-Wünsche laufen immer über die Chat-Funktion (dort sitzen Erkennung und Backup-Kette).
@@ -997,10 +1010,10 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     const hasAttachmentParts = Array.isArray(lastUser?.content) && (lastUser.content as { type?: string }[]).some(p => p.type !== "text");
     // Wetterfragen bleiben im Chat: dort gibt es echte Wetterdaten und die Wetter-Karte.
     const prevUserText = (() => { const u = apiMessages.filter(m => m.role === "user"); const p = u[u.length - 2]?.content; return typeof p === "string" ? p : ""; })();
-    const asksWeather = isWeatherQuestion(lastUserText, prevUserText);
-    const autoAgent = mode === "general" && !hasAttachmentParts && !lastUserText.startsWith("/") && !asksWeather && needsAgent(lastUserText);
+    const asksWeather = !build && isWeatherQuestion(lastUserText, prevUserText);
+    const autoAgent = !build && mode === "general" && !hasAttachmentParts && !lastUserText.startsWith("/") && !asksWeather && needsAgent(lastUserText);
     const weather = asksWeather ? await weatherHint(lastUserText, prevUserText) : undefined;
-    const fnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${(mode === "agent" || autoAgent) && !toChat ? "agent" : "chat"}`;
+    const fnUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${((mode === "agent" && !build) || autoAgent) && !toChat ? "agent" : "chat"}`;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     // Schnelle Modelle schicken Hunderte Wortstücke pro Sekunde. Jedes einzeln zu zeichnen macht lange Chats ruckelig:
@@ -1016,7 +1029,11 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       const text = waitingText; waitingText = null;
       applyLast(text === null || "content" in patch ? patch : { content: text, ...patch });
     };
-    const paintText = (content: string) => {
+    let status = "";
+    const paintText = (raw: string) => {
+      // Bauen: nur die Sätze zeigen, den Code als Statuszeile („Schreibt welt.js …“).
+      const v = build ? bankView(raw) : null, content = v ? v.say : raw;
+      if (v && v.status !== status) { status = v.status; applyLast({ status }); }
       waitingText = content;
       if (!paintTimer) paintTimer = window.setTimeout(() => { paintTimer = 0; if (waitingText !== null) { const t = waitingText; waitingText = null; applyLast({ content: t }); } }, 45);
     };
@@ -1266,6 +1283,53 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   };
 
   /** Arbeitet so lange weiter, wie Werkzeug-Aufrufe oder ein /goal es verlangen. */
+  /** Werkbank: großer Bauwunsch in echten Schritten. Jeder Schritt ist eine eigene Nachricht, danach läuft das Projekt und wird geprüft. */
+  const runBuild = async (convId: string, S: BankState) => {
+    stopRef.current = false; taskIdRef.current = crypto.randomUUID(); skillRef.current = null;
+    const t0 = Date.now(), model = mythosId.replace(/:(?:instant|low)$/, ":normal");
+    const put = (patch: Partial<Msg>) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], role: "assistant", ...patch } as Msg]);
+    const save = (content: string, metadata: Record<string, unknown>) => supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content, metadata: metadata as never })
+      .then(({ error }) => { if (error) console.warn("Schritt nicht gespeichert", error.message); });
+    const finish = async (say: string) => {
+      const files = S.good || S.files, project: BankProject | null = files["index.html"] ? { title: projectTitle(files), files, wish: S.wish, log: S.log.slice(-20) } : null;
+      put({ content: say, status: undefined, metadata: { projekt: project, workMs: Date.now() - t0 } });
+      await save(say, { projekt: project, workMs: Date.now() - t0 }); dropBank(convId);
+      await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId); loadConvs();
+    };
+    for (let steps = 0; ; steps++) {
+      let text = "";
+      // Nie aufgeben: Pause, anderes Modell, weiter. Nur „Stopp“ beendet den Bau.
+      for (let n = 0; !text && !stopRef.current; n++) {
+        const next = n ? kit.noAnswerNext(n - 1, model, true) : null;
+        if (next) {
+          put({ content: "", status: next.note });
+          for (const until = Date.now() + next.wait; Date.now() < until && !stopRef.current;) await new Promise(r => setTimeout(r, 200));
+          if (stopRef.current) break;
+        }
+        const res = await streamOnce([{ role: "system", content: bank.system(S) }, { role: "user", content: bank.next(S) }], convId, "", next?.model || model, true).catch(() => null);
+        if (res?.aborted) { stopRef.current = true; break; }
+        if (!res) setMessages(prev => prev[prev.length - 1]?.role === "assistant" && !prev[prev.length - 1].content && !prev[prev.length - 1].metadata ? prev : [...prev, { role: "assistant", content: "" }]);
+        else if (!kit.noAnswer(res.full)) text = res.full;
+      }
+      if (stopRef.current) { saveBank(convId, S); setMessages(prev => prev[prev.length - 1]?.role === "assistant" && !prev[prev.length - 1].metadata ? prev : [...prev, { role: "assistant", content: "" }]); await finish(S.good ? "Angehalten. Das ist der letzte Stand, der ohne Fehler lief. Schreib einfach, wie es weitergehen soll." : "Angehalten, bevor etwas Lauffähiges fertig war."); return; }
+      const step = bank.take(S, text);
+      const early = step.done && (S.n < 4 || /^FEHLER/m.test(S.report)) && ++S.idle < 3;
+      if (step.done && !early) { await finish(step.say || "Fertig."); return; }
+      const changed: BankMeta["changed"] = step.changed.map(c => ({ path: c.path, kind: c.kind, lines: c.lines, n: c.n }));
+      put({ content: step.say, status: "Startet das Projekt und schaut, was zu sehen ist …", metadata: { bank: { n: S.n, changed } } });
+      const ctrl = new AbortController(); abortRef.current = ctrl;
+      const run = await runBank(S, step.check, ctrl.signal);
+      if (ctrl.signal.aborted) { stopRef.current = true; continue; }
+      bank.report(S, run, step.problems); if (early) S.report += "\nEs ist noch nicht fertig.";
+      saveBank(convId, S);
+      const meta: BankMeta = { n: S.n, changed, ok: !run.errors.length, note: run.errors.length ? "Fehler gefunden, wird behoben" : step.problems.length && !changed.length ? "nicht übernommen, wird wiederholt" : "läuft" };
+      put({ status: undefined, metadata: { bank: meta } });
+      if (step.say) await save(step.say, { bank: meta });
+      if (steps + 1 >= MAX_STEPS) { setMessages(prev => [...prev, { role: "assistant", content: "" }]); await finish(run.errors.length && !S.good ? "Ich habe alle Schritte dieses Laufs verbraucht, und es läuft noch nicht. Schreib „weiter“, dann mache ich genau hier weiter." : "Das ist der Stand nach " + (steps + 1) + " Schritten, er läuft ohne Fehlermeldung. Sag mir, was als Nächstes besser werden soll."); return; }
+      setMessages(prev => [...prev, { role: "assistant", content: "" }]);
+    }
+  };
+
   const runAgent = async (convId: string, history: ApiMsg[], userText: string, goalText?: string) => {
     stopRef.current = false;
     lastUserTextRef.current = userText;
@@ -2207,13 +2271,15 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
                               />
                             )}
                           </div>
+                          {m.metadata?.bank && <BankStepRow step={m.metadata.bank as BankMeta} />}
+                          {m.metadata?.projekt && <ProjectCard project={m.metadata.projekt as BankProject} />}
                           {m.metadata?.mythos_usage && <div className="mt-2 text-xs text-muted-foreground">{m.metadata.mythos_usage.measured ? `${Number(m.metadata.mythos_usage.total_tokens).toLocaleString("de-DE")} MythosAI Tokens · ${Number(m.metadata.mythos_usage.input_tokens).toLocaleString("de-DE")} Eingabe · ${Number(m.metadata.mythos_usage.output_tokens).toLocaleString("de-DE")} Ausgabe` : "MythosAI Tokens: Anbieterwerte nicht verfügbar"}</div>}
                           {!sending && i === messages.length - 1 && kit.usesSite(m.content) && (
                             <SiteServices key={m.id} answer={m.content} connected={mcpList.filter(s => s.enabled)}
                               ask={messages.filter(x => x.role === "user").slice(-6).map(x => x.content).join("\n")}
                               onConnect={(name) => { setStoreQuery(name); setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }} />
                           )}
-                          {forDisplay(m.content) && !(sending && i === messages.length - 1) && (
+                          {forDisplay(m.content) && !m.metadata?.bank && !(sending && i === messages.length - 1) && (
                             <div className="flex items-center gap-0.5 mt-2 -ml-1.5 text-muted-foreground">
                               <span className="px-1.5 text-xs">{relTime(m.created_at)}</span>
                               <button onClick={() => copyMessage(stripSmartUI(forDisplay(m.content)))} title="Kopieren" className="p-1.5 rounded-md hover:bg-white/5">

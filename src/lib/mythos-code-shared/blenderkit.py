@@ -965,7 +965,13 @@ def mk_lamp(at, power=60, color="#ffb066", size=.05):
     """Einzelne Lampe, Kerze, Laterne."""
     l = bpy.data.lights.new("mk Licht Lampe", "POINT"); l.energy = power; l.color = _rgb(color)[:3]; l.shadow_soft_size = size; o = bpy.data.objects.new("mk Licht Lampe", l); bpy.context.scene.collection.objects.link(o); o.location = at; return o
 
+def _objs(target):
+    """Objekt, Name oder Liste davon -> Liste von Objekten (Unbekanntes fällt weg)."""
+    l = list(target) if isinstance(target, (list, tuple)) else [target]
+    return [o for o in [bpy.data.objects.get(x) if isinstance(x, str) else x for x in l] if o]
+
 def _bounds(objs):
+    objs = _objs(objs)
     bpy.context.view_layer.update(); p = [o.matrix_world @ Vector(c) for x in objs for o in [x] + list(x.children_recursive) if o.type in ("MESH", "CURVE", "FONT") for c in o.bound_box]
     if not p: return Vector((-1, -1, 0)), Vector((1, 1, 2))
     return Vector([min([q[i] for q in p]) for i in range(3)]), Vector([max([q[i] for q in p]) for i in range(3)])
@@ -980,7 +986,7 @@ def mk_inside(room, corner=1, height=1.6, lens=20, light=1.0, size=(1920, 1080))
 
 def mk_camera(target=None, angle=-50, height=14, lens=50, room=1.12, blur=True, size=(1920, 1080), aim=None):
     """Kamera, die das Motiv genau füllt. target = Objekt oder Liste, angle = Blick aus welcher Himmelsrichtung (Grad, -90 = von vorn), height = Grad über dem Horizont, room > 1 lässt mehr Umgebung."""
-    s = bpy.context.scene; objs = [target] if target is not None and not isinstance(target, (list, tuple)) else list(target or [o for o in s.objects if o.type == "MESH" and "mk_land" not in o]); lo, hi = _bounds(objs); c = (lo + hi) / 2; s.render.resolution_x, s.render.resolution_y = size; s.render.resolution_percentage = 100
+    s = bpy.context.scene; objs = (_objs(target) if target else []) or [o for o in s.objects if o.type == "MESH" and "mk_land" not in o]; lo, hi = _bounds(objs); c = (lo + hi) / 2; s.render.resolution_x, s.render.resolution_y = size; s.render.resolution_percentage = 100
     d = bpy.data.objects.get("mk Kamera") or bpy.data.objects.new("mk Kamera", bpy.data.cameras.new("mk Kamera"))
     if d.name not in s.collection.objects: s.collection.objects.link(d)
     cam = d.data; cam.lens = lens; cam.clip_end = 2000; cam.clip_start = .01; s.camera = d; a = math.radians(angle); e = math.radians(height); back = Vector((math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e))); q = (-back).to_track_quat("-Z", "Y"); right = q @ Vector((1, 0, 0)); up = q @ Vector((0, 1, 0)); tx = 18 / lens; ty = tx * size[1] / size[0]

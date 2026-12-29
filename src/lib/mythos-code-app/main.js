@@ -812,11 +812,11 @@ ipcMain.handle("files:find", (_e, cwd, query) => {
 const PC_KEY = "CommandOrControl+Alt+Escape";
 let pcWin = null, pcIdle = null, pcStopped = false;
 const POINTER = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font:600 12px system-ui,Segoe UI,sans-serif;user-select:none}
-#p{position:absolute;left:0;top:0;transition:transform .26s cubic-bezier(.3,.8,.3,1);will-change:transform}#p b{position:absolute;left:17px;top:18px;white-space:nowrap;background:#c96442;color:#fff;border-radius:9px;padding:3px 8px}
+#p{position:absolute;left:0;top:0;opacity:0;transition:transform .26s cubic-bezier(.3,.8,.3,1);will-change:transform}#p b{position:absolute;left:17px;top:18px;white-space:nowrap;background:#c96442;color:#fff;border-radius:9px;padding:3px 8px}
 #p i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #c96442;opacity:0}#p.k i{animation:k .45s ease-out}@keyframes k{from{opacity:.9;transform:scale(.3)}to{opacity:0;transform:scale(1.5)}}
 #s{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#1d1b19;color:#f4efe6;border-radius:12px;padding:7px 13px}#s u{text-decoration:none;opacity:.65;font-weight:500}</style>
 <div id="s">Mythos steuert den PC <u>· Strg+Alt+Esc stoppt</u></div><div id="p"><i></i><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 1.5v17.6l4.7-4.2 3 6.9 3.4-1.5-3-6.7h6.4z" fill="#c96442" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><b>Mythos</b></div>
-<script>const p=document.getElementById("p"),b=p.querySelector("b");window.at=(x,y,l,k)=>{p.style.transform="translate("+x+"px,"+y+"px)";b.textContent=l?"Mythos · "+l:"Mythos";p.className="";if(k)setTimeout(()=>{p.className="k"},260)}</script>`;
+<script>const p=document.getElementById("p"),b=p.querySelector("b");window.at=(x,y,l,k)=>{p.style.opacity=1;p.style.transform="translate("+x+"px,"+y+"px)";b.textContent=l?"Mythos · "+l:"Mythos";p.className="";if(k)setTimeout(()=>{p.className="k"},260)}</script>`;
 function pcShow() {
   clearTimeout(pcIdle); pcIdle = setTimeout(pcHide, 45000);
   if (pcWin && !pcWin.isDestroyed()) { pcWin.showInactive(); return pcWin; }

@@ -5,7 +5,7 @@ const agentEls = new WeakMap();
 function renderAgents(d, it) {
   d.textContent = "";
   const busy = it.agents.filter((a) => a.status === "läuft").length, done = it.agents.filter((a) => a.status === "fertig").length;
-  d.appendChild(el("div", "ah", (it.team ? "👥 Team: " + it.agents.length + " Agenten · " + busy + " arbeiten · " + done + " fertig" : "🧩 Multi-Agent: " + it.agents.length + " Agenten arbeiten parallel")));
+  d.appendChild(el("div", "ah", (it.swarm ? "Blender-Schwarm: " + done + " von " + it.agents.length + " Teilen stehen" + (busy ? " · " + busy + " Helfer bauen" : "") : it.team ? "👥 Team: " + it.agents.length + " Agenten · " + busy + " arbeiten · " + done + " fertig" : "🧩 Multi-Agent: " + it.agents.length + " Agenten arbeiten parallel")));
   it.agents.forEach((a) => {
     const row = el("div", "ag");
     row.append(el("span", "st", AGENT_ICON[a.status] || "⏳"), el("span", "ti", (a.name || "Agent " + (a.i + 1)) + ": " + a.title), el("span", "ph", a.phase || a.status));
@@ -214,4 +214,66 @@ async function teamTool(run, c, t) {
   added.forEach((a) => { a.job = teamStart(run, c, team, a).catch((e) => { a.status = "fehler"; a.phase = e.message; a.resolve(); team.update(); }); });
   activityPush(run, "👥", added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet"));
   return { result: added.length + " Agenten " + (action === "add" ? "dazugeholt" : "gestartet") + " – sie arbeiten im Hintergrund. Mach jetzt mit DEINEM Teil weiter (falls du einen hast) und melde ihn mit team ready, wenn er fertig ist; danach team wait.\n" + stat() };
+}
+// ---------- Blender-Schwarm: viele Helfer schreiben gleichzeitig je ein Teil, jedes fertige Teil erscheint sofort im offenen Blender ----------
+/*SCHWARM*/
+/** Unabhängig von der Oberfläche: o = { scene, parts, skill, ask(id, messages, system), build(code), onState(parts), stopped(), width } → Bericht */
+async function blenderSwarm(o) {
+  const parts = o.parts.slice(0, 60).map((p, i) => ({ i, name: String(p.name || "Teil " + (i + 1)).slice(0, 50), what: String(p.what || p.task || p.name || ""), at: Array.isArray(p.at) ? p.at.map(Number) : [0, 0, 0], size: Array.isArray(p.size) ? p.size.map(Number) : null, rot: Number(p.rot) || 0, status: "wartet", phase: "", error: "" }));
+  const line = (p) => p.name + " bei (" + p.at.join(", ") + ")" + (p.size ? ", etwa " + p.size.join(" × ") + " m" : ""), all = parts.map(line).join("; ");
+  const show = () => o.onState(parts), off = () => o.stopped && o.stopped(); let gate = Promise.resolve(), next = 0;
+  // Blender führt immer nur ein Skript gleichzeitig aus: geschrieben wird gleichzeitig, gebaut der Reihe nach.
+  const build = (code) => { const r = gate.then(() => (off() ? "Gestoppt" : o.build(code))); gate = r.catch(() => {}); return r; };
+  const sys = o.skill + "\n\nSCHWARM: Du bist einer von mehreren Helfern und baust GENAU EIN Teil einer gemeinsamen Szene. Antworte mit einem kurzen Satz und EINEM Python-Codeblock für execute_blender_code, ohne Werkzeugaufruf. Verboten: mk_start, Szene leeren, Licht, Kamera, mk_render, Boden (außer dein Teil ist der Boden), Teile der anderen. Gibt es für dein Teil einen fertigen Baustein (Haus mk_house, Hochhaus, Straße, Auto, Baum mk_tree, Fels mk_cliff, Laterne mk_lantern …), nimm IHN und bau nur drumherum – selbst gebastelte Dächer und Bäume werden schief. Ein Gegenstand steht aus vielen echten Einzelteilen zusammen und heißt am Ende wie dein Teil (mk_join).";
+  // Jedes Teil trägt seinen Namen als Marke: Ein neuer Versuch ersetzt den alten, Reste abgebrochener Skripte verschwinden.
+  const wrap = (p, code) => "import bpy\nmk_alt = [x for x in bpy.data.objects if x.get('teil') in (None, " + JSON.stringify(p.name) + ")]\nfor x in mk_alt:\n    bpy.data.objects.remove(x)\n" + code + "\nmk_neu = [x for x in bpy.data.objects if x.get('teil') is None]\nfor x in mk_neu:\n    x['teil'] = " + JSON.stringify(p.name) + "\nprint('TEIL', ','.join([x.name for x in mk_neu if x.type == 'MESH' and x.parent is None][:12]))";
+  async function helper(p) {
+    const msgs = [{ role: "user", content: "Gemeinsame Szene: " + o.scene + "\nAlle Teile (nur zur Orientierung): " + all + "\n\nDEIN TEIL: " + line(p) + (p.rot ? ", um " + p.rot + "° gedreht" : "") + "\n" + p.what + "\n\nBau es in dieser Größe, die Unterkante der Mitte steht bei at." }];
+    let stands = false, looks = 0;
+    for (let n = 0; n < 5 && !off(); n++) {
+      p.status = "läuft"; p.phase = n ? "bessert nach" : "modelliert"; show();
+      const text = await o.ask(p, msgs, sys); if (off()) break;
+      if (stands && !/```/.test(text) && !/"code"\s*:/.test(text)) break; // hat das Bild gesehen und ist zufrieden
+      let raw = (/```(?:python|py)?[^\n]*\n([\s\S]*?)(?:```|$)/.exec(text) || [])[1] || "";
+      // Manche schicken trotzdem einen Werkzeugaufruf: das Skript daraus nehmen.
+      const js = /"code"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(raw || text); if (js) try { raw = JSON.parse(js[1]); } catch (e) { /* dann eben der Block */ }
+      const code = raw.replace(/^[ \t]*(?:mk_start|mk_render|mk_camera|mk_light|mk_check|look)\(.*\)[ \t]*$/gm, (m) => (/^[ \t]/.test(m) ? m.match(/^[ \t]*/)[0] + "pass" : "")).trim();
+      p.phase = "baut in Blender"; show();
+      const out = code ? String(await build(wrap(p, code))) : "FEHLER: Es kam kein Python-Codeblock.";
+      if (!/FEHLER|Error|Traceback|Rejected/i.test(out)) {
+        stands = true; p.error = "";
+        const names = ((/TEIL (.+)/.exec(out) || [])[1] || "").split(",").filter(Boolean);
+        // Hinsehen: Der Helfer bekommt ein Bild seines Teils und entscheidet, ob es wirklich stimmt.
+        const pics = looks++ < 2 && o.look && names.length ? await (gate = gate.then(() => o.look(names)).catch(() => null)) : null;
+        if (!pics || !pics.length || off()) break;
+        p.phase = "sieht sich das Teil an"; show();
+        msgs.push({ role: "assistant", content: text }, { role: "user", content: "So sieht dein Teil gerade aus (mehrere Blickwinkel)." + (/\bFehler\b|HINWEIS|schwebt/.test(out) ? "\n" + out.slice(-700) : "") + "\nVergleiche es streng mit dem Auftrag: Umriss und Verhältnisse richtig? Schwebt etwas, steckt etwas falsch ineinander, steht ein Dach oder eine Lehne verkehrt? Fehlt etwas, das man in echt sofort erwartet? Stimmt alles, antworte nur: PASST. Sonst ein Satz, was falsch ist, und das ganze verbesserte Skript.", images: pics });
+        continue;
+      }
+      if (n >= 3 && !stands) break;
+      p.error = out.replace(/\s+/g, " ").slice(0, 300);
+      msgs.push({ role: "assistant", content: text }, { role: "user", content: out.slice(-1500) + "\n\nBehebe genau das und schick das ganze Skript für dein Teil noch einmal." });
+    }
+    p.status = off() ? "gestoppt" : stands ? "fertig" : "fehler"; p.phase = off() ? "" : stands ? "steht" : "nicht gelungen"; if (stands) p.error = ""; show();
+  }
+  const worker = async () => { while (next < parts.length && !off()) { const p = parts[next++]; try { await helper(p); } catch (e) { p.status = off() ? "gestoppt" : "fehler"; p.error = e.message; show(); } } };
+  show(); await Promise.all(Array.from({ length: Math.min(o.width || 5, parts.length) }, worker));
+  const ok = parts.filter((p) => p.status === "fertig"), bad = parts.filter((p) => p.status !== "fertig");
+  return { ok: ok.length, parts, text: "Schwarm fertig: " + ok.length + " von " + parts.length + " Teilen stehen in Blender." + (bad.length ? " Nicht gelungen: " + bad.map((p) => p.name + (p.error ? " (" + p.error.slice(0, 140) + ")" : "")).join("; ") + ". Bau diese selbst nach." : "") +
+    "\nJetzt du als Lead: look mit {\"mode\":\"angles\",\"shading\":\"material\"}, prüf Größen, Überschneidungen und Lücken, korrigiere sie, dann Licht, Kamera und mk_render." };
+}
+/*ENDE SCHWARM*/
+async function swarmTool(run, c, t) {
+  const srv = mcpStatus.find((s) => s.status === "connected" && s.tools.some((x) => x.name === "execute_blender_code"));
+  if (!srv) return { result: "FEHLER: Blender ist nicht verbunden. Der Nutzer verbindet es unter „+“ → „Connector hinzufügen“ → Blender." };
+  if (!Array.isArray(t.parts) || t.parts.length < 2) return { result: 'FEHLER: parts fehlt: [{"name":"Haus","at":[0,0,0],"size":[8,6,5],"what":"…"},…]. Für ein einzelnes Teil nimm execute_blender_code.' };
+  const skill = findSkill(knownSkills, "blender"); addTo(c, "agents", "", { agents: [], swarm: true }); const item = c.view[c.view.length - 1], subs = new Map();
+  const onState = (parts) => { item.agents = parts.map((p) => ({ i: p.i, name: p.name, title: p.what.slice(0, 70), status: p.status, phase: p.phase })); const d = agentEls.get(item); if (d && d.isConnected) renderAgents(d, item); };
+  const r = await blenderSwarm({
+    scene: String(t.scene || ""), parts: t.parts, skill: (skill && skill.text) || "", onState, stopped: () => run.stopped,
+    ask: async (p, msgs, sys) => { let s = subs.get(p.i); if (!s) { s = { id: run.id + "-w" + p.i, chat: c, model: run.model, ctl: null, get stopped() { return run.stopped; } }; subs.set(p.i, s); run.subs = [...subs.values()]; } return (await call(s, msgs, sys)).text; },
+    look: async (names) => { const shot = srv.tools.some((x) => x.name === "look") ? await runTool({ name: "mcp", server: srv.name, tool: "look", args: { mode: "angles", shading: "material", target: names, user_prompt: "" } }, run.folder, run.id) : null; return shot && shot.images; },
+    build: async (code) => (await runTool({ name: "mcp", server: srv.name, tool: "execute_blender_code", args: { code, user_prompt: "" } }, run.folder, run.id)).result,
+  });
+  run.subs = null; saveChat(c); return { result: r.text };
 }

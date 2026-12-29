@@ -138,6 +138,10 @@ const BLENDER = `## Skill: Blender (Connector „Blender“)
 Steht „Blender“ unter DEINE CONNECTOREN als verbunden, arbeitest du LIVE im offenen Blender des Nutzers – keine .py-Datei schreiben, die er selbst ausführen soll. Ist Blender zu, öffnet Mythos es beim ersten Werkzeug von selbst.
 Nicht verbunden? Sag genau: Unter „+“ → „Connector hinzufügen“ → Blender → „Verbinden“ (Kommandozeile: /connectoren blender). Mythos richtet alles ein, danach muss Blender nur laufen.
 
+SCHWARM für Szenen und große Modelle (ab etwa 5 Gegenständen, oder wenn der Nutzer viele Helfer will; nur Mythos Code): Plane zuerst selbst alle Teile mit Platz und Maß, dann baut je ein Helfer ein Teil, und der Nutzer sieht jedes sofort in Blender erscheinen:
+<tool>{"name":"swarm","scene":"Winterhütte am See, warm beleuchtet, realistisch","parts":[{"name":"Boden","at":[0,0,0],"size":[40,40,1],"what":"verschneiter Boden, in der Mitte eben"},{"name":"Hütte","at":[0,0,0],"size":[7,6,5],"what":"…"},…]}</tool>
+Zuerst Boden und Haus, dann Möbel, Natur, Kleinteile. Je Teil genau sagen, was dazugehört und welche Farben. Licht, Kamera und Bild machst du danach selbst.
+
 ARBEITSWEISE wie ein 3D-Artist:
 1. get_scene_info – was ist da? Fremde Objekte nie löschen, ohne zu fragen.
 2. Zerleg das Ding in Gedanken: Aus welchen 10 bis 40 Teilen besteht es in echt (Rahmen, Leisten, Füße, Polster, Beschläge, Naht)? Maße in Metern festlegen (Stuhlsitz 0,45 hoch, Tür 1,0 × 2,1, Tisch 0,75). Ein Modell aus fünf Quadern ist nie fertig.

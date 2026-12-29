@@ -746,6 +746,7 @@ function toolLabel(t) {
   if (t.name === "fetch") return "🌐 fetch " + t.url;
   if (t.name === "mcp") return "🔌 " + t.server + " / " + t.tool;
   if (t.name === "todo") return "📋 Aufgabenliste";
+  if (t.name === "swarm") return "team Blender-Schwarm mit " + ((t.parts || []).length || "mehreren") + " Teilen";
   if (t.name === "pc") {
     const d = String(t.do || "see"), w = t.on || t.target || (t.id != null ? "Element " + t.id : "");
     return d === "open" ? "PC öffnet " + (t.app || "") : d === "click" ? "PC klickt " + (w || "auf eine Stelle") : d === "type" ? "PC schreibt " + String(t.text || "").replace(/\s+/g, " ").slice(0, 80) : d === "key" ? "PC Taste " + (t.keys || t.key || "") : d === "shot" ? "PC sieht sich den Bildschirm an" : d === "windows" ? "PC sucht das Fenster" : d === "wait" ? "PC wartet kurz" : d === "scroll" ? "PC scrollt" : "PC liest " + (t.app || "das Fenster");
@@ -755,7 +756,7 @@ function toolLabel(t) {
   if (t.name === "image") return "Bild: " + String(t.prompt || t.path || "").slice(0, 160);
   return "⚙ " + t.name + " " + (t.path || "");
 }
-const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud"].includes(t.name) || (t.name === "github" && /^(?:clone|push|pull|pr)$/.test(t.do || "clone")) || (t.name === "image" && !!t.path);
+const needsConfirm = (t) => ["run", "start", "verify", "write", "edit", "mcp", "cloud", "swarm"].includes(t.name) || (t.name === "github" && /^(?:clone|push|pull|pr)$/.test(t.do || "clone")) || (t.name === "image" && !!t.path);
 /** Werkzeug-Ergebnis in den Verlauf; Screenshots nur in der neuesten Seitenprüfung mitschicken (spart Tokens). */
 function pushResult(hist, r, extra, o) {
   const text = (o && o.label || "Werkzeug-Ergebnis:\n") + r.result + (extra || ""), batch = !!(o && o.batch);
@@ -977,7 +978,7 @@ async function runAgent(c, opts) {
       nudges = 0; goalSeen.weak = 0; if (pb.tool) goalSeen.tools++;
       // Kaputte oder erfundene Aufrufe nie anzeigen, sondern dem Modell erklären, was es gibt.
       if (pb.error) { c.history.push({ role: "user", batch: queued, content: "Werkzeug-Ergebnis:\nFEHLER: " + pb.error + " " + (/^(?:write|edit)|JSON|abgeschnitten|edit fehlt/.test(pb.error) ? RAW_HINT : "Sende den Block vollständig noch einmal") + "." + drop() }); continue; }
-      let t = pb.tool; const bad = t && t.name === "team" ? "" : toolProblem(t, toolExtra());
+      let t = pb.tool; const bad = t && (t.name === "team" || t.name === "swarm") ? "" : toolProblem(t, toolExtra());
       // verify ohne Ordner im großen Arbeitsordner (z. B. C:\) → automatisch das Projekt nehmen, an dem Mythos gerade arbeitet.
       if (t && t.name === "verify" && !t.path && tracker.projectDir()) t = Object.assign({}, t, { path: tracker.projectDir() });
       if (bad) { c.history.push({ role: "user", batch: queued, content: (label(t) || "Werkzeug-Ergebnis:\n") + bad + drop() }); saveChat(c); continue; }
@@ -994,8 +995,9 @@ async function runAgent(c, opts) {
       else if (needsConfirm(t) && !$("auto").checked && !confirm("Mythos möchte ausführen:\n" + toolLabel(t))) r = { result: "Vom Nutzer abgelehnt." };
       else {
         if (t.name === "run" || t.name === "start" || t.name === "verify") run.out = "";
+        if (t.name === "swarm") r = await swarmTool(run, c, t);
         const pics = /mythos-bild-\d/.test(JSON.stringify(t)) ? kit.gamePics(c.history) : null;
-        try { r = await runTool(pics && pics.length ? Object.assign({}, t, { pics }) : t, run.folder, run.id); }
+        if (!r) try { r = await runTool(pics && pics.length ? Object.assign({}, t, { pics }) : t, run.folder, run.id); }
         catch (e) { r = { result: "FEHLER beim Ausführen: " + e.message + " – probiere einen anderen Weg." }; }
         finally { run.out = null; paintRun(run); }
         (r.hooks || []).filter((h) => h.out || h.code).forEach((h) => noteTo(c, "⚓ " + h.event + ": " + h.command + " → Exit " + h.code + (h.out ? "\n" + h.out.slice(0, 600) : "")));
