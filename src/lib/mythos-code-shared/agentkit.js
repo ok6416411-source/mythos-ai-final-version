@@ -988,7 +988,7 @@ MythosGame({
   function lastTurn(messages, opts) {
     messages = slimHistory(messages);
     const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
-    const note = [change, playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const note = [change || buildNote(messages), playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -1015,9 +1015,9 @@ MythosGame({
     ["checklist", /checkliste|packliste|einkaufsliste|to-?do|aufgabenliste|lernplan|trainingsplan|checklist/i],
     ["question", /\b(?:hilf mir|berate|welche[rs]? .* passt|help me (?:choose|decide))/i],
     ["quiz", /quiz|frag mich ab|abfragen|teste mich|test me|vokabel/i],
-    ["gallery", /bilder von|fotos|galerie|pictures|photos/i],
-    ["image", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|photo|sehensw|\bhunderasse|\bauto\b|\btier\b/i],
-    ["ECHTE FOTOS", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|photo|sehensw|steckbrief|hunderasse|\btier\b/i],
+    ["gallery", /bilder von|fotos|galerie|pictures|\bphotos/i],
+    ["image", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|\bphotos?\b|sehensw|\bhunderasse|\bauto\b|\btier\b/i],
+    ["ECHTE FOTOS", /\bbild|foto|zeig|aussehen|sieht .* aus|wer ist|who is|show me|picture|\bphotos?\b|sehensw|steckbrief|hunderasse|\btier\b/i],
     ["prompt", /\bprompt/i],
     ["draft", /draft|20.?(?:€|euro|dollar).{0,3}(?:spiel|draft)/i],
     ["SPIELE", /spiel(?:en)? (?:wir|mit mir)|ein spiel spielen|partyspiel|imposter|wer bin ich|play a game/i],
@@ -1030,6 +1030,27 @@ MythosGame({
   const BUILDS = rx(L + "(?:bau|erstell|mach|schreib|programmier|entwickl|generier|entwirf|(?:ü|ue)berarbeit|(?:ä|ae)nder|reparier|korrigier|fix|build|create|make|write|code|design|develop|add|change)\\p{L}*");
   const BIG = /projekt|website|webseite|landing|\bapp\b|\bspiel\b|\bgame\b|komplett|ausf(?:ü|ue)hrlich|recherch|referat|hausarbeit|kapitel|mehrere|programm|project|research|full\b|essay|\bcode\b/i;
   const FILEISH = /datei|\bfile|html|\bpdf\b|word\b|excel|\bcsv\b|\.\w{2,4}\b|tabelle|dokument|document|skript|script|website|webseite|\bseite\b|spiel|\bgame|\bapp\b|\blogo|\bsvg|\bcode\b|programm|download|bewerbung|lebenslauf|pr(?:ä|ae)sentation|kalender|export|\bzip\b/i;
+  // Bauauftrag: ein kurzer Satz und los, statt langer Vorrede.
+  const BUILD_DE = /^\W*(?:(?:hey|hi|hallo|bitte|mythos|kannst du|k(?:ö|oe)nntest du|ich will,? dass du|und)[\s,]+)*(?:bau|erstell|mach|programmier|schreib|entwickl|entwirf|code)e?\s+(?:(?:mir|uns|bitte|mal|doch|jetzt|kurz)\s+)*(eine[nrms]?|ein)\s+(.+)/i;
+  const BUILD_ASK = /^\W*(?:(?:hey|hi|hallo|bitte|mythos)[\s,]+)*(?:kannst|k(?:ö|oe)nntest|w(?:ü|ue)rdest) du\s+(?:(?:mir|uns|bitte|mal|doch|jetzt|kurz)\s+)*(eine[nrms]?|ein)\s+(.+?)\s+(?:bauen|erstellen|machen|programmieren|schreiben|entwerfen)/i;
+  const BUILD_EN = /^\W*(?:(?:hey|hi|hello|please|mythos|can you|could you|and)[\s,]+)*(?:build|create|make|write|code|design)\s+(?:(?:me|us|please)\s+)*(?:an?)\s+(.+)/i;
+  /** „Bau mir ein cooles Snake-Puzzle mit …“ → {mine: "dein cooles Snake-Puzzle", de: true}. null = kein Bauauftrag für etwas Fertiges. */
+  function buildWish(text) {
+    const t = str(text).trim(); if (!t || /^\//.test(t) || t.length > 6000) return null;
+    const de = BUILD_DE.exec(t) || BUILD_ASK.exec(t), en = de ? null : BUILD_EN.exec(t); if (!de && !en) return null;
+    if (!gameWish(t) && !FILEISH.test(t)) return null;
+    let what = str(de ? de[2] : en[1]).split(/[\n.!?;:,()]|\s(?:mit|wo|bei|in dem|in der|das|der|die|als|für|und|aus|with|where|that|which|as|for|and|in)\s/i)[0].replace(/["„“”*`]/g, "").replace(/\s+(?:bauen|erstellen|machen|programmieren|schreiben)$/i, "").trim();
+    if (what.length > 60) what = what.slice(0, 60).replace(/\s+\S*$/, "");
+    if (what.length < 3) return null;
+    return { mine: (de ? "d" + de[1].toLowerCase() : "your") + " " + what, de: !!de };
+  }
+  /** Statuszeile vom ersten Moment an: „Baut dein cooles Snake-Puzzle …“ („“ = kein Bauauftrag). */
+  function buildStatus(text) { const b = buildWish(text); return b ? (b.de ? "Baut " : "Building ") + b.mine + " …" : ""; }
+  const BUILD_NOTE = "(Bauauftrag: Beginne mit genau einem kurzen Satz wie „Ich baue dir ⟨…⟩.“ und schreib dann SOFORT das fertige, vollständige Ergebnis. Kein Plan, keine Funktionsliste, keine Erklärung davor. Danach höchstens zwei kurze Sätze zur Bedienung. Denk lieber über das Ergebnis selbst nach als über die Antwort.)";
+  function buildNote(messages) {
+    const m = (messages || []).filter((x) => x && x.role === "user").pop(), t = textOf(m); if (!t || AUTO_TURN.test(t)) return "";
+    const b = buildWish(t); return b ? BUILD_NOTE.replace("Ich baue dir ⟨…⟩", b.de ? "Ich baue dir " + b.mine : "I'm building " + b.mine) : "";
+  }
   /** Welche Teile der Oberflächen-Anleitung braucht die Frage? `recent` = letzte Antwort (laufendes Quiz, Checkliste …). */
   function uiPart(full, text, recent) {
     const lines = str(full).split("\n"), first = lines.findIndex((l) => /^- cards:/.test(l)), want = {}, t = str(text), r = str(recent);
@@ -1049,7 +1070,7 @@ MythosGame({
   const SERVICE_WORDS = [
     [/e-?mail|\bmails?\b|postfach|inbox|newsletter/i, /mail|outlook/], [/kalender|termin|calendar|meeting|steht .{0,20}\ban\b|appointment/i, /calend|outlook|cal\b/],
     [/\bdrive\b|dokument|\bdocs?\b|cloud|datei(?:en)? (?:in|aus|von)/i, /drive|dropbox|\bbox\b|docs|onedrive|notion/], [/tabelle|spreadsheet|\bsheets?\b|excel/i, /sheet|airtable|excel/],
-    [/poster|plakat|flyer|pr(?:ä|ae)sentation|folien|slides|einladung|banner|vorlage|template|design/i, /canva|figma|gamma/], [/\bissues?\b|\brepo|pull ?request|commit|\bbranch|github/i, /github|gitlab/],
+    [/\bposter|plakat|flyer|pr(?:ä|ae)sentation|folien|slides|einladung|banner|vorlage|template|design/i, /canva|figma|gamma/], [/\bissues?\b|\brepo|pull ?request|commit|\bbranch|github/i, /github|gitlab/],
     [/ticket|\bsprint|\bbug/i, /jira|atlassian|linear|sentry/], [/datenbank|\bsql\b|database|migration/i, /supabase|neon|postgres|mongo/], [/notiz|\bwiki\b|\bnotes?\b/i, /notion|confluence|evernote|obsidian/],
     [/\bvideo|\bclip/i, /higgs|runway|canva/], [/stimme|vertone|sprachausgabe|voice/i, /fish|eleven/], [/slack|discord|teams|nachricht an|channel/i, /slack|teams|discord/],
     [/zahlung|rechnung|umsatz|payment|invoice|\babo/i, /stripe|paypal|square|billing/], [/\bkunden?\b|\bcrm\b|customer/i, /hubspot|salesforce|intercom/], [/deploy|ver(?:ö|oe)ffentlich|domain|hosting/i, /vercel|netlify|cloudflare|lovable|wix|webflow|expo/],
@@ -1069,7 +1090,7 @@ MythosGame({
       out.push({ server, score: (named ? 4 : 0) + (hot ? 3 : 0) + (topic ? 2 : 0), list: ranked.map((r) => r.x) });
     }
     out.sort((a, b) => b.score - a.score);
-    const chosen = [], limit = max || 16;
+    const chosen = [], limit = max || 12;
     for (const s of out.slice(0, 3)) chosen.push(...s.list.slice(0, Math.max(5, Math.ceil(limit / Math.min(3, out.length)))));
     return chosen.slice(0, limit);
   }
@@ -1421,7 +1442,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   W.MythosKit = { gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, buildWish, buildStatus, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, gameWish, gamePrompt, usesGame, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, EDITS, editWish, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

@@ -1012,7 +1012,8 @@ final class ChatStore: ObservableObject {
     private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String) async -> Outcome? {
         var reply = ChatMessage(role: .assistant, content: "")
         reply.streaming = true
-        reply.status = Self.firstStatus(for: lastText)
+        let building = voice || repo != nil ? "" : Kit.buildStatus(lastText)
+        reply.status = building.isEmpty ? Self.firstStatus(for: lastText) : building
         reply.startedAt = Date()
         let replyId = reply.id
         let haptics = StreamHaptics()
@@ -1270,7 +1271,7 @@ final class ChatStore: ObservableObject {
         Task { [backend] in
             for wait in [60, 120] {
                 try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
-                _ = try? await backend.rest("messages?conversation_id=eq.\(convId)&metadata->>task_id=eq.\(taskId)&metadata->>saved_by=eq.server", method: "DELETE")
+                _ = try? await backend.rest("messages?conversation_id=eq.\(convId)&metadata-%3E%3Etask_id=eq.\(taskId)&metadata-%3E%3Esaved_by=eq.server", method: "DELETE")
             }
         }
     }

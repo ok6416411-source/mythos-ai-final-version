@@ -33,6 +33,9 @@ enum Kit {
 
     // MARK: Anleitung nach Bedarf
 
+    /// „Baut dein cooles Snake-Puzzle …“ – leer, wenn nichts gebaut werden soll.
+    static func buildStatus(_ message: String) -> String { text("buildStatus", [message]) }
+
     /// Welche Anleitungen und Werkzeuge braucht genau diese Frage? Ergebnis: Teil nach Namen („ui“, „work“, „files“, „tools“).
     static func brief(_ o: [String: Any]) -> (String) -> String {
         guard let d = dict("brief", [o]) else { return { _ in "" } }

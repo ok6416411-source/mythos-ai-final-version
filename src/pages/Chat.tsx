@@ -2107,7 +2107,7 @@ const Chat = () => {
                               </>
                             ) : !m.image && !m.imagePending && !m.song && !m.agent && !m.ext ? (
                               // Der laufende Schritt steht schon in der Zeile darüber, dann reichen Logo und Zeit.
-                              <ThinkingLine since={sendStart} label={m.steps?.length ? null : m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : undefined} />
+                              <ThinkingLine since={sendStart} label={m.steps?.length ? null : m.status ? m.status : m.search ? `Sucht im Internet nach „${m.search}“ …` : (messages[i - 1]?.role === "user" && kit.buildStatus(messages[i - 1].content)) || undefined} />
                             ) : null}
                             {/* Beschreibung als Text, darunter das Bild als Karte. */}
                             {!m.content && m.image?.prompt && <p>{m.image.prompt}</p>}

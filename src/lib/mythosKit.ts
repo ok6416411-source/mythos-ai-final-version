@@ -42,6 +42,8 @@ type Kit = {
   gameWish(text: string): boolean;
   gamePrompt(text: string, all?: boolean, edit?: boolean): string;
   SHOW_TOOL: string;
+  /** Statuszeile bei einem Bauauftrag: „Baut dein cooles Snake-Puzzle …“. */
+  buildStatus(text: string): string;
   /** Welche Anleitungen und Werkzeuge braucht genau diese Frage? */
   brief(o: { text: string; recent?: string; ui?: string; work?: string; files?: string; tools?: KitTool[]; used?: string[]; busy?: boolean; edit?: boolean }): { ui: string; work: string; files: string; tools: string; about: boolean; servers: boolean };
   showTools(tools: KitTool[], name: string): { server: string; text: string };
