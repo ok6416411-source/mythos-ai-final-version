@@ -19,6 +19,7 @@ $f.Controls.AddRange(@($t, $p, $c, $b, $k, $l)); $f.TopMost = $true; [void]$f.Sh
   fs.writeFileSync("form.ps1", FORM);
   const child = require("child_process").spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "form.ps1"], { windowsHide: false });
   let r; for (let i = 0; i < 20; i++) { r = await step({ do: "see", app: "Testfenster" }); if (/Begruessen/.test(r.result)) break; await new Promise((q) => setTimeout(q, 700)); }
+  console.log(JSON.stringify(await pc.send({ do: "diag", app: "Testfenster" }), null, 1));
   console.log(r.result); ok("Fenster gelesen", /Knopf „Begruessen“/.test(r.result) && /Feld „Name“/.test(r.result), r.result);
   const cur = () => execSync('powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $p=[Windows.Forms.Cursor]::Position; \'\' + $p.X + \',\' + $p.Y"').toString().trim(), m0 = cur();
   r = await step({ do: "type", on: "Name", text: "Müller & Söhne (100 %)" }); ok("Text mit Umlauten", /Müller & Söhne \(100 %\)/.test(r.result), r.result);

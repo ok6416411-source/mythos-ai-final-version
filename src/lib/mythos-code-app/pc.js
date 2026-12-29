@@ -136,9 +136,14 @@ function Keys($list) {
 function Do-It($m) {
   switch ($m.do) {
     'ping' { return @{ ok = $true } }
-    'windows' { return @{ windows = @(Wins) } }
-    'see' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = @(Wins) } }; return (See $h) }
-    'front' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = @(Wins) } }; [MyWin]::Front($h); return (See $h) }
+    'diag' {
+      $h = Pick $m.app; $root = $A::FromHandle($h); $o = @()
+      foreach ($v in 'Raw', 'Control', 'Content') { $cond = [Windows.Automation.Automation]::"$($v)ViewCondition"; try { $f = $root.FindAll('Descendants', $cond); $o += "$v $($f.Count): " + ((@($f) | Select-Object -First 12 | ForEach-Object { $_.Current.ControlType.ProgrammaticName + '=' + $_.Current.Name + ' off=' + $_.Current.IsOffscreen + ' ' + $_.Current.BoundingRectangle }) -join ' | ') } catch { $o += "$v Fehler " + $_ } }
+      return @{ text = ($o -join [Environment]::NewLine); apt = [string][Threading.Thread]::CurrentThread.GetApartmentState() }
+    }
+    'windows' { return @{ windows = (Wins) } }
+    'see' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = (Wins) } }; return (See $h) }
+    'front' { $h = Pick $m.app; if ($h -eq [IntPtr]::Zero) { return @{ error = 'NOWIN'; windows = (Wins) } }; [MyWin]::Front($h); return (See $h) }
     'click' {
       if (-not $m.id) { [MyWin]::Front($script:win); RealClick $m.x $m.y ($m.button -eq 'right') $(if ($m.double) { 2 } else { 1 }); return @{ how = 'mouse' } }
       $e = Get-El $m.id
@@ -317,7 +322,7 @@ function createPc(opts = {}) {
     await rest(Number(t.pause) ? Math.min(10, t.pause) * 1000 : 450);
     return look("", "✓ " + what + (r.error === "TIMEOUT" ? " (vermutlich hat sich ein Dialog geöffnet)" : "") + ". Stand jetzt:");
   }
-  return { tool, stop, risky, describe };
+  return { tool, stop, risky, describe, send };
 }
 const PC_PROMPT = '\n\nPC-STEUERUNG: Du kannst Programme auf dem PC des Nutzers selbst bedienen, mit einem eigenen Zeiger, der ihn nicht stört. Werkzeug: <tool>{"name":"pc","do":"open","app":"Rechner"}</tool>, dann do "see" (Fenster lesen, Elemente mit Nummern), "click" (id), "type" (id, text, enter), "key" (keys "Strg+S"), "scroll", "wait", "windows", "shot" (Bild). Nach jeder Aktion bekommst du den neuen Stand. Nimm es, wenn der Nutzer ein Programm bedient haben will; Dateien und Befehle gehen mit run schneller. Mehr dazu: Skill computer.';
 module.exports = { createPc, describe, keyList, RISKY, HELPER, PC_PROMPT };
