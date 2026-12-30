@@ -1654,6 +1654,7 @@ final class ChatStore: ObservableObject {
             var info = done.info
             info.ok = run.errors.isEmpty
             info.note = run.errors.isEmpty ? "läuft" : "Fehler gefunden, wird behoben"
+            info.acts = bench.acts
             update(id) { $0.bank = info; $0.streaming = false; $0.status = nil }
             Haptics.tap()
             if !done.say.isEmpty {

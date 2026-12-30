@@ -7,10 +7,13 @@ import WebKit
 /// Dateien eines Schritts und ob es danach lief.
 struct BankStepInfo: Codable, Equatable {
     struct File: Codable, Equatable { var path: String; var kind: String; var lines: Int; var n: Int? }
+    /// Ein einzelner Arbeitsschritt zum Aufklappen: Datei mit Code oder Lauf mit Ausgabe.
+    struct Act: Codable, Equatable { var kind: String; var title: String; var code: String?; var out: String?; var ok: Bool?; var pass: Int?; var all: Int? }
     var n: Int
     var changed: [File]
     var ok: Bool?
     var note: String?
+    var acts: [Act]?
 
     var json: [String: Any] { BankProject.object(self) }
 }
@@ -93,6 +96,12 @@ final class Bench {
         if let m = run.measured { r["m"] = m }
         _ = kit.invokeMethod("report", withArguments: [state, r, problems])
         if unfinished { state.setValue(text("report") + "\nEs ist noch nicht fertig.", forProperty: "report") }
+    }
+
+    /// Was im letzten Schritt wirklich passiert ist (Dateien, danach der Lauf).
+    var acts: [BankStepInfo.Act] {
+        guard let list = state.forProperty("acts")?.toObject() as? [[String: Any]], let data = try? JSONSerialization.data(withJSONObject: list) else { return [] }
+        return (try? JSONDecoder().decode([BankStepInfo.Act].self, from: data)) ?? []
     }
 
     /// Seite mit Augen: startet das Projekt, bedient es und beschreibt, was zu sehen ist.
@@ -188,24 +197,127 @@ final class BenchRun: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 /// Eine leise Zeile unter jedem Schritt: welche Dateien, und ob es danach lief.
 struct BankStepLine: View {
     let step: BankStepInfo
+    @State private var open = false
+    @State private var pick: Int?
+
+    private var acts: [BankStepInfo.Act] { step.acts ?? [] }
+    private var run: BankStepInfo.Act? { acts.first { $0.kind == "run" } }
 
     var body: some View {
         if !line.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: step.ok == true ? "checkmark" : "doc.text")
-                Text(line).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    Haptics.tap()
+                    withAnimation(.snappy(duration: 0.25)) { open.toggle(); pick = acts.count == 1 ? 0 : nil }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(line).lineLimit(1).truncationMode(.tail)
+                        if let run, let all = run.all, all > 0 { BankRules(pass: run.pass ?? 0, all: all) }
+                        if !acts.isEmpty { Image(systemName: "plus").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 45 : 0)) }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(acts.isEmpty)
+                .accessibilityHint(acts.isEmpty ? "" : "Klappt die einzelnen Arbeitsschritte auf")
+                if open {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(acts.enumerated()), id: \.offset) { index, act in item(index, act) }
+                    }
+                    .padding(.leading, 16)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 1) }
+                }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func item(_ index: Int, _ act: BankStepInfo.Act) -> some View {
+        Button { withAnimation(.snappy(duration: 0.25)) { pick = pick == index ? nil : index } } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon(act.kind)).font(.footnote).frame(width: 20)
+                Text(act.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline)
+            .foregroundStyle(pick == index ? .primary : .secondary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        if pick == index {
+            if let code = act.code, !code.isEmpty { BankOutput(title: act.kind == "run" ? "Ausgeführt" : "Code", text: code) }
+            if let out = act.out, !out.isEmpty { BankOutput(title: "Was dabei herauskam", text: out) }
+        }
+    }
+
+    private func icon(_ kind: String) -> String {
+        switch kind {
+        case "run": return "terminal"
+        case "edit": return "pencil"
+        default: return "doc.text"
         }
     }
 
     private var line: String {
-        var parts = step.changed.prefix(4).map { $0.kind == "edit" ? "\($0.path) geändert" : "\($0.path), \($0.lines) Zeilen" }
-        if step.changed.count > 4 { parts.append("+\(step.changed.count - 4) weitere") }
+        let files = acts.filter { $0.kind != "run" }
+        if !acts.isEmpty {
+            let head = files.count == 1 ? files[0].title : files.isEmpty ? "" : "\(files.count) Dateien"
+            return [head, (run?.title ?? "").replacingOccurrences(of: " bestanden", with: "")].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        var parts = step.changed.prefix(4).map { $0.path }
         if let note = step.note { parts.append(note) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Bestandene Regeln als kleiner Balken, je Regel ein Strich.
+struct BankRules: View {
+    let pass: Int
+    let all: Int
+
+    var body: some View {
+        let shown = min(all, 24), filled = Int((Double(pass) / Double(max(all, 1)) * Double(shown)).rounded())
+        HStack(spacing: 2) {
+            ForEach(0..<shown, id: \.self) { index in
+                Capsule().fill(index < filled ? Color.accentColor : Color.secondary.opacity(0.3)).frame(width: 3, height: 12)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct BankOutput: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button { UIPasteboard.general.string = text; Haptics.tap() } label: {
+                    Image(systemName: "doc.on.doc").font(.caption).frame(width: 44, height: 36)
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("\(title) kopieren")
+            }
+            ScrollView {
+                Text(text)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 12)
+                    .padding(.trailing, 12)
+            }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: text.count < 600)
+        }
+        .padding(.leading, 12)
+        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.bottom, 8)
     }
 }
 

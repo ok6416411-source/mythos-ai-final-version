@@ -1324,7 +1324,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       if (ctrl.signal.aborted) { stopRef.current = true; continue; }
       bank.report(S, run, step.problems); if (early) S.report += "\nEs ist noch nicht fertig.";
       saveBank(convId, S);
-      const meta: BankMeta = { n: S.n, changed, ok: !run.errors.length, note: run.errors.length ? "Fehler gefunden, wird behoben" : step.problems.length && !changed.length ? "nicht übernommen, wird wiederholt" : "läuft" };
+      const meta: BankMeta = { n: S.n, changed, acts: S.acts, ok: !run.errors.length, note: run.errors.length ? "Fehler gefunden, wird behoben" : step.problems.length && !changed.length ? "nicht übernommen, wird wiederholt" : "läuft" };
       put({ status: undefined, metadata: { bank: meta } });
       if (step.say) await save(step.say, { bank: meta });
       if (steps + 1 >= MAX_STEPS) { setMessages(prev => [...prev, { role: "assistant", content: "" }]); await finish(run.errors.length && !S.good ? "Ich habe alle Schritte dieses Laufs verbraucht, und es läuft noch nicht. Schreib „weiter“, dann mache ich genau hier weiter." : "Das ist der Stand nach " + (steps + 1) + " Schritten, er läuft ohne Fehlermeldung. Sag mir, was als Nächstes besser werden soll."); return; }

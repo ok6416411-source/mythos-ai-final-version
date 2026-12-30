@@ -7,17 +7,20 @@ import { withAppRuntime } from "@/lib/appRuntime";
 
 export type BankFiles = Record<string, string>;
 export type BankChange = { path: string; kind: "neu" | "write" | "edit"; lines: number; n?: number; plus?: number; minus?: number };
-export type BankState = { v: number; wish: string; files: BankFiles; log: string[]; n: number; report: string; good: BankFiles | null; idle: number };
+export type BankState = { v: number; wish: string; files: BankFiles; log: string[]; n: number; report: string; good: BankFiles | null; idle: number; acts?: BankAct[] };
 export type BankRun = { errors: string[]; look: string; m?: Record<string, number> | null };
 export type BankStep = { say: string; changed: BankChange[]; check: unknown[] | null; done: boolean; problems: string[] };
 /** Was an einer Schritt-Nachricht hängt. */
-export type BankMeta = { n: number; changed: { path: string; kind: string; lines: number; n?: number }[]; ok?: boolean; note?: string };
+export type BankMeta = { n: number; changed: { path: string; kind: string; lines: number; n?: number }[]; ok?: boolean; note?: string; acts?: BankAct[] };
+
+/** Ein einzelner Arbeitsschritt zum Aufklappen: Datei mit Code oder Lauf mit Ausgabe. */
+export type BankAct = { kind: "write" | "edit" | "run"; title: string; code?: string; out?: string; ok?: boolean; pass?: number; all?: number };
 /** Das ganze Projekt, hängt an der letzten Nachricht des Laufs. */
 export type BankProject = { title: string; files: BankFiles; wish: string; log: string[] };
 
 type Bank = {
   system(s: BankState | string): string; begin(wish: string): BankState; take(s: BankState, reply: string): BankStep; next(s: BankState, max?: number): string;
-  report(s: BankState, r: BankRun, problems?: string[]): string; bundle(files: BankFiles, extra?: string): string; isGame(s: { wish: string }): boolean; size(s: { wish: string }): [number, number]; EYES: string;
+  report(s: BankState, r: BankRun, problems?: string[]): string; bundle(files: BankFiles, extra?: string): string; isGame(s: { wish: string }): boolean; size(s: { wish: string }): [number, number]; sum(acts: BankAct[]): string; EYES: string;
 };
 export const bank = (globalThis as unknown as { MythosBank: Bank }).MythosBank;
 

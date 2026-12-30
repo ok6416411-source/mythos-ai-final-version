@@ -111,3 +111,12 @@ describe("Gestaltung für Apps", () => {
     expect(bank.begin("Bau mir ein Spiel").files["gestalt.css"]).toBeUndefined();
   });
 });
+
+describe("Arbeitsschritte zum Aufklappen", () => {
+  it("zeigen Datei mit Code und Lauf mit echter Ausgabe", () => {
+    const S = bank.begin("Bau mir eine Notiz-App"); bank.take(S, 'Los.\n<tool name="write" path="index.html">\n<p>Hallo</p>\n</tool>');
+    bank.report(S, { errors: [], look: "ABNAHME: 3 von 4 Regeln bestanden.\n✗ Suche: fehlt" });
+    const acts = S.acts!; expect(acts.map((a) => a.kind)).toEqual(["write", "run"]); expect(acts[0].code).toContain("Hallo");
+    expect(acts[1]).toMatchObject({ pass: 3, all: 4, ok: false }); expect(acts[1].out).toContain("Suche"); expect(bank.sum(acts)).toBe("index.html geschrieben, 1 Zeile · 3 von 4 Regeln");
+  });
+});

@@ -83,9 +83,9 @@ pruefe("Preis mit Punkt wird gelesen", async (t) => { await t.tippe("#preis", "1
 t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/false), klick(selektor oder Knopftext), taste("Enter"), warte(ms), text(selektor), wert(selektor), attr(selektor, name), alle(selektor) → Liste der Elemente, gleich(ist, soll), wahr(bedingung, "was falsch ist").`;
   /** Antwort eines Schritts übernehmen. → { say, changed: [{ path, kind, lines, plus, minus }], check, done, problems } */
   function take(S, reply) {
-    const text = str(reply).replace(/<think>[\s\S]*?<\/think>/g, ""), changed = [], problems = []; let check = null;
+    const bodies = {}; const text = str(reply).replace(/<think>[\s\S]*?<\/think>/g, ""), changed = [], problems = []; let check = null;
     for (const m of text.matchAll(RAW)) {
-      const path = clean(m[2]); if (!path) continue; const body = m[3], old = S.files[path], blocks = /^\s*<{4,}[^\n]*\n[\s\S]*?\n>{4,}/m.test(body); if (m[1] === "edit" && old == null && blocks) { problems.push(path + " gibt es nicht. Vorhanden: " + Object.keys(S.files).join(", ") + "."); continue; }
+      const path = clean(m[2]); if (!path) continue; const body = m[3]; bodies[path] = (bodies[path] ? bodies[path] + "\n\n" : "") + body.trim(); const old = S.files[path], blocks = /^\s*<{4,}[^\n]*\n[\s\S]*?\n>{4,}/m.test(body); if (m[1] === "edit" && old == null && blocks) { problems.push(path + " gibt es nicht. Vorhanden: " + Object.keys(S.files).join(", ") + "."); continue; }
       if (!blocks && (m[1] === "write" || old == null)) { const neu = unfence(body); if (old && neu.length < old.length * .5 && !/<\/html>|export|import/.test(neu)) { problems.push(path + ": Die neue Fassung ist nur halb so lang wie die alte und wurde nicht übernommen."); continue; } if (S.start && path === "main.js" && !/["\']\.\/(?:metropole|schwung)\.js/.test(neu)) { problems.push("main.js: Deine Fassung wirft Stadt, Figur und Seil weg und wurde nicht übernommen. Bau auf dem laufenden Gerüst weiter, mit edit oder mit denselben imports."); continue; } S.files[path] = neu; changed.push({ path, kind: old == null ? "neu" : "write", lines: neu.split("\n").length, plus: neu.split("\n").length, minus: old ? old.split("\n").length : 0 }); }
       else { const r = patch(old, body); if (r.n) { S.files[path] = r.src; changed.push({ path, kind: "edit", lines: r.src.split("\n").length, n: r.n }); } r.miss.forEach((x) => problems.push(path + ": Diese Stelle gibt es so nicht:\n" + x)); if (!r.n && !r.miss.length) problems.push(path + ": edit ohne ALT/NEU-Blöcke."); }
     }
@@ -101,7 +101,9 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
     const say = rest.replace(RAW, "").replace(/<tool[^>]*>[\s\S]*?<\/tool>/g, "").replace(/<tool[\s\S]*$/, "").replace(/```[\s\S]*?(?:```|$)/g, "").replace(/^#{1,6} .*$/gm, "").replace(/^[^\n]*(?:folgenden?|hier sind)[^\n]*:\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
     if (!changed.length && !check && !problems.length && /<tool\b/.test(text)) problems.push("Dein Werkzeugaufruf war nicht lesbar und wurde nicht ausgeführt.");
     if (changed.length) problems.push(...mend(S.files));
-    S.n++; if (say || changed.length) S.log.push(say.slice(0, 400) + (changed.length ? " [" + changed.map((x) => x.path).join(", ") + "]" : ""));
+    // Was in diesem Schritt wirklich passiert ist, zum Aufklappen: Dateien mit Code, danach der Lauf mit seiner Ausgabe.
+    const seen = {}; S.acts = changed.filter((x) => !seen[x.path] && (seen[x.path] = 1)).slice(0, 8).map((x) => ({ kind: x.kind === "edit" ? "edit" : "write", title: x.path + (x.kind === "edit" ? " geändert" : x.path === "pruefung.js" ? ": Tests geschrieben" : " geschrieben, " + x.lines + (x.lines === 1 ? " Zeile" : " Zeilen")), code: cut(bodies[x.path] || S.files[x.path], 5000) }));
+    S.probe = (check || []).map((s) => s.click ? "Drücken: " + s.click : s.fill ? "Eingeben: " + s.fill + " = " + str(s.text) : s.keys || s.key ? "Tasten: " + [].concat(s.keys || s.key).join(" + ") + (s.ms ? ", " + s.ms / 1000 + " s" : "") : s.drag || s.mouse ? "Wischen" : JSON.stringify(s)); S.n++; if (say || changed.length) S.log.push(say.slice(0, 400) + (changed.length ? " [" + changed.map((x) => x.path).join(", ") + "]" : ""));
     return { say, changed, check, done: !changed.length && !check && !problems.length && accepted(S), problems };
   }
   /** Die Nachricht für den nächsten Schritt: Wunsch, bisherige Schritte, aktueller Stand aller Dateien, letzter Bericht. Kein wachsender Verlauf. */
@@ -114,6 +116,9 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
     if (S.ask && !S.tests) return out.push(ABNAHME + first), out.join("\n\n");
     out.push("Weiter mit dem nächsten Schritt" + (S.n >= 13 ? ". Du hast viel geschafft: Nur noch echte Fehler beheben, dann abschließen." : ": ein Thema, höchstens etwa 200 neue Zeilen.") + first); return out.join("\n\n");
   }
+  const cut = (t, n) => { t = str(t); return t.length > n ? t.slice(0, n) + "\n… (" + (t.length - n) + " Zeichen mehr)" : t; };
+  /** Eine Zeile für zugeklappte Schritte: „3 Dateien bearbeitet, Projekt geprüft“. */
+  function sum(acts) { const f = (acts || []).filter((a) => a.kind !== "run"), r = (acts || []).filter((a) => a.kind === "run"); return [f.length === 1 ? f[0].title : f.length ? f.length + " Dateien" : "", r.length ? r[0].title.replace(/ bestanden$/, "") : ""].filter(Boolean).join(" · "); }
   /** Ergebnis des Laufs merken. r = { errors, look, state, moved } */
   const FREMD = /spider-?\s?man|spiderman|marvel|batman|mario\b|sonic\b|pok[eé]mon|fortnite|minecraft|\bgta\b|grand theft|star wars|harry potter|\bzelda\b/i;
   function report(S, r, problems) {
@@ -125,6 +130,7 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
     // Dreimal hintereinander kaputt: zurück auf den letzten laufenden Stand, statt sich weiter zu verrennen.
     if (S.bad >= 3 && S.good) { S.files = Object.assign({}, S.good); S.bad = 0; L.push("ZURÜCKGESETZT: Drei Schritte lang lief es nicht. Die Dateien stehen wieder auf dem letzten Stand, der ohne Fehler lief. Geh das Thema kleiner und anders an."); }
     S.report = L.join("\n");
+    if (r) S.acts = (S.acts || []).filter((a) => a.kind !== "run").concat({ kind: "run", pass: ab ? +ab[1] : undefined, all: ab ? +ab[2] : undefined, ok: !bad.length && !(ab && ab[1] !== ab[2]), title: bad.length ? "Projekt gestartet, " + (bad.length === 1 ? "1 Fehler" : bad.length + " Fehler") + " gefunden" : ab ? ab[1] + " von " + ab[2] + " Regeln bestanden" : "Projekt gestartet, läuft", code: "Projekt starten (" + size(S).join(" × ") + ")" + (ab ? "\npruefung.js ausführen" : (S.probe || []).map((x) => "\n" + x).join("")), out: cut(S.report, 5000) });
     if (!bad.length && S.files["index.html"]) { S.good = Object.assign({}, S.files); if (m && (!b || m.edge >= b.edge)) S.best = m; } return S.report;
   }
 
@@ -232,6 +238,6 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
   const isGame = (S) => GAME.test(S.wish) || THREE_D.test(S.wish);
   /** Prüfgröße: Apps hochkant wie auf dem Handy, Spiele quer. */
   const size = (S) => (isGame(S) ? [900, 506] : [390, 844]);
-  const API = { isGame, size, system, begin, take, next, report, bundle, patch, mend, EYES, GAME, THREE_D };
+  const API = { isGame, size, sum, system, begin, take, next, report, bundle, patch, mend, EYES, GAME, THREE_D };
   W.MythosBank = API; if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : globalThis);
