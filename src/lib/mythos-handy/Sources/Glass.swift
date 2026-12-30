@@ -5,13 +5,13 @@ import SwiftUI
 extension View {
     /// Leiste unten (Eingabe): ab iOS 26 mit weicher Scroll-Kante wie bei Apple, sonst normaler Sicherheitsbereich.
     @ViewBuilder
-    func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    func bottomBar<Content: View>(fade: Bool = true, @ViewBuilder _ content: () -> Content) -> some View {
         if #available(iOS 26.0, *) {
             let bar = content()
-            self.safeAreaBar(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
+            self.safeAreaBar(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade().opacity(fade ? 1 : 0) } }
         } else {
             let bar = content()
-            self.safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
+            self.safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade().opacity(fade ? 1 : 0) } }
         }
     }
 }
@@ -27,21 +27,49 @@ extension View {
             self
         }
     }
+
+    @ViewBuilder
+    func ownTopEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
 }
 #else
 extension View {
-    func bottomBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    func bottomBar<Content: View>(fade: Bool = true, @ViewBuilder _ content: () -> Content) -> some View {
         let bar = content()
-        return safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade() } }
+        return safeAreaInset(edge: .bottom, spacing: 0) { bar.background { ScrollEdgeFade().opacity(fade ? 1 : 0) } }
     }
 }
 
 extension View {
     func ownBottomEdge() -> some View { self }
+    func ownTopEdge() -> some View { self }
 }
 #endif
 
 extension View {
+    /// Kopf ohne durchscheinenden Text: Die Fläche der App deckt den Bereich hinter den Knöpfen und läuft weich aus.
+    func topFade(_ on: Bool = true) -> some View {
+        ownTopEdge().overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 18)
+                .background {
+                    LinearGradient(stops: [.init(color: Theme.background, location: 0),
+                                           .init(color: Theme.background.opacity(0.97), location: 0.8),
+                                           .init(color: Theme.background.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+                .opacity(on ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     /// Listen und Formulare auf der matten Fläche der App statt auf Apples Grau.
     func matteList() -> some View {
         scrollContentBackground(.hidden).background(Theme.background.ignoresSafeArea())
@@ -51,6 +79,17 @@ extension View {
     func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         glassFallback(shape, tint: tint)
     }
+}
+
+/// Formular und Liste, deren Karten dieselbe matte Farbe haben wie alle anderen Karten der App (nicht Apples Grau).
+struct MatteForm<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View { Form { Group { content }.listRowBackground(Theme.surface) } }
+}
+
+struct MatteList<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View { List { Group { content }.listRowBackground(Theme.surface) } }
 }
 
 struct GlassGroup<Content: View>: View {
@@ -114,8 +153,8 @@ struct ScrollEdgeFade: View {
                                              .init(color: .black, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
             LinearGradient(stops: [.init(color: Theme.background.opacity(0), location: 0),
-                                   .init(color: Theme.background.opacity(0.7), location: 0.45),
-                                   .init(color: Theme.background.opacity(0.94), location: 1)],
+                                   .init(color: Theme.background.opacity(0.8), location: 0.45),
+                                   .init(color: Theme.background, location: 0.8)],
                            startPoint: .top, endPoint: .bottom)
         }
         .padding(.top, -reach)
@@ -135,7 +174,7 @@ extension View {
                 }
             }
             .overlay(shape.stroke(Theme.border, lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.045), radius: 10, y: 3)
+            .shadow(color: .black.opacity(0.035), radius: 12, y: 4)
     }
 }
 

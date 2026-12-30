@@ -238,7 +238,7 @@ struct WidgetGuideSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MatteList {
                 Section {
                     Label(SharedStore.available ? "„\(name)“ ist gespeichert und steht jetzt in der Widget-Auswahl." : "„\(name)“ ist gespeichert. Dein Installer trennt App und Widget, deshalb braucht das Widget einmal den Code.",
                           systemImage: "checkmark.seal.fill")
@@ -284,7 +284,7 @@ struct WidgetsListView: View {
     @State private var guide = false
 
     var body: some View {
-        List {
+        MatteList {
             if !SharedStore.available, !specs.isEmpty {
                 Section {
                     Text("Dein Installer trennt App und Widget. So klappt es trotzdem: Code kopieren, Mythos-Widget gedrückt halten → „Widget bearbeiten“ → Code einfügen. Steht „Mythos AI“ gar nicht in der Widget-Liste, hat der Installer die Erweiterung entfernt. Schalte dort das Entfernen von „App-Erweiterungen“ oder „PlugIns“ aus.")

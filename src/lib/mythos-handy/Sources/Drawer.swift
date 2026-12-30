@@ -64,7 +64,8 @@ struct DrawerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Mythos")
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(Theme.hero(30))
+                        .tracking(-0.4)
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
                     .padding(.bottom, 18)

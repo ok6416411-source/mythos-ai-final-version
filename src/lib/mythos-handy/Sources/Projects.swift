@@ -114,7 +114,7 @@ struct ProjectsView: View {
     @State private var creating = false
 
     var body: some View {
-        List {
+        MatteList {
             ForEach(store.items) { p in
                 NavigationLink { ProjectDetailView(projectId: p.id) } label: {
                     HStack(spacing: 14) {
@@ -176,7 +176,7 @@ struct ProjectDetailView: View {
     }
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 Button {
                     chat.newChat()
@@ -224,7 +224,7 @@ struct ProjectEditView: View {
     private var name: String { project.name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        Form {
+        MatteForm {
             Section("Name") { TextField("z. B. Schule", text: $project.name) }
             Section {
                 TextEditor(text: $project.instructions).frame(minHeight: 160)

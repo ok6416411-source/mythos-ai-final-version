@@ -470,7 +470,7 @@ struct CodeView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 12) {
                         MythosMark(active: false).frame(width: 34, height: 34)
-                        Text("Was soll Mythos bauen?").font(.title.weight(.bold))
+                        Text("Was soll Mythos bauen?").font(Theme.hero(31)).tracking(-0.4)
                     }
                     .padding(.top, 12)
 
@@ -516,6 +516,7 @@ struct CodeView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.background.ignoresSafeArea())
             .ownBottomEdge()
+            .topFade()
             .navigationTitle("Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -644,7 +645,8 @@ struct CodeView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Theme.selected : Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(selected ? Theme.accent : Theme.border, lineWidth: selected ? 1.5 : 0.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -714,7 +716,7 @@ struct RepoPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            MatteList {
                 if hasToken {
                     Section {
                         Toggle("Direkt auf den Haupt-Branch", isOn: $direct)
@@ -835,7 +837,7 @@ struct RepoFilesView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        MatteList {
             if loading { HStack { ProgressView(); Text("Lädt …").foregroundStyle(.secondary) } }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in

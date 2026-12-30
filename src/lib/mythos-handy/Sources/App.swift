@@ -47,9 +47,13 @@ enum Theme {
     static var drawer: Color { tinted(baseDrawer, 0.02) }
     static var surface: Color { tinted(baseSurface, 0.02) }
     static var bubble: Color { tinted(baseBubble, 0.03) }
-    static var userBubble: Color { tinted(baseBubble, 0.05) }
+    static var userBubble: Color { tinted(baseBubble, 0.02) }
     static var codeBackground: Color { tinted(baseCode, 0.02) }
-    static var selected: Color { Color.accentColor.opacity(0.14) }
+    static var selected: Color { Color.accentColor.opacity(0.08) }
+    /// Schalter an: ruhiges Grün, auf dem der weiße Knopf in Hell und Dunkel gut zu sehen ist.
+    static let toggle = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x5F8A5A) : UIColor(rgb: 0x5C8A57) })
+    /// Große Überschriften: Apples Serifenschrift wie bei „Mythos AI“ auf der Anmeldung.
+    static func hero(_ size: CGFloat) -> Font { .system(size: size, weight: .regular, design: .serif) }
     private static func tinted(_ base: Color, _ amount: Double) -> Color {
         if #available(iOS 18.0, *) { return base.mix(with: .accentColor, by: amount) }
         return base
@@ -153,6 +157,7 @@ struct MainView: View {
                 .environmentObject(remote)
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .tint(Theme.accent)
+                .toggleStyle(SwitchToggleStyle(tint: Theme.toggle))
         }
         .onReceive(Inbox.shared.$files.filter { !$0.isEmpty }) { _ in
             nav.sheet = nil

@@ -77,13 +77,14 @@ struct Composer: View {
                     .padding(.top, 8)
                     .transition(.opacity)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                plusButton
-                    .padding(.bottom, 4)
+            // Oben schreiben, darunter alles zum Antippen: links Plus und Modell, rechts Diktat und Senden.
+            VStack(alignment: .leading, spacing: 4) {
                 TextField(dictation.listening ? "Ich höre zu …" : "Mythos fragen", text: $text, axis: .vertical)
                     .lineLimit(1...7)
                     .focused(focused)
-                    .padding(.vertical, 13)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 15)
+                    .padding(.bottom, 5)
                     .submitLabel(.return)
                     .onChange(of: text) { old, new in
                         guard let cut = Pasted.taken(from: old, to: new) else { return }
@@ -93,10 +94,15 @@ struct Composer: View {
                         pending.append(entry)
                         Haptics.select()
                     }
-                micButton
-                    .padding(.bottom, 4)
-                actionButton
-                    .padding(.bottom, 4)
+                HStack(spacing: 4) {
+                    plusButton
+                    modelMenu
+                    Spacer(minLength: 4)
+                    micButton
+                    actionButton
+                }
+                .padding(.horizontal, 3)
+                .padding(.bottom, 7)
             }
         }
         .padding(.horizontal, 4)
@@ -119,6 +125,8 @@ struct Composer: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(34)
+            .presentationBackground(Theme.background)
+            .toggleStyle(SwitchToggleStyle(tint: Theme.toggle))
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { _, items in
@@ -156,14 +164,40 @@ struct Composer: View {
             showAdd = true
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
+                .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(.primary)
-                .frame(width: 42, height: 42)
-                .background(Theme.selected, in: Circle())
+                .frame(width: 40, height: 40)
                 .contentShape(Circle())
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Hinzufügen")
+    }
+
+    /// Das Modell steht dort, wo man schreibt – mit eigenem Zeichen und Namen.
+    private var modelMenu: some View {
+        Menu {
+            Picker("Modell", selection: $chat.model) {
+                ForEach(modelOptions) { option in
+                    Label {
+                        Text(option.name + (option.pro ? " · Pro" : ""))
+                        Text(option.note)
+                    } icon: { ModelLogo.image(option.family) }
+                    .tag(option.id)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                ModelLogo(family: chat.modelFamily, size: 16)
+                Text(chat.modelName).font(.subheadline.weight(.medium)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .frame(height: 40)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Modell: \(chat.modelName)")
     }
 
     /// Erst wenn das Blatt zu ist, Kamera/Fotos/Dateien öffnen (zwei Fenster gleichzeitig mag iOS nicht).
@@ -264,7 +298,7 @@ struct Composer: View {
             Image(systemName: dictation.listening ? "mic.fill" : "mic")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(dictation.listening ? Theme.accent : .secondary)
-                .frame(width: 38, height: 42)
+                .frame(width: 40, height: 40)
                 .scaleEffect(dictation.listening ? 1 + CGFloat(dictation.level) * 0.25 : 1)
                 .animation(.easeOut(duration: 0.1), value: dictation.level)
         }
@@ -294,7 +328,7 @@ struct Composer: View {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .bold))
                 .foregroundStyle(filled ? Theme.onAccent : .secondary)
-                .frame(width: 42, height: 42)
+                .frame(width: 40, height: 40)
                 .background(Circle().fill(filled ? Theme.accent : Theme.selected))
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -430,7 +464,6 @@ struct AddSheet: View {
                     Toggle(isOn: $chat.webSearch) {
                         row("Websuche", "globe", detail: "Aktuelle Infos aus dem Internet")
                     }
-                    .tint(Theme.accent)
                     .padding(.vertical, 10)
                     Divider().padding(.leading, 44)
                     Button { done(.grafik) } label: {
@@ -465,7 +498,6 @@ struct AddSheet: View {
                                     }
                                 }
                             }
-                            .tint(Theme.accent)
                             .padding(.vertical, 9)
                             Divider().padding(.leading, 42)
                         }

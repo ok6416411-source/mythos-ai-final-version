@@ -86,10 +86,9 @@ struct SlashListView: View {
                     Button { pick(c) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: c.icon)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Theme.accent)
+                                .font(.system(size: 17, weight: .regular))
+                                .foregroundStyle(.primary)
                                 .frame(width: 30, height: 30)
-                                .background(Theme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 6) {
                                     Text(c.cmd).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)

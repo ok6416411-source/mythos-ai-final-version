@@ -18,7 +18,7 @@ struct InviteView: View {
     }
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "gift.fill").font(.system(size: 34)).foregroundStyle(Theme.accent)

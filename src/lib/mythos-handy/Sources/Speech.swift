@@ -979,7 +979,7 @@ struct VoiceSettingsView: View {
     }
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 ForEach(MythosVoice.options) { option in
                     Button {

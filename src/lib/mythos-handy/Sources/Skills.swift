@@ -151,7 +151,7 @@ struct SkillsView: View {
     var closable = false
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 Button { editing = UserSkill(id: "", name: "", description: "", text: "") } label: { SettingLabel("Neuer Skill", "square.and.pencil") }
                 Button { loading = true } label: { SettingLabel("Aus GitHub laden", "arrow.down.circle") }
@@ -202,7 +202,7 @@ struct SkillEditView: View {
     private var ready: Bool { [name, when, text].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
 
     var body: some View {
-        Form {
+        MatteForm {
             Section("Name") { TextField("z. B. Referate", text: $name) }
             Section("Wann soll Mythos ihn benutzen?") {
                 TextField("Wenn ich ein Referat für die Schule brauche", text: $when, axis: .vertical).lineLimit(1...4)
@@ -243,7 +243,7 @@ struct SkillImportView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
+        MatteForm {
             Section {
                 TextField("github.com/name/repo", text: $link)
                     .textInputAutocapitalization(.never)

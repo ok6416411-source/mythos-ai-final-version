@@ -79,6 +79,7 @@ struct ChatView: View {
             .staysAtBottom(follow, atBottom: $atBottom)
             .onUserScroll({ follow = false }, ended: { if atBottom { follow = true } })
             .ownBottomEdge()
+            .topFade(!chat.messages.isEmpty)
             .overlay {
                 if chat.messages.isEmpty && !chat.loadingChat {
                     EmptyChatView(name: firstName, repo: chat.repo, typing: !draft.isEmpty) { starter in apply(starter) }
@@ -120,7 +121,7 @@ struct ChatView: View {
             }
         }
         // Einziger Besitzer der Tastatur-Ausweichung: SwiftUI schiebt die Eingabe mit.
-        .bottomBar {
+        .bottomBar(fade: !chat.messages.isEmpty) {
             Composer(text: $draft, pending: $pending, waiting: $waitingForUpload, focused: $focused, onSend: { send(draft) }, onVoice: { voiceMode = true })
                 .onChange(of: pending) { _, items in
                     guard waitingForUpload else { return }
@@ -188,50 +189,27 @@ struct ChatView: View {
             Button { nav.toggleDrawer() } label: { Image(systemName: "line.3.horizontal") }
                 .accessibilityLabel("Seitenleiste")
         }
-        ToolbarItem(placement: .principal) { titleMenu }
+        ToolbarItem(placement: .principal) { titleView }
         ToolbarItem(placement: .topBarTrailing) { moreMenu }
     }
 
-    private var titleMenu: some View {
-            Menu {
-                Section("Modell") {
-                    Picker("Modell", selection: $chat.model) {
-                        ForEach(modelOptions) { option in
-                            Label {
-                                Text(option.name + (option.pro ? " · Pro" : ""))
-                                Text(option.note)
-                            } icon: { ModelLogo.image(option.family) }
-                            .tag(option.id)
-                        }
-                    }
-                }
-            } label: {
-                VStack(spacing: 1) {
-                    Text(chat.currentTitle)
-                        .font(.subheadline.weight(.semibold))
+    /// Kopf: nur der Name des Chats (im Repo darunter, wo gearbeitet wird). Das Modell steht unten bei der Eingabe.
+    @ViewBuilder private var titleView: some View {
+        if chat.currentId != nil || chat.repo != nil {
+            VStack(spacing: 1) {
+                Text(chat.currentTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if let repo = chat.repo {
+                    Text(repo.name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    HStack(spacing: 3) {
-                        if let repo = chat.repo {
-                            Image(systemName: "arrow.triangle.branch").font(.system(size: 9, weight: .semibold))
-                            Text(repo.name).lineLimit(1)
-                            Text("·")
-                        }
-                        ModelLogo(family: chat.modelFamily, size: 13)
-                        Text(chat.modelName)
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 18)
-                .frame(height: 44)
-                .frame(maxWidth: 230)
-                .contentShape(Capsule())
             }
-            .tint(.primary)
-            .glass(Capsule(), interactive: true)
-            .accessibilityLabel("Modell: \(chat.modelName)")
+            .frame(maxWidth: 220)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private var moreMenu: some View {
@@ -407,16 +385,12 @@ struct EmptyChatView: View {
         Starter(icon: "doc.text.magnifyingglass", title: "Projekt erklären", action: .send("Verschaff dir einen Überblick über das Repo und erklär mir kurz, was das Projekt macht, wie es aufgebaut ist und wo die wichtigsten Teile liegen.")),
         Starter(icon: "ladybug", title: "Fehler beheben", action: .fill("Finde und behebe diesen Fehler: ")),
         Starter(icon: "plus.square.on.square", title: "Neue Funktion", action: .fill("Baue diese Funktion ein: ")),
-        Starter(icon: "checkmark.seal", title: "Tests schreiben", action: .send("Schau dir an, welche Teile ungetestet sind, und schreib sinnvolle Tests dafür. Prüf danach mit den GitHub Actions, ob sie durchlaufen.")),
-        Starter(icon: "text.book.closed", title: "README verbessern", action: .send("Lies das Projekt und schreib eine bessere, vollständige README.md.")),
     ]
 
     private let chatStarters = [
         Starter(icon: "cloud.sun", title: "Wetter heute", action: .send("Wie wird das Wetter heute?")),
         Starter(icon: "photo.artframe", title: "Bild erstellen", action: .fill("/image ")),
         Starter(icon: "pencil.line", title: "Text verbessern", action: .fill("Hilf mir, diesen Text zu verbessern: ")),
-        Starter(icon: "globe", title: "Im Internet suchen", action: .search),
-        Starter(icon: "graduationcap", title: "Etwas lernen", action: .fill("Erklär mir einfach: ")),
     ]
 
     /// Ruhig wie auf der Website: Logo und Begrüßung in der Mitte, kleine Vorschläge direkt über dem Eingabefeld.
@@ -424,10 +398,10 @@ struct EmptyChatView: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 16) {
-                MythosMark(active: false).scaleEffect(1.25)
+                MythosMark(active: false).scaleEffect(1.4)
                 Text(repo == nil ? greeting : "Was soll ich im Repo machen?")
-                    .font(.system(size: 28, weight: .medium))
-                    .tracking(-0.7)
+                    .font(Theme.hero(33))
+                    .tracking(-0.4)
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.7)
                     .lineLimit(2)
@@ -440,29 +414,32 @@ struct EmptyChatView: View {
             }
             .padding(.horizontal, 26)
             Spacer()
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(starters) { s in
-                        Button { onPick(s) } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: s.icon).font(.system(size: 14))
-                                Text(s.title).font(.subheadline)
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 14)
-                            .frame(height: 38)
-                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                            .contentShape(Capsule())
+            HStack(spacing: 8) {
+                ForEach(starters) { s in
+                    Button { onPick(s) } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Image(systemName: s.icon).font(.system(size: 17)).foregroundStyle(.secondary).frame(height: 20)
+                            Text(s.title)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                        .buttonStyle(PressStyle())
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressStyle())
                 }
-                .padding(.horizontal, 16)
             }
+            .padding(.horizontal, 12)
             .opacity(typing ? 0 : 1)
             .allowsHitTesting(!typing)
             .animation(.easeOut(duration: 0.15), value: typing)
-            .padding(.bottom, 10)
+            .padding(.bottom, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

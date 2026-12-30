@@ -29,7 +29,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MatteForm {
                 Section {
                     HStack(spacing: 14) {
                         Text(initials)
@@ -277,7 +277,7 @@ struct ConnectorsView: View {
     @State private var manualInfo: CatalogEntry?
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 ForEach(connectors.items) { c in
                     ConnectorRow(connector: c)
@@ -379,7 +379,7 @@ private struct AddConnectorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MatteForm {
                 Section {
                     TextField("https://…/mcp", text: $url)
                         .keyboardType(.URL)
@@ -430,7 +430,7 @@ struct MemoriesView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        List {
+        MatteList {
             Section {
                 HStack {
                     TextField("Neue Erinnerung, z. B. „Ich wohne in Chemnitz“", text: $draft, axis: .vertical)
@@ -506,7 +506,7 @@ struct InstructionsView: View {
     ]
 
     var body: some View {
-        Form {
+        MatteForm {
             Section {
                 TextEditor(text: $text)
                     .frame(minHeight: 180)
@@ -555,10 +555,9 @@ struct SettingLabel: View {
             Text(title)
         } icon: {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 29, height: 29)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent.opacity(0.14)))
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(.primary)
+                .frame(width: 28, height: 28)
         }
     }
 }

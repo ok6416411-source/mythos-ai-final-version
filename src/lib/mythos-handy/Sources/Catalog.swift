@@ -172,7 +172,7 @@ struct TokenSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MatteForm {
                 Section {
                     HStack(spacing: 12) {
                         ConnectorLogo(url: entry.url, name: entry.name, size: 42)
