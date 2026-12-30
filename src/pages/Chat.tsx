@@ -82,6 +82,7 @@ import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
 import { BankStepRow, ProjectCard } from "@/components/chat/ProjectCard";
 import { bank, bankView, dropBank, loadBank, MAX_STEPS, projectTitle, runBank, saveBank, type BankMeta, type BankProject, type BankState } from "@/lib/werkbank";
 import { filesOfChat, prepareFile } from "@/lib/chatFileParts";
+import { repairView } from "@/lib/repairView";
 import { MAX_REPAIRS, checkAnswer, repairPrompt } from "@/lib/selfCheck";
 import { checklistStatusPrompt, latestChecklist } from "@/lib/pinnedChecklist";
 import { identityPrompt, capabilitiesPrompt } from "@/lib/mythosCapabilities";
@@ -1658,6 +1659,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   // Checklisten im Verlauf nur als Hinweis zeigen – die aktuelle ist unten angeheftet.
   useEffect(() => { smartUIOptions.pinChecklists = true; return () => { smartUIOptions.pinChecklists = false; }; }, []);
   const pinned = useMemo(() => latestChecklist(messages), [messages]);
+  const repairs = useMemo(() => repairView(messages, sending), [messages, sending]);
   const [viewAtt, setViewAtt] = useState<ViewFile | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
   const chatFiles = useMemo(() => filesOfChat(messages), [messages]);
@@ -2199,18 +2201,12 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
               </div>
             ) : (
               <div className="max-w-3xl mx-auto px-3 sm:px-6 py-6 space-y-6">
-                {messages.map((m, i) => (
+                {messages.map((m, i) => repairs.hide.has(i) ? null : (
                   <div key={i} className="animate-fade-in">
                     {(i === 0 || dayKey(messages[i - 1].created_at) !== dayKey(m.created_at)) && (
                       <DayDivider label={dayLabel(m.created_at)} />
                     )}
-                    {m.role === "user" && m.metadata?.selfCheck ? (
-                      <div className="not-prose">
-                        <TimelineRow label="Ergebnis geprüft – verbessere" detail="Was die Prüfung gefunden hat">
-                          <div className="whitespace-pre-wrap text-foreground/80">{m.content.replace(/^🔧 Automatische Prüfung hat Probleme gefunden:\n/, "").replace(/\n\nBitte behebe[\s\S]*$/, "")}</div>
-                        </TimelineRow>
-                      </div>
-                    ) : m.role === "user" && m.metadata?.auto ? (
+                    {m.role === "user" && m.metadata?.auto ? (
                       <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-muted-foreground">
                         <div className="h-px flex-1 bg-white/10" />
                         <span className="flex items-center gap-1.5"><Target className="h-3 w-3 text-primary" /> Schritt {m.metadata.step}</span>
@@ -2296,6 +2292,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
                               <Button size="sm" variant="outline" className="mt-2 rounded-full" onClick={m.retry}>Erneut versuchen</Button>
                             )}
                             {m.content && sending && i === messages.length - 1 && <ThinkingLine since={sendStart} label={m.status ?? (kit.editStarts(m.content) ? `Ändert Stelle ${kit.editStarts(m.content)} …` : "Schreibt …")} />}
+                            {i === repairs.live && <ThinkingLine since={sendStart} label={messages[messages.length - 1].status ?? "Bessert nach, was im Test aufgefallen ist …"} />}
                             {m.song && <SongPlayer song={m.song} onSpec={(spec) => void keepSong(m, spec)} />}
                             {m.ext && <BrowserExtensionPanel initialTask={m.ext.task || undefined} />}
                             {m.agent && (
@@ -2321,7 +2318,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
                               ask={messages.filter(x => x.role === "user").slice(-6).map(x => x.content).join("\n")}
                               onConnect={(name) => { setStoreQuery(name); setCustomizeTab("connectors"); setCustomizeStore(true); setDialog("customize"); }} />
                           )}
-                          {forDisplay(m.content) && !m.metadata?.bank && !(sending && i === messages.length - 1) && (
+                          {forDisplay(m.content) && !m.metadata?.bank && i !== repairs.live && !(sending && i === messages.length - 1) && (
                             <div className="flex items-center gap-0.5 mt-2 -ml-1.5 text-muted-foreground">
                               <span className="px-1.5 text-xs">{relTime(m.created_at)}</span>
                               <button onClick={() => copyMessage(stripSmartUI(forDisplay(m.content)))} title="Kopieren" className="p-1.5 rounded-md hover:bg-white/5">

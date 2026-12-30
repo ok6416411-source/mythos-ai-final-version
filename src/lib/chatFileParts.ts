@@ -5,6 +5,13 @@ import { buildTexture, finishBBModel } from "@/lib/bbmodel";
 
 /** Datei-Blöcke (```datei:…) aus der Antwort lösen: Sie erscheinen gesammelt als Karten am Ende.
  *  Ein noch offener Block (Antwort läuft noch) wird als „wird geschrieben“ angezeigt, nie als halbe Datei. */
+/** Dateiname aus dem Seitentitel, damit zwei Spiele in einem Chat nicht beide „index.html“ heißen. */
+const pageName = (body: string[]) => {
+  const t = (/<title>([^<]{1,60})/i.exec(body.slice(0, 80).join("\n")) || [])[1] || "";
+  const slug = t.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/&\w+;/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (slug || "index") + ".html";
+};
+
 export function splitFiles(md: string, final = false) {
   const files: { name: string; content: string; base64: boolean }[] = [];
   let writing: { name: string; lines: number } | null = null;
@@ -12,7 +19,9 @@ export function splitFiles(md: string, final = false) {
   const lines = md.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const open = /^\s*```([^`\n]*)$/.exec(lines[i]);
-    const file = open ? parseFileInfo(open[1]) : null;
+    // Auch eine ganze Seite in einem schlichten ```html-Block ist eine Datei: Karte statt Hunderter Zeilen Code.
+    const page = open && /^html?$/i.test(open[1].trim()) && (lines[i + 1] === undefined ? !final : /^\s*<(?:!doctype|html)/i.test(lines[i + 1]));
+    const file = open ? parseFileInfo(open[1]) || (page ? { name: "index.html", base64: false } : null) : null;
     if (!open || !file) {
       out.push(lines[i]);
       // normalen Codeblock komplett übernehmen (darin keine Datei-Erkennung)
@@ -22,6 +31,7 @@ export function splitFiles(md: string, final = false) {
     const body: string[] = [];
     let closed = false;
     while (++i < lines.length) { if (/^\s*```\s*$/.test(lines[i])) { closed = true; break; } body.push(lines[i]); }
+    if (page) file.name = pageName(body);
     if (closed) files.push({ name: file.name, content: body.join("\n"), base64: file.base64 });
     // Antwort ist schon zu Ende, der Block aber offen (Anbieter brach ab): Datei trotzdem zeigen, nie ewig „wird geschrieben“.
     else if (final && body.length) { files.push({ name: file.name, content: body.join("\n"), base64: file.base64 }); out.push("\n_⚠ „" + file.name + "“ wurde nicht ganz fertig – schreib „weiter“, dann ergänzt Mythos den Rest._"); }

@@ -83,15 +83,18 @@ function FileCard({ name, content, base64, onOpen }: { name: string; content: st
   const prep = useMemo(() => prepareFile(name, content, base64), [name, content, base64]);
   const e = extOf(name);
   const Icon = e === "bbmodel" ? Box : fileIcon(name);
+  const page = /^html?$/i.test(e) && !base64;
+  const title = (page && /<title>([^<]{1,80})/i.exec(content)?.[1].replace(/&amp;/g, "&").trim()) || name.split("/").pop();
+  const kind = !page ? "" : content.includes("mythos-spiel.js") ? "Spiel" : content.includes("mythos-film.js") ? "Film" : content.includes("mythos-web.js") ? "Website" : "Web-App";
   const open = () => onOpen({ name, content: prep.content, base64, blob: prep.blob, note: prep.note });
   return (
     <div className="group/file not-prose flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-foreground/25">
       <button type="button" onClick={open} className="flex min-w-0 flex-1 items-center gap-3 text-left" title="Datei öffnen">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-muted-foreground"><Icon className="h-[18px] w-[18px]" /></div>
         <div className="min-w-0">
-          <div className="truncate text-sm font-medium" title={name}>{name.split("/").pop()}</div>
+          <div className="truncate text-sm font-medium" title={name}>{title}</div>
           <div className={`truncate text-[11.5px] ${prep.error ? "text-destructive" : "text-muted-foreground"}`}>
-            {prep.error ? prep.error : `${e.toUpperCase() || "Datei"}${prep.blob ? ` · ${fmtSize(prep.blob.size)}` : ""}${prep.note ? ` · ${prep.note}` : ""} · Klicken zum Öffnen`}
+            {prep.error ? prep.error : page ? `${kind} · Klicken zum Öffnen` : `${e.toUpperCase() || "Datei"}${prep.blob ? ` · ${fmtSize(prep.blob.size)}` : ""}${prep.note ? ` · ${prep.note}` : ""} · Klicken zum Öffnen`}
           </div>
         </div>
       </button>
@@ -113,8 +116,8 @@ function WritingCard({ name, lines }: { name: string; lines: number }) {
     <div className="not-prose flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2.5">
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted/50"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
       <div className="min-w-0">
-        <div className="truncate text-sm font-medium">{name.split("/").pop()}</div>
-        <div className="text-[11.5px] text-muted-foreground">wird geschrieben … {lines} Zeilen</div>
+        <div className="truncate text-sm font-medium">{/\.html?$/i.test(name) ? "Neues Projekt" : name.split("/").pop()}</div>
+        <div className="text-[11.5px] tabular-nums text-muted-foreground">Entsteht gerade · {lines} Zeilen</div>
       </div>
     </div>
   );
