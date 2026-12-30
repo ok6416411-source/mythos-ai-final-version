@@ -1,4 +1,5 @@
 import { versionReply } from "../_shared/versionReply.ts";
+import { userOf } from "../_shared/onlyUsers.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Friend-group chat: AI replies into group_messages when triggered (@ai or AI-enabled mention)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -13,7 +14,9 @@ Deno.serve(async (req) => {
   const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const { groupId, userId } = await req.json();
+    const { groupId } = await req.json();
+    const userId = await userOf(req); // nie der mitgeschickten Kennung vertrauen
+    if (!userId) return new Response(JSON.stringify({ error: "Bitte melde dich an." }), { status: 401, headers: corsHeaders });
     if (!groupId) return new Response(JSON.stringify({ error: "groupId required" }), { status: 400, headers: corsHeaders });
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;

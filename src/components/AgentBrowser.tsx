@@ -1,3 +1,4 @@
+import { authHeader } from "@/lib/authHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -116,7 +117,7 @@ const AgentBrowser = ({ task, onDone }: { task: string; onDone?: (answer: string
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          ...(await authHeader()),
         },
         body: JSON.stringify({ task: job, history: historyRef.current.slice(-8) }),
       });

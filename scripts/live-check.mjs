@@ -2,7 +2,9 @@
 // und hat sie die Fassung aus dem Repo? Gibt es die nötigen Tabellen? Ende mit Fehler, wenn etwas fehlt.
 import fs from "node:fs";
 const env = fs.existsSync(".env") ? Object.fromEntries(fs.readFileSync(".env", "utf8").split("\n").map((l) => l.match(/^(\w+)="?([^"]*)"?$/)).filter(Boolean).map((m) => [m[1], m[2]])) : {};
-const URL_ = process.env.VITE_SUPABASE_URL || env.VITE_SUPABASE_URL, KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// backend.json (eigener Server) hat Vorrang vor .env, wie auf der Website.
+const own = JSON.parse(fs.readFileSync("backend.json", "utf8")), used = own.url && own.anonKey ? own : {};
+const URL_ = process.env.VITE_SUPABASE_URL || used.url || env.VITE_SUPABASE_URL, KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || used.anonKey || env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const read = (f, re) => fs.readFileSync("supabase/functions/_shared/" + f, "utf8").match(re)[1];
 const want = read("version.ts", /"([0-9a-f]+)"/), names = JSON.parse(read("functionList.ts", /= (\[.*\])/));
 const state = async (n) => {

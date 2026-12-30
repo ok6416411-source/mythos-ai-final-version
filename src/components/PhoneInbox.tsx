@@ -1,3 +1,4 @@
+import { authHeader } from "@/lib/authHeader";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -124,7 +125,7 @@ const PhoneInbox = () => {
     const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-webhook`;
     const r = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+      headers: { "Content-Type": "application/json", ...(await authHeader()) },
       body: JSON.stringify({ phone_number: simPhone, content: simContent, channel: "whatsapp" }),
     });
     if (r.ok) {

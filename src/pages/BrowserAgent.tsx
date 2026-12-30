@@ -1,3 +1,4 @@
+import { authHeader } from "@/lib/authHeader";
 import { useEffect, useRef, useState } from "react";
 import TopNav from "@/components/TopNav";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ const BrowserAgent = () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          ...(await authHeader()),
         },
         body: JSON.stringify({ task: task.trim() }),
       });

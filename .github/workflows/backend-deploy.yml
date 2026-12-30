@@ -1,20 +1,22 @@
 name: Backend deploy
 
-# Bringt Datenbank-Migrationen und Edge Functions automatisch ins eigene Supabase-Projekt
-# (statt Lovable Cloud, das bei leeren Credits pausiert). Läuft bei jeder Änderung unter supabase/
-# auf "neu". Zweimal pro Woche ein kurzer Ping, damit das Gratis-Projekt nie einschläft.
-# Ohne die Secrets SUPABASE_ACCESS_TOKEN / SUPABASE_PROJECT_REF / SUPABASE_DB_PASSWORD passiert nichts.
+# Bringt Datenbank, Login-Einstellungen und Server-Funktionen ins eigene Supabase-Projekt (projectId in backend.json).
+# Läuft bei jeder Änderung unter supabase/ auf "neu" und fragt alle drei Tage kurz an, weil Gratis-Projekte
+# nach einer Woche ohne Aktivität pausieren. Einziges Secret: SUPABASE_ACCESS_TOKEN. Ohne das Secret passiert nichts.
 
 on:
   push:
     branches: [neu]
     paths:
       - 'supabase/**'
-      - 'scripts/backend-move/project.sh'
+      - 'scripts/backend-deploy.mjs'
       - '.github/workflows/backend-deploy.yml'
   schedule:
-    - cron: '23 6 * * 1,4'
+    - cron: '23 6 */3 * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: backend-deploy
@@ -23,37 +25,39 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-      DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      REF: cnpsiocqvqadwtlnvqyl
+      # Öffentlicher Schlüssel (steckt auch in jeder Website), kein Geheimnis.
+      VITE_SUPABASE_URL: https://cnpsiocqvqadwtlnvqyl.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_GoUir3bn7E1F-pI7xlsLKg_TkBSCFc6
     steps:
       - name: Eingerichtet?
         id: cfg
         run: |
-          if [ -n "$SUPABASE_ACCESS_TOKEN" ] && [ -n "$REF" ] && [ -n "$DB_PASSWORD" ]; then echo "on=true" >> "$GITHUB_OUTPUT"
-          else echo "Eigenes Supabase noch nicht eingerichtet (Secrets fehlen) – nichts zu tun."; echo "on=false" >> "$GITHUB_OUTPUT"; fi
-
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then echo "on=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Secret SUPABASE_ACCESS_TOKEN fehlt – der eigene Server wurde nicht aktualisiert."; echo "on=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Wach halten
+        if: github.event_name == 'schedule'
+        run: |
+          curl -sS -m 30 "$VITE_SUPABASE_URL/rest/v1/app_settings?select=key&limit=1" -H "apikey: $VITE_SUPABASE_PUBLISHABLE_KEY" -o /dev/null -w "Ping %{http_code}\n" || true
       - uses: actions/checkout@v4
-        if: steps.cfg.outputs.on == 'true'
+        if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
+        with:
+          node-version: 20
       - uses: supabase/setup-cli@v1
-        if: steps.cfg.outputs.on == 'true'
+        if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
         with:
           version: latest
-
-      - name: Projekt-Zugang holen
-        if: steps.cfg.outputs.on == 'true'
-        run: bash scripts/backend-move/project.sh
-
-      - name: Wach halten
-        if: steps.cfg.outputs.on == 'true' && github.event_name == 'schedule'
-        run: |
-          curl -sS "$NEW_URL/rest/v1/profiles?select=id&limit=1" -H "apikey: $NEW_ANON" -o /dev/null -w "Ping %{http_code}\n" || true
-
-      - name: Migrationen anwenden
+      - name: Datenbank und Einstellungen
         if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
-        run: supabase db push --db-url "$NEW_DB_URL" --include-all
-
-      - name: Edge Functions bereitstellen
+        run: node scripts/backend-deploy.mjs
+      - name: Server-Funktionen
         if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
         run: supabase functions deploy --project-ref "$REF" --no-verify-jwt --use-api
+      - name: Läuft wirklich alles?
+        if: steps.cfg.outputs.on == 'true' && github.event_name != 'schedule'
+        run: node scripts/live-check.mjs

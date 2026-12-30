@@ -1,6 +1,6 @@
 {
-  "_hinweis": "Eigenes Supabase-Backend. Leer = Lovable Cloud aus .env. Wird vom Workflow 'Backend umziehen' automatisch ausgefüllt.",
+  "_hinweis": "Eigenes Supabase-Projekt (projectId). Solange url und anonKey leer sind, nutzen Website und Apps noch Lovable Cloud aus .env; mit beiden Werten wechseln Website, iPhone-App, Mythos Code und CLI zum eigenen Server.",
   "url": "",
   "anonKey": "",
-  "projectId": ""
+  "projectId": "cnpsiocqvqadwtlnvqyl"
 }

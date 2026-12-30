@@ -51,11 +51,15 @@ def assemble(destination: Path, site: str):
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination, dirs_exist_ok=True)
     env = read_env(ROOT / ".env")
+    # backend.json (own Supabase project) wins over .env, exactly like vite.config.ts and build-desktop.mjs.
+    backend = json.loads((ROOT / "backend.json").read_text()) if (ROOT / "backend.json").exists() else {}
+    if not (backend.get("url") and backend.get("anonKey")):
+        backend = {}
     values = {
         "__SITE__": site.rstrip("/"),
         "__APP_VERSION__": version_match[1],
-        "__SUPABASE_URL__": os.environ.get("MYTHOS_SUPABASE_URL") or env.get("VITE_SUPABASE_URL", ""),
-        "__SUPABASE_KEY__": os.environ.get("MYTHOS_SUPABASE_KEY") or env.get("VITE_SUPABASE_PUBLISHABLE_KEY", ""),
+        "__SUPABASE_URL__": os.environ.get("MYTHOS_SUPABASE_URL") or backend.get("url") or env.get("VITE_SUPABASE_URL", ""),
+        "__SUPABASE_KEY__": os.environ.get("MYTHOS_SUPABASE_KEY") or backend.get("anonKey") or env.get("VITE_SUPABASE_PUBLISHABLE_KEY", ""),
     }
     if not values["__SUPABASE_URL__"].startswith("https://") or not values["__SUPABASE_KEY__"]:
         raise ValueError("Supabase URL and publishable key are missing (.env or MYTHOS_SUPABASE_URL/KEY)")

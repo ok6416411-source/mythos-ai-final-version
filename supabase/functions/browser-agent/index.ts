@@ -1,4 +1,5 @@
 import { versionReply } from "../_shared/versionReply.ts";
+import { onlyUsers } from "../_shared/onlyUsers.ts";
 import { aiFetch } from "../_shared/ai.ts";
 import { DEFAULT_LABEL, mythosIdentity } from "../_shared/identity.ts";
 // Browser-Agent: die KI surft wirklich (Suche + Seiten lesen) und streamt jeden Schritt,
@@ -123,6 +124,7 @@ async function openUrl(url: string) {
 Deno.serve(async (req) => {
   const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await onlyUsers(req); if (denied) return denied;
 
   const stream = new ReadableStream({
     async start(controller) {

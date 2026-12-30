@@ -1,4 +1,5 @@
 import { versionReply } from "../_shared/versionReply.ts";
+import { dailyLimit } from "../_shared/onlyUsers.ts";
 import { aiFetch } from "../_shared/ai.ts";
 // Gehirn der Mythos-Browser-Erweiterung: bekommt den Seiten-Kontext und gibt
 // konkrete Aktionen zurück, die die Extension im echten Browser ausführt.
@@ -36,6 +37,7 @@ Regeln:
 Deno.serve(async (req) => {
   const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const limited = dailyLimit(req, 300); if (limited) return limited;
 
   try {
     const { task, history, page, memory } = await req.json();

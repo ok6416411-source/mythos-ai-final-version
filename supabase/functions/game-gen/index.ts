@@ -1,4 +1,5 @@
 import { versionReply } from "../_shared/versionReply.ts";
+import { onlyUsers } from "../_shared/onlyUsers.ts";
 import { aiFetch } from "../_shared/ai.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 
@@ -25,6 +26,7 @@ Mache es FUN: schöner Sky-Color, Partikel/Glow erlaubt, ein klares Spielziel.`;
 Deno.serve(async (req) => {
   const stand = versionReply(req); if (stand) return stand;
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await onlyUsers(req); if (denied) return denied;
   try {
     const { prompt, title, genre } = await req.json();
     if (!prompt || typeof prompt !== "string" || prompt.length > 1000) {
