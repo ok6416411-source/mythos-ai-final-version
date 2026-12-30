@@ -8,6 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { cleanStream, nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
+import { messageCalls, rescueError, textCalls } from "./nativeCalls.ts";
 import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPlan } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
@@ -158,9 +159,10 @@ async function googleFetch(model: string, stream: boolean, payload: any, key: st
 
 /** Wartet bei einem Stream, bis wirklich Text (oder ein Werkzeug-Aufruf) kommt – erst dann zählt der Anbieter
  *  als „hat geantwortet“. Leere Streams zählen als gescheitert. Gibt einen Stream mit allem Gelesenen zurück. */
-async function firstContent(r: Response, signal: AbortSignal): Promise<Response | null> {
+async function firstContent(r: Response, signal: AbortSignal, tools: boolean, who = ""): Promise<Response | null> {
   if (!r.body) return null;
-  const reader = r.body.getReader();
+  // Keine Werkzeuge angemeldet, das Modell ruft trotzdem eins auf: als Text weitergeben, statt leer zu antworten.
+  const reader = (tools ? r.body : textCalls(r.body, (why) => console.warn("[ai] Fehler im Stream", who, why))).getReader();
   const dec = new TextDecoder();
   const got: Uint8Array[] = [];
   let text = "";
@@ -294,18 +296,26 @@ async function offloadChat(body: Record<string, any>, key: string, strong: boole
       if (!r.ok) {
         const why = await r.text().catch(() => "");
         console.warn("[ai] offload", model, r.status, why.slice(0, 160));
+        const text = body.tools ? "" : rescueError(why);
+        if (text) {
+          const head = { "x-mythos-provider": model };
+          return streaming
+            ? new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream", ...head } })
+            : new Response(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] }), { headers: { "Content-Type": "application/json", ...head } });
+        }
         // Offload meldet Fehler der Anbieter gesammelt als 502 – der eigentliche Grund steht im Text.
         offloadFailed(model, Number(/HTTP (\d{3})/.exec(why)?.[1]) || r.status);
         return null;
       }
       const head = new Headers(r.headers); head.set("x-mythos-provider", r.headers.get("x-offload-provider") || model);
       if (streaming) {
-        const got = r.body ? await firstContent(new Response(cleanStream(r.body), { headers: head }), both) : null;
+        const got = r.body ? await firstContent(new Response(cleanStream(r.body), { headers: head }), both, !!body.tools, model) : null;
         if (!got && !both.aborted) offloadFailed(model, 0);
         return got;
       }
       const j = await r.json();
       const m = j?.choices?.[0]?.message;
+      if (!body.tools) messageCalls(m);
       if (m) { delete m.reasoning; delete m.reasoning_content; if (typeof m.content === "string") m.content = m.content.replace(/<think>[\s\S]*?<\/think>\s*/g, ""); }
       if (!m || (!m.content && !m.tool_calls?.length)) { offloadFailed(model, 0); return null; }
       return new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json", "x-mythos-provider": head.get("x-mythos-provider")! } });
@@ -431,7 +441,7 @@ async function existingAiChat(
   let resp: Response | null = null;
   if (cands.length) resp = await rankedRace(cands.map((c) => ({ rank: c.rank, run: async (s: AbortSignal) => {
     const r = await c.run(s).catch(() => null);
-    return r && r.ok && streaming ? await firstContent(r, s) : r;
+    return r && r.ok && streaming ? await firstContent(r, s, hasTools) : r;
   } })), strong ? innerWindow.ms() : 0, strong ? (rank) => innerWindow.report(rank) : undefined);
   if (resp && resp.ok) return resp;
 
