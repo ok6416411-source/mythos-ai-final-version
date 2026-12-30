@@ -8,6 +8,7 @@ on:
       - 'src/lib/mythosCli.ts'
       - 'public/icon.png'
       - 'scripts/build-ios.py'
+      - 'backend.json'
       - 'src/lib/mythos-code-shared/smartui.js'
       - 'src/lib/mythos-code-shared/agentkit.js'
       - 'src/lib/mythos-code-shared/gamekit.js'

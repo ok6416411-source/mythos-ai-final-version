@@ -1,9 +1,8 @@
 /* Hintergrund-Service-Worker: führt Aufgaben selbst aus (läuft weiter, auch wenn
    das Popup geschlossen wird), speichert Chat-Verlauf + Erinnerung und kann
    mehrere Tabs parallel bedienen (Multitasking). */
-const ENDPOINT = "https://rdxaqiacoitzeowehdts.supabase.co/functions/v1/browser-control";
-const ANON =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJkeGFxaWFjb2l0emVvd2VoZHRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY0NDQzMTAsImV4cCI6MjA5MjAyMDMxMH0.M-1p5wgGsFUMRs_TcH46cpV3slLkLFky3JELQCJhk5o";
+const ENDPOINT = "https://cnpsiocqvqadwtlnvqyl.supabase.co/functions/v1/browser-control";
+const ANON = "sb_publishable_GoUir3bn7E1F-pI7xlsLKg_TkBSCFc6";
 
 const CHAT_TTL = 60_000; // Verlauf 1 Minute nach Schließen behalten
 const runs = new Map(); // tabId -> { task, cancel }

@@ -1,6 +1,6 @@
 {
   "_hinweis": "Eigenes Supabase-Projekt (projectId). Solange url und anonKey leer sind, nutzen Website und Apps noch Lovable Cloud aus .env; mit beiden Werten wechseln Website, iPhone-App, Mythos Code und CLI zum eigenen Server.",
-  "url": "",
-  "anonKey": "",
+  "url": "https://cnpsiocqvqadwtlnvqyl.supabase.co",
+  "anonKey": "sb_publishable_GoUir3bn7E1F-pI7xlsLKg_TkBSCFc6",
   "projectId": "cnpsiocqvqadwtlnvqyl"
 }
