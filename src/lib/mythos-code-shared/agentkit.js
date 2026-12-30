@@ -203,6 +203,7 @@
     const out = [];
     if (o && o.image) out.push("- " + IMAGE_TOOL + ': erstellt ein echtes Bild und zeigt es dem Nutzer. Parameter: {"prompt": "genaue englische Beschreibung", "width": 1024, "height": 1024}. Mit "edit": true bearbeitest du das zuletzt gezeigte oder angehängte Bild; prompt sagt dann nur, was sich ändert. Nutze es, wenn ein Bild gewünscht ist oder ein Arbeitsschritt eines braucht. Behaupte nie, ein Bild sei fertig, ohne das Werkzeug benutzt zu haben.');
     if (o && o.skills && o.skills.length) out.push("- " + SKILL_TOOL + ': liest einen Skill des Nutzers, bevor du eine passende Aufgabe machst. Parameter: {"name": "…"}. Vorhanden:\n' + o.skills.map((s) => "  - " + s.name + ": " + s.description).join("\n"));
+    if (o && o.computer) { const pc = pcPrompt(o.computer); if (pc) out.push(pc); }
     if (!out.length) return "";
     return "## Eingebaute Werkzeuge\n" + (o.syntax === false ? "" : 'Aufruf: genau ein Block, danach nichts mehr schreiben:\n<tool_call>{"name": "werkzeug_name", "arguments": { … }}</tool_call>\n') + out.join("\n");
   }
@@ -2679,10 +2680,109 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   /** Alte Chats verweisen noch auf frühere fertige Edits. Fehlt die Datei auf der Website, liegt sie im öffentlichen Repo. */
   const editBackup = (url) => { const m = /\/edits\/(atlas-\d\.mp4)$/.exec(str(url)); return m ? "https://raw.githubusercontent.com/ok6416411-source/mythos-ai-final-version/neu/public/edits/" + m[1] : ""; };
 
+  // ---------- Routinen: Mythos plant sie selbst ----------
+  // „Mach eine Routine für …“ oder „Schick mir jeden Morgen um 7 …“. Uhrzeit und Rhythmus aus dem Text gelten immer,
+  // was fehlt, ergänzt das Modell (routineAsk) oder eine sinnvolle Vorgabe.
+  const DAYS = [["sonntag", "sunday"], ["montag", "monday"], ["dienstag", "tuesday"], ["mittwoch", "wednesday"], ["donnerstag", "thursday"], ["freitag", "friday"], ["samstag", "saturday", "sonnabend"]];
+  const DAY_WORDS = DAYS.map((d) => d.join("|")).join("|");
+  const REPEAT = rx(L + "(?:jede[nrsm]?\\s+(?:tag|morgen|mittag|nachmittag|abend|nacht|woche|monat|werktag|" + DAY_WORDS + ")|(?:jeweils|immer)\\s+(?:am|um|montags|freitags|sonntags)|täglich|taeglich|wöchentlich|woechentlich|monatlich|werktags|(?:" + DAY_WORDS + ")s|every\\s+(?:single\\s+)?(?:day|morning|noon|evening|night|week|month|weekday|" + DAY_WORDS + ")|daily|weekly|monthly)" + R);
+  const ROUTINE_WORD = rx(L + "(?:routinen?|routines?)" + R);
+  const ROUTINE_MAKE = rx(L + "(?:mach|erstell|leg|richt|plan|bau|starte?|setz|create|make|set up|schedule|add|start)\\p{L}*" + R);
+  const ROUTINE_DO = rx(L + "(?:schick|send|gib|sag|zeig|such|fass|schreib|bericht|informier|erinner|prüf|pruef|check|erklär|stell|nenn|find|tell|give|show|remind|write|search|summari[sz]e|recommend|empfiehl)\\p{L}*" + R);
+  // „Morgenroutine“, „Routine fürs Gym“ ohne Zeitangabe: Der Nutzer will einen Plan lesen, keinen Zeitplan anlegen.
+  const LIFE_ROUTINE = /haut|pflege|\bgym\b|sport|training|workout|fitness|schlaf|dehn|yoga|skin|sleep|stretch/i;
+  function routineWish(text) {
+    const t = str(text).trim(), cmd = /^\/(?:routine|routinen|agents?-?plan)(?![\p{L}\d])\s*([\s\S]*)$/iu.exec(t);
+    if (cmd) return cmd[1].trim() ? { text: cmd[1].trim(), command: true } : { help: true, command: true };
+    if (!t || t.length > 900 || t.startsWith("/") || TEXT_WORK.test(t)) return null;
+    if (/^\s*(?:was|wie|wieso|warum|wer|welche\p{L}*|what|how|why|who|which)(?!\p{L})/iu.test(t)) return null;
+    const again = REPEAT.test(t);
+    if (ROUTINE_WORD.test(t) && ROUTINE_MAKE.test(t) && (again || !LIFE_ROUTINE.test(t))) return { text: t };
+    // Ohne das Wort „Routine“ zählt nur eine klare Bitte an Mythos am Satzanfang, und kein Bauauftrag („Bau eine App, die täglich …“).
+    if (again && !buildWish(t) && rx("^\\W*(?:(?:hey|hi|bitte|mythos|please|kannst du|könntest du|can you|ab (?:morgen|heute|jetzt))[\\s,]+)*(?:mir\\s+)?(?:jede\\p{L}*\\s+\\p{L}+[\\s,]+|every\\s+\\p{L}+[\\s,]+|täglich\\s+)?(?:(?:um|at)\\s+[\\d:.]+(?:\\s*uhr)?\\s+)?" + ROUTINE_DO.source.replace(/^.*?\(\?:schick/, "(?:schick")).test(t)) return { text: t };
+    // Höfliche Frage mit dem Verb am Ende: „Kannst du mir jeden Tag um 18 Uhr ein Rezept schicken?“
+    if (again && !buildWish(t) && /^\W*(?:(?:hey|hi|bitte|mythos)[\s,]+)*(?:kannst|könntest|würdest) du\b.*\b(?:schicken|senden|geben|sagen|zeigen|suchen|zusammenfassen|schreiben|berichten|informieren|erinnern|empfehlen|nennen|raussuchen|heraussuchen)\W*$/iu.test(t)) return { text: t };
+    return null;
+  }
+  /** Regeln: Rhythmus, Wochentag und Uhrzeit aus dem Text. fixed* = stand wirklich da. */
+  function routineRules(text) {
+    const t = str(text).toLowerCase(), o = { recurrence: "daily", hour: 8, minute: 0 };
+    const day = DAYS.findIndex((d) => rx(L + "(?:" + d.join("|") + ")s?" + R).test(t));
+    if (rx(L + "(?:werktags|jede[nr]?\\s+werktag|unter der woche|every weekday|weekdays|montag bis freitag|mo-fr)" + R).test(t)) o.recurrence = "weekdays";
+    else if (/monatlich|jeden monat|monthly|every month/.test(t)) o.recurrence = "monthly";
+    else if (day >= 0 || /wöchentlich|woechentlich|jede woche|weekly|every week/.test(t)) { o.recurrence = "weekly"; if (day >= 0) o.day = day; }
+    o.fixedRhythm = REPEAT.test(t) || day >= 0;
+    let m = /(?:um|gegen|ab|at|@)?\s*(\d{1,2})[:.](\d{2})\s*(am|pm)?(?!\d|\.\d)/.exec(t) || /(\d{1,2})()\s*(am|pm)(?!\p{L})/u.exec(t);
+    if (!m) { const x = /(\d{1,2})\s*uhr(?:\s*(\d{2}))?/.exec(t) || /(?:um|gegen|at)\s+(\d{1,2})(?!\d|\s*(?:prozent|%|euro|€|wörter|sätze))/.exec(t); if (x) m = [x[0], x[1], x[2] || "", ""]; }
+    if (m && +m[1] < 24 && +(m[2] || 0) < 60) {
+      o.hour = +m[1]; o.minute = +(m[2] || 0); o.fixedTime = true;
+      if (m[3] === "pm" && o.hour < 12) o.hour += 12; if (m[3] === "am" && o.hour === 12) o.hour = 0;
+      if (o.hour < 12 && !m[3] && /abends?\b|nachmittags?|evening|afternoon/.test(t) && o.hour > 0) o.hour += 12;
+    } else for (const [re, h] of [[/morgens|jeden morgen|früh|morning/, 7], [/mittag|noon/, 12], [/nachmittag|afternoon/, 16], [/abend|evening/, 19], [/nacht|night/, 22]]) if (re.test(t)) { o.hour = h; o.fixedTime = true; break; }
+    return o;
+  }
+  /** Nächster Termin nach `now` in der Zeitzone des Geräts. */
+  function routineNext(o, now) {
+    const n = new Date(now == null ? Date.now() : now), d = new Date(n); d.setHours(o.hour, o.minute, 0, 0);
+    for (let i = 0; i < 40; i++, d.setDate(d.getDate() + 1)) {
+      if (d <= n) continue;
+      if (o.recurrence === "weekdays" && (d.getDay() === 0 || d.getDay() === 6)) continue;
+      if (o.recurrence === "weekly" && o.day != null && d.getDay() !== o.day) continue;
+      return d;
+    }
+    return d;
+  }
+  const routineAsk = (text) => "Plane daraus eine wiederkehrende Aufgabe, die eine KI mit Internetsuche allein erledigt und als Text liefert:\n„" + str(text).slice(0, 900) + "“\n\n" +
+    'Antworte nur mit JSON: {"titel": "höchstens 5 Wörter, ohne das Wort Routine", "auftrag": "klare Anweisung für einen einzelnen Lauf: was genau gesucht oder geschrieben wird, wie lang, in welcher Form. Keine Uhrzeit, kein Rhythmus", "rhythmus": "daily|weekdays|weekly|monthly", "wochentag": 0-6 (0 = Sonntag, nur bei weekly), "uhrzeit": "HH:MM, wann das Ergebnis am nützlichsten ist"}. Titel und Auftrag in der Sprache des Nutzers.';
+  /** Fertige Routine. `answer` = Antwort des Modells (darf fehlen oder kaputt sein). */
+  function routineFrom(answer, text, now) {
+    const o = routineRules(text); let j = null;
+    try { j = JSON.parse(/\{[\s\S]*\}/.exec(str(answer))[0]); } catch (e) { /* Regeln reichen */ }
+    let title = "", prompt = "";
+    if (j) {
+      title = typeof j.titel === "string" ? j.titel.trim() : ""; prompt = typeof j.auftrag === "string" ? j.auftrag.trim() : "";
+      const h = /^(\d{1,2}):(\d{2})$/.exec(str(j.uhrzeit).trim());
+      if (!o.fixedTime && h && +h[1] < 24 && +h[2] < 60) { o.hour = +h[1]; o.minute = +h[2]; }
+      if (!o.fixedRhythm && /^(?:daily|weekdays|weekly|monthly)$/.test(j.rhythmus)) { o.recurrence = j.rhythmus; if (j.rhythmus === "weekly" && j.wochentag >= 0 && j.wochentag <= 6) o.day = +j.wochentag; }
+    }
+    if (!title) {
+      title = str(text).replace(/\s+/g, " ").replace(/^.*?\broutinen?\b[\s,:]*(?:für|fürs|die|zum|zur|mit|for|that|to)?\s*/i, "").replace(REPEAT, " ").replace(/\b(?:um|at)\s+\d{1,2}(?:[:.]\d{2})?(?:\s*uhr)?/gi, " ").replace(/\b(?:bitte|mir|please|me)\b/gi, " ").replace(/\s+/g, " ").replace(/^[\s,.]+|[\s,.!]+$/g, "") || "Routine";
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+    }
+    if (title.length > 60) title = title.slice(0, 60).replace(/\s+\S*$/, "") + " …";
+    return { title, prompt: (prompt.length > 10 ? prompt : str(text).trim()).slice(0, 2000), recurrence: o.recurrence, at: routineNext(o, now).toISOString() };
+  }
+  /** „jeden Montag um 8:00 Uhr“ */
+  function routineWhen(r, en) {
+    const d = new Date(r.at || r.schedule_at), h = d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"), day = d.getDay(), De = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"][day], En = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day];
+    if (en) return ({ daily: "every day", weekdays: "Monday to Friday", weekly: "every " + En, monthly: "on day " + d.getDate() + " of every month" }[r.recurrence] || "on " + d.toLocaleDateString("en-GB")) + " at " + h;
+    return ({ daily: "jeden Tag", weekdays: "Montag bis Freitag", weekly: "jeden " + De, monthly: "am " + d.getDate() + ". jedes Monats" }[r.recurrence] || "am " + d.toLocaleDateString("de-DE")) + " um " + h + " Uhr";
+  }
+  const routineSaid = (r, en) => en
+    ? "Your routine **" + r.title + "** is set: " + routineWhen(r, true) + ". Each result arrives as a new chat, you don't have to keep anything open."
+    : "Deine Routine **" + r.title + "** steht: " + routineWhen(r) + ". Das Ergebnis liegt jedes Mal als neuer Chat bereit, du musst dafür nichts offen lassen.";
+  const ROUTINE_HELP = "Sag mir einfach, was ich regelmäßig für dich erledigen soll, zum Beispiel:\n- „Schick mir jeden Morgen um 7 die wichtigsten Nachrichten“\n- „Mach eine Routine für neue Minecraft-Plugins, immer freitags“\n- „Fass mir jeden Sonntag die Bundesliga zusammen“\n\nFehlt die Uhrzeit, suche ich eine passende aus.";
+
+  // ---------- Eigener Computer: Mythos benutzt ihn selbst, wenn eine Aufgabe ihn braucht ----------
+  const PC_TOOL = "computer";
+  const PC_FIT = rx(L + "(?:berechn|ausrechn|rechne|simulier|auswert|analysier|konvertier|umwandl|sortier|zähl|zaehl|recherchier|python|skript|script|csv|datensatz|daten|statistik|primzahl|wahrscheinlich|calculat|simulat|analy[sz]|convert|research|count|dataset)\\p{L}*");
+  /** Ausdrücklich gewünscht: „Mach das an deinem Computer: …“, /cloudpc … */
+  function pcWish(text) {
+    const t = str(text).trim(), cmd = /^\/(?:cloudpc|cloud-pc|computer)(?![\p{L}\d])\s*([\s\S]*)$/iu.exec(t);
+    if (cmd) return { task: cmd[1].trim() };
+    if (!t || t.length > 3000 || t.startsWith("/")) return null;
+    return rx(L + "(?:cloud[- ]?pc|(?:auf|an|mit|on|with|use|nutz\\p{L}*|benutz\\p{L}*|nimm)\\s+(?:deine[mnrs]?|your)(?:\\s+eigene[nmrs]?|\\s+own)?\\s+(?:computer|rechner|pc|terminal))" + R).test(t) && !/\?\s*$/.test(t) ? { task: t } : null;
+  }
+  const pcPrompt = (text) => PC_FIT.test(str(text)) ? "- " + PC_TOOL + ': dein eigener Computer mit Python, JavaScript, Dateien und Internetsuche. Parameter: {"aufgabe": "was dort erledigt werden soll, mit allen nötigen Angaben"}. Nutze ihn von selbst, wenn etwas wirklich ausgerechnet, ausgewertet, getestet oder gründlich recherchiert werden muss. Nicht für Fragen, die du sicher weißt.' : "";
+
+  /** Der Jahresrückblick steht nur in seiner Zeit im Menü: 6. Dezember bis 5. Januar. */
+  const wrappedSeason = (now) => { const d = new Date(now == null ? Date.now() : now), m = d.getMonth(), t = d.getDate(); return (m === 11 && t >= 6) || (m === 0 && t < 6); };
+
   /** Öffentliche Nummer (Client ID) der GitHub-App von Mythos für die Anmeldung per Kurz-Code. Kein Geheimnis. Leer = Anmeldung über Git oder Token. */
   const GITHUB_APP = "";
 
   W.MythosKit = { GITHUB_APP, takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+    routineWish, routineRules, routineNext, routineAsk, routineFrom, routineWhen, routineSaid, ROUTINE_HELP, PC_TOOL, pcWish, pcPrompt, wrappedSeason,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
     SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, projectTalk, bankWish, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,

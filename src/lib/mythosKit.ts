@@ -28,7 +28,15 @@ type Kit = {
   imagePromptFrom(answer: string, wish: { prompt: string }): string;
   imageError(r: ImageAnswer, mode: string, prompt: string, said?: string): string;
   createImage(o: { mode: string; prompt: string; width?: number; height?: number; photo?: Photo }, opts?: { signal?: AbortSignal; onWait?: (i: number) => void }): Promise<ImageAnswer>;
-  toolsPrompt(o: { image?: boolean; skills?: { name: string; description: string }[]; syntax?: boolean }): string;
+  routineWish(text: string): { text?: string; help?: boolean; command?: boolean } | null;
+  routineAsk(text: string): string;
+  routineFrom(answer: string, text: string, now?: number): { title: string; prompt: string; recurrence: string; at: string };
+  routineWhen(r: { at?: string; schedule_at?: string; recurrence: string }, en?: boolean): string;
+  routineSaid(r: { title: string; recurrence: string; at: string }, en?: boolean): string;
+  ROUTINE_HELP: string; PC_TOOL: string;
+  pcWish(text: string): { task: string } | null;
+  wrappedSeason(now?: number): boolean;
+  toolsPrompt(o: { computer?: string; image?: boolean; skills?: { name: string; description: string }[]; syntax?: boolean }): string;
   goalPrompt(goal: string, step: number, max: number): string;
   goalCheck(answer: string, ctx: { step: number; before?: string[]; image?: boolean; tool?: boolean }): GoalCheck;
   goalStep(goal: string, step: number, check?: Partial<GoalCheck>): string;

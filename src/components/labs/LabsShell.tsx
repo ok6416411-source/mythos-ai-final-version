@@ -14,7 +14,7 @@ export default function LabsShell({ icon: Icon, title, subtitle, children, back 
       <main className={`container ${wide ? "max-w-6xl" : "max-w-4xl"} px-4 py-5 md:py-8 pb-[max(env(safe-area-inset-bottom),1.5rem)] space-y-5`}>
         <header className="flex items-center gap-3 min-w-0">
           {back && (
-            <Link to="/entdecken" aria-label="Zurück zu Entdecken"
+            <Link to="/app" aria-label="Zurück zum Chat"
               className="shrink-0 flex h-10 w-10 items-center justify-center rounded-xl bg-white/5 hover:bg-white/10">
               <ArrowLeft className="h-5 w-5" />
             </Link>

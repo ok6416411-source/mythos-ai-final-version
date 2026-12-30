@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   SlidersHorizontal, User as UserIcon, Sparkles, CreditCard, Gift, KeyRound, ShieldCheck, Shield,
   Brain, Drama, Crown, Plug, CloudSun, LocateFixed, MessageSquare, LogOut, FileText, Cookie as CookieIcon,
-  Scale, Save, Ticket,
+  Scale, Save, Ticket, Wrench, Users, Globe, BarChart3, Server,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -35,6 +35,7 @@ const SECTIONS: ShellSection[] = [
   { id: "allgemein", label: "Allgemein", icon: SlidersHorizontal, group: "Einstellungen" },
   { id: "profil", label: "Profil", icon: UserIcon, group: "Einstellungen" },
   { id: "ki", label: "KI & Personalisierung", icon: Sparkles, group: "Einstellungen" },
+  { id: "werkzeuge", label: "Weitere Werkzeuge", icon: Wrench, group: "Einstellungen" },
   { id: "tarif", label: "Tarif & Nutzung", icon: CreditCard, group: "Konto" },
   { id: "einladen", label: "Freunde einladen", icon: Gift, group: "Konto" },
   { id: "api", label: "API-Schlüssel", icon: KeyRound, group: "Konto" },
@@ -58,6 +59,7 @@ export default function Settings() {
       {section === "allgemein" && <General />}
       {section === "profil" && <Profile />}
       {section === "ki" && <Ai />}
+      {section === "werkzeuge" && <Tools />}
       {section === "tarif" && <Plan />}
       {section === "einladen" && <><SectionHeader title="Freunde einladen" description="Teile deinen Link. Für jede Anmeldung gibt es Bonustage." /><InvitePanel /></>}
       {section === "api" && <ApiKeysPanel />}
@@ -265,8 +267,25 @@ function Ai() {
         <LinkList links={[
           { to: "/memories", icon: Brain, label: "Erinnerungen", hint: "Was Mythos sich über dich merkt" },
           { to: "/personas", icon: Drama, label: "Personas", hint: "Eigene Charaktere und Rollen" },
+          { to: "/app?open=customize", icon: Plug, label: "Anpassen", hint: "Connectoren verbinden, eigene Skills und Anweisungen" },
+        ]} />
+      </SettingsCard>
+    </>
+  );
+}
+
+/* ---------- Weitere Werkzeuge: alles, was nicht ins Hauptmenü gehört ---------- */
+function Tools() {
+  return (
+    <>
+      <SectionHeader title="Weitere Werkzeuge" description="Alles, was du seltener brauchst." />
+      <SettingsCard>
+        <LinkList links={[
+          { to: "/raeume", icon: Users, label: "Räume", hint: "Mit Freunden zusammen in einem Chat" },
+          { to: "/browser", icon: Globe, label: "Browser-Agent", hint: "Mythos bedient deinen Browser" },
           { to: "/twin", icon: Crown, label: "AI Twin", hint: "Eine KI, die schreibt wie du" },
-          { to: "/app?open=connectors", icon: Plug, label: "Connectoren", hint: "Notion, GitHub, Canva & Co. verbinden" },
+          { to: "/analytics", icon: BarChart3, label: "Analytics", hint: "Deine Chats und Nutzung in Zahlen" },
+          { to: "/mc-servers", icon: Server, label: "Minecraft-Server", hint: "Deine Server mit Mythos verbinden" },
         ]} />
       </SettingsCard>
     </>

@@ -1,121 +1,80 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { MessageSquare, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { kit } from "@/lib/mythosKit";
 import TopNav from "@/components/TopNav";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Bot, Plus, Trash2, Clock, RefreshCw, CheckCircle2, XCircle, Pause } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { toast } from "sonner";
 
-type Task = {
-  id: string; title: string; prompt: string; mode: string;
-  schedule_at: string; recurrence: string; status: string;
-  last_run_at: string | null; last_result: string | null;
-};
+type Task = { id: string; title: string; prompt: string; schedule_at: string; recurrence: string; status: string; last_run_at: string | null; last_result: string | null };
 
-const Agents = () => {
+/** Routinen: angelegt werden sie im Chat, hier sieht man sie, pausiert oder löscht sie. */
+export default function Agents() {
   const { user } = useAuth();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [title, setTitle] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [when, setWhen] = useState("");
-  const [recurrence, setRecurrence] = useState("once");
-  const [creating, setCreating] = useState(false);
-  const [pausedTasks, setPausedTasks] = useState<Set<string>>(new Set());
+  const [tasks, setTasks] = useState<Task[] | null>(null);
 
-  const load = async () => {
-    const { data } = await supabase.from("agent_tasks").select("*").order("schedule_at", { ascending: true });
-    if (data) setTasks(data as Task[]);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("agent_tasks").select("*").order("schedule_at", { ascending: true });
+    if (error) toast.error("Routinen konnten nicht geladen werden");
+    setTasks((data ?? []) as Task[]);
+  }, []);
+  useEffect(() => { if (user) void load(); }, [user, load]);
+
+  const remove = async (t: Task) => {
+    if (!confirm(`„${t.title}“ löschen?`)) return;
+    const { error } = await supabase.from("agent_tasks").delete().eq("id", t.id);
+    if (error) toast.error("Löschen hat nicht geklappt");
+    void load();
   };
-  useEffect(() => { if (user) load(); }, [user]);
-
-  const create = async () => {
-    if (!title.trim() || !prompt.trim() || !when) return toast.error("Bitte alle Felder ausfüllen");
-    setCreating(true);
-    const { error } = await supabase.from("agent_tasks").insert({
-      user_id: user!.id, title, prompt, schedule_at: new Date(when).toISOString(), recurrence,
-    });
-    setCreating(false);
-    if (error) return toast.error(error.message);
-    toast.success("Auto-Agent geplant!");
-    setTitle(""); setPrompt(""); setWhen(""); setRecurrence("once");
-    load();
-  };
-
-  const remove = async (id: string) => {
-    await supabase.from("agent_tasks").delete().eq("id", id);
-    load();
+  const pause = async (t: Task, on: boolean) => {
+    // Beim Einschalten zählt der nächste Termin, nicht der verpasste.
+    const at = new Date(t.schedule_at);
+    while (on && at.getTime() < Date.now()) {
+      if (t.recurrence === "monthly") at.setMonth(at.getMonth() + 1); else at.setDate(at.getDate() + (t.recurrence === "weekly" ? 7 : 1));
+      if (t.recurrence === "weekdays" && (at.getDay() === 0 || at.getDay() === 6)) at.setDate(at.getDate() + (at.getDay() === 6 ? 2 : 1));
+    }
+    const { error } = await supabase.from("agent_tasks").update({ status: on ? "pending" : "paused", schedule_at: at.toISOString() }).eq("id", t.id);
+    if (error) toast.error("Das hat nicht geklappt");
+    void load();
   };
 
   return (
     <div className="min-h-screen flex flex-col">
       <TopNav />
-      <main className="container py-6 max-w-4xl">
-        <div className="flex items-center gap-2 mb-2">
-          <Bot className="h-6 w-6 text-primary" />
-          <h1 className="font-display text-2xl font-bold">Auto-Agents</h1>
-        </div>
-        <p className="text-muted-foreground text-sm mb-6">
-          Plane Aufgaben, die deine AI im Hintergrund ausführt — z.B. „Finde mir morgen die besten Minecraft Plugins". Ergebnisse landen als neuer Chat in deinem Verlauf.
-        </p>
+      <main className="container max-w-2xl py-8">
+        <h1 className="text-2xl font-semibold">Routinen</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Aufgaben, die Mythos regelmäßig von selbst erledigt. Jedes Ergebnis kommt als neuer Chat.</p>
 
-        <Card className="glass-strong p-4 mb-6 space-y-3">
-          <h2 className="font-semibold text-sm">Neuer Agent</h2>
-          <Input placeholder="Titel (z.B. Daily Plugin News)" value={title} onChange={e => setTitle(e.target.value)} />
-          <Textarea placeholder="Was soll die AI tun? (kann /research, /image etc. enthalten)" value={prompt} onChange={e => setPrompt(e.target.value)} rows={3} />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="agent-when" className="text-xs text-muted-foreground">Wann?</label>
-              <Input id="agent-when" type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} />
-            </div>
-            <div>
-              <label id="agent-rec-label" className="text-xs text-muted-foreground">Wiederholung</label>
-              <Select value={recurrence} onValueChange={setRecurrence}>
-                <SelectTrigger aria-labelledby="agent-rec-label"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="once">Einmal</SelectItem>
-                  <SelectItem value="daily">Täglich</SelectItem>
-                  <SelectItem value="weekly">Wöchentlich</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <Button onClick={create} disabled={creating} className="bg-gradient-primary text-primary-foreground">
-            <Plus className="h-4 w-4 mr-1" /> Agent planen
-          </Button>
-        </Card>
-
-        <div className="space-y-2">
-          {tasks.map(t => (
-            <Card key={t.id} className="glass p-3 flex items-start gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-medium">{t.title}</span>
-                  <Badge variant={t.status === "done" ? "default" : t.status === "failed" ? "destructive" : "secondary"} className="text-[10px]">
-                    {t.status === "pending" && <Clock className="h-3 w-3 mr-1" />}
-                    {t.status === "done" && <CheckCircle2 className="h-3 w-3 mr-1" />}
-                    {t.status === "failed" && <XCircle className="h-3 w-3 mr-1" />}
-                    {t.status}
-                  </Badge>
-                  {t.recurrence !== "once" && <Badge variant="outline" className="text-[10px]"><RefreshCw className="h-2.5 w-2.5 mr-1" />{t.recurrence}</Badge>}
+        <div className="mt-6 space-y-2">
+          {tasks?.map(t => {
+            const over = t.status === "done" || t.status === "failed";
+            return (
+              <div key={t.id} className="flex items-start gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium">{t.title}</div>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {t.status === "paused" ? "Pausiert" : t.status === "done" ? "Erledigt" : t.status === "failed" ? "Hat nicht geklappt" : kit.routineWhen(t).replace(/^./, c => c.toUpperCase())}
+                  </p>
+                  <p className="mt-2 line-clamp-3 text-sm">{t.prompt}</p>
+                  {t.last_run_at && <p className="mt-2 text-xs text-muted-foreground">Zuletzt {new Date(t.last_run_at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}{/^Hat gerade nicht/.test(t.last_result || "") ? ": " + t.last_result : ""}</p>}
                 </div>
-                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.prompt}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">{new Date(t.schedule_at).toLocaleString("de-DE")}</p>
+                {!over && <Switch checked={t.status !== "paused"} onCheckedChange={on => void pause(t, on)} aria-label={`${t.title} an oder aus`} />}
+                <Button size="icon" variant="ghost" className="-my-1.5 h-9 w-9" onClick={() => void remove(t)} aria-label={`${t.title} löschen`}><Trash2 className="h-4 w-4" /></Button>
               </div>
-              <Button size="icon" variant="ghost" onClick={() => remove(t.id)}>
-                <Trash2 className="h-4 w-4 text-destructive" />
-              </Button>
-            </Card>
-          ))}
-          {tasks.length === 0 && <p className="text-center text-muted-foreground text-sm py-8">Noch keine Auto-Agents geplant.</p>}
+            );
+          })}
+          {tasks?.length === 0 && (
+            <div className="rounded-xl border border-border bg-card p-6 text-center">
+              <p className="font-medium">Noch keine Routinen</p>
+              <p className="mt-1 text-sm text-muted-foreground">Sag Mythos im Chat, was es regelmäßig machen soll, zum Beispiel: „Schick mir jeden Morgen um 7 die wichtigsten Nachrichten“.</p>
+            </div>
+          )}
         </div>
+        <Button asChild className="mt-5"><Link to="/app"><MessageSquare className="mr-2 h-4 w-4" />Neue Routine im Chat</Link></Button>
       </main>
     </div>
   );
-};
-export default Agents;
+}

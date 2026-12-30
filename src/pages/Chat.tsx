@@ -11,6 +11,7 @@ import { useState, useEffect, useRef, useMemo, useLayoutEffect } from "react";
 import ImageGeneration, { type GeneratedImage } from "@/components/chat/ImageGeneration";
 import WeatherCard, { type WeatherData } from "@/components/chat/WeatherCard";
 import { isWeatherQuestion, rememberWeatherPlace, requestWeatherLocation, weatherHint } from "@/lib/weatherHint";
+import { askAI } from "@/lib/labs";
 import { kit, type ImageWish } from "@/lib/mythosKit";
 import { makeImage, writeImagePrompt } from "@/lib/aiImage";
 import { getSkills } from "@/lib/userSkills";
@@ -797,14 +798,13 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       nav("/wrapped");
       return;
     }
-    // /cloudpc — Mythos Cloud-PC öffnen, optional direkt mit Aufgabe
-    const pcMatch = text.match(/^\/(?:cloudpc|cloud-pc|pc|computer)\b\s*([\s\S]*)$/i);
-    if (pcMatch) {
-      if (!override) setInput("");
-      const t = pcMatch[1].trim();
-      nav(t ? `/cloud-pc?task=${encodeURIComponent(t)}` : "/cloud-pc");
-      return;
-    }
+    // Routinen plant Mythos selbst: „Schick mir jeden Morgen um 7 …“, „Mach eine Routine für …“.
+    const plainAsk = !wish && !songWish && !ownSkill && !viaConnector && !attachments.length;
+    const routine = plainAsk ? kit.routineWish(text) : null;
+    if (routine?.help) { if (!override) setInput(""); localReply(kit.ROUTINE_HELP); return; }
+    // Eigener Computer, direkt hier im Chat.
+    const pc = plainAsk && !routine ? kit.pcWish(text) : null;
+    if (pc && !pc.task) { if (!override) setInput(""); localReply("Sag mir einfach, was ich auf meinem Computer machen soll, zum Beispiel: „Rechne auf deinem Computer aus, wie viele Primzahlen es bis 100.000 gibt“."); return; }
     if (wish?.mode === "help") { if (!override) setInput(""); localReply("Beschreib dein Bild, z. B. `/image ein Fuchs im Schnee bei Sonnenaufgang`. Hängst du ein Foto an, bearbeite ich es: `/image mach den Himmel dramatisch`."); return; }
     if (sub.chatLimitReached) { setPaywall({ open: true, reason: `Du hast dein tägliches Free-Limit (${20} Chats) erreicht.` }); return; }
     if (songWish?.help) { if (!override) setInput(""); localReply(kit.MUSIC_HELP); return; }
@@ -872,6 +872,35 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       setSending(false); loadConvs(); return;
     }
 
+
+    if (routine?.text) {
+      const en = kit.langOf(text) === "en";
+      const show = (content: string, status?: string) => setMessages(prev => [...(prev[prev.length - 1]?.role === "assistant" ? prev.slice(0, -1) : prev), { role: "assistant", content, status }]);
+      show("", en ? "Planning your routine …" : "Plant deine Routine …");
+      // Das Modell wählt Titel, Auftrag und fehlende Zeiten; braucht es zu lange, reichen die Regeln.
+      const answer = await Promise.race([askAI("Du planst wiederkehrende Aufgaben. Antworte nur mit JSON.", [{ role: "user", content: kit.routineAsk(routine.text) }]).catch(() => ""), new Promise<string>(r => setTimeout(() => r(""), 9000))]);
+      const r = kit.routineFrom(answer, routine.text);
+      const { error } = await supabase.from("agent_tasks").insert({ user_id: user.id, title: r.title, prompt: r.prompt, schedule_at: r.at, recurrence: r.recurrence, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin" });
+      const content = error ? (/20/.test(error.message) ? "Du hast schon 20 Routinen. Lösch zuerst eine unter Mehr → Routinen." : "Die Routine konnte gerade nicht gespeichert werden. Versuch es gleich noch einmal.")
+        : kit.routineSaid(r, en) + (en ? "\n\n[Change or delete](/agents)" : "\n\n[Ändern oder löschen](/agents)");
+      show(content);
+      await supabase.from("messages").insert([{ conversation_id: convId, role: "user", content: text }, { conversation_id: convId, role: "assistant", content }]);
+      await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+      autoTitle(convId!, text, content).catch(() => {});
+      setSending(false); loadConvs(); return;
+    }
+
+    if (pc?.task && !goalText) {
+      stopRef.current = false;
+      setMessages(prev => [...prev, { role: "assistant", content: "", status: "Startet seinen Computer …" }]);
+      await supabase.from("messages").insert({ conversation_id: convId, role: "user", content: text });
+      const content = await runComputer(pc.task);
+      setMessages(prev => [...prev.slice(0, -1), { role: "assistant", content }]);
+      await supabase.from("messages").insert({ conversation_id: convId, role: "assistant", content });
+      await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+      autoTitle(convId!, text, content).catch(() => {});
+      setSending(false); loadConvs(); return;
+    }
 
     if (songWish?.prompt && !goalText) {
       const { songSpec } = await import("@/lib/musik");
@@ -1246,6 +1275,15 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   };
 
   /** Zusätzliche Hinweise fürs Modell: eigene Anweisungen, Projekt, Werkzeuge und /goal. */
+  /** Eigener Computer: jeder Schritt steht in der Statuszeile, zurück kommt die fertige Antwort mit Dateien. */
+  const runComputer = async (task: string) => {
+    const { computerInChat, pcAnswer } = await import("@/lib/cloudPc/inChat");
+    return pcAnswer(await computerInChat(task, {
+      status: (status) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status }]),
+      stopped: () => stopRef.current,
+    }));
+  };
+
   const buildHints = (
     tools: Awaited<ReturnType<typeof collectTools>>,
     goalNow: { text: string; step: number } | null,
@@ -1267,7 +1305,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     const own2 = kit.skillHints(lastUserTextRef.current, skills);
     const used = forced.length ? forced : skills.filter(s => own2.used.includes(s.name));
     for (const s of used) parts.push(`## Skill des Nutzers: ${s.name}\n${s.text}`);
-    parts.push(kit.toolsPrompt({ image: true, skills: skills.filter(s => s.on !== false && !used.includes(s)).slice(0, 40).map(s => ({ name: s.name, description: s.description.slice(0, 160) })) }));
+    parts.push(kit.toolsPrompt({ computer: edit ? "" : ask, image: true, skills: skills.filter(s => s.on !== false && !used.includes(s)).slice(0, 40).map(s => ({ name: s.name, description: s.description.slice(0, 160) })) }));
     parts.push(need.tools);
     if (need.servers) parts.push(connectorsHint());
     parts.push(need.files);
@@ -1346,14 +1384,14 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     let patchFix = "";
     // Ziel-Modus: frühere Schritte merken, damit Wiederholungen und leere Ankündigungen auffallen.
     const stepsDone: string[] = [];
-    let pictures = 0;
+    let pictures = 0, pcRuns = 0;
     const lastImg = (m: ApiMsg) => Array.isArray(m.content) ? (m.content as { type?: string; image_url?: { url?: string } }[]).find(p => p.type === "image_url")?.image_url?.url : undefined;
     let lastPicture = lastImg(history[history.length - 1]) || [...messages].reverse().find(m => m.image)?.image?.url || [...history].reverse().map(lastImg).find(Boolean);
     let stepImage = false, stepTool = false, weak = 0;
     // Ziele brauchen Platz zum Arbeiten: statt Instant/Low läuft derselbe Modelltyp auf Normal.
     const goalModel = goalText && /:(?:instant|low)$/.test(mythosId) ? mythosId.replace(/:.*/, ":normal") : undefined;
     const usedServers: string[] = [];
-    const names = [kit.IMAGE_TOOL, kit.SKILL_TOOL, kit.SHOW_TOOL, ...tools.map(t => t.key)];
+    const names = [kit.PC_TOOL, kit.IMAGE_TOOL, kit.SKILL_TOOL, kit.SHOW_TOOL, ...tools.map(t => t.key)];
     // Selbstständige Schritte ohne /goal: nur wenn Mythos am Ende „[WEITER: …]“ schreibt.
     let auto = 0;
     const stopped = () => { if (goalText || auto) setGoal(g => g && { ...g, status: "gestoppt" }); };
@@ -1448,6 +1486,15 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
         if (shown.server && !usedServers.includes(shown.server)) usedServers.push(shown.server);
         setMessages(prev => [...prev, { role: "assistant", content: "", status: shown.server ? `Öffnet ${shown.server} …` : undefined }]);
         history.push({ role: "user", content: `Ergebnis von Werkzeug ${call.name}:\n${shown.text}` });
+        if (stopRef.current) { setMessages(prev => prev.slice(0, -1)); stopped(); break; }
+        continue;
+      }
+      if (call && call.name === kit.PC_TOOL) {
+        const args = (call.arguments || {}) as { aufgabe?: string; task?: string };
+        setMessages(prev => [...prev, { role: "assistant", content: "", status: "Startet seinen Computer …" }]);
+        const result = ++pcRuns > 2 ? "Der Computer war in dieser Aufgabe schon zweimal an. Antworte jetzt mit dem, was du hast." : await runComputer(String(args.aufgabe || args.task || userText));
+        history.push({ role: "user", content: `Ergebnis von Werkzeug ${call.name}:\n${result.slice(0, 12000)}\n\nAntworte jetzt dem Nutzer damit. Dateien, die er bekommen soll, schreibst du vollständig als Datei-Block.` });
+        setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], status: undefined }]);
         if (stopRef.current) { setMessages(prev => prev.slice(0, -1)); stopped(); break; }
         continue;
       }
@@ -1655,8 +1702,9 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
 
   // Von der Startseite: /app?open=connectors öffnet direkt den Connector-Store.
   useEffect(() => {
-    if (!visible || searchParams.get("open") !== "connectors") return;
-    setCustomizeStore(true); setDialog("customize");
+    const want = searchParams.get("open");
+    if (!visible || !want || !["connectors", "customize", "projects", "artifacts"].includes(want)) return;
+    if (want === "connectors" || want === "customize") { setCustomizeTab("connectors"); setCustomizeStore(want === "connectors"); setDialog("customize"); } else setDialog(want as "projects" | "artifacts");
     const next = new URLSearchParams(searchParams); next.delete("open");
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1800,22 +1848,14 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
         </button>
         <NavItem icon={FolderOpen} label="Projekte" onClick={() => setDialog("projects")} active={!!activeProject} />
         <NavItem icon={AppWindow} label="Apps bauen" onClick={() => nav("/build")} />
+        <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
+        {kit.wrappedSeason() && <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} />}
         <button type="button" onClick={() => setNavMore(o => !o)} aria-expanded={navMore}
           className="w-full flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] text-left text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground">
           <ChevronRight className={`h-[18px] w-[18px] shrink-0 transition-transform ${navMore ? "rotate-90" : ""}`} />
           <span>Mehr</span>
         </button>
-        {navMore && (
-          <>
-            <NavItem icon={Briefcase} label="Anpassen" onClick={() => { setCustomizeTab("connectors"); setCustomizeStore(false); setDialog("customize"); }} />
-            <NavItem icon={Shapes} label="Artifacts" onClick={() => setDialog("artifacts")} />
-            <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />
-            <NavItem icon={Monitor} label="Cloud-PC" onClick={() => nav("/cloud-pc")} />
-            <NavItem icon={Globe2} label="Welt-Modus" onClick={() => nav("/welt")} />
-            <NavItem icon={Compass} label="Entdecken" onClick={() => nav("/entdecken")} />
-            <NavItem icon={CalendarHeart} label="Rückblick" onClick={() => nav("/wrapped")} />
-          </>
-        )}
+        {navMore && <NavItem icon={Clock} label="Routinen" onClick={() => nav("/agents")} />}
       </div>
 
       {/* Chats */}

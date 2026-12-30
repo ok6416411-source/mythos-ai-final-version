@@ -74,7 +74,7 @@ const LoggedInHome = () => {
             <LogoMark size="sm" className="h-6 w-6" />
             <span className="font-semibold text-lg tracking-tight">Mythos AI</span>
             <div className="hidden md:flex gap-7 ml-8">
-              {[["/app", "Chat"], ["/build", "Erstellen"], ["/entdecken", "Entdecken"], ["/downloads", "Downloads"]].map(([to, label]) => (
+              {[["/app", "Chat"], ["/build", "Apps bauen"], ["/app?open=projects", "Projekte"], ["/downloads", "Downloads"]].map(([to, label]) => (
                 <Link key={to} to={to} className="text-foreground/80 hover:text-foreground text-sm font-medium transition-colors">{label}</Link>
               ))}
             </div>

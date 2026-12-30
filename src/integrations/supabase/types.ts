@@ -69,6 +69,7 @@ export type Database = {
           schedule_at: string
           status: string
           title: string
+          tz: string
           updated_at: string
           user_id: string
         }
@@ -84,6 +85,7 @@ export type Database = {
           schedule_at: string
           status?: string
           title: string
+          tz?: string
           updated_at?: string
           user_id: string
         }
@@ -98,6 +100,7 @@ export type Database = {
           schedule_at?: string
           status?: string
           title?: string
+          tz?: string
           updated_at?: string
           user_id?: string
         }

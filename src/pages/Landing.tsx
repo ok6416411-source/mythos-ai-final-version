@@ -338,7 +338,7 @@ const Landing = () => {
             </div>
           </div>
           {[
-            { title: "Produkt", links: [["#funktionen", "Funktionen"], ["#preise", "Preise"], ["/galerie", "Galerie"], ["/try", "Ohne Konto testen"]] },
+            { title: "Produkt", links: [["#funktionen", "Funktionen"], ["#preise", "Preise"], ["/try", "Ohne Konto testen"]] },
             { title: "Für Entwickler", links: [["/docs", "API-Doku"], ["/downloads", "Downloads"], ["/code", "Mythos Code"]] },
             { title: "Rechtliches", links: [["/impressum", "Impressum"], ["/datenschutz", "Datenschutz"], ["/nutzungsbedingungen", "AGB"], ["/cookie", "Cookies"], ["/ki-regeln", "KI-Regeln"]] },
           ].map(col => (

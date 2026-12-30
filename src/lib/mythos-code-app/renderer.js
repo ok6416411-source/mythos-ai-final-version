@@ -2638,7 +2638,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.c
 $("navProj").onclick = (e) => { if (e.target.id !== "btnAddProj") pickProject(); };
 // ---------- Seiten in der App: Cloud-PC, Räume und Vorschau als Tabs statt eigener Fenster ----------
 const itabs = new Map(); let iActive = null;
-const NAV_OF = { cloudpc: "navPc", raeume: "navRaum" };
+const NAV_OF = { raeume: "navRaum" };
 function inappShow(key) {
   iActive = key; document.body.classList.add("inapp-open");
   itabs.forEach((t, k) => { t.wv.classList.toggle("on", k === key); t.tab.classList.toggle("on", k === key); });
@@ -2646,7 +2646,7 @@ function inappShow(key) {
 }
 function inappHide() {
   document.body.classList.remove("inapp-open");
-  document.querySelectorAll("#side .nav.on").forEach((b) => b.classList.remove("on"));
+  document.querySelectorAll("#side .nav.on, .hnav .nav.on").forEach((b) => b.classList.remove("on"));
 }
 function inappClose(key) {
   const t = itabs.get(key); if (!t) return;
@@ -2685,10 +2685,10 @@ const siteUrl = (p) => CFG.site.replace(/\/$/, "") + p;
 function openCloudPc(task) {
   inappOpen("cloudpc", "🖥 Cloud-PC", siteUrl("/cloud-pc" + (task ? "?task=" + encodeURIComponent(task) : "")), !!task);
 }
-$("navPc").onclick = () => openCloudPc("");
+
 // Jahresrückblick („Dein Mythos 2026“) – dieselbe Seite wie auf der Website, angemeldet im App-Fenster.
 function openWrapped() { inappOpen("wrapped", "Dein Mythos " + new Date().getFullYear(), siteUrl("/wrapped"), true); }
-{ const nw = $("navWrapped"); if (nw) nw.onclick = () => openWrapped(); }
+{ const nw = $("navWrapped"); if (nw) { nw.onclick = () => openWrapped(); if (!kit.wrappedSeason()) nw.style.display = "none"; } }
 function openInvite() { inappOpen("einladen", "Freunde einladen", siteUrl("/settings/einladen"), true); }
 { const ni = $("navInvite"); if (ni) ni.onclick = () => openInvite(); }
 function openRaeume(invite) {

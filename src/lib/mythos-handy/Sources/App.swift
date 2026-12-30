@@ -163,6 +163,7 @@ struct MainView: View {
                     .shadow(color: .black.opacity(0.3 * progress), radius: 24)
                     .offset(x: offset)
             }
+            .modifier(UpdateNotice())
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20, coordinateSpace: .global)
                     .updating($drag) { value, state, _ in

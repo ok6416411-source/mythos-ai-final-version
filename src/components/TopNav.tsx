@@ -15,8 +15,8 @@ import MinecraftAvatar from "./MinecraftAvatar";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import {
-  BookOpen, ChevronDown, Code2, Compass, Download, Globe, Image as ImageIcon, Key, LogOut, Menu, MessageSquare, Settings2,
-  Shield, Sparkles, Tag, Users, Wand2,
+  BookOpen, ChevronDown, Clock, Code2, Download, FolderOpen, Key, LogOut, Menu, MessageSquare, Settings2,
+  Shield, Sparkles, Tag,
 } from "lucide-react";
 
 const DISCORD_URL = "https://discord.gg/MewpPph3aw";
@@ -27,23 +27,19 @@ const GUEST: Item[] = [
   { to: "/#funktionen", label: "Funktionen", icon: Sparkles },
   { to: "/#preise", label: "Preise", icon: Tag },
   { to: "/downloads", label: "Downloads", icon: Download },
-  { to: "/galerie", label: "Galerie", icon: ImageIcon },
   { to: "/docs", label: "API", icon: BookOpen },
 ];
 
 const MEMBER: Item[] = [
   { to: "/app", label: "Chat", icon: MessageSquare },
-  { to: "/create", label: "Erstellen", icon: Wand2 },
-  { to: "/build", label: "Coding", icon: Code2 },
-  { to: "/raeume", label: "Räume", icon: Users },
-  { to: "/entdecken", label: "Entdecken", icon: Compass },
-  { to: "/downloads", label: "Downloads", icon: Download },
+  { to: "/build", label: "Apps bauen", icon: Code2 },
+  { to: "/app?open=projects", label: "Projekte", icon: FolderOpen },
 ];
 
 const MORE: Item[] = [
-  { to: "/browser", label: "Browser-Agent", icon: Globe },
+  { to: "/downloads", label: "Downloads", icon: Download },
+  { to: "/agents", label: "Routinen", icon: Clock },
   { to: "/docs", label: "API-Doku", icon: BookOpen },
-  { to: "/settings/api", label: "API-Schlüssel", icon: Key },
   { to: DISCORD_URL, label: "Discord", icon: MessageSquare, external: true },
 ];
 
@@ -72,23 +68,12 @@ const TopNav = () => {
           {items.map(it => linkFor(it, cn(
             "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
             active(it.to) ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
-            // Auf mittleren Bildschirmen wird die Leiste sonst zu voll.
-            user && (it.to === "/entdecken" || it.to === "/raeume") && "hidden lg:inline-flex",
           )))}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground">Mehr <ChevronDown className="ml-1 h-3.5 w-3.5" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="glass-strong w-60">
-              {user && (
-                <>
-                  {MEMBER.filter(it => it.to === "/entdecken" || it.to === "/raeume").map(it => (
-                    <DropdownMenuItem key={it.to} asChild className="lg:hidden">
-                      <Link to={it.to}><it.icon className="mr-2 h-4 w-4" />{it.label}</Link>
-                    </DropdownMenuItem>
-                  ))}
-                </>
-              )}
               {more.map(it => (
                 <DropdownMenuItem key={it.to} asChild>
                   {it.external

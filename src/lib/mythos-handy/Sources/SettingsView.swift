@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var deleting = false
     @State private var message: String?
 
+    @ObservedObject private var updater = Updater.shared
     private var version: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "–"
     }
@@ -45,6 +46,12 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+
+                if let release = updater.release {
+                    Section {
+                        Button { updater.install() } label: { SettingLabel("Version \(release.version) installieren", "arrow.down.circle") }
+                    } footer: { Text(release.notes) }
                 }
 
                 if let usage {
@@ -103,6 +110,7 @@ struct SettingsView: View {
                             Text(AccentChoice(rawValue: accentRaw)?.name ?? "Graphit")
                         } label: { SettingLabel("Aussehen", "paintbrush") }
                     }
+                    NavigationLink { WidgetsListView() } label: { SettingLabel("Meine Widgets", "rectangle.3.group") }
                     Toggle(isOn: $haptics) { SettingLabel("Vibrieren beim Antworten", "iphone.radiowaves.left.and.right") }
                     Toggle(isOn: $notifyLong) { SettingLabel("Mitteilung bei langen Antworten", "bell.badge") }
                         .onChange(of: notifyLong) { _, on in if on { Task { await Notifier.askOnce() } } }
@@ -112,18 +120,6 @@ struct SettingsView: View {
                     Text("Dauert eine Antwort länger als 30 Sekunden, meldet sich Mythos, sobald sie fertig ist – auch wenn du kurz in eine andere App wechselst.")
                 }
 
-                Section("Mehr") {
-                    Button { web = WebPage(title: "Jahresrückblick", path: "/wrapped") } label: {
-                        SettingLabel("Jahresrückblick", "sparkles.rectangle.stack")
-                    }
-                    NavigationLink { InviteView() } label: {
-                        SettingLabel("Freunde einladen", "gift")
-                    }
-                    NavigationLink { WidgetsListView() } label: {
-                        SettingLabel("Meine Widgets", "rectangle.3.group")
-                    }
-                }
-
                 Section("Mythos Code") {
                     LabeledContent {
                         Text(remote.paired ? (remote.online ? "Online" : "Verbunden") : "Nicht verbunden")
@@ -131,6 +127,7 @@ struct SettingsView: View {
                 }
 
                 Section("Konto") {
+                    NavigationLink { InviteView() } label: { SettingLabel("Freunde einladen", "gift") }
                     Button { web = WebPage(title: "Konto", path: "/settings/konto") } label: { SettingLabel("Konto auf der Website", "person.crop.circle") }
                     Link(destination: Config.page("/")) { SettingLabel("Website öffnen", "safari") }
                     Button { web = WebPage(title: "Datenschutz", path: "/datenschutz") } label: { SettingLabel("Datenschutz", "hand.raised") }
@@ -174,6 +171,7 @@ struct SettingsView: View {
             .overlay { if deleting { ProgressView().controlSize(.large) } }
         }
         .task { await loadProfile() }
+        .task { await updater.check(force: true) }
     }
 
     private var initials: String {

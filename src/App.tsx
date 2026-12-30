@@ -55,7 +55,6 @@ const Agents = lazyPage(() => import("./pages/Agents"));
 const Analytics = lazyPage(() => import("./pages/Analytics"));
 const Groups = lazyPage(() => import("./pages/Groups"));
 const Twin = lazyPage(() => import("./pages/Twin"));
-const Games = lazyPage(() => import("./pages/Games"));
 const Try = lazyPage(() => import("./pages/Try"));
 const SharePage = lazyPage(() => import("./pages/SharePage"));
 const PublishedApp = lazyPage(() => import("./pages/PublishedApp"));
@@ -71,13 +70,6 @@ const Datenschutz = lazyPage(() => import("./pages/Datenschutz"));
 const Nutzungsbedingungen = lazyPage(() => import("./pages/Nutzungsbedingungen"));
 const Cookie = lazyPage(() => import("./pages/Cookie"));
 const KIRegeln = lazyPage(() => import("./pages/KIRegeln"));
-const Entdecken = lazyPage(() => import("./pages/labs/Entdecken"));
-const Arena = lazyPage(() => import("./pages/labs/Arena"));
-const Welt = lazyPage(() => import("./pages/labs/Welt"));
-const FotoApp = lazyPage(() => import("./pages/labs/FotoApp"));
-const KiTeam = lazyPage(() => import("./pages/labs/KiTeam"));
-const Rueckblick = lazyPage(() => import("./pages/labs/Rueckblick"));
-const Marktplatz = lazyPage(() => import("./pages/labs/Marktplatz"));
 const CloudPc = lazyPage(() => import("./pages/labs/CloudPc"));
 const Wrapped = lazyPage(() => import("./pages/Wrapped"));
 
@@ -117,7 +109,6 @@ const App = () => (
             <Route path="/onboarding" element={<RequireAuth skipOnboarding><Onboarding /></RequireAuth>} />
             <Route path="/try" element={<Try />} />
             <Route path="/s/:id" element={<SharePage />} />
-            <Route path="/galerie" element={<Marktplatz />} />
             <Route path="/werbung" element={<Werbung />} />
             <Route path="/werbung/vorschau/:id" element={<RequireAuth><WerbungVorschau /></RequireAuth>} />
             <Route path="/docs" element={<Docs />} />
@@ -142,17 +133,10 @@ const App = () => (
             <Route path="/groups" element={<RequireAuth><Groups /></RequireAuth>} />
             <Route path="/raeume" element={<RequireAuth><Groups /></RequireAuth>} />
             <Route path="/twin" element={<RequireAuth><Twin /></RequireAuth>} />
-            <Route path="/games" element={<RequireAuth><Games /></RequireAuth>} />
             <Route path="/analytics" element={<RequireAuth><Analytics /></RequireAuth>} />
-            <Route path="/entdecken" element={<RequireAuth><Entdecken /></RequireAuth>} />
-            <Route path="/arena" element={<RequireAuth><Arena /></RequireAuth>} />
-            <Route path="/welt" element={<RequireAuth><Welt /></RequireAuth>} />
-            <Route path="/foto-app" element={<RequireAuth><FotoApp /></RequireAuth>} />
-            <Route path="/ki-team" element={<RequireAuth><KiTeam /></RequireAuth>} />
-            <Route path="/rueckblick" element={<RequireAuth><Rueckblick /></RequireAuth>} />
-            <Route path="/marktplatz" element={<RequireAuth><Marktplatz /></RequireAuth>} />
             <Route path="/cloud-pc" element={<RequireAuth><CloudPc /></RequireAuth>} />
-            <Route path="/filmstudio" element={<Navigate to="/chat" replace />} />
+            {/* Entfernte Extras: alte Lesezeichen landen im Chat. */}
+            {["filmstudio", "galerie", "games", "entdecken", "arena", "welt", "foto-app", "ki-team", "rueckblick", "marktplatz"].map(p => <Route key={p} path={"/" + p} element={<Navigate to="/app" replace />} />)}
             <Route path="/wrapped" element={<RequireAuth><Wrapped /></RequireAuth>} />
             <Route path="/build" element={<RequireAuth><Build /></RequireAuth>} />
             <Route path="/build/:slug" element={<PublishedApp />} />
