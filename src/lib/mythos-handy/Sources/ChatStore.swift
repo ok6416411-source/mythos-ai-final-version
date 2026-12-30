@@ -1212,6 +1212,8 @@ final class ChatStore: ObservableObject {
         var taskId = (body["taskId"] as? String) ?? ""
         let known = Set(messages.compactMap(\.serverId))
         var base = "", legs = 0, misses = 0
+        /// Nur angekündigt statt geliefert: einmal nachfassen, das Ergebnis kommt in dieselbe Nachricht.
+        var push = "", pushed = false
         var savedByServer: String?, patchFix: String?
         var lean = false, tries = 0
         let box = FirstWord()
@@ -1235,7 +1237,7 @@ final class ChatStore: ObservableObject {
         var leg = "", ended = false
         do {
             if !base.isEmpty {
-                body["messages"] = msgs + [["role": "assistant", "content": base], ["role": "user", "content": Kit.continuePrompt]]
+                body["messages"] = msgs + [["role": "assistant", "content": base], ["role": "user", "content": push.isEmpty ? Kit.continuePrompt : push]]
             }
             let (bytes, response) = try await openStream(body: body)
             // Der Server schickt alle paar Sekunden ein Lebenszeichen, auch wenn der Anbieter hängt. Deshalb eine eigene Frist fürs erste Wort.
@@ -1337,8 +1339,19 @@ final class ChatStore: ObservableObject {
             if broken, legs < 8, full.count > base.count {
                 legs += 1
                 base = full
+                push = ""
                 update(replyId) { $0.status = "Schreibt weiter …" }
                 continue streaming
+            }
+            if !voice, !pushed, ended, imageURL == nil, weatherRaw == nil, !Task.isCancelled {
+                push = Kit.promised(askText, full)
+                if !push.isEmpty {
+                    pushed = true
+                    base = full.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n"
+                    let line = Kit.buildStatus(askText)
+                    update(replyId) { $0.status = line.isEmpty ? "Macht es jetzt fertig …" : line }
+                    continue streaming
+                }
             }
             break streaming
         } catch {

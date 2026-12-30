@@ -69,6 +69,8 @@ type Kit = {
   leanTurn<T extends { role: string; content: unknown }>(messages: T[]): T[];
   slimHistory<T extends { role: string; content: unknown }>(messages: T[]): T[];
   proseCut(text: string): boolean;
+  /** Ergebnis nur angekündigt? Dann der Auftrag, es jetzt zu liefern, sonst „“. */
+  promised(ask: string, answer: string): string;
   smallTalk(text: string): boolean;
   editing(messages: { role: string; content: unknown }[]): boolean;
   gameKind(text: string): string;

@@ -738,6 +738,8 @@ async function turnInner(history) {
     if (!pb.tool && !pb.error) {
       const nudge = tracker.nudge(out, question, rounds < 3 && kit.auditNeeded(kit.auditWish(history), tracker.lines()) ? 1 : 6);
       if (nudge) { say(C.d + "🔎 Mythos prüft seine Arbeit …" + C.x); history.push({ role: "user", content: nudge + (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") + "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“ – ob es gut aussieht und funktioniert, siehst du am Screenshot und Tastatur-Test. Danach KEIN neuer langer Abschlussbericht, nur 1–3 Sätze, was sich geändert hat." }); continue; }
+      const due = tracker.promised || tracker.lines().length ? "" : kit.promised(question, out);
+      if (due) { tracker.promised = true; history.push({ role: "user", content: due }); continue; }
       if (tracker.pending() && rounds >= 3) { say(C.y + "⚠ Prüfungen noch offen – nicht fertig. Mit /weiter fortsetzen." + C.x); return "unverified"; }
       // Abnahme: Punkt für Punkt gegen echte Belege, höchstens dreimal.
       if ((!goal || /ZIEL ERREICHT/.test(out)) && rounds < 3 && kit.auditNeeded(kit.auditWish(history), tracker.lines())) {

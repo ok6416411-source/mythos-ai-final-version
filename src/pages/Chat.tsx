@@ -1450,6 +1450,18 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
         res.interrupted = next.interrupted;
         if (next.aborted) { res.aborted = true; break; }
       }
+      // „Let me build this …“ und dann Schluss: Das Ergebnis sofort nachholen, in derselben Nachricht.
+      const push = !res.aborted && !stopRef.current && !res.interrupted && !res.image && !res.weather ? kit.promised(userText, res.full) : "";
+      if (push) {
+        const said = res.full.trim() + "\n\n";
+        for (let more = 0, ask = push; more < 5 && !stopRef.current; more++, ask = CONTINUE_PROMPT) {
+          const next = await streamOnce([...apiMessages, { role: "assistant", content: res.full }, { role: "user", content: ask }], convId, more ? res.full : said);
+          if (!next?.full) break;
+          res.full = more ? kit.joinCut(res.full, next.full) : said + next.full;
+          if (next.aborted) { res.aborted = true; break; }
+          if (!next.interrupted && !looksCut(res.full)) break;
+        }
+      }
       res.full = renameLegacyModels(res.full);
       // Nur die geänderten Stellen kamen an: Hier entsteht daraus wieder die ganze Datei.
       const patch = kit.applyAnswer(res.full, history);

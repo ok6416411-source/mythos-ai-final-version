@@ -1792,6 +1792,19 @@ MythosGame({
     if (/https?:\S*$|\*\*$|[.!?:;…)\]"“”'’»*_`|\p{Extended_Pictographic}\uFE0F]$/u.test(line)) return false;
     return /,$|[-–]$/.test(line) || (line.length >= 60 && /[\p{L}\d]$/u.test(line)) || /(?:^|\s)(?:und|oder|der|die|das|den|dem|ein|eine|einen|mit|für|von|zu|in|auf|ist|sind|the|a|an|and|or|of|to|with|for|is|are)$/i.test(line);
   }
+  // Nur angekündigt statt geliefert: „I'll create a page … Let me build this.“ und dann Schluss.
+  const MAKE_ASK = rx(L + "(?:mach|bau|erstell|schreib|programmier|entwirf|gestalt|generier|zeichne|schneid|entwickel|füg|änder|make|build|create|write|code|design|generate|draw|develop|add|change|cook|drop)\\p{L}*" + R);
+  const PROMISE = rx(L + "(?:(?:i['’]ll|i will|i['’]m going to|i am going to|let me|let['’]s|now i|time to)" + R + "[^.!?\\n]{0,90}" + L + "(?:build|create|make|write|design|generate|code|craft|put|draw|prepare|cut|edit|develop|start|get started|whip)|ich (?:baue|erstelle|mache|schreibe|programmiere|entwerfe|gestalte|zeichne|schneide|entwickle|beginne|starte|lege|setze|fange)|(?:baue|erstelle|schreibe|programmiere|entwerfe|gestalte|schneide|entwickle) ich|ich werde|lass mich|los geht)" + R);
+  const PROMISE_NOT = rx(L + "(?:wenn du|sobald du|falls du|schick mir|sag mir|gib mir|sag einfach|schreib mir|möchtest du|willst du|soll ich|if you|once you|when you|send me|tell me|let me know|just say|would you|do you want|shall i|can['’]?t|cannot|kann (?:ich )?(?:leider )?(?:nicht|kein)|leider)" + R);
+  /** Hat die Antwort ein Ergebnis nur versprochen? Gibt den Auftrag zurück, es jetzt zu liefern, sonst „“. */
+  function promised(ask, answer) {
+    const q = str(ask), t = str(answer).trim();
+    if (!t || t.length > 900 || /```|<tool|<svg|<!doctype|!\[|https?:/i.test(t) || /\?["“”*_)\s]*$/.test(t) || ideaWish(q)) return "";
+    if (!MAKE_ASK.test(q) || !PROMISE.test(t) || PROMISE_NOT.test(t)) return "";
+    // Nur bei Dingen, die eine Datei brauchen: Ein kurzes Gedicht ist schon das Ergebnis.
+    if (!buildWish(q) && !filmWish(q) && !siteWish(q) && !gameWish(q)) return "";
+    return "Du hast es bisher nur angekündigt, geliefert ist noch nichts. Schreib jetzt sofort das fertige, vollständige Ergebnis zu dieser Bitte: „" + q.slice(0, 600) + "“. Halte dich dabei an die Anleitung oben (Datei als Codeblock oder das passende Werkzeug). Keine neue Ankündigung, keine Rückfrage, wiederhole deinen Satz nicht. Bleib in derselben Sprache.";
+  }
   function gameKind(text) {
     const t = str(text).toLowerCase();
     const v = !VISTA_NOT.test(t) && VISTA_KINDS.find((k) => k[1].test(t));
@@ -1861,8 +1874,15 @@ MythosGame({
   const EDIT_NOUN = rx("(?:" + L + "(?:an?|one|another|some|new|\\d|ein\\p{L}*|nen|noch|paar|neue\\p{L}*|krasse\\p{L}*|(?:fan|tiktok|video|velocity|hype)-?)" + R + "[^.!?\\n]{0,40}?" + L + EDIT_WORD + R + "|" + L + EDIT_WORD + " (?:about|of|on|über|von|zu)" + R + ")");
   const EDIT_NOT = rx(L + "(?:datei|file|code|html|css|text|foto|photo|bild|picture|image|zeile|line|config|script|skript|website|webseite|readme|to (?:this|that|it|the|my))" + R);
   const EDIT_VERB = rx(L + "(?:can|could|would|will|please|to|and|bitte|help) (?:you |me |please )*edit" + R + "|^edit" + R + "|" + L + "edit (?:this|that|it|these|my|the|dies\\p{L}*|mein\\p{L}*)" + R + "|(?:make|so|damit) [^.!?\\n]{0,20}edit so" + R);
+  const EDIT_TOPIC = rx(L + EDIT_WORD + " (?:about|of|on|über|von|zu|für|for|with|mit)" + R);
   /** „Mach einen Edit über …“: Mythos schneidet ihn selbst mit der Film-Engine. */
-  function editFilm(text) { const t = str(text).trim(); return t.length <= 400 && !/\n\s*\S/.test(t) && !EDIT_VERB.test(t) && EDIT_ASK.test(t) && EDIT_NOUN.test(t) && !EDIT_NOT.test(t); }
+  function editFilm(text) {
+    const t = str(text).trim(); if (t.length > 400) return false;
+    const one = (l) => !EDIT_VERB.test(l) && EDIT_ASK.test(l) && EDIT_NOUN.test(l) && !EDIT_NOT.test(l);
+    const lines = t.split(/\n+/).map((l) => l.trim()).filter(Boolean); if (lines.length < 2) return one(t);
+    // Mehrere Zeilen: Der Wunsch steht in einer davon und nennt sein Thema („edit about …“). Sonst ist der Rest ein eingefügter Text zum Bearbeiten.
+    return lines.length < 6 && !lines.some((l) => EDIT_VERB.test(l) || /:$/.test(l)) && lines.some((l) => one(l) && EDIT_TOPIC.test(l));
+  }
   /** Will der Nutzer eine Animation oder ein Video, das Mythos ganz selbst zeichnet? */
   function filmWish(text) {
     const t = str(text).slice(0, 3000); if (!t.trim() || TEXT_WORK.test(t) || AUTO_TURN.test(t) || FILM_NOT.test(t) || gameWish(t)) return false;
@@ -2789,7 +2809,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     routineWish, routineRules, routineNext, routineAsk, routineFrom, routineWhen, routineSaid, ROUTINE_HELP, PC_TOOL, pcWish, pcPrompt, wrappedSeason,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, projectTalk, bankWish, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, promised, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, projectTalk, bankWish, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, editFilm, EDIT_LOOKS, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

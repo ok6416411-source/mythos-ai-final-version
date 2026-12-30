@@ -86,6 +86,8 @@ enum Kit {
     /// Geht es nur um eine Änderung an einer Datei aus dem Chat?
     static func editing(_ messages: [[String: Any]]) -> Bool { (call("editing", [messages]) as? Bool) ?? false }
     /// Endet der Text mitten im Satz?
+    /// Hat die Antwort das Ergebnis nur angekündigt? Dann der Auftrag, es jetzt zu liefern, sonst leer.
+    static func promised(_ ask: String, _ answer: String) -> String { answer.utf8.count > 1200 ? "" : text("promised", [ask, answer]) }
     static func proseCut(_ answer: String) -> Bool { (call("proseCut", [answer]) as? Bool) ?? false }
 
     /// Spiele-Engine und Sprache des Nutzers hinter der letzten Nachricht (geht nur an das Modell, nicht in den Verlauf).

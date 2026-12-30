@@ -900,6 +900,9 @@ async function runAgent(c, opts) {
         // Selbstprüfung nach Änderungen (gegen oberflächliche Arbeit): verify, bei Webseiten zusätzlich check.
         const vn = tracker.nudge(text, question, audits < 3 && kit.auditNeeded(kit.auditWish(c.history), tracker.lines()) ? 1 : 6);
         if (vn) { interim(); activityPush(run, "🔎", "Arbeit selbst prüfen"); c.history.push({ role: "user", content: vn + PRUEF_HINWEIS(tracker) }); saveChat(c); continue; }
+        // Nur angekündigt, ohne ein einziges Werkzeug: sofort loslegen statt aufzuhören.
+        const due = run.promised || changed ? "" : kit.promised(question, text);
+        if (due) { interim(); run.promised = true; c.history.push({ role: "user", content: due }); saveChat(c); continue; }
         const review = audits < 3 && changed && kit.auditNeeded(kit.auditWish(c.history), tracker.lines());
         if (open.length || tracker.pending() && !review) {
           // Erst selbst weitermachen statt sofort anzuhalten – nur wenn es wirklich festhängt, fragt Mythos dich.
