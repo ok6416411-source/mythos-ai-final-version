@@ -122,8 +122,8 @@ struct SiteServicesCard: View {
                     .padding(.horizontal, 14).padding(.vertical, 10)
                 }
             }
-            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         }
     }
 

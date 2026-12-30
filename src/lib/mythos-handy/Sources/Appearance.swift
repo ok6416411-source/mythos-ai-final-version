@@ -290,10 +290,10 @@ struct AppearanceView: View {
     }
 
     private func tileBackground(_ on: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
             .fill(Theme.surface)
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(on ? Theme.accent : .clear, lineWidth: 1.5)
             )
     }

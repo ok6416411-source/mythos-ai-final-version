@@ -17,9 +17,9 @@ struct DrawerView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Text("Mythos")
-                            .font(.system(size: 28, weight: .bold))
+                            .font(.system(size: 24, weight: .semibold))
                         Spacer()
-                        GlassIconButton(systemImage: "magnifyingglass", size: 48, label: "Chats durchsuchen") {
+                        GlassIconButton(systemImage: "magnifyingglass", size: 40, label: "Chats durchsuchen") {
                             nav.sheet = .search
                         }
                     }
@@ -87,7 +87,7 @@ struct DrawerView: View {
             )
 
             HStack {
-                GlassIconButton(systemImage: "gearshape", size: 54, label: "Einstellungen") { nav.sheet = .settings }
+                GlassIconButton(systemImage: "gearshape", size: 46, label: "Einstellungen") { nav.sheet = .settings }
                 Spacer()
                 Button {
                     chat.newChat()
@@ -95,10 +95,10 @@ struct DrawerView: View {
                     Haptics.tap()
                 } label: {
                     Label("Chat", systemImage: "square.and.pencil")
-                        .font(.headline)
+                        .font(.body.weight(.medium))
                         .foregroundStyle(Theme.onAccent)
-                        .padding(.horizontal, 22)
-                        .frame(height: 54)
+                        .padding(.horizontal, 20)
+                        .frame(height: 46)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressStyle())
@@ -120,11 +120,11 @@ struct DrawerView: View {
 
     private func item(_ icon: String, _ title: String, selected: Bool = false, badge: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 16) {
+            HStack(spacing: 13) {
                 Image(systemName: icon)
-                    .font(.system(size: 19, weight: .regular))
-                    .frame(width: 28)
-                Text(title).font(.body.weight(.medium))
+                    .font(.system(size: 17, weight: .regular))
+                    .frame(width: 24)
+                Text(title).font(.body)
                 Spacer()
                 if let badge {
                     Text(badge)
@@ -134,8 +134,8 @@ struct DrawerView: View {
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 12)
-            .frame(height: 48)
-            .background(selected ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(height: 44)
+            .background(selected ? Theme.selected : .clear, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -157,7 +157,7 @@ struct DrawerView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
-            .background(active ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(active ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

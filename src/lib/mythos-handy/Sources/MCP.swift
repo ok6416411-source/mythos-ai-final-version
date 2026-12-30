@@ -827,7 +827,7 @@ struct ConnectorLogo: View {
         }
         .frame(width: size, height: size)
         .background(Color.white.opacity(0.95), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).stroke(Theme.border))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
     }
 }
 

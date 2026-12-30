@@ -84,7 +84,7 @@ struct HTMLPlayer: View {
                         .lineLimit(3)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(.red.opacity(0.88), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, 14)
@@ -281,7 +281,7 @@ struct HTMLThumbnail: View {
         .frame(height: 210)
         .frame(maxWidth: .infinity)
         .background(Color.black)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { open() }
     }

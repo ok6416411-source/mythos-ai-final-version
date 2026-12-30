@@ -119,6 +119,8 @@ struct ChatMessage: Identifiable, Equatable {
     var toolArgs: String?
     var streaming = false
     var failed = false
+    /// Nachbesserung, die noch im Hintergrund entsteht: Sie ersetzt danach die gezeigte Fassung.
+    var hidden = false
 
     init(id: String = UUID().uuidString, role: Role, content: String, weather: WeatherData? = nil,
          steps: [String] = [], imageURL: String? = nil, attachments: [ChatAttachment] = [], toolName: String? = nil) {

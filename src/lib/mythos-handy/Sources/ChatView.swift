@@ -40,6 +40,9 @@ struct ChatView: View {
         }
     }
 
+    /// Ab iOS 18 hält das System die Ansicht am Ende fest (staysAtBottom); davor springt sie bei neuem Text selbst nach unten.
+    private static let systemFollows: Bool = { if #available(iOS 18.0, *) { return true } else { return false } }()
+
     private var chatBody: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -47,8 +50,9 @@ struct ChatView: View {
                     if chat.loadingChat {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
                     }
-                    ForEach(chat.messages) { message in
-                        MessageRowView(message: message, isLast: message.id == chat.messages.last?.id)
+                    let rows = chat.messages.filter { !$0.hidden }
+                    ForEach(rows) { message in
+                        MessageRowView(message: message, isLast: message.id == rows.last?.id)
                             .id(message.id)
                             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                     }
@@ -57,8 +61,8 @@ struct ChatView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                     Color.clear.frame(height: 1).id("bottom")
-                        .onAppear { atBottom = true; follow = true }
-                        .onDisappear { atBottom = false }
+                        .onAppear { if !Self.systemFollows { atBottom = true; follow = true } }
+                        .onDisappear { if !Self.systemFollows { atBottom = false } }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
@@ -72,6 +76,7 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .startAtBottom()
+            .staysAtBottom(follow, atBottom: $atBottom)
             .onUserScroll({ follow = false }, ended: { if atBottom { follow = true } })
             .ownBottomEdge()
             .overlay {
@@ -86,7 +91,7 @@ struct ChatView: View {
             }
             // Während Mythos schreibt nur mitlaufen, wenn man nicht selbst hochgescrollt hat.
             .onChange(of: chat.messages.last?.content.count) { _, _ in
-                if follow { proxy.scrollTo("bottom", anchor: .bottom) }
+                if follow, !Self.systemFollows { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: chat.messages.count) { _, _ in
                 // Eigene neue Nachricht: immer nach unten. Sonst (Werkzeug, /goal-Schritt) nur, wenn man unten ist.
@@ -125,13 +130,13 @@ struct ChatView: View {
                 .onChange(of: chat.currentId) { _, _ in waitingForUpload = false }
                 // „Nach unten“ schwebt über der weichen Kante, ohne die Leiste höher zu machen.
                 .overlay(alignment: .top) {
-                    if !atBottom && !chat.messages.isEmpty {
+                    if !atBottom && !follow && !chat.messages.isEmpty {
                         GlassIconButton(systemImage: "arrow.down", size: 40, label: "Nach unten") { jumpRequest += 1 }
                             .offset(y: -52)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
-                .animation(.snappy, value: atBottom)
+                .animation(.snappy, value: atBottom || follow)
         }
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: draft) { _, text in Drafts.save(text, for: chat.currentId) }
@@ -622,7 +627,7 @@ struct MessageRowView: View {
                         RoundedRectangle(cornerRadius: 18).fill(Theme.bubble).aspectRatio(1, contentMode: .fit).overlay(ProgressView())
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
                 }
                 .buttonStyle(PressStyle())
                 .frame(maxWidth: 420, alignment: .leading)
@@ -641,9 +646,9 @@ struct MessageRowView: View {
                     }
                 }
                 .padding(14)
-                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else if !message.content.isEmpty {
-                MarkdownView(text: message.content).equatable()
+                MarkdownView(text: message.content, live: message.streaming).equatable()
             }
             if let step = message.bank { BankStepLine(step: step) }
             if let project = message.projekt { BankProjectCard(project: project) }
@@ -941,8 +946,8 @@ struct ToolResultView: View {
                             Button { Haptics.select(); bigImage = ChatAttachment(url: url.absoluteString, name: ToolText.title(message.toolName ?? "Bild").service, mime: "image/png") } label: {
                                 LoadedImage(url: url)
                                 .frame(width: images.count == 1 ? 260 : 150, height: images.count == 1 ? 260 : 150)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
                             }
                             .buttonStyle(.plain)
                         }
@@ -1094,7 +1099,7 @@ struct ToolDetailSheet: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         }
     }
 }
@@ -1341,8 +1346,8 @@ struct AttachmentThumb: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
     }
 }
 

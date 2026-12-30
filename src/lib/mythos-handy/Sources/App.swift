@@ -229,6 +229,8 @@ struct MainView: View {
         case "ui":
             await chat.open("demo-5")
             chat.messages = Demo.uiMessages
+        case "result":
+            chat.messages = Demo.resultMessages
         case "widget":
             await chat.open("demo-5")
             chat.messages = Demo.widgetMessages

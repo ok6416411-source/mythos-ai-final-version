@@ -97,7 +97,7 @@ struct WeatherCardView: View {
         }
         .background(Theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Wetter für \(data.place)")
     }

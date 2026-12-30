@@ -39,6 +39,28 @@ enum Demo {
         ]
     }
 
+    /// Fertige Seite als Karte, darunter eine Nachbesserung, die gerade getestet wird.
+    static var resultMessages: [ChatMessage] {
+        let page = #"""
+        ```html
+        <!doctype html><html lang="de"><head><meta charset="utf-8"><title>Sternenjäger</title>
+        <style>body{margin:0;background:#141b2a;height:100vh}canvas{width:100%;height:100%}</style></head><body><canvas id="c" width="390" height="700"></canvas>
+        <script>const x=document.getElementById("c").getContext("2d");for(let i=0;i<70;i++){x.fillStyle=i%9?"#8fa3c8":"#f2c879";x.beginPath();x.arc((i*97)%390,(i*211)%700,i%9?1.6:5,0,7);x.fill()}
+        x.fillStyle="#8fc0a9";x.beginPath();x.moveTo(195,300);x.lineTo(225,370);x.lineTo(165,370);x.fill()</script></body></html>
+        ```
+        """#
+        var live = ChatMessage(role: .assistant, content: "Der Sternenjäger bekommt Gegner und einen Endgegner.\n\n" + page)
+        live.streaming = true
+        live.status = "Testet das Ergebnis …"
+        live.startedAt = Date().addingTimeInterval(-24)
+        return [
+            ChatMessage(role: .user, content: "Bau mir ein Weltraumspiel"),
+            ChatMessage(role: .assistant, content: "Dein Sternenjäger ist fertig: Zieh das Schiff mit dem Finger und sammle die goldenen Sterne.\n\n" + page),
+            ChatMessage(role: .user, content: "Mach noch Gegner rein"),
+            live,
+        ]
+    }
+
     /// Widget aus dem Chat: Vorschau mit Countdown, Fortschritt und Checkliste.
     static var widgetMessages: [ChatMessage] {
         [
@@ -110,6 +132,8 @@ enum Demo {
               {"type":"checklist","items":["Heu","Wasser","Möhren"]}]}
             ```
             """#),
+            ChatMessage(role: .user, content: "Mach ein Snake-Widget, das sich pro Tipp ein Stück bewegt"),
+            ChatMessage(role: .assistant, content: "Jeder Pfeil bewegt die Schlange ein Kästchen weiter.\n\n```mythos-widget\n{\"name\":\"Snake\",\"symbol\":\"gamecontroller.fill\",\"theme\":{\"background\":[\"#1b2417\",\"#10160e\"],\"text\":\"#f3f5ee\",\"accent\":\"#8fc079\"}}\n---\n" + WidgetProgram.sample + "\n```"),
         ]
     }
 

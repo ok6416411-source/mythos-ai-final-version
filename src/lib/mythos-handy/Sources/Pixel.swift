@@ -141,7 +141,7 @@ struct PixelBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Capsule().fill(Theme.codeBackground))
-            .overlay(Capsule().stroke(Theme.border))
+            .overlay(Capsule().stroke(Theme.border, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
         .disabled(busy != nil)

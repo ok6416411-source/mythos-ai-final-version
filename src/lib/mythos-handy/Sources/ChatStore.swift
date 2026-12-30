@@ -518,7 +518,7 @@ final class ChatStore: ObservableObject {
         // Große Bauwünsche und Änderungen an einem Projekt aus diesem Chat: Werkbank, Schritt für Schritt.
         if goal == nil, repo == nil, !voice, !search, forModel == nil, attachments.isEmpty, !text.hasPrefix("/") {
             let project = messages.last { $0.projekt != nil }?.projekt
-            let fresh = Kit.bankWish(text)
+            let fresh = Kit.bankWish(text) && WidgetSpec.prompt(for: text) == nil
             if fresh || (project != nil && Kit.projectTalk(text)), let bench = Bench(wish: text, project: fresh ? nil : project) {
                 start { [weak self] in await self?.build(bench, userId: userId, display: visible) }
                 return
@@ -931,14 +931,22 @@ final class ChatStore: ObservableObject {
         var pollWait: Double = 0
         var repairs = 0
         var fixing = ""
+        /// Die eine Nachricht mit dem Ergebnis, solange noch getestet und nachgebessert wird.
+        var card: String?
+        var best: (text: String, problems: Int)?
+        let began = Date()
         patchTries = 0
         usedServices = []
         let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
-            let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text, status: fixing)
+            let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text, status: fixing, hidden: card != nil)
             fixing = ""
+            // Eine Nachbesserung ersetzt die gezeigte Fassung. Kam nichts Brauchbares, bleibt die alte stehen.
+            var replaced = true
+            if let card { replaced = await merge(outcome, into: card) }
             guard let outcome else { break }
+            if card != nil, !replaced, outcome.toolCall == nil, outcome.patchFix == nil { break }
             finalAnswer = outcome.text
             forModel = Self.trimmed(forModel)
             // Ein Teil der gezielten Änderungen passte nicht auf die Datei: nur diese Stellen noch einmal holen.
@@ -946,6 +954,10 @@ final class ChatStore: ObservableObject {
                 forModel.append(["role": "user", "content": question])
                 forModel.append(["role": "assistant", "content": outcome.raw])
                 question = fix
+                if card == nil, outcome.raw.contains("```"), let id = messages.last(where: { $0.role == .assistant })?.id {
+                    card = id
+                    update(id) { $0.streaming = true; $0.status = "Bessert eine Stelle nach …" }
+                }
                 continue
             }
             // Nichts geschrieben oder kaputter Werkzeug-Aufruf: einmal still nachhaken statt „keine Antwort“ zu zeigen.
@@ -960,19 +972,35 @@ final class ChatStore: ObservableObject {
                     : "Du hast gerade nichts geschrieben. Antworte jetzt dem Nutzer auf seine letzte Nachricht" + (round > 0 ? " und nutze dafür die Werkzeug-Ergebnisse." : ".")
                 continue
             }
-            // Fertige Seite oder fertiges Spiel wirklich ausprobieren. Klappt etwas nicht, bessert Mythos von selbst nach.
-            if outcome.toolCall == nil, repairs < 3, !voice, round < rounds - 1, let page = GameEngine.page(in: outcome.raw) {
-                let last = messages.last { $0.role == .assistant }?.id
-                if let last { update(last) { $0.streaming = true; $0.status = "Testet das Ergebnis …" } }
-                let problems = await PageTest.run(page)
-                if let last { update(last) { $0.streaming = false; $0.status = nil } }
-                if !problems.isEmpty, !Task.isCancelled {
+            // Fertige Seite, Spiel oder Widget wirklich ausprobieren. Klappt etwas nicht, bessert Mythos still nach:
+            // Der Nutzer sieht die ganze Zeit eine Karte und bekommt am Ende genau eine Fassung.
+            if outcome.toolCall == nil, !voice, Self.testable(outcome.raw), let id = card ?? messages.last(where: { $0.role == .assistant })?.id {
+                card = id
+                update(id) { $0.streaming = true; $0.status = "Testet das Ergebnis …" }
+                let widget = outcome.raw.contains("```" + WidgetSpec.language)
+                var problems = widget ? WidgetSpec.problems(in: outcome.raw) : []
+                if !widget, let page = GameEngine.page(in: outcome.raw) { problems = await PageTest.run(page) }
+                if best == nil || problems.count < best!.problems { best = (outcome.text, problems.count) }
+                if !problems.isEmpty, repairs < 3, round < rounds - 1, !Task.isCancelled {
                     repairs += 1
                     forModel.append(["role": "user", "content": question])
                     forModel.append(["role": "assistant", "content": outcome.raw])
-                    question = Kit.gameFix(problems, round: repairs)
+                    question = widget
+                        ? "Automatischer Test des Widgets:\n" + problems.map { "- " + $0 }.joined(separator: "\n") + "\n\nBehebe alles und schick das ganze Widget noch einmal als ```mythos-widget-Block, davor höchstens ein kurzer Satz für den Nutzer (was das Widget kann, nichts über den Test)."
+                        : Kit.gameFix(problems, round: repairs)
                     fixing = Kit.fixStatus(problems, round: repairs)
+                    let line = fixing
+                    update(id) { $0.status = line }
                     continue
+                }
+                // Nach drei Runden zählt die beste Fassung, und was offen ist, wird ehrlich gesagt.
+                if let best, best.problems > 0, !Task.isCancelled {
+                    finalAnswer = best.text + "\n\nIm Test klappt noch nicht alles. Schreib „weiter reparieren“, dann mache ich daran weiter."
+                    let last = finalAnswer
+                    update(id) { $0.content = last }
+                    if let row = messages.first(where: { $0.id == id })?.serverId {
+                        _ = try? await backend.rest("messages?id=eq.\(row)", method: "PATCH", json: ["content": last])
+                    }
                 }
             }
             guard let call = outcome.toolCall, round < rounds - 1 else { break }
@@ -1026,6 +1054,14 @@ final class ChatStore: ObservableObject {
             forModel.append(["role": "user", "content": question])
             forModel.append(["role": "assistant", "content": outcome.raw])
             question = Self.toolResult(call.name, result, limit: call.name.hasPrefix(RepoTools.prefix) ? 20000 : 8000) + "\n" + Self.toolResultNote
+        }
+        if let card {
+            update(card) { $0.streaming = false; $0.status = nil }
+            if !Task.isCancelled, !worker {
+                if !parked { Haptics.success() }
+                let took = Date().timeIntervalSince(began)
+                if took >= 30 { Notifier.answerReady(convId: convId, title: title(of: convId), preview: finalAnswer, elapsed: took, viewing: currentId == convId && !parked) }
+            }
         }
         await touch(convId)
 
@@ -1093,8 +1129,28 @@ final class ChatStore: ObservableObject {
     private var patchTries = 0
 
     /// Eine Antwort streamen und speichern. nil = abgebrochen oder fehlgeschlagen.
-    private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String, status: String = "") async -> Outcome? {
+    /// Lässt sich das Ergebnis dieser Antwort auf dem Gerät ausprobieren?
+    private static func testable(_ answer: String) -> Bool { GameEngine.page(in: answer) != nil || answer.contains("```" + WidgetSpec.language) }
+
+    /// Die im Hintergrund entstandene Fassung an die Stelle der gezeigten setzen (auch gespeichert bleibt nur eine).
+    private func merge(_ outcome: Outcome?, into old: String) async -> Bool {
+        guard let i = messages.lastIndex(where: { $0.hidden }) else { return false }
+        let new = messages.remove(at: i)
+        let usable = outcome.map { Self.testable($0.raw) } ?? false
+        let before = messages.first { $0.id == old }?.serverId
+        if usable {
+            update(old) { $0.content = new.content; $0.serverId = new.serverId ?? $0.serverId; $0.failed = false }
+        }
+        // Erst löschen, wenn die neue Zeile sicher gespeichert ist.
+        if let gone = usable ? (new.serverId == nil ? nil : before) : new.serverId, gone != messages.first(where: { $0.id == old })?.serverId {
+            _ = try? await backend.rest("messages?id=eq.\(gone)", method: "DELETE")
+        }
+        return usable
+    }
+
+    private func answer(convId: String, history: [[String: Any]], question: Any, userId: String, voice: Bool, lastText: String, status: String = "", hidden: Bool = false) async -> Outcome? {
         var reply = ChatMessage(role: .assistant, content: "")
+        reply.hidden = hidden
         reply.streaming = true
         let building = !status.isEmpty ? status : voice || repo != nil ? "" : Kit.buildStatus(lastText)
         reply.status = building.isEmpty ? Self.firstStatus(for: lastText) : building
@@ -1350,6 +1406,7 @@ final class ChatStore: ObservableObject {
         let call = Self.parseToolCall(full, names: toolNames())
         let answer = (voice ? Kit.voiceSplit(cleanAnswer(full)).text : cleanAnswer(full)).trimmingCharacters(in: .whitespacesAndNewlines)
         if voice { voiceOrder = Kit.voiceSplit(full).task }
+        let held = !voice && call == nil && Self.testable(full)
         if answer.isEmpty && call != nil && weatherRaw == nil && imageURL == nil && steps.isEmpty {
             messages.removeAll { $0.id == replyId } // nur ein Werkzeug-Aufruf: keine leere Blase zeigen
         } else if answer.isEmpty && call == nil && weatherRaw == nil && imageURL == nil {
@@ -1358,11 +1415,12 @@ final class ChatStore: ObservableObject {
         } else {
             update(replyId) {
                 if $0.thought == nil, let s = $0.startedAt { $0.thought = Date().timeIntervalSince(s) }
-                $0.content = answer; $0.streaming = false; $0.status = nil
+                // Seiten, Spiele und Widgets zeigt erst run() als fertig, nachdem sie getestet sind.
+                $0.content = answer; $0.streaming = held; $0.status = held ? "Testet das Ergebnis …" : nil
             }
-            if !worker, !parked { haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil) }
+            if !held, !worker, !parked { haptics.finish(ok: !answer.isEmpty || imageURL != nil || weatherRaw != nil) }
             let elapsed = Date().timeIntervalSince(askedAt)
-            if elapsed >= 30, !answer.isEmpty {
+            if !held, elapsed >= 30, !answer.isEmpty {
                 Notifier.answerReady(convId: convId, title: title(of: convId), preview: answer, elapsed: elapsed, viewing: currentId == convId && !worker && !parked)
             }
         }
@@ -1457,7 +1515,7 @@ final class ChatStore: ObservableObject {
         }
         parts.append(need("files"))
         // Spiele, Filme, Websites: fertige Engine statt alles selbst zu schreiben – auch bei Änderungen an einer Datei aus diesem Chat.
-        if repo == nil {
+        if repo == nil, !((question as? String) ?? "").contains("```" + WidgetSpec.language) {
             parts.append(Kit.enginePrompt(askText, before: before, edit: edit, connected: (connectors?.items ?? []).filter { $0.enabled }.map { $0.name }))
         }
         parts.append(need("ui"))

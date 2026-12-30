@@ -122,7 +122,7 @@ struct ProjectsView: View {
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Theme.accent)
                             .frame(width: 38, height: 38)
-                            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.accent.opacity(0.14)))
+                            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.accent.opacity(0.14)))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.name).font(.body.weight(.medium)).lineLimit(1)
                             Text(p.chatIds.count == 1 ? "1 Chat" : "\(p.chatIds.count) Chats")

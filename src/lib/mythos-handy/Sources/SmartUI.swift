@@ -164,7 +164,7 @@ struct SmartUIBlockView: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -172,7 +172,7 @@ struct SmartUIBlockView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4])).foregroundStyle(Theme.border))
             }
         }

@@ -238,7 +238,9 @@ enum Markdown {
 
 struct MarkdownView: View, Equatable {
     let text: String
-    static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text }
+    /// Entsteht die Antwort gerade noch (oder wird sie getestet)?
+    var live = false
+    static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.live == b.live }
     private var blocks: [MDBlock] { Markdown.blocks(text) }
 
     var body: some View {
@@ -286,7 +288,9 @@ struct MarkdownView: View, Equatable {
             if lang.lowercased() == SmartUI.language {
                 SmartUIBlockView(raw: code)
             } else if lang.lowercased() == WidgetSpec.language {
-                WidgetCardView(raw: code)
+                WidgetCardView(raw: code, live: live)
+            } else if let file = ResultCard.file(lang, code, live: live) {
+                ResultCard(file: file, html: code, live: live)
             } else if lang.lowercased().hasPrefix("datei:") {
                 FileCardView(spec: String(lang.dropFirst(6)), content: code)
             } else {
@@ -303,7 +307,7 @@ struct MarkdownView: View, Equatable {
                 VStack(alignment: .leading, spacing: 8) {
                     InlineVideo(url: link)
                         .aspectRatio(16 / 9, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     ShareLink(item: link) { Label("Teilen", systemImage: "square.and.arrow.up").font(.footnote) }
                         .foregroundStyle(.secondary)
                 }
@@ -370,7 +374,7 @@ struct AudioLinkView: View {
             }
         }
         .padding(12)
-        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.codeBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
             guard let item = player?.currentItem, (note.object as? AVPlayerItem) === item else { return }
             playing = false
@@ -432,8 +436,8 @@ struct CodeBlockView: View {
                 }
                     .aspectRatio(Self.aspect(of: code), contentMode: .fit)
                     .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
                     .onTapGesture { preview = true }
                 HStack(spacing: 16) {
                     Button { withAnimation(.snappy) { showCode.toggle() } } label: {
@@ -496,8 +500,8 @@ struct CodeBlockView: View {
             }
         }
         .background(Theme.codeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         .sheet(isPresented: $showAll) { TextReader(title: language.isEmpty ? "Code" : language, text: code, mono: true) }
     }
 }
@@ -665,8 +669,81 @@ struct TableBlockView: View {
             .padding(12)
         }
         .background(Theme.codeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.border))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
+    }
+}
+
+// MARK: - Fertige Seite, App oder fertiges Spiel
+
+/// Ruhige Karte statt eines langen Code-Blocks: Name, Vorschau, „Öffnen“. Den Code gibt es auf Wunsch dahinter.
+/// Solange Mythos schreibt oder testet, bleibt die Karte klein und gleich hoch; der Stand steht in der einen Zeile darunter.
+struct ResultCard: View {
+    let file: String
+    let html: String
+    let live: Bool
+    @State private var open = false
+    @State private var showCode = false
+
+    /// Dateiname, wenn der Block eine ganze Seite ist, sonst nil.
+    static func file(_ lang: String, _ code: String, live: Bool) -> String? {
+        let l = lang.lowercased()
+        let path = l.hasPrefix("datei:") ? String(lang.dropFirst(6)).trimmingCharacters(in: .whitespaces) : ""
+        guard ["html", "htm"].contains(l) || path.lowercased().hasSuffix(".html") || path.lowercased().hasSuffix(".htm") else { return nil }
+        let start = code.prefix(400).lowercased()
+        guard start.contains("<!doctype") || start.contains("<html") || (live && code.count < 16) else { return nil }
+        return path.isEmpty ? "index.html" : (path as NSString).lastPathComponent
+    }
+
+    private var title: String {
+        guard let r = html.prefix(6000).range(of: "<title>[^<]{1,80}</title>", options: [.regularExpression, .caseInsensitive]) else {
+            return live ? "Neues Projekt" : file
+        }
+        return String(html[r]).replacingOccurrences(of: "</?title>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "&amp;", with: "&").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var kind: String {
+        html.contains("mythos-spiel.js") ? "Spiel" : html.contains("mythos-film.js") ? "Film" : html.contains("mythos-web.js") ? "Website" : "Web-App"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).lineLimit(1)
+                    Text(live ? "Entsteht gerade" : kind).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if !live {
+                    Menu {
+                        Button { showCode = true } label: { Label("Code ansehen", systemImage: "chevron.left.forwardslash.chevron.right") }
+                        Button { UIPasteboard.general.string = GameEngine.complete(html); Haptics.success() } label: { Label("Code kopieren", systemImage: "doc.on.doc") }
+                        ShareLink(item: SharedFile(name: file, content: html, base64: false), preview: SharePreview(title)) {
+                            Label("Datei teilen", systemImage: "square.and.arrow.up")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                            .frame(width: 34, height: 34).contentShape(Circle())
+                    }
+                    .accessibilityLabel("Mehr")
+                    Button { Haptics.tap(); open = true } label: {
+                        Text("Öffnen").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.onAccent)
+                            .padding(.horizontal, 16).frame(height: 34).background(Theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            if !live, html.range(of: "</html>", options: [.caseInsensitive, .backwards]) != nil {
+                HTMLThumbnail(html: html) { open = true }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .fullScreenCover(isPresented: $open) { HTMLPlayer(title: title, html: html) }
+        .sheet(isPresented: $showCode) { TextReader(title: file, text: html, mono: true) }
     }
 }
 
@@ -703,7 +780,7 @@ struct FileCardView: View {
                     .font(.title3)
                     .foregroundStyle(Theme.accent)
                     .frame(width: 42, height: 42)
-                    .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(path).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                     Text("\(ext.uppercased()) · \(sizeText)").font(.caption).foregroundStyle(.secondary)
@@ -742,8 +819,8 @@ struct FileCardView: View {
                     .padding([.horizontal, .bottom], 10)
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.border))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         .fullScreenCover(isPresented: $preview) {
             if ext == "svg" { PreviewSheet(title: name, html: CodeBlockView.svgPage(content)) }
             else { HTMLPlayer(title: name, html: content) }
@@ -797,7 +874,7 @@ struct WebImageView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: 360)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             if !alt.isEmpty {
                 Text(alt).font(.caption).foregroundStyle(.secondary)
             }

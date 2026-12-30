@@ -73,6 +73,20 @@ extension View {
         }
     }
 
+    /// Während Mythos schreibt am Ende bleiben. Ab iOS 18 hält das System selbst die untere Kante fest – ohne Springen bei
+    /// jedem Wort. Hat man hochgescrollt, bleibt die Ansicht stehen, wo sie ist.
+    @ViewBuilder
+    func staysAtBottom(_ follow: Bool, atBottom: Binding<Bool>) -> some View {
+        if #available(iOS 18.0, *) {
+            self.defaultScrollAnchor(follow ? .bottom : .top, for: .sizeChanges)
+                .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height - g.visibleRect.maxY < 60 } action: { _, now in
+                    if atBottom.wrappedValue != now { atBottom.wrappedValue = now }
+                }
+        } else {
+            self
+        }
+    }
+
     /// Meldet, wenn der Nutzer selbst scrollt (Finger auf dem Chat).
     @ViewBuilder
     func onUserScroll(_ began: @escaping () -> Void, ended: @escaping () -> Void) -> some View {
@@ -120,22 +134,22 @@ extension View {
                     if let tint { shape.fill(tint) }
                 }
             }
-            .overlay(shape.stroke(Theme.border, lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+            .overlay(shape.stroke(Theme.border, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.045), radius: 10, y: 3)
     }
 }
 
 /// Runder Glas-Knopf wie in den Apps von Apple, Claude und ChatGPT.
 struct GlassIconButton: View {
     let systemImage: String
-    var size: CGFloat = 46
+    var size: CGFloat = 42
     var label: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: size * 0.38, weight: .semibold))
+                .font(.system(size: size * 0.4, weight: .medium))
                 .foregroundStyle(.primary)
                 .frame(width: size, height: size)
                 .contentShape(Circle())

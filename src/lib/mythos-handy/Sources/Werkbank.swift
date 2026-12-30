@@ -319,7 +319,7 @@ struct BankOutput: View {
             .fixedSize(horizontal: false, vertical: text.count < 600)
         }
         .padding(.leading, 12)
-        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.bottom, 8)
     }
 }
@@ -373,7 +373,7 @@ struct BankProjectCard: View {
             if let problem { Text(problem).font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 14) }
         }
         .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
         .fullScreenCover(isPresented: Binding(get: { page != nil }, set: { if !$0 { page = nil } })) { HTMLPlayer(title: project.title, html: page ?? "") }
         .sheet(isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } })) { TextReader(title: file ?? "", text: project.files[file ?? ""] ?? "") }
     }

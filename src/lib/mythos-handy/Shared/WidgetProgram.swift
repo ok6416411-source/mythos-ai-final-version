@@ -27,6 +27,9 @@ enum WidgetProgram {
     /// Anleitung für das Modell (dieselbe Datei wie der Test auf dem Rechner).
     static var guide: String { kit?.objectForKeyedSubscript("GUIDE")?.toString() ?? "" }
 
+    /// Beispiel aus der Anleitung (Snake), auch für die Testbilder.
+    static var sample: String { kit?.objectForKeyedSubscript("SNAKE")?.toString() ?? "" }
+
     static func frame(_ code: String, state: String?, size: WidgetSize, area: CGSize, now: Date, theme: WidgetTheme?) -> Frame {
         let name = size == .small ? "small" : size == .medium ? "medium" : "large"
         let colors = ["accent": theme?.accent ?? "", "text": theme?.text ?? ""]

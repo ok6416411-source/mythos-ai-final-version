@@ -812,7 +812,7 @@ struct VoiceModeView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(12)
-                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             HStack(spacing: 18) {
                 GlassIconButton(systemImage: dictation.muted ? "mic.slash" : "mic.fill", size: 64, label: dictation.muted ? "Mikrofon einschalten" : "Stumm schalten") {

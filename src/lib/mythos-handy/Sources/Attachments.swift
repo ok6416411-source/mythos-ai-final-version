@@ -227,13 +227,13 @@ struct AttachmentStrip: View {
                         }
                         .frame(width: 64, height: 64)
                         .background(Theme.bubble)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay {
                             if item.failed != nil {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.5))
+                                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.5))
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                             } else if !item.ready {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.45))
+                                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.45))
                                 if let p = item.progress {
                                     Circle().stroke(.white.opacity(0.25), lineWidth: 3).frame(width: 40, height: 40)
                                     Circle().trim(from: 0, to: max(0.02, p))

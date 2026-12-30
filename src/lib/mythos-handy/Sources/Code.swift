@@ -661,7 +661,7 @@ struct CodeView: View {
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
             .frame(width: 32, height: 32)
-            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).font(.body).lineLimit(1)
                 Text(s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)

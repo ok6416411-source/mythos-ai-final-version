@@ -431,7 +431,7 @@ struct RemoteView: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .foregroundStyle(Theme.onAccent)
                 .disabled(remote.searching)
 
@@ -451,8 +451,8 @@ struct RemoteView: View {
                         .bold()
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
                 .foregroundStyle(.primary)
 
                 HStack {
@@ -465,8 +465,8 @@ struct RemoteView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 48)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.border, lineWidth: 0.5))
                   }
                 }
                 .font(.subheadline)
@@ -529,7 +529,7 @@ struct RemoteView: View {
                 }
                 .tint(.secondary)
                 .padding(12)
-                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
     }

@@ -1565,7 +1565,8 @@ MythosGame({
   function lastTurn(messages, opts) {
     messages = slimHistory(messages);
     const change = opts && opts.edits ? editNote(messages) : "", real = modelNote(messages, opts && opts.form3d);
-    const note = [change || buildNote(messages), playNote(messages), logicNote(messages), real || picNote(messages), langNote(chatLang(messages, opts && opts.home), lastSaid(messages))].filter(Boolean).join("\n\n"), list = change ? (messages || []) : gameTurn(messages);
+    const last = (messages || []).filter((m) => m && m.role === "user").pop(), widget = !!last && isWidget(last.content);
+    const note = [widget ? "" : change || buildNote(messages), playNote(messages), widget ? "" : logicNote(messages), widget ? "" : real || picNote(messages), langNote(chatLang(messages, opts && opts.home), lastSaid(messages))].filter(Boolean).join("\n\n"), list = change || widget ? (messages || []) : gameTurn(messages);
     if (!note || !list.length) return list;
     const i = list.map((m) => m && m.role).lastIndexOf("user"), m = list[i];
     if (!m) return list;
@@ -2239,7 +2240,10 @@ ${SITE_SQL}
   }
   const sitePrompt = (ask, edit, before, connected) => SITE_API + (edit ? "" : siteTool(ask) ? SITE_EX_TOOL : SITE_EX_PAGE) + servicePrompt(str(ask), before, connected);
   /** Die passende Engine-Anleitung für diese Frage: Film, Website, Spiel oder nichts. before = Bisheriges im Chat, connected = verbundene Dienste. */
+  /** Hat die iPhone-App das Widget-Format angehängt? Dann ist kein Spiel und keine Webseite gemeint, auch bei „Snake-Widget“. */
+  const isWidget = (t) => str(typeof t === "string" ? t : Array.isArray(t) ? t.map((x) => (x && x.text) || "").join("\n") : "").includes("```mythos-widget");
   function enginePrompt(ask, before, all, edit, connected) {
+    if (isWidget(ask)) return "";
     if (ideaWish(ask)) return "";
     const b = str(before), at = [["film", b.lastIndexOf(FILM_FILE)], ["site", b.lastIndexOf(SITE_FILE)], ["game", usesGame(b) ? b.lastIndexOf(GAME_FILE) : -1]].sort((x, y) => y[1] - x[1])[0], now = at[1] >= 0 ? at[0] : "";
     const want = filmWish(ask) ? "film" : gameWish(ask) ? "game" : siteWish(ask) ? "site" : now;

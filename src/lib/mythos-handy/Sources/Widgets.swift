@@ -15,8 +15,7 @@ extension WidgetSpec {
             Entwirf ein iPhone-Widget für den Home-Bildschirm. Wunsch: \(wish.isEmpty ? "ein schönes, nützliches Widget deiner Wahl" : wish)
 
             Antworte mit höchstens einem kurzen Satz und GENAU EINEM Codeblock ```mythos-widget (kein HTML, kein anderer Code).
-            \(WidgetProgram.guide)
-        \(guide)
+            \(guide)
             """
         }
         guard text.range(of: "widget", options: .caseInsensitive) != nil || (afterWidget && text.count < 400 && !text.hasPrefix("/")),
@@ -39,6 +38,8 @@ extension WidgetSpec {
         let today = Date().formatted(.iso8601.year().month().day())
         let place = WeatherPrefs.place.trimmingCharacters(in: .whitespaces)
         return """
+        \(WidgetProgram.guide)
+
         FORMAT FÜR WEG A (JSON im Block):
         {"name": "kurzer Name", "symbol": "SF-Symbol-Name", "theme": {"background": ["#hex", "#hex"], "text": "#hex", "accent": "#hex"},
          "state": {"wasser": 0, "zuletzt": ""}, "items": [ … 1 bis 6 Elemente … ]}
@@ -68,6 +69,15 @@ extension WidgetSpec {
         """
     }
 
+    /// Fehler im Widget einer Antwort (leer = in Ordnung oder kein Widget).
+    static func problems(in answer: String) -> [String] {
+        guard let start = answer.range(of: "```" + language) else { return [] }
+        let rest = answer[start.upperBound...]
+        let raw = String(rest[..<(rest.range(of: "\n```")?.lowerBound ?? rest.endIndex)])
+        guard let spec = parse(raw) else { return ["Der Block ist nicht lesbar: Oben muss gültiges JSON stehen, darunter (nur bei Weg B) nach einer Zeile --- das Programm."] }
+        return spec.program.map(WidgetProgram.check) ?? []
+    }
+
     static func stripBlocks(_ text: String) -> String {
         text.replacingOccurrences(of: "```mythos-widget[\\s\\S]*?(```|$)", with: "", options: .regularExpression)
     }
@@ -76,6 +86,8 @@ extension WidgetSpec {
 /// Karte im Chat: Live-Vorschau (klein/mittel/groß), Hinzufügen, Anleitung.
 struct WidgetCardView: View {
     let raw: String
+    /// Wird noch geschrieben oder getestet: erst danach zeigen, sonst liefe ein halbes Programm.
+    var live = false
     @State private var size: WidgetSize = .small
     @State private var saved = false
     @State private var guide = false
@@ -83,7 +95,7 @@ struct WidgetCardView: View {
     @State private var problem: String?
 
     var body: some View {
-        if let spec = WidgetSpec.parse(raw) {
+        if !live, let spec = WidgetSpec.parse(raw) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "rectangle.3.group.fill").foregroundStyle(Theme.accent)
@@ -116,7 +128,7 @@ struct WidgetCardView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .foregroundStyle(Theme.onAccent)
                 }
                 .buttonStyle(PressStyle())
@@ -127,7 +139,7 @@ struct WidgetCardView: View {
             }
             .padding(14)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
             .task(id: spec.id) {
                 saved = SharedStore.contains(spec.id)
                 SharedStore.pending[spec.id] = spec
@@ -138,8 +150,9 @@ struct WidgetCardView: View {
             .sheet(isPresented: $guide) { WidgetGuideSheet(name: spec.name, spec: spec) }
         } else {
             HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text("Mythos entwirft dein Widget …").font(.subheadline).foregroundStyle(.secondary)
+                Image(systemName: "rectangle.3.group").foregroundStyle(.secondary)
+                Text(live ? "Dein Widget entsteht gerade" : "Dieses Widget kam unvollständig an. Schreib „noch einmal“, dann baue ich es neu.")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
