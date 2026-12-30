@@ -30,7 +30,7 @@ struct MythosHandyApp: App {
                 .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .onOpenURL { url in
                     if url.isFileURL { Inbox.shared.receive(url); return } // „Teilen → Mythos AI“
-                    if url.host == "mcp-callback" { return } // erledigt ASWebAuthenticationSession selbst
+                    if url.host == "mcp-callback" || url.host == "login" { return } // erledigt ASWebAuthenticationSession selbst
                     _ = remote.pair(fromText: url.absoluteString)
                 }
         }

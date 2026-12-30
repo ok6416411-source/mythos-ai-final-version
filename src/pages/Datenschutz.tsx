@@ -56,8 +56,8 @@ const Datenschutz = () => (
     <p>Wir setzen folgende Dienstleister ein. Mit Auftragsverarbeitern bestehen Verträge nach Art. 28 DSGVO.</p>
     <ul>
       <li><strong>Lovable</strong> (Lovable Labs Incorporated / Lovable AB, Schweden): Hosting der Website und KI-Schnittstelle (AI Gateway).</li>
-      <li><strong>Supabase</strong> (Supabase Inc., USA): Datenbank, Anmeldung, Dateispeicher und Server-Funktionen („Lovable Cloud“).</li>
-      <li><strong>Google</strong> (Google Ireland Ltd. / Google LLC, USA): KI-Modelle Gemini und Lyria (Text, Bild, Musik, Sprachausgabe beim Vorlesen) sowie optional die Anmeldung mit Google.</li>
+      <li><strong>Supabase</strong> (Supabase Inc., USA): Datenbank, Sitzung, Dateispeicher und Server-Funktionen, gespeichert in Frankfurt.</li>
+      <li><strong>Google</strong> (Google Ireland Ltd. / Google LLC, USA): KI-Modelle Gemini und Lyria (Text, Bild, Musik, Sprachausgabe beim Vorlesen) sowie die Anmeldung über Firebase Authentication (E-Mail-Adresse, Name, Zeitpunkt der Anmeldung), mit Google-Konto oder E-Mail und Passwort.</li>
       <li><strong>OpenAI</strong> (OpenAI Ireland Ltd. / OpenAI LLC, USA): KI-Modelle, sofern du ein solches Modell wählst (über das AI Gateway).</li>
       <li><strong>NVIDIA</strong> (NVIDIA Corporation, USA): Ausweich-KI-Modelle für Text und Bild (FLUX).</li>
       <li><strong>AI Create</strong> (aicreate.com): KI-Bilder über <code>/image</code> oder „Mach mir ein Bild“. Dein Gerät schickt dafür die Bildbeschreibung und beim Bearbeiten das Foto direkt dorthin. Beschreibung und fertiges Bild werden dort gespeichert; dein Name oder Konto wird nicht übermittelt.</li>

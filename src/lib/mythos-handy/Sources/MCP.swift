@@ -716,6 +716,27 @@ final class LoopbackCatcher {
     }
 }
 
+/// Sicheres Anmeldefenster von iOS für das Mythos-Konto selbst.
+@MainActor
+final class WebLogin {
+    static let shared = WebLogin()
+    private let presenter = LoginPresenter()
+    private var running: ASWebAuthenticationSession?
+
+    func open(_ url: URL) async throws -> URL {
+        defer { running = nil }
+        return try await withCheckedThrowingContinuation { cont in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "mythosai") { callback, error in
+                if let callback { cont.resume(returning: callback) } else { cont.resume(throwing: error ?? APIError(message: "Anmeldung abgebrochen")) }
+            }
+            session.presentationContextProvider = presenter
+            session.prefersEphemeralWebBrowserSession = false
+            running = session
+            if !session.start() { cont.resume(throwing: APIError(message: "Das Anmeldefenster konnte nicht geöffnet werden.")) }
+        }
+    }
+}
+
 final class LoginPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

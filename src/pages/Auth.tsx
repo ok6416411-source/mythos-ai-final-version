@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LogoMark } from "@/components/Logo";
 import { useAuth } from "@/hooks/useAuth";
+import { appReturn, firebaseKit, googleLogin, loginError, mailLogin, mailSignup } from "@/lib/firebaseLogin";
 import { toast } from "sonner";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 
@@ -49,6 +50,16 @@ function PasswordInput({ id, value, onChange, autoComplete, minLength }: { id: s
   );
 }
 
+/** Google-Zeichen in den Originalfarben (Vorgabe von Google für Anmelde-Knöpfe). */
+const GoogleMark = () => (
+  <svg viewBox="0 0 48 48" className="h-[18px] w-[18px]" aria-hidden>
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
 const Auth = () => {
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -57,6 +68,11 @@ const Auth = () => {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
+  // undefined = wird geladen, null = Firebase nicht eingerichtet (dann die Anmeldung des Mythos-Servers)
+  const [kit, setKit] = useState<Awaited<ReturnType<typeof firebaseKit>> | undefined>(undefined);
+  const [toApp, setToApp] = useState(false);
+  const app = appReturn(params);
+  useEffect(() => { let on = true; firebaseKit().then((k) => on && setKit(k)).catch(() => on && setKit(null)); return () => { on = false; }; }, []);
   const rawNext = params.get("next") || "";
   // Nur interne Pfade zulassen (kein Open Redirect).
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/app";
@@ -65,11 +81,23 @@ const Auth = () => {
   useEffect(() => { document.title = tab === "signup" ? "Registrieren – Mythos AI" : "Anmelden – Mythos AI"; }, [tab]);
 
   useEffect(() => {
-    if (user) nav(next);
-  }, [user, nav, next]);
+    if (user && !app) nav(next);
+  }, [user, nav, next, app]);
+
+  /** Firebase-Schritt ausführen: Fehler in einfachen Worten, danach weiter in den Chat oder zurück in die iPhone-App. */
+  const run = async (step: () => Promise<"here" | "app" | void>, hello?: string) => {
+    setLoading(true);
+    try {
+      const where = await step();
+      if (where === "app") setToApp(true);
+      else if (where === "here") { if (hello) toast.success(hello); nav(next); }
+    } catch (e) { const t = loginError(e); if (t) toast.error(t); }
+    setLoading(false);
+  };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (kit) return run(() => mailLogin(kit, email, password, app), "Willkommen zurück!");
     setLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
@@ -83,6 +111,11 @@ const Auth = () => {
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (kit) return run(async () => {
+      await mailSignup(kit, email, password, name);
+      toast.success("Fast geschafft!", { description: `Wir haben dir eine E-Mail an ${email} geschickt. Klick auf den Link darin und melde dich dann hier an.`, duration: 12000 });
+      setTab("signin");
+    });
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -121,6 +154,21 @@ const Auth = () => {
             Du wurdest eingeladen! Registriere dich und bekomme <b>7 Tage Light gratis</b>.
           </div>
         )}
+        {toApp ? (
+          <div className="py-6 text-center">
+            <h1 className="text-lg font-semibold">Du bist angemeldet</h1>
+            <p className="mt-2 text-sm text-muted-foreground">Mythos öffnet sich gleich wieder. Falls nicht, schließ dieses Fenster und tippe in der App noch einmal auf Anmelden.</p>
+          </div>
+        ) : (<>
+        {kit && (
+          <>
+            <Button type="button" variant="outline" disabled={loading} onClick={() => run(() => googleLogin(kit, app), "Willkommen bei Mythos!")}
+              className="h-11 w-full gap-3 text-[15px]">
+              <GoogleMark /> Weiter mit Google
+            </Button>
+            <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />oder mit E-Mail<span className="h-px flex-1 bg-border" /></div>
+          </>
+        )}
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2 mb-6 bg-secondary/50">
             <TabsTrigger value="signin">Anmelden</TabsTrigger>
@@ -150,7 +198,7 @@ const Auth = () => {
               </div>
               <Button
                 type="submit"
-                disabled={loading}
+                disabled={loading || kit === undefined}
                 className="w-full bg-gradient-primary text-primary-foreground hover:opacity-90 mt-2"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Anmelden"}
@@ -197,7 +245,7 @@ const Auth = () => {
               </div>
               <Button
                 type="submit"
-                disabled={loading}
+                disabled={loading || kit === undefined}
                 className="w-full bg-gradient-primary text-primary-foreground hover:opacity-90 mt-2"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Kostenlos registrieren"}
@@ -205,6 +253,7 @@ const Auth = () => {
             </form>
           </TabsContent>
         </Tabs>
+        </>)}
         {/* Data‑Processing notice */}
         <p className="mt-4 text-xs text-muted-foreground">
           Mit deinem Konto stimmst du der Verarbeitung deiner Daten gemäß unserer <Link to="/datenschutz" className="underline underline-offset-2 hover:text-foreground">Datenschutzerklärung</Link> und den <Link to="/nutzungsbedingungen" className="underline underline-offset-2 hover:text-foreground">Nutzungsbedingungen</Link> zu.

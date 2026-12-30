@@ -1,5 +1,6 @@
 // Direkte Verbindung zum Mythos-Backend (Supabase): Anmeldung, Datenbank (PostgREST) und
 // Server-Funktionen mit Streaming. Kein eingebettetes Web, keine weiteren Bibliotheken.
+import AuthenticationServices
 import Foundation
 
 struct APIError: LocalizedError {
@@ -33,7 +34,64 @@ final class Backend: ObservableObject {
 
     // MARK: Anmeldung
 
+    /// Öffentlicher Web-Schlüssel des Firebase-Projekts; nil = Firebase ist auf dem Server nicht eingerichtet.
+    @Published private(set) var firebaseKey: String?
+
+    func loadLoginConfig() async {
+        guard firebaseKey == nil, !Demo.on else { return }
+        var req = URLRequest(url: Config.api("/functions/v1/firebase-login"))
+        req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
+        req.timeoutInterval = 12
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let config = json["firebase"] as? [String: Any], let key = config["apiKey"] as? String else { return }
+        firebaseKey = key
+    }
+
+    /// Anmeldung im sicheren iOS-Fenster (Google oder neues Konto). Der Zufallswert stellt sicher, dass die Antwort zu diesem Versuch gehört.
+    func signInOnWeb(signup: Bool = false) async throws {
+        let state = ConnectorStore.random(24)
+        let page = Config.page("/auth?app=ios&state=\(state)" + (signup ? "&mode=signup" : ""))
+        let callback: URL
+        do { callback = try await WebLogin.shared.open(page) }
+        catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return }
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in items.first { $0.name == name }?.value ?? "" }
+        guard callback.host == "login", value("state") == state, !value("token_hash").isEmpty else {
+            throw APIError(message: "Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuch es noch einmal.")
+        }
+        try await openAccount(hash: value("token_hash"))
+    }
+
+    private func openAccount(hash: String) async throws {
+        let json = try await authRequest("/auth/v1/verify", body: ["type": "magiclink", "token_hash": hash])
+        store(try parseSession(json))
+    }
+
+    /// E-Mail und Passwort bei Firebase prüfen, danach das Mythos-Konto öffnen.
+    private func firebaseSignIn(key: String, email: String, password: String) async throws {
+        var req = URLRequest(url: URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=\(key)")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["email": email, "password": password, "returnSecureToken": true])
+        req.timeoutInterval = 20
+        let (data, _) = try await Self.load(req)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard let idToken = json["idToken"] as? String else {
+            let code = ((json["error"] as? [String: Any])?["message"] as? String) ?? ""
+            if code.hasPrefix("TOO_MANY") { throw APIError(message: "Zu viele Versuche. Bitte warte kurz und probier es dann nochmal.") }
+            if code.hasPrefix("USER_DISABLED") { throw APIError(message: "Dieses Konto ist gesperrt.") }
+            if code.hasPrefix("OPERATION_NOT_ALLOWED") || code.hasPrefix("PASSWORD_LOGIN_DISABLED") { throw APIError(message: "Die Anmeldung mit Passwort ist ausgeschaltet. Nimm „Weiter mit Google“.") }
+            throw APIError(message: "E-Mail oder Passwort stimmt nicht.", status: 400)
+        }
+        let answer = try await authRequest("/functions/v1/firebase-login", body: ["idToken": idToken])
+        guard let hash = answer["token_hash"] as? String else { throw APIError(message: "Unerwartete Antwort vom Server.") }
+        try await openAccount(hash: hash)
+    }
+
     func signIn(email: String, password: String) async throws {
+        await loadLoginConfig()
+        if let key = firebaseKey { return try await firebaseSignIn(key: key, email: email, password: password) }
         let json = try await authRequest("/auth/v1/token?grant_type=password", body: ["email": email, "password": password])
         store(try parseSession(json))
     }
@@ -95,6 +153,8 @@ final class Backend: ObservableObject {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let code = (json["error_code"] as? String) ?? (json["error"] as? String) ?? ""
+            // Unsere eigene Anmelde-Funktion antwortet schon mit einem fertigen Satz.
+            if path.hasPrefix("/functions/"), let ready = json["error"] as? String { throw APIError(message: ready, status: status) }
             let text = (json["msg"] as? String) ?? (json["error_description"] as? String) ?? ""
             throw APIError(message: Self.authMessage(code: code, text: text, status: status), status: status)
         }

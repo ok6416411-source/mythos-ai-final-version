@@ -26,6 +26,23 @@ struct LoginView: View {
                 }
                 .padding(.top, 72)
 
+                if backend.firebaseKey != nil {
+                    VStack(spacing: 18) {
+                        Button { onWeb(signup: false) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "globe").font(.system(size: 17, weight: .medium))
+                                Text("Weiter mit Google").bold()
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                        .glass(Capsule(), interactive: true)
+                        .disabled(working)
+                        Text("oder mit E-Mail").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+
                 VStack(spacing: 12) {
                     TextField("E-Mail", text: $email)
                         .textContentType(.username)
@@ -67,7 +84,7 @@ struct LoginView: View {
                 }
 
                 HStack(spacing: 20) {
-                    Button("Konto erstellen") { web = WebPage(title: "Konto erstellen", path: "/auth?mode=signup") }
+                    Button("Konto erstellen") { if backend.firebaseKey != nil { onWeb(signup: true) } else { web = WebPage(title: "Konto erstellen", path: "/auth?mode=signup") } }
                     Button("Passwort vergessen?") { web = WebPage(title: "Passwort", path: "/reset-password") }
                 }
                 .font(.subheadline)
@@ -78,12 +95,24 @@ struct LoginView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.background.ignoresSafeArea())
+        .task { await backend.loadLoginConfig() }
         .sheet(item: $web) { page in
             WebSheet(page: page)
         }
         .onChange(of: web) { _, page in
             // Nach Registrierung auf der Website: zurück und hier anmelden.
             if page == nil, email.isEmpty { field = .email }
+        }
+    }
+
+    private func onWeb(signup: Bool) {
+        guard !working else { return }
+        working = true
+        error = nil
+        field = nil
+        Task {
+            do { try await backend.signInOnWeb(signup: signup) } catch { self.error = error.localizedDescription }
+            working = false
         }
     }
 

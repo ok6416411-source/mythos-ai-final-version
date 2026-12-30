@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LogoMark } from "@/components/Logo";
+import { firebaseKit, loginError, mailReset } from "@/lib/firebaseLogin";
 import { toast } from "sonner";
 import { Loader2, MailCheck } from "lucide-react";
 
@@ -32,6 +33,13 @@ const ResetPassword = () => {
   const requestMail = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    const kit = await firebaseKit().catch(() => null);
+    if (kit) {
+      try { await mailReset(kit, email); setSent(true); }
+      catch (err) { if (/user-not-found/.test(String((err as { code?: string })?.code))) setSent(true); else toast.error(loginError(err)); }
+      setLoading(false);
+      return;
+    }
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: window.location.origin + "/reset-password",
     });
