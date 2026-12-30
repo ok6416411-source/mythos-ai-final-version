@@ -16,6 +16,7 @@ targets:
       path: Mythos.entitlements
       properties:
         com.apple.security.application-groups: [group.com.mythoscraft.mythos]
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.mythoscraft.mythos.shared"]
     info:
       path: Generated-Info.plist
       properties:
@@ -85,6 +86,7 @@ targets:
       path: MythosWidget.entitlements
       properties:
         com.apple.security.application-groups: [group.com.mythoscraft.mythos]
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.mythoscraft.mythos.shared"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mythoscraft.mythos.widget

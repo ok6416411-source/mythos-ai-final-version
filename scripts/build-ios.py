@@ -73,6 +73,7 @@ def assemble(destination: Path, site: str):
     # agentkit.js (Bilder, Ziel-Modus, Skills, Connector-Befehle) hängt mit in derselben Datei.
     shared = ROOT / "src/lib/mythos-code-shared"
     (destination / "Resources/smartui.js").write_text((shared / "smartui.js").read_text() + "\n" + "\n".join((shared / n).read_text() for n in ("agentkit.js", "werkmuster.js", "werkgross.js", "werkbank.js")))
+    (destination / "Shared/widgetkit.js").write_text((shared / "widgetkit.js").read_text())  # eigene Widget-Programme, App und Widget
     (destination / "Resources/gamekit.js").write_text((shared / "gamekit.js").read_text())  # Spiele-Engine
     for name in ("musikkit.js", "musikui.js", "filmkit.js", "sitekit.js"):  # Musik (Engine und Player), Filme, Websites
         (destination / "Resources" / name).write_text((shared / name).read_text())

@@ -11,6 +11,7 @@ on:
       - 'backend.json'
       - 'src/lib/mythos-code-shared/smartui.js'
       - 'src/lib/mythos-code-shared/agentkit.js'
+      - 'src/lib/mythos-code-shared/widgetkit.js'
       - 'src/lib/mythos-code-shared/gamekit.js'
       - 'src/lib/mythos-code-shared/werkmuster.js'
       - 'src/lib/mythos-code-shared/werkbank.js'

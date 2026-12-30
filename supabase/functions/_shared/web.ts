@@ -48,21 +48,25 @@ export function parseFeed(xml: string, max = 6, source = ""): WebHit[] {
 }
 const NEWSY = /nachricht|\bnews\b|schlagzeil|headline|aktuell|\bheute\b|gestern|\btoday\b|latest|neuigkeit|ergebnis|spieltag|bundesliga|börse|aktie/i;
 /** Fragt jemand nur nach „den Nachrichten“, zählen die Schlagzeilen des Tages statt einer Wortsuche. */
-const JUST_NEWS = (q: string) => !q.toLowerCase().replace(/\b(?:die|der|des|das|den|aus|in|und|von|vom|für|am|zu|mit|the|of|in|and|top|wichtigsten?|wichtige|aktuellen?|aktuelle|neuesten?|neueste|letzten?|heutigen?|heute|gestern|tages|tag|tagesschau|nachrichten?|news|schlagzeilen?|headlines?|meldungen|überblick|zusammenfassung|deutschland|deutsche|germany|german|today|latest|welt|weltweit|politik|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember|\d+)\b/g, " ").replace(/[^\p{L}]/gu, "");
+const JUST_NEWS = (q: string) => !q.toLowerCase().replace(/\b(?:ein|eine|zwei|drei|vier|fünf|zehn|three|five|ten|satz|sätzen?|je|kurz|mit|quellen?|die|der|des|das|den|aus|in|und|von|vom|für|am|zu|mit|the|of|in|and|top|wichtigsten?|wichtige|aktuellen?|aktuelle|neuesten?|neueste|letzten?|heutigen?|heute|gestern|tages|tag|tagesschau|nachrichten?|news|schlagzeilen?|headlines?|meldungen|überblick|zusammenfassung|deutschland|deutsche|germany|german|today|latest|welt|weltweit|politik|top|themen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|morgen|abend|uhr|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember|\d+)\b/g, " ").replace(/[^\p{L}]/gu, "");
 
 export async function webSearch(query: string, max = 5): Promise<WebHit[]> {
   const q = encodeURIComponent(query), de = !/^[\x20-\x7e]*\b(?:the|today|latest|best|how|what|in|of)\b[\x20-\x7e]*$/i.test(query) || /\b(?:der|die|das|und|heute)\b/i.test(query);
   const edition = de ? "hl=de&gl=DE&ceid=DE:de" : "hl=en-US&gl=US&ceid=US:en", none = () => [] as WebHit[];
-  if (NEWSY.test(query) && JUST_NEWS(query)) {
+  const headlines = async () => {
     const [own, all] = await Promise.all([
       de ? load("https://www.tagesschau.de/index~rss2.xml", 7000).then((x) => parseFeed(x, max, "tagesschau.de")).catch(none) : Promise.resolve(none()),
       load(`https://news.google.com/rss?${edition}`, 7000).then((x) => parseFeed(x, max)).catch(none)]);
-    const top = [...own, ...all].slice(0, max + 3); if (top.length) return top;
-  }
+    return [...own, ...all].slice(0, max + 3);
+  };
+  if (NEWSY.test(query) && JUST_NEWS(query)) { const top = await headlines(); if (top.length) return top; }
   const [lite, news] = await Promise.all([
     load(`https://lite.duckduckgo.com/lite/?q=${q}`, 7000).then((x) => parseLite(x, max)).catch(none),
     NEWSY.test(query) ? load(`https://news.google.com/rss/search?q=${q}+when:7d&${edition}`, 7000).then((x) => parseFeed(x, 4)).catch(none) : Promise.resolve(none())]);
+  console.log("webSearch", lite.length, news.length); // nur Zahlen, nie die Frage
   const hits = [...lite, ...news]; if (hits.length) return hits.slice(0, max + 3);
+  // Ein Lexikon kennt keine Nachrichten: Hier lieber die Schlagzeilen des Tages oder ehrlich nichts.
+  if (/nachricht|\bnews\b|schlagzeil|headline/i.test(query)) return await headlines();
   try {
     const lang = de ? "de" : "en", j = JSON.parse(await load(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=${max}&srsearch=${q}`, 7000));
     return (j?.query?.search ?? []).map((w: { title: string; snippet: string }) => ({ url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, "_"))}`, title: w.title, snippet: plain(w.snippet) }));

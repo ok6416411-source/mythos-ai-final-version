@@ -14,6 +14,7 @@ import BANK_KIT from "./mythos-code-shared/werkbank.js?raw";
 import GAME_KIT from "./mythos-code-shared/gamekit.js?raw";
 import FILM_KIT from "./mythos-code-shared/filmkit.js?raw";
 import SITE_KIT from "./mythos-code-shared/sitekit.js?raw";
+import WIDGET_KIT from "./mythos-code-shared/widgetkit.js?raw";
 import MUSIC_KIT from "./mythos-code-shared/musikkit.js?raw";
 import MUSIC_UI from "./mythos-code-shared/musikui.js?raw";
 import KIT_NODE from "./mythos-code-shared/kitnode.js?raw";
@@ -393,6 +394,7 @@ export async function buildHandyZip(site: string): Promise<Blob> {
   root.folder("Resources")!.file("gamekit.js", GAME_KIT);
   root.folder("Resources")!.file("filmkit.js", FILM_KIT);
   root.folder("Resources")!.file("sitekit.js", SITE_KIT);
+  root.folder("Shared")!.file("widgetkit.js", WIDGET_KIT);
   root.folder("Resources")!.file("musikkit.js", MUSIC_KIT);
   root.folder("Resources")!.file("musikui.js", MUSIC_UI);
   root.folder("Resources")!.file("connectors.json", JSON.stringify(CONNECTOR_CATALOG.filter((c) => c.mode !== "local"))); // lokale Programme gibt es nur am PC

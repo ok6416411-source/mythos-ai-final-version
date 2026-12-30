@@ -3,6 +3,7 @@
 // auf dem Home-Bildschirm dieselben Daten sieht wie die App.
 import Foundation
 import SwiftUI
+import Security
 import UIKit
 
 // MARK: Datenformat
@@ -148,8 +149,10 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
     var created: Date?
     /// Startwerte für Knöpfe und Platzhalter wie „{wasser}“.
     var state: [String: WidgetScalar]?
+    /// Eigenes Programm (JavaScript) statt Bausteinen, siehe WidgetProgram.
+    var program: String?
 
-    enum CodingKeys: String, CodingKey { case id, name, symbol, theme, items, created, state }
+    enum CodingKeys: String, CodingKey { case id, name, symbol, theme, items, created, state, program }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -160,14 +163,22 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
         items = (try? c.decode([WidgetItem].self, forKey: .items)) ?? []
         created = try? c.decode(Date.self, forKey: .created)
         state = try? c.decode([String: WidgetScalar].self, forKey: .state)
+        program = try? c.decode(String.self, forKey: .program)
     }
 
     /// Aus dem Block im Chat lesen; die ID ergibt sich aus dem Inhalt (dasselbe Widget wird nicht doppelt gespeichert).
     static func parse(_ raw: String) -> WidgetSpec? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Kopf als JSON, darunter nach einer Zeile „---“ das Programm.
+        var program: String?
+        if let cut = text.range(of: "\n[ \t]*-{3,}[ \t]*\n", options: .regularExpression) {
+            program = String(text[cut.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            text = String(text[..<cut.lowerBound])
+        }
         if let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b { text = String(text[a...b]) }
         guard let data = text.data(using: .utf8), var spec = try? JSONDecoder().decode(WidgetSpec.self, from: data),
-              !spec.items.isEmpty else { return nil }
+              !spec.items.isEmpty || program?.isEmpty == false || spec.program?.isEmpty == false else { return nil }
+        if let program, !program.isEmpty { spec.program = program }
         spec.items = Array(spec.items.prefix(12))
         // ID aus dem Namen: „Bearbeite das Widget …“ ersetzt das gespeicherte Widget, statt ein zweites anzulegen.
         if spec.id.isEmpty { spec.id = stableId(spec.name.lowercased().trimmingCharacters(in: .whitespaces)) }
@@ -190,7 +201,7 @@ struct WidgetSpec: Codable, Hashable, Identifiable {
     var needsWeather: Bool { items.contains { $0.type == "weather" } }
     var needsMinutes: Bool { items.contains { $0.type == "clock" } }
     /// Zustand, „vor x Std“-Angaben oder Zufall: stündlich neu zeichnen.
-    var needsHourly: Bool { state != nil || items.contains { ["rotate", "tip", "vocab", "buttons"].contains($0.type) && $0.every != "day" } }
+    var needsHourly: Bool { state != nil || program != nil || items.contains { ["rotate", "tip", "vocab", "buttons"].contains($0.type) && $0.every != "day" } }
     /// Alle Bild-Links, die gerade oder nach einem Knopfdruck gezeigt werden können (zum Vorladen im Widget).
     func imageURLs(now: Date) -> [String] {
         var urls: [String] = []
@@ -382,6 +393,93 @@ enum TicTacToe {
 
 // MARK: Speicher (App-Gruppe)
 
+/// Gemeinsamer Schlüsselbund von App und Widget. Installer ohne App-Gruppen lassen ihn meist zu, weil beide Teile
+/// mit demselben Team signiert sind. nil = auch das ist gesperrt.
+final class KeychainBox {
+    static let shared = KeychainBox()
+    private let group: String
+    private let service = "com.mythoscraft.mythos.widgets"
+
+    private init?() {
+        // Das Kürzel des Teams steht vor der Gruppe, in die iOS einen Eintrag von sich aus legt.
+        let probe: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.mythoscraft.mythos.probe", kSecAttrAccount as String: "team"]
+        var ask = probe
+        ask[kSecReturnAttributes as String] = true
+        ask[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        ask[kSecValueData as String] = Data([1])
+        var out: AnyObject?
+        SecItemDelete(probe as CFDictionary)
+        guard SecItemAdd(ask as CFDictionary, &out) == errSecSuccess,
+              let own = (out as? [String: Any])?[kSecAttrAccessGroup as String] as? String,
+              let team = own.split(separator: ".").first else { return nil }
+        SecItemDelete(probe as CFDictionary)
+        group = "\(team).com.mythoscraft.mythos.shared"
+        guard set(Data([1]), "probe") else { return nil }
+    }
+
+    private func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+         kSecAttrAccount as String: key, kSecAttrAccessGroup as String: group]
+    }
+
+    @discardableResult
+    func set(_ data: Data?, _ key: String) -> Bool {
+        guard let data else { return SecItemDelete(query(key) as CFDictionary) == errSecSuccess }
+        let status = SecItemUpdate(query(key) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var add = query(key)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    func get(_ key: String) -> Data? {
+        var ask = query(key)
+        ask[kSecReturnData as String] = true
+        ask[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard SecItemCopyMatching(ask as CFDictionary, &out) == errSecSuccess else { return nil }
+        return out as? Data
+    }
+}
+
+/// Speicher der Widgets: App-Gruppe oder gemeinsamer Schlüsselbund, für den Rest des Codes gleich.
+struct WidgetStore {
+    enum Place { case group(UserDefaults), keychain(KeychainBox) }
+    private let place: Place
+    init(_ place: Place) { self.place = place }
+
+    func object(forKey key: String) -> Any? {
+        switch place {
+        case .group(let d): return d.object(forKey: key)
+        case .keychain(let box):
+            guard let raw = box.get(key), let list = try? PropertyListSerialization.propertyList(from: raw, format: nil) as? [Any] else { return nil }
+            return list.first
+        }
+    }
+
+    func set(_ value: Any, forKey key: String) {
+        switch place {
+        case .group(let d): d.set(value, forKey: key)
+        case .keychain(let box): box.set(try? PropertyListSerialization.data(fromPropertyList: [value], format: .binary, options: 0), key)
+        }
+    }
+
+    func removeObject(forKey key: String) {
+        switch place {
+        case .group(let d): d.removeObject(forKey: key)
+        case .keychain(let box): box.set(nil, key)
+        }
+    }
+
+    func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
+    func string(forKey key: String) -> String? { object(forKey: key) as? String }
+    func array(forKey key: String) -> [Any]? { object(forKey: key) as? [Any] }
+    func dictionary(forKey key: String) -> [String: Any]? { object(forKey: key) as? [String: Any] }
+    func double(forKey key: String) -> Double { (object(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
+}
+
 enum SharedStore {
     /// Installer benennen App-Gruppen beim Signieren oft um. Der echte Name steht in „ALTAppGroups“ (AltStore, SideStore)
     /// oder im Signierprofil der App. nil = der Installer hat die Gruppe weggelassen.
@@ -398,9 +496,16 @@ enum SharedStore {
     }()
 
     /// Mit Gruppe teilen sich App und Widget den Speicher. Ohne Gruppe hat jeder seinen eigenen, das Widget bekommt seinen Inhalt dann als Code.
-    static let defaults: UserDefaults? = groupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    static let defaults: WidgetStore? = groupID.flatMap { UserDefaults(suiteName: $0) }.map { WidgetStore(.group($0)) } ?? WidgetStore(KeychainBox.shared.map { .keychain($0) } ?? .group(.standard))
 
-    static var available: Bool { groupID != nil }
+    /// Teilen sich App und Widget wirklich einen Speicher? Beim Schlüsselbund erst sicher, wenn sich das Widget dort gemeldet hat.
+    static var available: Bool { groupID != nil || (KeychainBox.shared?.get("mythos.widget.hello") != nil) }
+
+    /// Vom Widget aufgerufen: „Ich kann hier lesen und schreiben.“
+    static func hello() {
+        guard groupID == nil, let box = KeychainBox.shared, box.get("mythos.widget.hello") == nil else { return }
+        box.set(Data([1]), "mythos.widget.hello")
+    }
 
     /// Widget als Text zum Einfügen unter „Widget bearbeiten“.
     static func code(for spec: WidgetSpec) -> String {
@@ -447,12 +552,25 @@ enum SharedStore {
 
     static func contains(_ id: String) -> Bool { all().contains { $0.id == id } }
 
-    private static func write(_ list: [WidgetSpec], to defaults: UserDefaults) -> Bool {
+    private static func write(_ list: [WidgetSpec], to defaults: WidgetStore) -> Bool {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(list) else { return false }
         defaults.set(data, forKey: key)
         return true
+    }
+
+    /// Zustand eines Widget-Programms. Beim ersten Mal wird er angelegt, damit alle Größen dasselbe zeigen.
+    /// Der Schlüssel hängt am Programm: Nach einer Änderung beginnt es frisch, statt an alten Werten zu scheitern.
+    private static func programKey(_ spec: WidgetSpec) -> String { "mythos.widget.prog.\(spec.id).\(WidgetSpec.stableId(spec.program ?? ""))" }
+
+    static func programState(_ spec: WidgetSpec, now: Date) -> String? {
+        guard let code = spec.program else { return nil }
+        let key = programKey(spec)
+        if let known = defaults?.string(forKey: key) { return known }
+        let first = WidgetProgram.frame(code, state: nil, size: .large, area: CGSize(width: 306, height: 322), now: now, theme: spec.theme).state
+        if let first { defaults?.set(first, forKey: key) }
+        return first
     }
 
     static func checks(_ id: String) -> Set<Int> {
@@ -539,6 +657,11 @@ enum SharedStore {
     static func apply(_ id: String, _ action: String) {
         let parts = action.split(separator: ":").map(String.init)
         switch parts.first {
+        case "prog":
+            guard let spec = pending[id] ?? all().first(where: { $0.id == id }), let code = spec.program else { return }
+            if let next = WidgetProgram.press(code, state: programState(spec, now: Date()), id: String(action.dropFirst(5)), now: Date()) {
+                defaults?.set(next, forKey: programKey(spec))
+            }
         case "btn":
             guard parts.count > 2, let item = Int(parts[1]), let button = Int(parts[2]),
                   let spec = all().first(where: { $0.id == id }) ?? pending[id] else { return }
@@ -736,6 +859,8 @@ struct WidgetContentView<Check: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let program = spec.program {
+            WidgetProgramView(spec: spec, code: program, size: size, now: now, control: control)
         } else {
             let columns = packed
             VStack(alignment: .leading, spacing: gap) {

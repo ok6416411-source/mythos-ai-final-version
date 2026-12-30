@@ -114,6 +114,7 @@ struct MythosProvider: AppIntentTimelineProvider {
 
     private func entry(for configuration: SelectWidgetIntent, at date: Date, fetchWeather: Bool) async -> MythosEntry {
         if let pasted = configuration.code.flatMap(SharedStore.spec(from:)), !SharedStore.contains(pasted.id) { SharedStore.save(pasted) }
+        SharedStore.hello()
         let all = SharedStore.all()
         if all.isEmpty, !SharedStore.available { return MythosEntry(date: date, spec: nil, storeMissing: true) }
         let spec = (configuration.code.flatMap(SharedStore.spec(from:))?.id ?? configuration.widget?.id).flatMap { id in all.first { $0.id == id } } ?? all.first

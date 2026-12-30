@@ -15,7 +15,8 @@ extension WidgetSpec {
             Entwirf ein iPhone-Widget für den Home-Bildschirm. Wunsch: \(wish.isEmpty ? "ein schönes, nützliches Widget deiner Wahl" : wish)
 
             Antworte mit höchstens einem kurzen Satz und GENAU EINEM Codeblock ```mythos-widget (kein HTML, kein anderer Code).
-            \(guide)
+            \(WidgetProgram.guide)
+        \(guide)
             """
         }
         guard text.range(of: "widget", options: .caseInsensitive) != nil || (afterWidget && text.count < 400 && !text.hasPrefix("/")),
@@ -38,7 +39,7 @@ extension WidgetSpec {
         let today = Date().formatted(.iso8601.year().month().day())
         let place = WeatherPrefs.place.trimmingCharacters(in: .whitespaces)
         return """
-        Format (JSON im Block):
+        FORMAT FÜR WEG A (JSON im Block):
         {"name": "kurzer Name", "symbol": "SF-Symbol-Name", "theme": {"background": ["#hex", "#hex"], "text": "#hex", "accent": "#hex"},
          "state": {"wasser": 0, "zuletzt": ""}, "items": [ … 1 bis 6 Elemente … ]}
         "state" (optional) = Werte, die Knöpfe ändern. In jedem Text zeigt {name} den Wert, {name|time} eine gespeicherte Zeit als Uhrzeit, {name|ago} als „vor 2 Std.“, {name|date} als Datum.
@@ -131,7 +132,7 @@ struct WidgetCardView: View {
                 saved = SharedStore.contains(spec.id)
                 SharedStore.pending[spec.id] = spec
                 // Spiele brauchen Platz für Feld und Pfeile.
-                if spec.items.contains(where: { $0.type == "game" || $0.type == "2048" }) { size = .large }
+                if spec.program != nil || spec.items.contains(where: { $0.type == "game" || $0.type == "2048" }) { size = .large }
                 if let item = spec.items.first(where: { $0.type == "weather" }) { weather = await WidgetWeather.load(for: item) }
             }
             .sheet(isPresented: $guide) { WidgetGuideSheet(name: spec.name, spec: spec) }

@@ -126,61 +126,10 @@ struct MainView: View {
     @StateObject private var connectors = ConnectorStore()
     @EnvironmentObject private var remote: RemoteStore
     @Environment(\.scenePhase) private var scenePhase
-    @GestureState private var drag: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geo in
-            let width = min(geo.size.width - 64, 360)
-            let base: CGFloat = nav.drawerOpen ? width : 0
-            let offset = max(0, min(width, base + drag))
-            let progress = width > 0 ? offset / width : 0
-
-            ZStack(alignment: .leading) {
-                Theme.drawer.ignoresSafeArea()
-
-                DrawerView()
-                    .frame(width: width)
-                    .offset(x: (progress - 1) * 40)
-                    .opacity(0.3 + 0.7 * progress)
-                    .allowsHitTesting(progress > 0.5)
-
-                screenView
-                    .frame(width: geo.size.width)
-                    .background(Theme.background.ignoresSafeArea())
-                    .overlay {
-                        // Antippen schließt die Seitenleiste, wie bei Claude und ChatGPT.
-                        if progress > 0.01 {
-                            Color.black.opacity(0.28 * progress)
-                                .ignoresSafeArea()
-                                .contentShape(Rectangle())
-                                .onTapGesture { nav.toggleDrawer() }
-                        }
-                    }
-                    .mask(
-                        RoundedRectangle(cornerRadius: progress > 0.01 ? 38 : 0, style: .continuous)
-                            .ignoresSafeArea()
-                    )
-                    .shadow(color: .black.opacity(0.3 * progress), radius: 24)
-                    .offset(x: offset)
-            }
+        DrawerShell(nav: nav, side: DrawerView(), main: screenView)
             .modifier(UpdateNotice())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 20, coordinateSpace: .global)
-                    .updating($drag) { value, state, _ in
-                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
-                        // Öffnen nur vom linken Rand, Schließen überall.
-                        if nav.drawerOpen || value.startLocation.x < 36 { state = value.translation.width }
-                    }
-                    .onEnded { value in
-                        guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
-                              nav.drawerOpen || value.startLocation.x < 36 else { return }
-                        let predicted = value.predictedEndTranslation.width
-                        let open = nav.drawerOpen ? predicted > -width / 3 : predicted > width / 3
-                        if open != nav.drawerOpen { nav.toggleDrawer() }
-                    }
-            )
-            .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.86), value: drag)
-        }
         .environmentObject(chat)
         .environmentObject(hub)
         .environmentObject(nav)
