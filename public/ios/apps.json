@@ -1,0 +1,47 @@
+{
+  "name": "Mythos AI",
+  "identifier": "net.mythoscraft.ai",
+  "sourceURL": "https://ai.mythoscraft.net/ios/apps.json",
+  "website": "https://ai.mythoscraft.net",
+  "iconURL": "https://ai.mythoscraft.net/icon.png",
+  "apps": [
+    {
+      "name": "Mythos AI",
+      "bundleIdentifier": "com.mythoscraft.mythos",
+      "developerName": "MythosCraft",
+      "subtitle": "Chat, Code und Projekte",
+      "localizedDescription": "Mythos AI auf dem iPhone: Chat, Code und Projekte.",
+      "iconURL": "https://ai.mythoscraft.net/icon.png",
+      "tintColor": "#4F4B45",
+      "versions": [
+        {
+          "version": "3.34.0",
+          "date": "2026-12-30T13:48:36.172Z",
+          "localizedDescription": "Eigene Widgets mit echter Grafik, Spiele kommen fertig getestet als Karte, Seitenleiste von überall, ruhigeres Schreiben und rundes Design.",
+          "downloadURL": "https://ai.mythoscraft.net/ios/MythosAI-3.34.0.ipa",
+          "size": 7908753,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "3.34.0",
+      "versionDate": "2026-12-30T13:48:36.172Z",
+      "versionDescription": "Eigene Widgets mit echter Grafik, Spiele kommen fertig getestet als Karte, Seitenleiste von überall, ruhigeres Schreiben und rundes Design.",
+      "downloadURL": "https://ai.mythoscraft.net/ios/MythosAI-3.34.0.ipa",
+      "size": 7908753,
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSCameraUsageDescription": "Mythos AI verwendet die Kamera, wenn du ein Foto anhängen möchtest.",
+          "NSLocationWhenInUseUsageDescription": "Mythos AI nutzt deinen ungefähren Standort nur für Wetterfragen, wenn du es in den Einstellungen erlaubst.",
+          "NSMicrophoneUsageDescription": "Mythos AI verwendet das Mikrofon für Sprachchat und Diktat.",
+          "NSPhotoLibraryAddUsageDescription": "Mythos AI sichert Bilder, die du speichern möchtest, in deinen Fotos.",
+          "NSPhotoLibraryUsageDescription": "Mythos AI verwendet ausgewählte Fotos als Chat-Anhang.",
+          "NSSpeechRecognitionUsageDescription": "Mythos AI wandelt deine Sprache in Text um, wenn du diktierst oder den Sprachmodus nutzt."
+        }
+      }
+    }
+  ],
+  "news": []
+}
