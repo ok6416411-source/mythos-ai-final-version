@@ -131,6 +131,10 @@ export class LiveCall {
   private recWanted = false;
   private recFails = 0;
   private pause = 0;
+  /** Browser-Erkennung: schon fertige Satzteile, letzter Ton am Mikrofon, letztes neues Wort. */
+  private said = "";
+  private lastLoud = 0;
+  private lastWord = 0;
   private news: string[] = [];
   private abort: AbortController | null = null;
   private req = 0;
@@ -254,6 +258,7 @@ export class LiveCall {
 
     const thr = Math.max(0.014, this.noise * 2.8);
     const loud = rms > thr;
+    if (loud) this.lastLoud = Date.now();
     if (!loud && !this.speechOn) this.noise = this.noise * 0.98 + rms * 0.02;
     if (this.s.engine !== "whisper") return;
 
@@ -323,18 +328,23 @@ export class LiveCall {
           if (this.s.phase === "speaking") this.cutReply();
           if (final.trim()) final = mine; else interim = mine;
         }
-        window.clearTimeout(this.pause);
-        this.set({ interim: final.trim() ? "" : interim });
-        if (final.trim()) { this.heard(final.trim()); return; }
-        // Der Browser wartet nach dem letzten Wort lange auf „fertig“ – nach kurzer Pause selbst weitermachen.
-        const said = interim.trim(), words = said.split(/\s+/);
-        if (!said || /^(und|oder|aber|dass|weil|mit|für)$/i.test(words[words.length - 1])) return;
-        this.pause = window.setTimeout(() => {
-          if (this.s.phase !== "listening" || this.s.interim.trim() !== said) return;
-          try { rec.abort(); } catch { /* egal */ }
+        if (final.trim()) this.said = (this.said + " " + final.trim()).trim();
+        const all = (this.said + " " + interim.trim()).trim();
+        if (!all) return;
+        this.lastWord = Date.now();
+        this.set({ interim: all });
+        // Erst antworten, wenn es am Mikrofon wirklich still ist. Die Erkennung hinkt hinterher und meldet auch mitten im Reden „fertig“.
+        window.clearInterval(this.pause);
+        this.pause = window.setInterval(() => {
+          const wait = kit.voicePause(all), word = Date.now() - this.lastWord;
+          if (word < wait || (Date.now() - this.lastLoud < wait && word < 2500)) return;
+          const open = !!interim.trim();
+          this.forget();
+          if (this.s.muted || this.s.phase === "ended" || this.s.phase === "idle") return;
+          if (open) try { rec.abort(); } catch { /* egal */ }
           this.set({ interim: "" });
-          this.heard(said);
-        }, words.length >= 4 ? 700 : 950);
+          this.heard(all);
+        }, 50);
       };
       rec.onerror = (e: any) => {
         const err = e?.error;
@@ -352,7 +362,10 @@ export class LiveCall {
     try { this.rec.start(); } catch { /* läuft schon */ }
   }
 
+  private forget() { window.clearInterval(this.pause); this.said = ""; }
+
   private stopRecognition() {
+    this.forget();
     this.recWanted = false;
     try { this.rec?.abort(); } catch { /* läuft nicht */ }
   }

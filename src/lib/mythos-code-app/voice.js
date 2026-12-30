@@ -383,6 +383,8 @@
       level = Math.min(1, rms * 12);
       const now = Date.now();
       if (now - startedAt < Math.max(400, learnMs)) noise = Math.max(noise, rms * 1.5); // Grundrauschen der ersten Zeit
+      // Wer sofort losredet, wurde sonst selbst für Rauschen gehalten und mitten im Satz abgeschnitten.
+      else if (!learnMs && rms * 1.5 < noise) noise = Math.max(0.005, noise * 0.7 + rms * 0.45);
       const loud = now - startedAt >= learnMs && rms > Math.max(minRms, noise * mult);
       const frameMs = (d.length / ctx.sampleRate) * 1000;
       if (loud) { lastLoud = now; loudMs += frameMs; if (!heard && loudMs >= needMs) { heard = true; opts.onSpeech && opts.onSpeech(); } }

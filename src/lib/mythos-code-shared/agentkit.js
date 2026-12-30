@@ -2513,6 +2513,10 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   }
   const STOP_WORDS = /^(stop|stopp|halt|warte|moment|nein|ne|nee|hey|ruhe|sorry|wait|no|mythos|okay|ok|egal|quatsch|genug)$/;
   const vwords = (t) => str(t).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  // Wer so aufhört, redet gleich weiter.
+  const OPEN_END = /(?:^|\s)(?:und|oder|aber|dass|weil|wenn|mit|für|ähm?|öhm?|ein|eine|einen|im|and|or|but|because|with|for|uh|the|a|an)[,…]?$|[,…]$/i;
+  /** So lange muss es am Mikrofon wirklich still sein (ms), bevor Mythos antwortet. */
+  function voicePause(text) { return OPEN_END.test(str(text).trim()) ? 1200 : 500; }
   /** Dazwischenreden: Was hat der Mensch gesagt, wenn das Mikrofon auch Mythos selbst hört? "" = nur Echo oder ein Geräusch. */
   function voiceHeard(heard, spoken) {
     const raw = str(heard).trim().split(/\s+/).filter(Boolean), said = new Set(vwords(spoken)), own = raw.map((w) => vwords(w).every((x) => said.has(x)));
@@ -2805,7 +2809,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
   /** Öffentliche Nummer (Client ID) der GitHub-App von Mythos für die Anmeldung per Kurz-Code. Kein Geheimnis. Leer = Anmeldung über Git oder Token. */
   const GITHUB_APP = "";
 
-  W.MythosKit = { GITHUB_APP, takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
+  W.MythosKit = { voicePause, GITHUB_APP, takeToken, TEST_DIR, TEST_SYSTEM, testAsk, ruleParts, recountAsk, recountRead, recount, proofCalls, testPlan, contest, caseScore, openStream, lightNote, oneShot, langNote, askedLang, ownWords, PASTE_MARK, auditWish, auditNeeded, AUDIT_SYSTEM, auditAsk, auditRead, auditTask, modelAnswer, guardLoops, gamePics, fillPics, fillArgs, modelWish, musicWish, musicSaid, MUSIC_HELP, modelNames, playNote, logicWish, VERSIONS, VOICE_RULES, voiceRules, voiceLang, VOICE_CLIPS, voiceClip, voiceFiller, voiceQuick, voiceDate, voiceAsk, voiceStatus, voiceHeard, voiceClipPath, voiceLocale, stretch, voiceTask, voiceSplit, voiceDone, noEmoji, cutOff, closeTool, runaway, joinCut, CONTINUE, LOGOS, modelLogo, findCall, cleanReply, hideOpenCall, IMG_URL, imageWish, imagePromptAsk, imagePromptFrom, imageRequest, imageResult, imageError, imageSite, createImage,
     routineWish, routineRules, routineNext, routineAsk, routineFrom, routineWhen, routineSaid, ROUTINE_HELP, PC_TOOL, pcWish, pcPrompt, wrappedSeason,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,

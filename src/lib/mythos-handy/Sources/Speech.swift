@@ -35,6 +35,15 @@ final class Dictation: ObservableObject {
     @Published private(set) var muted = false
     /// So viele Wörter am Anfang gehören zum Echo.
     private var skip = 0
+    /// Wann es am Mikrofon zuletzt laut war und wann zuletzt ein neues Wort kam.
+    private var lastLoud = Date.distantPast
+    private var lastWord = Date.distantPast
+    /// Grundrauschen im Raum (lernt mit).
+    private var noise: Float = 0.03
+    /// Bisher Gesagtes, wenn die Erkennung mitten im Reden neu ansetzt.
+    private var kept = ""
+    private var wait: TimeInterval = 0.5
+    private var lastFull = ""
 
     func start() async {
         guard !listening else { return }
@@ -88,10 +97,18 @@ final class Dictation: ObservableObject {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             feed.append(buffer)
             let level = Dictation.rms(buffer)
-            Task { @MainActor in self?.level = self?.muted == true ? 0 : level }
+            Task { @MainActor in self?.measure(level) }
         }
         engine.prepare()
         try engine.start()
+    }
+
+    private func measure(_ now: Float) {
+        level = muted ? 0 : now
+        guard keepSession else { return }
+        // Pausen zwischen den Wörtern zeigen das Rauschen schnell, laute Stellen heben es kaum an.
+        noise = now < noise ? noise * 0.7 + now * 0.3 : noise + (now - noise) * 0.002
+        if now > max(0.09, min(noise, 0.3) * 2.5) { lastLoud = Date() }
     }
 
     /// Kopfhörer rein oder raus: iOS hält das Mikrofon an – im Gespräch gleich wieder öffnen.
@@ -106,15 +123,16 @@ final class Dictation: ObservableObject {
     }
 
     /// Neue Erkennung für den nächsten Satz; das Mikrofon läuft dabei weiter.
-    private func nextTurn() {
+    private func nextTurn(keeping said: String = "") {
         turn += 1
         let mine = turn
-        silenceTimer?.invalidate()
-        silenceTimer = nil
+        if said.isEmpty { silenceTimer?.invalidate(); silenceTimer = nil }
         feed.end()
         task?.cancel()
         task = nil
-        text = ""
+        text = said
+        kept = said
+        lastFull = ""
         skip = 0
         guard listening, !muted, let recognizer else { return }
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -128,27 +146,53 @@ final class Dictation: ObservableObject {
                 if let result {
                     self.fails = 0
                     self.heard(result.bestTranscription.formattedString)
-                    if result.isFinal { self.finish(); return }
+                    if result.isFinal {
+                        // Die Erkennung schließt den Satz ab, obwohl noch jemand redet: weiter zuhören, nichts vergessen.
+                        if self.keepSession, !self.text.isEmpty, !self.quietEnough { self.nextTurn(keeping: self.text) } else { self.finish() }
+                        return
+                    }
                 }
-                if error != nil { self.finish(failed: result == nil) }
+                if error != nil {
+                    if self.keepSession, !self.text.isEmpty, !self.quietEnough { self.nextTurn(keeping: self.text) } else { self.finish(failed: result == nil) }
+                }
             }
         }
     }
 
     private func heard(_ full: String) {
+        if keepSession {
+            // Nach einer Sprechpause fängt die Erkennung manchmal von vorn an: das bisher Gesagte behalten.
+            let old = lastFull.split(separator: " "), new = full.split(separator: " ")
+            if old.count >= 2, new.count * 2 <= old.count, new.first?.lowercased() != old.first?.lowercased() { kept = text; skip = 0 }
+            lastFull = full
+        }
         if keepSession, let spoken = spokenNow?() {
             let mine = Kit.voiceHeard(full, spoken: spoken)
             // Nur Mythos selbst ist zu hören: nichts tun.
             guard !mine.isEmpty else { return }
             skip = max(0, full.split(separator: " ").count - mine.split(separator: " ").count)
-            text = mine
+            say(mine)
             onBarge?()
         } else {
             let own = skip == 0 ? full : full.split(separator: " ").dropFirst(skip).joined(separator: " ")
             guard !own.isEmpty else { return }
-            text = own
+            say(own)
         }
         armSilence()
+    }
+
+    private func say(_ new: String) {
+        let whole = kept.isEmpty ? new : kept + " " + new
+        guard whole != text else { return }
+        text = whole
+        wait = Kit.voicePause(whole)
+        lastWord = Date()
+    }
+
+    /// Wirklich fertig: kein Ton und kein neues Wort mehr. Bei Dauerlärm zählt nach 2,5 s nur noch der Text.
+    private var quietEnough: Bool {
+        let word = Date().timeIntervalSince(lastWord)
+        return word >= 2.5 || (word >= wait && Date().timeIntervalSince(lastLoud) >= wait)
     }
 
     /// Mythos ist fertig mit Sprechen: Reste vom Echo vergessen, wenn gerade niemand redet.
@@ -164,18 +208,21 @@ final class Dictation: ObservableObject {
     }
 
     private func armSilence() {
-        silenceTimer?.invalidate()
         guard onPause != nil else { return }
-        // Im Sprachmodus kurz warten, beim Diktat etwas länger (dort wird nichts automatisch gesendet).
-        // Klingt der Satz fertig, geht es schneller; nach „und …“ oder einem einzelnen Wort lieber noch etwas warten.
-        let words = text.split(separator: " ")
-        let open = ["und", "oder", "aber", "dass", "weil", "mit", "für", "and", "or", "but", "the"].contains(words.last?.lowercased() ?? "")
-        let done = text.hasSuffix(".") || text.hasSuffix("!") || text.hasSuffix("?")
-        var pause: TimeInterval = 1.6
         if keepSession {
-            if open { pause = 1.3 } else if done, words.count >= 3 { pause = 0.45 } else if words.count >= 4 { pause = 0.6 } else { pause = 0.85 }
+            // Im Gespräch zählt die echte Stille am Mikrofon, nicht der letzte erkannte Text (der hinkt hinterher).
+            guard silenceTimer == nil else { return }
+            silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.silenceTimer != nil, !self.text.isEmpty, self.quietEnough else { return }
+                    self.finish()
+                }
+            }
+            return
         }
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: pause, repeats: false) { [weak self] _ in
+        silenceTimer?.invalidate()
+        // Beim Diktat wird nichts automatisch gesendet, dort reicht eine feste Pause.
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.finish() }
         }
     }

@@ -136,6 +136,7 @@ type Kit = {
   voiceDate(lang: string, now?: number): string;
   voiceAsk(text: string, active: boolean): "status" | "stop" | "";
   voiceStatus(job: { active: boolean; queued?: boolean; seconds?: number; step?: string }, lang: string): string;
+  voicePause(text: string): number;
   voiceHeard(heard: string, spoken: string): string;
   voiceClipPath(voice: string, line: { lang: string; key?: string; clip?: string }): string;
   stretch(pcm: Float32Array, rate: number, factor: number): Float32Array;

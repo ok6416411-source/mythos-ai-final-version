@@ -9,6 +9,11 @@ describe("Gespräch mit der Stimme", () => {
     expect(kit.voiceLang("Rede bitte Englisch mit mir", "de")).toBe("en");
     expect(kit.voiceRules("de")).toContain("nur Deutsch");
   });
+  it("antwortet erst nach echter Stille und wartet nach einem offenen Satz länger", () => {
+    expect(kit.voicePause("Wie wird das Wetter morgen")).toBe(500);
+    for (const t of ["Ich will ein Spiel und", "Mach das, weil", "Also ähm", "I need the"]) expect(kit.voicePause(t)).toBe(1200);
+    expect(kit.voicePause("Baue mir einen Hund")).toBe(500);
+  });
   it("beantwortet Einfaches sofort und lässt den Rest der KI", () => {
     expect(kit.voiceQuick("Hallo Mythos!", "de")?.key).toBe("hello");
     expect(kit.voiceQuick("Welcher Tag ist heute?", "de", at)?.say).toBe("Heute ist Dienstag, der 29. Dezember 2026.");

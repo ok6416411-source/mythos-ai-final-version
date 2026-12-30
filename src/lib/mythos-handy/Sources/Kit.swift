@@ -155,6 +155,8 @@ enum Kit {
         text("voiceStatus", [["active": active, "queued": queued, "seconds": seconds, "step": step] as [String: Any], lang])
     }
     /// Was der Mensch gesagt hat, wenn das Mikrofon auch Mythos selbst hört ("" = nur Echo).
+    /// So lange muss es am Mikrofon wirklich still sein, bevor Mythos antwortet.
+    static func voicePause(_ said: String) -> TimeInterval { ((call("voicePause", [said]) as? NSNumber)?.doubleValue ?? 500) / 1000 }
     static func voiceHeard(_ heard: String, spoken: String) -> String { text("voiceHeard", [heard, spoken]) }
     static func voiceTask(_ said: String, coding: Bool, lang: String) -> (task: String, line: VoiceLine)? {
         let d = dict("voiceTask", [said, ["coding": coding, "lang": lang] as [String: Any]])
