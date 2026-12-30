@@ -9,7 +9,7 @@ import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { cleanStream, nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
 import { messageCalls, rescueError, textCalls } from "./nativeCalls.ts";
-import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPlan } from "./offload.ts";
+import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPause, offloadPlan } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 import { rankedRace, strongWindow, type Runner } from "./race.ts";
@@ -256,6 +256,22 @@ async function offloadKey(): Promise<string | null> {
   return offloadCache.key;
 }
 
+/** Leere Kontingente merkt sich die Datenbank: Jede frische Server-Instanz klopfte sonst wieder zuerst beim leeren Anbieter an. */
+let pausesAt = 0;
+const pauseDb = () => { const url = Deno.env.get("SUPABASE_URL"), sr = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"); return url && sr ? createClient(url, sr) : null; };
+async function knownPauses(): Promise<void> {
+  if (Date.now() - pausesAt < 60_000) return;
+  pausesAt = Date.now();
+  try {
+    const { data } = await (pauseDb()?.from("provider_pause").select("id, until").gt("until", new Date().toISOString()).abortSignal(AbortSignal.timeout(600)) ?? { data: null });
+    for (const r of data ?? []) offloadPause(r.id, Date.parse(r.until));
+  } catch { /* dann eben ohne */ }
+}
+function sharePause(id: string, until: number) {
+  const done = Promise.resolve(pauseDb()?.from("provider_pause").upsert({ id, until: new Date(until).toISOString() })).then(() => {}, () => {});
+  try { (globalThis as any).EdgeRuntime?.waitUntil?.(done); } catch { /* lokal */ }
+}
+
 /** Welche Anbieter sind in Offload hinterlegt? 10 Minuten merken; unbekannt = leer (dann „auto“). */
 let offloadHave: { at: number; ids: string[] } | null = null;
 async function offloadProviders(key: string): Promise<string[]> {
@@ -275,7 +291,8 @@ async function offloadProviders(key: string): Promise<string[]> {
 async function offloadChat(body: Record<string, any>, key: string, strong: boolean, signal: AbortSignal, skip = ""): Promise<Response | null> {
   const streaming = body.stream === true;
   const payload = offloadBody({ ...body, ...(body.mythos_max_tokens && !body.max_tokens && !body.max_completion_tokens ? { max_tokens: body.mythos_max_tokens } : {}) });
-  const plan = offloadPlan(payload, await offloadProviders(key), { strong, busy: (id) => id === skip || offloadBusy(id) });
+  const [have] = await Promise.all([offloadProviders(key), knownPauses()]);
+  const plan = offloadPlan(payload, have, { strong, busy: (id) => id === skip || offloadBusy(id) });
   // Ein Anbieter bekommt bei schweren Aufgaben mehr Zeit, bevor der nächste dazustartet.
   const hedge = strong ? OFFLOAD_HEDGE_MS * 3 : OFFLOAD_HEDGE_MS;
   const gone = plan.map(() => { let open: () => void = () => {}; const p = new Promise<void>((r) => (open = r)); return { p, open }; });
@@ -304,7 +321,8 @@ async function offloadChat(body: Record<string, any>, key: string, strong: boole
             : new Response(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] }), { headers: { "Content-Type": "application/json", ...head } });
         }
         // Offload meldet Fehler der Anbieter gesammelt als 502 – der eigentliche Grund steht im Text.
-        offloadFailed(model, Number(/HTTP (\d{3})/.exec(why)?.[1]) || r.status);
+        const until = offloadFailed(model, Number(/HTTP (\d{3})/.exec(why)?.[1]) || r.status, Date.now(), why);
+        if (until) sharePause(model, until);
         return null;
       }
       const head = new Headers(r.headers); head.set("x-mythos-provider", r.headers.get("x-offload-provider") || model);
@@ -329,7 +347,7 @@ async function offloadChat(body: Record<string, any>, key: string, strong: boole
 
 /** Alle Schlüssel schon laden, während die Anfrage noch geprüft wird – dann startet das Modell ohne Umweg. */
 export function warmKeys(): void {
-  for (const p of [offloadKey().then((k) => (k ? offloadProviders(k) : [])), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
+  for (const p of [offloadKey().then((k) => (k ? offloadProviders(k) : [])), knownPauses(), googleKeys(), nvidiaKeys(), freeProvidersReady()]) (p as Promise<unknown>).catch(() => {});
 }
 
 /** So lange wartet eine schnelle Antwort, ob ein stärkeres Modell noch zu schreiben anfängt. */

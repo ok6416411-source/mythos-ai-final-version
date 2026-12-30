@@ -64,12 +64,23 @@ export function offloadPlan(body: Record<string, unknown>, have: string[] = [], 
 const pause = new Map<string, number>();
 const again = new Map<string, { ms: number; at: number }>();
 export const offloadBusy = (id: string, now = Date.now()) => (pause.get(id) ?? 0) > now;
-export function offloadFailed(id: string, status: number, now = Date.now()) {
-  if (id === "auto") return;
+/** Kontingent leer: Tagesmenge eine Stunde, sonst zehn Minuten Pause. 0 = nur kurz ausgelastet. */
+export function quotaPause(status: number, why: string): number {
+  if (status !== 429) return 0;
+  return /per.?day|daily/i.test(why) ? 60 * 60_000 : /exceeded your current quota/i.test(why) ? 10 * 60_000 : 0;
+}
+/** Pause übernehmen, die eine andere Server-Instanz gemerkt hat. */
+export function offloadPause(id: string, until: number) { if (id in OFFLOAD_LIMITS && until > (pause.get(id) ?? 0)) pause.set(id, until); }
+/** Gibt zurück, bis wann der Anbieter ausgelassen wird, wenn sein Kontingent leer ist (sonst 0). */
+export function offloadFailed(id: string, status: number, now = Date.now(), why = ""): number {
+  if (id === "auto") return 0;
+  const quota = quotaPause(status, why);
+  if (quota) { pause.set(id, now + quota); return now + quota; }
   // Wiederholt „zu viele Anfragen“ heißt meist: Tagesmenge leer. Dann nicht jede Minute neu anklopfen.
   const last = again.get(id), long = status === 429 ? (last && now - last.at < last.ms + 10 * 60_000 ? Math.min(20 * 60_000, last.ms * 2) : 45_000) : 0;
   if (long) again.set(id, { ms: long, at: now });
   pause.set(id, now + (long || status === 402 ? long || 60 * 60_000 : status === 408 ? 90_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
+  return 0;
 }
 
 /** So lange bekommt ein Anbieter allein, bevor der nächste dazustartet. */

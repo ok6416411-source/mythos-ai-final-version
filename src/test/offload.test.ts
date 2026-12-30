@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { offloadBody, offloadBusy, offloadFailed, offloadFirst, offloadPlan, requestTokens } from "../../supabase/functions/_shared/offload";
+import { offloadBody, offloadBusy, offloadFailed, offloadPause, quotaPause, offloadFirst, offloadPlan, requestTokens } from "../../supabase/functions/_shared/offload";
 
 import { KEY_SLOTS, pauseFor, pickFrom, PROVIDERS } from "../../supabase/functions/_shared/providerList";
 
@@ -75,5 +75,22 @@ describe("Offload primary routing", () => {
   });
   it("zählt Werkzeug-Listen mit", () => {
     expect(requestTokens({ ...text(10), tools: [{ d: "x".repeat(3_200) }] })).toBeGreaterThan(1_000);
+  });
+});
+
+describe("Leere Kontingente", () => {
+  it("lässt einen Anbieter mit leerer Tagesmenge lange aus, bei kurzer Auslastung nur kurz", () => {
+    const at = 1_000_000_000;
+    expect(quotaPause(429, "Rate limit exceeded: free-models-per-day. Add 10")).toBe(3_600_000);
+    expect(quotaPause(429, "You exceeded your current quota")).toBe(600_000);
+    expect(quotaPause(429, "Rate limit reached for model in TPM")).toBe(0);
+    expect(offloadFailed("openrouter", 429, at, "free-models-per-day")).toBe(at + 3_600_000);
+    expect(offloadBusy("openrouter", at + 3_000_000)).toBe(true);
+    expect(offloadFailed("mistral", 429, at, "TPM")).toBe(0);
+    expect(offloadBusy("mistral", at + 60_000)).toBe(false);
+  });
+  it("übernimmt die Pause einer anderen Instanz, aber keine unbekannten Namen", () => {
+    offloadPause("cerebras", Date.now() + 60_000); offloadPause("fremd", Date.now() + 60_000);
+    expect(offloadBusy("cerebras")).toBe(true); expect(offloadBusy("fremd")).toBe(false);
   });
 });
