@@ -11,6 +11,7 @@ export default defineConfig({
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
   },
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    // Server-Dateien importieren mit Deno-Schreibweise („npm:paket@version“); im Test das installierte Paket nehmen.
+    alias: [{ find: "@", replacement: path.resolve(__dirname, "./src") }, { find: /^npm:(@supabase\/supabase-js)@.*$/, replacement: "$1" }],
   },
 });

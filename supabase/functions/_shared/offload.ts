@@ -69,11 +69,13 @@ export function offloadFailed(id: string, status: number, now = Date.now()) {
   // Wiederholt „zu viele Anfragen“ heißt meist: Tagesmenge leer. Dann nicht jede Minute neu anklopfen.
   const last = again.get(id), long = status === 429 ? (last && now - last.at < last.ms + 10 * 60_000 ? Math.min(20 * 60_000, last.ms * 2) : 45_000) : 0;
   if (long) again.set(id, { ms: long, at: now });
-  pause.set(id, now + (long || status === 402 ? long || 60 * 60_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
+  pause.set(id, now + (long || status === 402 ? long || 60 * 60_000 : status === 408 ? 90_000 : status === 413 ? 5_000 : status === 401 || status === 403 ? 10 * 60_000 : 20_000));
 }
 
 /** So lange bekommt ein Anbieter allein, bevor der nächste dazustartet. */
 export const OFFLOAD_HEDGE_MS = 1_200;
+/** Kein einziges Zeichen in dieser Zeit, während ein anderer schon antwortet: Anbieter hängt. */
+export const OFFLOAD_SILENT_MS = 3_000;
 /** So lange hat Offload Vorrang; liefert es bis dahin kein erstes Wort, starten die anderen Anbieter dazu. */
 export const OFFLOAD_GRACE_MS = 2_500;
 

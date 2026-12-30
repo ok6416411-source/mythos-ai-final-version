@@ -132,7 +132,9 @@ export function cleanStream(src: ReadableStream<Uint8Array>): ReadableStream<Uin
   const enc = new TextEncoder(), dec = new TextDecoder();
   const strip = thinkStripper();
   let buf = "";
-  const handle = (line: string, ctl: ReadableStreamDefaultController<Uint8Array>) => {
+  let sent = 0;
+  const handle = (line: string, to: ReadableStreamDefaultController<Uint8Array>) => {
+    const ctl = { enqueue: (v: Uint8Array) => { sent++; to.enqueue(v); } };
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
     if (!data) return;
@@ -154,11 +156,15 @@ export function cleanStream(src: ReadableStream<Uint8Array>): ReadableStream<Uin
   const reader = src.getReader();
   return new ReadableStream<Uint8Array>({
     async pull(ctl) {
-      const { done, value } = await reader.read();
-      if (done) { if (buf.trim()) handle(buf.trim(), ctl); ctl.close(); return; }
-      buf += dec.decode(value, { stream: true });
-      let i: number;
-      while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) handle(line, ctl); }
+      // Weiterlesen, bis wirklich etwas weitergereicht wurde: Ruft pull nichts auf, wird es nie wieder aufgerufen –
+      // bei Modellen, die erst still nachdenken, blieb die Antwort sonst für immer stehen.
+      for (const before = sent; sent === before;) {
+        const { done, value } = await reader.read();
+        if (done) { if (buf.trim()) handle(buf.trim(), ctl); ctl.close(); return; }
+        buf += dec.decode(value, { stream: true });
+        let i: number;
+        while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) handle(line, ctl); }
+      }
     },
     cancel(r) { reader.cancel(r).catch(() => {}); },
   });

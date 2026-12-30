@@ -8,7 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.103.3";
 import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { cleanStream, nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
-import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, offloadBody, offloadBusy, offloadFailed, offloadPlan } from "./offload.ts";
+import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPlan } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 import { rankedRace, strongWindow, type Runner } from "./race.ts";
@@ -279,11 +279,13 @@ async function offloadChat(body: Record<string, any>, key: string, strong: boole
   const gone = plan.map(() => { let open: () => void = () => {}; const p = new Promise<void>((r) => (open = r)); return { p, open }; });
   return await rankedRace(plan.map(({ model, maxTokens }, i) => ({ rank: 0, run: async (sig: AbortSignal) => {
     const both = AbortSignal.any([sig, signal]);
+    let asked = 0;
     try {
       if (i > 0) await Promise.race([waitUnlessAborted(hedge * i, both), Promise.all(gone.slice(0, i).map((g) => g.p))]);
       if (both.aborted) return null;
       const send: Record<string, unknown> = { ...payload, model };
       if (maxTokens) { delete send.max_completion_tokens; send.max_tokens = maxTokens; }
+      asked = Date.now();
       const r = await fetch(`${OFFLOAD_BASE}/chat/completions`, {
         method: "POST", signal: both,
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -307,7 +309,11 @@ async function offloadChat(body: Record<string, any>, key: string, strong: boole
       if (m) { delete m.reasoning; delete m.reasoning_content; if (typeof m.content === "string") m.content = m.content.replace(/<think>[\s\S]*?<\/think>\s*/g, ""); }
       if (!m || (!m.content && !m.tool_calls?.length)) { offloadFailed(model, 0); return null; }
       return new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json", "x-mythos-provider": head.get("x-mythos-provider")! } });
-    } catch { if (!both.aborted) offloadFailed(model, 0); return null; } finally { gone[i].open(); }
+    } catch {
+      // Ein anderer war schneller, und dieser hat sich sekundenlang gar nicht gemeldet: eine Weile auslassen.
+      if (!both.aborted) offloadFailed(model, 0); else if (asked && Date.now() - asked > OFFLOAD_SILENT_MS) offloadFailed(model, 408);
+      return null;
+    } finally { gone[i].open(); }
   } })), 0);
 }
 
