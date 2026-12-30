@@ -101,3 +101,13 @@ describe("Abnahme vor dem Fertigmelden", () => {
   });
   it("prüft Apps hochkant und Spiele quer", () => { expect(bank.size({ wish: "Bau mir eine Notiz-App" })).toEqual([390, 844]); expect(bank.size({ wish: "Bau mir ein Spiel" })).toEqual([900, 506]); });
 });
+
+describe("Gestaltung für Apps", () => {
+  it("liegt von Anfang an im Projekt, wird eingebunden und nur beschrieben", () => {
+    const S = bank.begin("Bau mir eine Haushaltsplaner-App"); expect(S.files["gestalt.css"]).toContain("[data-look=nacht]");
+    expect(bank.system(S)).toContain("GESTALTUNG"); expect(bank.next(S)).toContain("Schritt 1"); expect(bank.next(S)).not.toContain("[data-look=nacht]{");
+    bank.take(S, 'Los.\n<tool name="write" path="index.html">\n<!doctype html><html><head><title>Plan</title></head><body><main class="seite">Hallo</main></body></html>\n</tool>');
+    expect(S.files["index.html"]).toContain("gestalt.css"); expect(bank.bundle(S.files)).toContain("--akzent"); expect(bank.next(S)).not.toContain("[data-look=nacht]{");
+    expect(bank.begin("Bau mir ein Spiel").files["gestalt.css"]).toBeUndefined();
+  });
+});
