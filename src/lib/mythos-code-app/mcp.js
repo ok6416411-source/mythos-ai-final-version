@@ -129,6 +129,7 @@ async function appLogin(mcpUrl, openExternal) {
 async function oauthLogin(mcpUrl, openExternal, opts) {
   const o = opts || {};
   if (o.client === "app") return appLogin(mcpUrl, openExternal);
+  if (o.client === "google") throw new Error("Verbinde diesen Connector einmal in der iPhone-App von Mythos. Danach funktioniert er automatisch auch hier.");
   const { meta, resource, scope } = await discover(mcpUrl);
   const server = http.createServer();
   const listen = (port) => new Promise((res, rej) => { server.once("error", rej); server.listen(port, "127.0.0.1", res); });

@@ -130,6 +130,9 @@ export async function refreshToken(t: McpToken): Promise<McpToken> {
   } catch { throw new McpAuthError("Anmeldung abgelaufen"); }
 }
 
+/** Google-Connectoren meldet die iPhone-App mit der vorhandenen Google-Anmeldung an; danach gelten sie im ganzen Konto. */
+export const GOOGLE_HINT = "Verbinde diesen Connector einmal in der iPhone-App von Mythos. Danach funktioniert er automatisch auch hier.";
+
 /** Öffnet ein leeres Popup – muss direkt im Klick passieren, sonst blockiert der Browser es. */
 export const openLoginPopup = () => window.open("about:blank", "mythos-mcp-login", "width=520,height=720");
 
@@ -138,6 +141,7 @@ export async function login(server: McpServer, popup?: Window | null): Promise<M
   const win = popup || openLoginPopup();
   if (!win) throw new Error("Popup blockiert – bitte Popups für diese Seite erlauben.");
   if (server.clientMode === "app") return appLogin(server, win);
+  if (server.clientMode === "google") { try { win.close(); } catch { /* egal */ } throw new Error(GOOGLE_HINT); }
   try {
     const { meta, resource, scope } = await discover(server.url);
     let redirect = LOOPBACK_HOSTS.has(new URL(meta.authorization_endpoint).host) || LOOPBACK_HOSTS.has(new URL(server.url).host) ? LOOPBACK_REDIRECT : redirectUri();
@@ -265,7 +269,8 @@ function waitForResult(state: string, win: Window): Promise<CallbackResult> {
 
 // ---- Rückleitung an 127.0.0.1: Adresse aus dem Anmeldefenster einfügen lassen ----
 
-export type PastePrompt = { provider: string; submit: (url: string) => string | null; cancel: () => void };
+/** auto = die Browser-Erweiterung holt die Adresse selbst ab, der Nutzer muss nichts kopieren. */
+export type PastePrompt = { provider: string; auto?: boolean; submit: (url: string) => string | null; cancel: () => void };
 let pastePrompt: PastePrompt | null = null;
 const pasteListeners = new Set<() => void>();
 const setPastePrompt = (p: PastePrompt | null) => { pastePrompt = p; pasteListeners.forEach(f => f()); };
@@ -288,22 +293,33 @@ export function parseCallbackUrl(text: string, state: string): { code?: string; 
 
 function waitForPastedCode(state: string, win: Window, provider: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const limit = setTimeout(() => { setPastePrompt(null); reject(new Error("Anmeldung abgebrochen")); }, 10 * 60_000);
-    setPastePrompt({
+    // Browser-Erweiterung da? Dann holt sie die Adresse selbst aus dem Anmeldefenster.
+    const fromExtension = (e: MessageEvent) => {
+      const d = e.data;
+      if (e.source !== window || !d || d.source !== "mythos-ext" || d.state !== state) return;
+      if (d.type === "login-wait") setPastePrompt({ ...prompt, auto: true });
+      else if (d.type === "login-none") setPastePrompt(prompt);
+      else if (d.type === "login-url" && typeof d.url === "string") prompt.submit(d.url);
+    };
+    const end = () => { clearTimeout(limit); window.removeEventListener("message", fromExtension); setPastePrompt(null); try { win.close(); } catch { /* egal */ } };
+    const limit = setTimeout(() => { end(); reject(new Error("Anmeldung abgebrochen")); }, 10 * 60_000);
+    const prompt: PastePrompt = {
       provider,
       submit: (url) => {
         const r = parseCallbackUrl(url, state);
         if (r.error && !r.code) {
-          if (/abgelehnt|denied/i.test(r.error) || url.includes("error=")) { clearTimeout(limit); setPastePrompt(null); try { win.close(); } catch { /* egal */ } reject(new Error(r.error)); return null; }
+          if (/abgelehnt|denied/i.test(r.error) || url.includes("error=")) { end(); reject(new Error(r.error)); return null; }
           return r.error;
         }
-        clearTimeout(limit); setPastePrompt(null);
-        try { win.close(); } catch { /* egal */ }
+        end();
         resolve(r.code!);
         return null;
       },
-      cancel: () => { clearTimeout(limit); setPastePrompt(null); try { win.close(); } catch { /* egal */ } reject(new Error("Anmeldung abgebrochen")); },
-    });
+      cancel: () => { end(); reject(new Error("Anmeldung abgebrochen")); },
+    };
+    setPastePrompt(prompt);
+    window.addEventListener("message", fromExtension);
+    window.postMessage({ source: "mythos-web", type: "login-catch", state }, window.location.origin);
   });
 }
 

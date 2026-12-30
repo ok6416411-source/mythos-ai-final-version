@@ -981,6 +981,7 @@ async function connectorCommand(arg) {
       if (r.ok) { conn.add(entry.name, r.entry); mcp.configure(conn.servers()); }
       return console.log((r.ok ? C.g + "✓ " : C.y) + r.message.replace("auf „Verbinden“", "/connectoren blender eingeben") + (r.url ? " " + r.url : "") + C.x + "\n");
     }
+    if (entry && entry.app === "google") return console.log("Verbinde " + entry.name + " einmal in der iPhone-App von Mythos. Danach funktioniert es automatisch auch hier.");
     if (entry && entry.mode === "manual") { openBrowser(SITE + "/app"); return console.log(entry.name + " verbindest du auf der Website unter Connectoren, danach ist es auch hier da.\n"); }
     const def = { type: "http", url };
     if (entry && entry.mode === "token") {

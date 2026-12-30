@@ -305,7 +305,7 @@ struct ConnectorsView: View {
             Button("Website öffnen") { UIApplication.shared.open(Config.page("/chat")) }
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Dieser Anbieter erlaubt keine automatische Anmeldung. Richte ihn einmal auf der Website mit eigenem OAuth-Zugang ein – danach ist er auch hier verbunden.")
+            Text(manualInfo?.app == "google" ? "Google ist für Mythos noch nicht freigeschaltet." : "Dieser Anbieter erlaubt keine automatische Anmeldung. Richte ihn einmal auf der Website mit eigenem OAuth-Zugang ein – danach ist er auch hier verbunden.")
         }
         .navigationTitle("Connectoren")
         .navigationBarTitleDisplayMode(.inline)

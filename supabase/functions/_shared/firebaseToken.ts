@@ -1,5 +1,5 @@
 // Regeln für die Firebase-Anmeldung, ohne Deno-Abhängigkeit, damit testbar.
-export type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string; appId?: string; iosClientId?: string };
+export type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string; appId?: string; iosClientId?: string; googleAgentClientId?: string };
 
 /** Öffentliche Web-Einstellungen eines Firebase-Projekts prüfen; unbrauchbar = null. */
 export function readConfig(raw: unknown): FirebaseConfig | null {
@@ -10,8 +10,11 @@ export function readConfig(raw: unknown): FirebaseConfig | null {
   const projectId = s("projectId"), apiKey = s("apiKey"), authDomain = s("authDomain") || `${projectId}.firebaseapp.com`;
   if (!/^[a-z][a-z0-9-]{4,40}$/.test(projectId) || !/^AIza[\w-]{30,50}$/.test(apiKey) || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(authDomain)) return null;
   // Kennung der iPhone-App bei Google (öffentlich): damit öffnet die App Google direkt, ohne Umweg über die Website.
-  const ios = s("iosClientId"), iosOk = /^\d{6,20}-[a-z0-9]{10,60}\.apps\.googleusercontent\.com$/.test(ios);
-  return { apiKey, authDomain, projectId, ...(s("appId") ? { appId: s("appId") } : {}), ...(iosOk ? { iosClientId: ios } : {}) };
+  const GOOGLE_ID = /^\d{6,20}-[a-z0-9]{10,60}\.apps\.googleusercontent\.com$/;
+  const ios = s("iosClientId"), iosOk = GOOGLE_ID.test(ios);
+  // Eigene öffentliche Kennung für Gmail, Kalender und Drive: Google verlangt dort die Markierung „KI-Agent“.
+  const agent = s("googleAgentClientId");
+  return { apiKey, authDomain, projectId, ...(s("appId") ? { appId: s("appId") } : {}), ...(iosOk ? { iosClientId: ios } : {}), ...(GOOGLE_ID.test(agent) ? { googleAgentClientId: agent } : {}) };
 }
 
 export type Person = { uid: string; email: string; name: string };

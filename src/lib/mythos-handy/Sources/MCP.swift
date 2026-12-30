@@ -70,11 +70,26 @@ final class ConnectorStore: ObservableObject {
     @Published private(set) var appURLs: [String] = []
 
     func loadApps() async {
+        await Backend.shared.loadLoginConfig()
+        objectWillChange.send()
         guard let j = try? await Backend.shared.call("connector-app", ["action": "available"], timeout: 15) else { return }
         appURLs = (j["urls"] as? [String]) ?? []
     }
 
-    func viaApp(_ url: String) -> Bool { appURLs.contains { CatalogEntry.same($0, url) } }
+    func viaApp(_ url: String) -> Bool { onServer(url) || (Backend.shared.googleAgent != nil && Self.googleScope(url) != nil) }
+    private func onServer(_ url: String) -> Bool { appURLs.contains { CatalogEntry.same($0, url) } }
+
+    /// Google-Connectoren gehen über eine öffentliche Google-Kennung ohne Geheimnis. Jeder fragt nur seine eigenen Rechte an.
+    static func googleScope(_ url: String) -> String? {
+        let base = "https://www.googleapis.com/auth/"
+        switch URL(string: url)?.host {
+        case "gmailmcp.googleapis.com": return base + "gmail.modify " + base + "gmail.send"
+        case "calendarmcp.googleapis.com": return base + "calendar"
+        case "drivemcp.googleapis.com": return base + "drive"
+        default: return nil
+        }
+    }
+
     private static let localKey = "mythos.connectors"
 
     private struct Session { var id: String?; var ready = false }
@@ -178,7 +193,7 @@ final class ConnectorStore: ObservableObject {
             ? host.replacingOccurrences(of: "^(mcp|api|www)\\.", with: "", options: .regularExpression).components(separatedBy: ".").first?.capitalized ?? host
             : rawName.trimmingCharacters(in: .whitespaces)
         var config: [String: Any] = ["authMode": viaApp ? "now" : "ondemand"]
-        if viaApp { config["clientMode"] = "app" }
+        if viaApp { config["clientMode"] = onServer(text) ? "app" : "google" }
         let key = apiKey.trimmingCharacters(in: .whitespaces)
         if !key.isEmpty { config["auth"] = key.lowercased().hasPrefix("bearer ") ? key : "Bearer " + key; config["authMode"] = "none" }
         let row: [String: Any] = ["user_id": uid, "url": text, "name": String(name.prefix(80)), "enabled": true, "config": config]
@@ -378,6 +393,13 @@ final class ConnectorStore: ObservableObject {
         let status = http?.statusCode ?? 0
         if let sid = http?.value(forHTTPHeaderField: "Mcp-Session-Id"), !sid.isEmpty { sessions[url]?.id = sid }
 
+        if status == 403, Self.googleScope(url) != nil {
+            var text = ""
+            for try await line in bytes.lines { text += line; if text.count > 4000 { break } }
+            if text.contains("SERVICE_DISABLED") || text.contains("has not been used in project") || text.contains("it is disabled") {
+                throw McpError(message: "In der Google-Konsole noch nicht eingeschaltet")
+            }
+        }
         if status == 401 || status == 403 {
             let canRefresh = connector.oauth?["refreshToken"] is String
             if !retriedAuth && canRefresh { return try await post(url, message, expectReply: expectReply, retriedAuth: true) }
@@ -499,6 +521,7 @@ final class ConnectorStore: ObservableObject {
     func login(_ url: String) async {
         guard let c = items.first(where: { $0.url == url }), let mcp = URL(string: url), let origin = mcp.host.map({ "https://" + $0 }) else { return }
         if (c.config["clientMode"] as? String) == "app" { return await appLogin(url) }
+        if let scope = Self.googleScope(url), (c.config["clientMode"] as? String) != "custom" { return await googleLogin(url, scope) }
         do {
             // 1. Server-Daten finden (wie auf der Website).
             let path = mcp.path.hasSuffix("/") ? String(mcp.path.dropLast()) : mcp.path
@@ -652,6 +675,33 @@ final class ConnectorStore: ObservableObject {
         } catch let e as McpError {
             notice = e.message
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    /// Gmail, Kalender und Drive: ein Google-Fenster, kein eigener Schlüssel. Das Ergebnis gilt über das Konto auch auf Website und in Mythos Code.
+    private func googleLogin(_ url: String, _ scope: String) async {
+        do {
+            await Backend.shared.loadLoginConfig()
+            guard let client = Backend.shared.googleAgent else { throw McpError(message: "Google ist gerade nicht erreichbar. Bitte versuch es noch einmal.") }
+            guard let got = try await Backend.shared.googleTokens(client: client, scope: scope, prompt: "consent") else { return }
+            guard let access = got["access_token"] as? String else { throw McpError(message: "Die Anmeldung mit Google hat nicht geklappt.") }
+            let granted = Set(((got["scope"] as? String) ?? "").split(separator: " ").map(String.init))
+            guard scope.split(separator: " ").allSatisfy({ granted.contains(String($0)) }) else {
+                throw McpError(message: "Es fehlt eine Erlaubnis. Setz im Google-Fenster bitte alle Häkchen und verbinde noch einmal.")
+            }
+            var oauth: [String: Any] = ["accessToken": access, "tokenEndpoint": "https://oauth2.googleapis.com/token", "clientId": client, "resource": url]
+            if let r = got["refresh_token"] as? String { oauth["refreshToken"] = r }
+            if let e = got["expires_in"] as? Double { oauth["expiresAt"] = (Date().timeIntervalSince1970 + e) * 1000 }
+            await saveOAuth(url, oauth)
+            sessions[url] = nil
+            Haptics.success()
+            await check(url)
+        } catch let e as APIError {
+            notice = e.message
+        } catch let e as McpError {
+            notice = e.message
         } catch {
             notice = error.localizedDescription
         }

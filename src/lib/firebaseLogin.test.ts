@@ -9,6 +9,8 @@ describe("Firebase-Anmeldung", () => {
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123" })?.authDomain).toBe("mythos-ai-123.firebaseapp.com");
     const ios = "830106377798-abcdefghij0123456789abcdefghij01.apps.googleusercontent.com";
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: ios })?.iosClientId).toBe(ios);
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", googleAgentClientId: ios })?.googleAgentClientId).toBe(ios);
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", googleAgentClientId: "https://boese.example" })?.googleAgentClientId).toBeUndefined();
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: "https://boese.example" })?.iosClientId).toBeUndefined();
     for (const bad of [null, "", "kein json", {}, { apiKey: "x", projectId: "mythos-ai-123" }, { apiKey: key, projectId: "../a" }]) expect(readConfig(bad)).toBeNull();
   });

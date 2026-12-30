@@ -39,6 +39,8 @@ final class Backend: ObservableObject {
     @Published private(set) var firebaseKey: String?
     /// Kennung dieser App bei Google; damit öffnet sich Google direkt. nil = Umweg über die Website.
     private var googleClient: String?
+    /// Eigene Kennung für Gmail, Kalender und Drive (bei Google als KI-Agent markiert). nil = noch nicht freigeschaltet.
+    @Published private(set) var googleAgent: String?
 
     func loadLoginConfig() async {
         guard firebaseKey == nil, !Demo.on else { return }
@@ -49,6 +51,7 @@ final class Backend: ObservableObject {
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let config = json["firebase"] as? [String: Any], let key = config["apiKey"] as? String else { return }
         googleClient = config["iosClientId"] as? String
+        googleAgent = config["googleAgentClientId"] as? String
         firebaseKey = key
     }
 
@@ -56,26 +59,37 @@ final class Backend: ObservableObject {
     func signInWithGoogle() async throws {
         await loadLoginConfig()
         guard let key = firebaseKey, let client = googleClient else { return try await signInOnWeb() }
+        guard let google = try await googleTokens(client: client, scope: "openid email profile", prompt: "select_account") else { return }
+        let failed = APIError(message: "Die Anmeldung mit Google hat nicht geklappt. Bitte versuch es noch einmal.")
+        guard let proof = google["id_token"] as? String else { throw failed }
+        let answer = try await postJSON("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=\(key)", type: "application/json",
+            body: try JSONSerialization.data(withJSONObject: ["postBody": "id_token=\(proof)&providerId=google.com", "requestUri": "http://localhost", "returnSecureToken": true] as [String: Any]))
+        guard let idToken = answer["idToken"] as? String else { throw failed }
+        try await openMythos(idToken: idToken)
+    }
+
+    /// Google direkt fragen (PKCE, ohne Geheimnis in der App). nil = vom Nutzer abgebrochen.
+    func googleTokens(client: String, scope: String, prompt: String) async throws -> [String: Any]? {
         let scheme = client.split(separator: ".").reversed().joined(separator: ".")
         let redirect = scheme + ":/oauth2redirect"
         let state = ConnectorStore.random(24), verifier = ConnectorStore.random(48)
         var page = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         page.queryItems = [
             URLQueryItem(name: "client_id", value: client), URLQueryItem(name: "redirect_uri", value: redirect),
-            URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "scope", value: scope),
             URLQueryItem(name: "code_challenge", value: Data(SHA256.hash(data: Data(verifier.utf8))).base64URL),
             URLQueryItem(name: "code_challenge_method", value: "S256"), URLQueryItem(name: "state", value: state),
-            URLQueryItem(name: "prompt", value: "select_account"),
+            URLQueryItem(name: "prompt", value: prompt),
         ]
         let callback: URL
         do { callback = try await WebLogin.shared.open(page.url!, scheme: scheme) }
-        catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return }
+        catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return nil }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value ?? "" }
-        if value("error") == "access_denied" { return }
-        let failed = APIError(message: "Die Anmeldung mit Google hat nicht geklappt. Bitte versuch es noch einmal.")
-        guard value("state") == state, !value("code").isEmpty else { throw failed }
-
+        if value("error") == "access_denied" { return nil }
+        guard value("state") == state, !value("code").isEmpty else {
+            throw APIError(message: "Die Anmeldung mit Google hat nicht geklappt. Bitte versuch es noch einmal.")
+        }
         var form = URLComponents()
         form.queryItems = [
             URLQueryItem(name: "client_id", value: client), URLQueryItem(name: "code", value: value("code")),
@@ -83,12 +97,7 @@ final class Backend: ObservableObject {
             URLQueryItem(name: "grant_type", value: "authorization_code"),
         ]
         let body = (form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
-        let google = try await postJSON("https://oauth2.googleapis.com/token", type: "application/x-www-form-urlencoded", body: Data(body.utf8))
-        guard let proof = google["id_token"] as? String else { throw failed }
-        let answer = try await postJSON("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=\(key)", type: "application/json",
-            body: try JSONSerialization.data(withJSONObject: ["postBody": "id_token=\(proof)&providerId=google.com", "requestUri": "http://localhost", "returnSecureToken": true] as [String: Any]))
-        guard let idToken = answer["idToken"] as? String else { throw failed }
-        try await openMythos(idToken: idToken)
+        return try await postJSON("https://oauth2.googleapis.com/token", type: "application/x-www-form-urlencoded", body: Data(body.utf8))
     }
 
     private func postJSON(_ url: String, type: String, body: Data) async throws -> [String: Any] {

@@ -17,6 +17,7 @@
 
   // Live-Events aus dem Hintergrund an die Website weitergeben
   chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.mythos === "login-url") { post({ type: "login-url", state: msg.state, url: msg.url }); return; }
     if (msg?.mythos !== "event") return;
     if (msg.line) {
       const l = msg.line;
@@ -41,6 +42,13 @@
     if (d.type === "stop") { await ask({ mythos: "stop" }); return; }
     if (d.type === "clear") { await ask({ mythos: "clear" }); return; }
     if (d.type === "forget") { await ask({ mythos: "forget" }); return; }
+    // Anmeldung, die nur auf 127.0.0.1 zurückleiten darf (z. B. Canva): Adresse aus dem Anmeldefenster abholen.
+    if (d.type === "login-catch") {
+      post({ type: "login-wait", state: d.state });
+      const r = await ask({ mythos: "login-catch", state: String(d.state || "") });
+      if (!r?.ok) post({ type: "login-none", state: d.state });
+      return;
+    }
     if (d.type !== "task" || !d.task) return;
 
     busy = true;

@@ -184,12 +184,37 @@ async function runTask(tabId, task, taskId) {
 }
 
 /* ---------- Nachrichten ---------- */
+/* ---------- Anmeldungen mit Rückleitung auf 127.0.0.1 (z. B. Canva) ----------
+   Die Website nennt ihren Zufallswert, das Anmeldefenster landet auf 127.0.0.1 (dort antwortet niemand).
+   Nur die Adresse mit genau diesem Zufallswert geht an den Tab zurück, der gefragt hat. */
+const LOGIN_BACK = "http://127.0.0.1:53682/mcp-callback?";
+const LOGIN_TTL = 10 * 60_000;
+chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+  const url = info.url || "";
+  if (!url.startsWith(LOGIN_BACK)) return;
+  const state = new URL(url).searchParams.get("state") || "";
+  const all = (await chrome.storage.session.get("logins")).logins || {}, wait = all[state];
+  if (!wait || Date.now() - wait.at > LOGIN_TTL) return;
+  delete all[state];
+  await chrome.storage.session.set({ logins: all });
+  await chrome.tabs.sendMessage(wait.tab, { mythos: "login-url", state, url }).catch(() => {});
+  if (tabId !== wait.tab) chrome.tabs.remove(tabId).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   (async () => {
     const m = msg?.mythos;
     if (!m) return respond(null);
 
     if (m === "installed") return respond({ ok: true, version: chrome.runtime.getManifest().version });
+    if (m === "login-catch") {
+      if (!sender.tab?.id || !/^[\w-]{16,100}$/.test(msg.state || "")) return respond({ ok: false });
+      const now = Date.now(), old = (await chrome.storage.session.get("logins")).logins || {};
+      const logins = Object.fromEntries(Object.entries(old).filter(([, v]) => now - v.at < LOGIN_TTL));
+      logins[msg.state] = { tab: sender.tab.id, at: now };
+      await chrome.storage.session.set({ logins });
+      return respond({ ok: true });
+    }
     if (m === "app-pair") { try { return respond(await pairApp(msg.code)); } catch (e) { return respond({ ok: false, error: String(e?.message || e) }); } }
     if (m === "app-state") { const link = await appLink(); const state = link ? await pollApp() : { connected: false }; return respond({ paired: !!link, ...state }); }
     if (m === "app-unpair") { await chrome.storage.local.remove("mythosCode"); return respond({ ok: true }); }

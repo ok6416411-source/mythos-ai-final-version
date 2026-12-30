@@ -38,10 +38,13 @@ export default function McpPastePrompt() {
             {prompt?.provider} erlaubt die Anmeldung nur über eine installierte App, nicht direkt über Websites.
           </DialogDescription>
         </DialogHeader>
+        {prompt?.auto ? (
+          <p className="rounded-xl border border-border bg-muted/40 p-3 text-sm">Melde dich im Fenster an und erlaube den Zugriff. Den Rest erledigt die Mythos-Erweiterung, das Fenster schließt sich von selbst.</p>
+        ) : (<>
         <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
-          <div className="font-medium">Am einfachsten: in Mythos Code verbinden</div>
+          <div className="font-medium">Am einfachsten: in der iPhone-App oder in Mythos Code verbinden</div>
           <p className="mt-0.5 text-muted-foreground">Dort klappt die Anmeldung mit einem Klick. Danach ist {prompt?.provider} automatisch auch hier verbunden, weil Connectoren an deinem Konto hängen.</p>
-          <a href="/downloads" target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-block text-primary underline-offset-2 hover:underline">Mythos Code herunterladen</a>
+          <a href="/downloads" target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-block text-primary underline-offset-2 hover:underline">Apps und Browser-Erweiterung ansehen</a>
         </div>
         <div className="text-sm font-medium">Oder ohne App, in drei Schritten:</div>
         <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
@@ -58,6 +61,7 @@ export default function McpPastePrompt() {
             <Button size="sm" onClick={() => submit()} disabled={!value.trim()}>Verbinden</Button>
           </div>
         </div>
+        </>)}
       </DialogContent>
     </Dialog>
   );

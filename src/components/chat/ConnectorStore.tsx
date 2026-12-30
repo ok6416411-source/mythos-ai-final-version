@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Check, ExternalLink, KeyRound, Plus, Search } from "lucide-react";
 import ConnectorLogo from "@/components/chat/ConnectorLogo";
 import { newId, type McpServer } from "@/lib/chatPrefs";
-import { availableApps } from "@/lib/mcpOauth";
+import { GOOGLE_HINT, availableApps } from "@/lib/mcpOauth";
 import { CONNECTOR_CATALOG, CONNECTOR_CATEGORIES, sameUrl, type CatalogEntry, type ConnectorCategory, type ConnectorMode } from "@/lib/connectorCatalog";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +39,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
   const [tokenFor, setTokenFor] = useState<string | null>(null);
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
+  const [hintFor, setHintFor] = useState<string | null>(null);
 
   const [apps, setApps] = useState<string[]>([]);
 
@@ -59,6 +60,7 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
   const connect = (c: CatalogEntry) => {
     setErr("");
     if (viaApp(c)) { onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "now", clientMode: "app" }); return; }
+    if (c.app === "google") { setHintFor(hintFor === c.id ? null : c.id); return; }
     if (c.mode === "manual") { onCustom({ name: c.name, url: c.url }); return; }
     if (c.mode === "token") { setTokenFor(tokenFor === c.id ? null : c.id); setToken(""); return; }
     if (c.mode === "open") { onAdd({ id: newId(), name: c.name, url: c.url, enabled: true, authMode: "none" }); return; }
@@ -120,6 +122,8 @@ export default function ConnectorStore({ open, onOpenChange, servers, onAdd, onC
                     </div>
                   </div>
                 )}
+
+                {hintFor === c.id && !on && <p className="rounded-xl bg-secondary/60 p-2.5 text-xs text-muted-foreground">{GOOGLE_HINT}</p>}
 
                 <div className="mt-auto flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">

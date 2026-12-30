@@ -1344,6 +1344,7 @@ async function connectCatalog(c, btn, token) {
   if (have && have.status === "connected") return note("🔌 „" + have.name + "“ ist schon verbunden.");
   if (c.mode === "local") return connectLocal(c, btn);
   const app = viaApp(c);
+  if (c.app === "google" && !app) return note("🔌 Verbinde " + c.name + " einmal in der iPhone-App von Mythos. Danach funktioniert es automatisch auch hier.");
   if (c.mode === "manual" && !app) { closeDirectory(); return mcpDialog({ name: c.name, url: c.url, client: "custom" }); }
   if (btn) { btn.disabled = true; btn.textContent = "Verbinde …"; }
   if (!have) {
