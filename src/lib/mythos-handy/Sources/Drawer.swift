@@ -12,13 +12,14 @@ struct ChatEntry: Identifiable {
 
     @MainActor
     static func all(_ chat: ChatStore, _ remote: RemoteStore) -> [ChatEntry] {
-        let own = chat.conversations.map { c in
+        let own: [ChatEntry] = chat.conversations.map { (c: Conversation) -> ChatEntry in
             ChatEntry(id: c.id, title: c.displayTitle, date: c.updatedDate ?? .distantPast, isCode: chat.isCode(c), conversation: c)
         }
-        let pc = remote.projects.flatMap { p in
-            p.chats.map { c in
-                ChatEntry(id: "pc:" + p.path + "|" + c.id, title: c.title, date: c.updated, isCode: true,
-                          pc: .init(project: p.path, chat: c.id, label: p.name + " · " + c.title), place: p.name)
+        var pc: [ChatEntry] = []
+        for p in remote.projects {
+            for c in p.chats {
+                let target = RemoteTarget(project: p.path, chat: c.id, label: p.name + " · " + c.title)
+                pc.append(ChatEntry(id: "pc:" + p.path + "|" + c.id, title: c.title, date: c.updated, isCode: true, pc: target, place: p.name))
             }
         }
         return pc.isEmpty ? own : (own + pc).sorted { $0.date > $1.date }
