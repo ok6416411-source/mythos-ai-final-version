@@ -1,3 +1,4 @@
+import { dropWrongLang } from "../_shared/langGuard.ts";
 import { versionReply } from "../_shared/versionReply.ts";
 import { longMemoryBlock, memoryBudget } from "../_shared/longMemory.ts";
 import { aiFetch, warmKeys } from "../_shared/ai.ts";
@@ -139,7 +140,8 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const { messages, mode = "support", conversationId, personaId, taskId: requestedTaskId, model: requestedModel, mythos, voice: voiceMode, build, weather: weatherHintRaw } = await req.json();
+    const { messages: sent, mode = "support", conversationId, personaId, taskId: requestedTaskId, model: requestedModel, mythos, voice: voiceMode, build, weather: weatherHintRaw } = await req.json();
+    const messages = dropWrongLang(sent);
     if (!Array.isArray(messages) || !messages.length || messages.length > 200) return new Response(JSON.stringify({ error: "Nachrichten fehlen oder Verlauf zu groß" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     const resolved = resolveMythos(mythos);
     const ALLOWED_MODELS = new Set([

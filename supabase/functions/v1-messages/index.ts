@@ -1,3 +1,4 @@
+import { dropWrongLang } from "../_shared/langGuard.ts";
 import { versionReply } from "../_shared/versionReply.ts";
 import { relevantCraftKnowledge } from "../_shared/craftKnowledge.ts";
 import { resolveModelId, familyLabel, modelCatalogPrompt, EFFORTS as CATALOG_EFFORTS } from "../_shared/modelCatalog.ts";
@@ -134,7 +135,7 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return err("invalid_request_error", "Invalid JSON", 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return err("invalid_request_error", "Request body must be an object", 400);
-  const { model, messages = [], system, max_tokens = 1024, stream = false, temperature } = body;
+  const { model, messages: sent = [], system, max_tokens = 1024, stream = false, temperature } = body;
 
   // Mythos Code (App/CLI) nur mit Pro: Schlüssel aus der Geräte-Anmeldung heißen „Mythos Code“.
   // Auch alte, vor der Sperre angelegte Anmeldungen von Free-Konten funktionieren damit nicht mehr.
@@ -143,6 +144,7 @@ Deno.serve(async (req) => {
 
   // Aufwand aus der Code-App (wie bei Claude): low | normal | high | max
   const effort = ["low", "normal", "high", "max"].includes(body.effort) ? body.effort as string : "";
+  const messages = dropWrongLang(sent as any[]);
   if (!Array.isArray(messages) || messages.length === 0) return err("invalid_request_error", "messages required", 400);
   let admission;
   try { admission = await admitTask(supabase, keyRow.user_id, validTaskId(body.task_id) ?? crypto.randomUUID(), "code",

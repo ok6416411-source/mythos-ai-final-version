@@ -43,18 +43,18 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: "google/gemini-2.5-flash-lite",
         messages: [
-          { role: "system", content: "Du generierst genau 3 sehr kurze (max 6 Wörter) Folge-Fragen / Follow-up-Aktionen, die der User als nächstes klicken könnte. Sprache des Users beibehalten. Keine Nummerierung." },
-          { role: "user", content: `Chat:\n${recent}\n\nGib genau 3 Vorschläge zurück.` },
+          { role: "system", content: "Du schlägst bis zu 3 nächste Nachrichten vor, die der User mit einem Tipp an die KI schicken kann (je höchstens 6 Wörter). Schreib sie aus Sicht des Users: ein Auftrag oder eine Sachfrage, die genau an dieses Gespräch anknüpft, z. B. „Erklär das einfacher“. Nie Fragen an den User, nie Fragen nach dem Leben der KI (Wochenende, Arbeit, Gefühle), nichts Erfundenes. Bei Begrüßung oder Smalltalk ohne Thema: leere Liste. Sprache: die der letzten USER-Nachrichten. Keine Nummerierung." },
+          { role: "user", content: `Chat:\n${recent}\n\nGib die Vorschläge zurück (leere Liste, wenn nichts Sinnvolles passt).` },
         ],
         tools: [{
           type: "function",
           function: {
             name: "suggestions",
-            description: "Return 3 follow-up suggestions",
+            description: "Return 0 to 3 follow-up suggestions",
             parameters: {
               type: "object",
               properties: {
-                items: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 3 },
+                items: { type: "array", items: { type: "string" }, maxItems: 3 },
               },
               required: ["items"],
               additionalProperties: false,

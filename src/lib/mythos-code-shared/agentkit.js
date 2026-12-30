@@ -1413,7 +1413,7 @@ MythosGame({
       ["platform", /jump|platt?form|mario|sonic|level|hüpf|spring/], ["action", /shoot|surviv|überleb|zombie|horde|welle|roguelike|kampf|arena|dungeon|rpg|gegner|waffe/]];
   // ---- Sprache der Antwort: die Anleitungen sind deutsch, deshalb steht die Sprache des Nutzers direkt hinter seiner Nachricht. ----
   const LANGS = [
-    ["Deutsch", /(?<!\p{L})(?:ich|und|der|die|das|ist|nicht|ein|eine|einen|mir|mach|mache|bitte|wie|was|warum|kannst|soll|mit|für|auf|auch|wenn|aber|noch|bau|erstelle|erstell|schreib|zeig|hallo|danke|wer|wo|wann|gib|mein|meine|jetzt|geht|ja|nein|weiter|spiel|moin|welche|sind|hast|habe|kein|keine|zu|von|im|den|dem)(?!\p{L})|[äöüß]/giu],
+    ["Deutsch", /(?<!\p{L})(?:ich|und|der|die|das|ist|nicht|ein|eine|einen|mir|mach|mache|bitte|wie|was|warum|kannst|soll|mit|für|auf|auch|wenn|aber|noch|bau|erstelle|erstell|schreib|zeig|hallo|danke|wer|wo|wann|gib|mein|meine|jetzt|geht|ja|nein|weiter|spiel|moin|welche|sind|hast|habe|kein|keine|zu|von|im|den|dem|na|ne|nee|jo|joa|jap|klar|bei|dir|dich|mich|du|mal|lass|doch|schon|dann|hier|oder|sehr|heute|morgen|gestern|sag|sieht|kommt|komm|mehr|nur|nichts|etwas|immer|wieder|warte|passt|genau|stimmt|nochmal|gut|alles|wir|uns|dein|deine|kann|muss|wird|vom|zum|zur|nach|ohne|echt|halt|eben|gerade|leider|gerne|digga|bruder|läuft|gehts|geil|krass)(?!\p{L})|[äöüß]/giu],
     ["English", /(?<!\p{L})(?:the|and|is|are|you|your|what|how|why|when|where|who|can|could|please|make|build|create|write|with|for|this|that|my|me|it|do|does|to|of|an|hello|thanks|show|give|tell|explain|about|not|want|need|should|would|have|from)(?!\p{L})/giu],
     ["Français", /(?<!\p{L})(?:le|la|les|un|une|des|est|et|je|tu|vous|que|qui|pour|avec|dans|bonjour|merci|fais|crée|écris|comment|pourquoi|quel|quelle|moi|mon|ma|sur|pas|peux|du|ce|cette|salut)(?!\p{L})/giu],
     ["Español", /(?<!\p{L})(?:el|la|los|las|un|una|es|y|yo|que|para|con|por|hola|gracias|haz|crea|escribe|cómo|como|qué|cuál|mi|me|en|del|no|puedes|quiero|este|esta|juego)(?!\p{L})|[ñ¿¡]/giu],
@@ -1429,6 +1429,8 @@ MythosGame({
     const script = [["Русский / Українська", /\p{Script=Cyrillic}/gu], ["العربية", /\p{Script=Arabic}/gu], ["日本語", /[\p{Script=Hiragana}\p{Script=Katakana}]/gu], ["한국어", /\p{Script=Hangul}/gu], ["中文", /\p{Script=Han}/gu], ["Ελληνικά", /\p{Script=Greek}/gu], ["हिन्दी", /\p{Script=Devanagari}/gu]].find((x) => (t.match(x[1]) || []).length >= 2);
     if (script) return script[0];
     const n = LANGS.map((l) => [l[0], (t.match(l[1]) || []).length]).sort((a, b) => b[1] - a[1]);
+    // Ein einziges kurzes Wort beweist nichts: „Na klar“ ist kein Polnisch, „ne lass mal“ kein Türkisch.
+    if (n[0][1] === 1 && !/^(?:Deutsch|English)$/.test(n[0][0]) && (t.match(LANGS.find((l) => l[0] === n[0][0])[1])[0] || "").length <= 3 && t.trim().split(/\s+/).length > 1) return "";
     return n[0][1] && n[0][1] > n[1][1] ? n[0][0] : "";
   }
   const AUTO_TURN = /^\s*(?:Werkzeug-Ergebnis|ARBEITSWEISE|Bevor du fertig|Es sind noch|Noch nicht fertig|Die Tests|Weiter: |Zusammenfassung des bisherigen|\(|\[)/;
