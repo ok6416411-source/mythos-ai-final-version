@@ -7,6 +7,9 @@ describe("Firebase-Anmeldung", () => {
   it("nimmt nur brauchbare Einstellungen an", () => {
     expect(readConfig(JSON.stringify({ apiKey: key, projectId: "mythos-ai-123", authDomain: "mythos-ai-123.firebaseapp.com", extra: 1 }))).toEqual({ apiKey: key, projectId: "mythos-ai-123", authDomain: "mythos-ai-123.firebaseapp.com" });
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123" })?.authDomain).toBe("mythos-ai-123.firebaseapp.com");
+    const ios = "830106377798-abcdefghij0123456789abcdefghij01.apps.googleusercontent.com";
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: ios })?.iosClientId).toBe(ios);
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: "https://boese.example" })?.iosClientId).toBeUndefined();
     for (const bad of [null, "", "kein json", {}, { apiKey: "x", projectId: "mythos-ai-123" }, { apiKey: key, projectId: "../a" }]) expect(readConfig(bad)).toBeNull();
   });
   it("öffnet Konten nur mit bestätigter E-Mail", () => {

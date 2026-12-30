@@ -28,7 +28,7 @@ struct LoginView: View {
 
                 if backend.firebaseKey != nil {
                     VStack(spacing: 18) {
-                        Button { onWeb(signup: false) } label: {
+                        Button { google() } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "globe").font(.system(size: 17, weight: .medium))
                                 Text("Weiter mit Google").bold()
@@ -102,6 +102,17 @@ struct LoginView: View {
         .onChange(of: web) { _, page in
             // Nach Registrierung auf der Website: zurück und hier anmelden.
             if page == nil, email.isEmpty { field = .email }
+        }
+    }
+
+    private func google() {
+        guard !working else { return }
+        working = true
+        error = nil
+        field = nil
+        Task {
+            do { try await backend.signInWithGoogle() } catch { self.error = error.localizedDescription }
+            working = false
         }
     }
 

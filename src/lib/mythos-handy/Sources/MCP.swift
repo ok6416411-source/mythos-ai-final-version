@@ -723,10 +723,10 @@ final class WebLogin {
     private let presenter = LoginPresenter()
     private var running: ASWebAuthenticationSession?
 
-    func open(_ url: URL) async throws -> URL {
+    func open(_ url: URL, scheme: String = "mythosai") async throws -> URL {
         defer { running = nil }
         return try await withCheckedThrowingContinuation { cont in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "mythosai") { callback, error in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { callback, error in
                 if let callback { cont.resume(returning: callback) } else { cont.resume(throwing: error ?? APIError(message: "Anmeldung abgebrochen")) }
             }
             session.presentationContextProvider = presenter

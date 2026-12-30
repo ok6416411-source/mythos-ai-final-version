@@ -1,6 +1,7 @@
 // Direkte Verbindung zum Mythos-Backend (Supabase): Anmeldung, Datenbank (PostgREST) und
 // Server-Funktionen mit Streaming. Kein eingebettetes Web, keine weiteren Bibliotheken.
 import AuthenticationServices
+import CryptoKit
 import Foundation
 
 struct APIError: LocalizedError {
@@ -36,6 +37,8 @@ final class Backend: ObservableObject {
 
     /// Öffentlicher Web-Schlüssel des Firebase-Projekts; nil = Firebase ist auf dem Server nicht eingerichtet.
     @Published private(set) var firebaseKey: String?
+    /// Kennung dieser App bei Google; damit öffnet sich Google direkt. nil = Umweg über die Website.
+    private var googleClient: String?
 
     func loadLoginConfig() async {
         guard firebaseKey == nil, !Demo.on else { return }
@@ -45,7 +48,64 @@ final class Backend: ObservableObject {
         guard let (data, _) = try? await URLSession.shared.data(for: req),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let config = json["firebase"] as? [String: Any], let key = config["apiKey"] as? String else { return }
+        googleClient = config["iosClientId"] as? String
         firebaseKey = key
+    }
+
+    /// Google direkt öffnen (ein Tipp). Ohne eingerichtete Kennung geht es wie bisher über die Website.
+    func signInWithGoogle() async throws {
+        await loadLoginConfig()
+        guard let key = firebaseKey, let client = googleClient else { return try await signInOnWeb() }
+        let scheme = client.split(separator: ".").reversed().joined(separator: ".")
+        let redirect = scheme + ":/oauth2redirect"
+        let state = ConnectorStore.random(24), verifier = ConnectorStore.random(48)
+        var page = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        page.queryItems = [
+            URLQueryItem(name: "client_id", value: client), URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"), URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "code_challenge", value: Data(SHA256.hash(data: Data(verifier.utf8))).base64URL),
+            URLQueryItem(name: "code_challenge_method", value: "S256"), URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "prompt", value: "select_account"),
+        ]
+        let callback: URL
+        do { callback = try await WebLogin.shared.open(page.url!, scheme: scheme) }
+        catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return }
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in items.first { $0.name == name }?.value ?? "" }
+        if value("error") == "access_denied" { return }
+        let failed = APIError(message: "Die Anmeldung mit Google hat nicht geklappt. Bitte versuch es noch einmal.")
+        guard value("state") == state, !value("code").isEmpty else { throw failed }
+
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "client_id", value: client), URLQueryItem(name: "code", value: value("code")),
+            URLQueryItem(name: "code_verifier", value: verifier), URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "grant_type", value: "authorization_code"),
+        ]
+        let body = (form.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        let google = try await postJSON("https://oauth2.googleapis.com/token", type: "application/x-www-form-urlencoded", body: Data(body.utf8))
+        guard let proof = google["id_token"] as? String else { throw failed }
+        let answer = try await postJSON("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=\(key)", type: "application/json",
+            body: try JSONSerialization.data(withJSONObject: ["postBody": "id_token=\(proof)&providerId=google.com", "requestUri": "http://localhost", "returnSecureToken": true] as [String: Any]))
+        guard let idToken = answer["idToken"] as? String else { throw failed }
+        try await openMythos(idToken: idToken)
+    }
+
+    private func postJSON(_ url: String, type: String, body: Data) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = "POST"
+        req.setValue(type, forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        req.timeoutInterval = 20
+        let (data, _) = try await Self.load(req)
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    /// Firebase-Nachweis gegen das Mythos-Konto tauschen.
+    private func openMythos(idToken: String) async throws {
+        let answer = try await authRequest("/functions/v1/firebase-login", body: ["idToken": idToken])
+        guard let hash = answer["token_hash"] as? String else { throw APIError(message: "Unerwartete Antwort vom Server.") }
+        try await openAccount(hash: hash)
     }
 
     /// Anmeldung im sicheren iOS-Fenster (Google oder neues Konto). Der Zufallswert stellt sicher, dass die Antwort zu diesem Versuch gehört.
@@ -84,9 +144,7 @@ final class Backend: ObservableObject {
             if code.hasPrefix("OPERATION_NOT_ALLOWED") || code.hasPrefix("PASSWORD_LOGIN_DISABLED") { throw APIError(message: "Die Anmeldung mit Passwort ist ausgeschaltet. Nimm „Weiter mit Google“.") }
             throw APIError(message: "E-Mail oder Passwort stimmt nicht.", status: 400)
         }
-        let answer = try await authRequest("/functions/v1/firebase-login", body: ["idToken": idToken])
-        guard let hash = answer["token_hash"] as? String else { throw APIError(message: "Unerwartete Antwort vom Server.") }
-        try await openAccount(hash: hash)
+        try await openMythos(idToken: idToken)
     }
 
     func signIn(email: String, password: String) async throws {
