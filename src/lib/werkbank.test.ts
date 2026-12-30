@@ -130,3 +130,15 @@ describe("Blüte beim Nachdenken", () => {
     expect(s.pose(0, 0)).toEqual({ long: 1, wide: 1, curl: 0 }); expect(s.pose(1.15 * 2, 0).curl).toBeCloseTo(1.2);
   });
 });
+
+describe("Ton der Zwischenschritte", () => {
+  const tone = (t: string, before: string[] = []) => (globalThis as unknown as { MythosBank: { tone(t: string, b: string[]): string[] } }).MythosBank.tone(t, before);
+  it("lobt verständliche Sätze mit Ursache und Folge", () => {
+    for (const t of ["Der Bildschirm blieb schwarz, weil eine Farbe falsch geschrieben war. Das ist behoben, jetzt bekommt der Held Licht von vorn.", "Acht von zehn Rechnungen stimmen. Beide Fehler kommen vom Tausenderpunkt, also lese ich Beträge ab jetzt wie auf einem Kassenzettel.", "Auf dem iPhone verdeckt die Leiste den Knopf. Ich setze ihn höher und sehe mir beide Größen an."]) expect(tone(t)).toEqual([]);
+  });
+  it("erkennt echte Ausrutscher aus früheren Läufen", () => {
+    expect(tone("Der Fehler in `spiel.js` kommt davon, dass `bewegung` im Closure nicht bekannt ist.")[0]).toContain("Programmierwörter");
+    expect(tone("Ich baue jetzt den Ausgaben-Bereich mit Liste und Knöpfen.")[0]).toContain("Ich baue jetzt");
+    expect(tone("Der Titel ist zu fern, die Kamera muss ganz nah an den Helden für echtes Porträt-Gefühl.", ["Das Titelbild ist noch zu fern – die Kamera muss ganz nah an den Helden für echtes Porträt-Gefühl."])[0]).toContain("fast dasselbe");
+  });
+});
