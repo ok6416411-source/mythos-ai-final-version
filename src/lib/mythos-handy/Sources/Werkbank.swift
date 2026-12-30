@@ -135,20 +135,21 @@ final class BenchRun: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             try? await Task.sleep(nanoseconds: 700_000_000)
         }
         guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return Result() }
+        let size = bench.isGame ? CGSize(width: 700, height: 394) : CGSize(width: 390, height: 760)
         let test = BenchRun()
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { next in test.start(page, in: window) { next.resume(returning: $0) } }
+            await withCheckedContinuation { next in test.start(page, size: size, in: window) { next.resume(returning: $0) } }
         } onCancel: {
             Task { @MainActor in test.finish(Result()) }
         }
     }
 
-    private func start(_ html: String, in window: UIWindow, done: @escaping (Result) -> Void) {
+    private func start(_ html: String, size: CGSize, in window: UIWindow, done: @escaping (Result) -> Void) {
         self.done = done
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(self, name: "mythosBank")
-        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 700, height: 394), configuration: config)
+        let view = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: config)
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
         view.navigationDelegate = self

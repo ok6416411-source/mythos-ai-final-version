@@ -17,7 +17,7 @@ export type BankProject = { title: string; files: BankFiles; wish: string; log: 
 
 type Bank = {
   system(s: BankState | string): string; begin(wish: string): BankState; take(s: BankState, reply: string): BankStep; next(s: BankState, max?: number): string;
-  report(s: BankState, r: BankRun, problems?: string[]): string; bundle(files: BankFiles, extra?: string): string; isGame(s: { wish: string }): boolean; EYES: string;
+  report(s: BankState, r: BankRun, problems?: string[]): string; bundle(files: BankFiles, extra?: string): string; isGame(s: { wish: string }): boolean; size(s: { wish: string }): [number, number]; EYES: string;
 };
 export const bank = (globalThis as unknown as { MythosBank: Bank }).MythosBank;
 
@@ -35,7 +35,8 @@ export function runBank(state: BankState, steps: unknown[] | null, signal?: Abor
     const f = document.createElement("iframe");
     f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
     // Fast durchsichtig im Bild lassen: Außerhalb halten Browser die Animation an.
-    f.style.cssText = "position:fixed;left:0;top:0;width:900px;height:506px;opacity:.001;z-index:-1;pointer-events:none;border:0";
+    const [w, h] = bank.size(state);
+    f.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;opacity:.001;z-index:-1;pointer-events:none;border:0`;
     let timer = 0;
     const done = (r: BankRun) => { clearTimeout(timer); window.removeEventListener("message", onMsg); signal?.removeEventListener("abort", stop); f.remove(); resolve(r); };
     const stop = () => done({ errors: [], look: "" });

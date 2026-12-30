@@ -82,3 +82,22 @@ describe("Große Bausteine", () => {
     expect(bank.system(bank.begin("Bau mir ein 3D Rennspiel"))).not.toContain("schwung.js");
   });
 });
+
+describe("Abnahme vor dem Fertigmelden", () => {
+  it("lässt „fertig“ erst gelten, wenn die Regeln des Auftrags geprüft sind", () => {
+    const S = bank.begin("Bau mir eine Web-App, die Ausgaben aufteilt"); const st = S as unknown as { tests?: { bad: number } };
+    S.files = { "index.html": "<button>Speichern</button>" }; S.n = 5;
+    expect(bank.take(S, "Fertig.").done).toBe(false); expect(bank.next(S)).toContain("pruefung.js");
+    bank.take(S, 'Tests.\n<tool name="write" path="pruefung.js">\npruefe("Knopf", async (t) => { await t.klick("Speichern"); });\n</tool>');
+    expect(bank.bundle(S.files)).not.toContain("pruefe("); expect(bank.bundle(S.files, bank.EYES)).toContain("pruefe(\"Knopf\"");
+    bank.report(S, { errors: [], look: "ABNAHME: 0 von 1 Regeln bestanden.\n✗ Knopf: fehlt" }); expect(st.tests?.bad).toBe(1);
+    expect(bank.take(S, "Fertig.").done).toBe(false); expect(bank.next(S)).toContain("noch nicht bestanden");
+    bank.report(S, { errors: [], look: "ABNAHME: 1 von 1 Regeln bestanden." }); expect(bank.take(S, "Fertig.").done).toBe(true);
+  });
+  it("hält einen unlesbaren Testaufruf nie für „fertig“", () => {
+    const S = bank.begin("Bau mir eine Web-App für Notizen"); S.files = { "index.html": "x" };
+    expect(bank.take(S, 'Ich teste.\n<tool name="check" steps="[{\\"click\\": \\"Neu\\"}]">\n</tool>').check).toEqual([{ click: "Neu" }]);
+    const r = bank.take(S, 'Ich teste.\n<tool name="check" steps="[{click">\n</tool>'); expect(r.done).toBe(false); expect(r.problems.length).toBe(1);
+  });
+  it("prüft Apps hochkant und Spiele quer", () => { expect(bank.size({ wish: "Bau mir eine Notiz-App" })).toEqual([390, 844]); expect(bank.size({ wish: "Bau mir ein Spiel" })).toEqual([900, 506]); });
+});
