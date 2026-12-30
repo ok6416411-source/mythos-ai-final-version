@@ -182,7 +182,7 @@ workflows:
           set -euo pipefail
           python3 -m venv .venv && . .venv/bin/activate
           pip install -q 'Pillow==11.3.0'
-          python scripts/build-ios.py build/ios --site "https://mythos-ai-final-versionolololo.lovable.app"
+          python scripts/build-ios.py build/ios --site "https://ai.mythoscraft.net"
       - name: XcodeGen
         script: command -v xcodegen || brew install xcodegen
       - name: Kompilieren

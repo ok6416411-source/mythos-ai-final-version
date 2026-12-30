@@ -127,7 +127,7 @@ async function fnErrorText(error: unknown, data?: { error?: string } | null): Pr
     const status = res.status;
     let msg = "";
     try { const j = await res.clone().json(); msg = j?.error || j?.message || ""; } catch { try { msg = (await res.clone().text()).slice(0, 200); } catch { /* egal */ } }
-    if (status === 404) return "Server-Funktion nicht gefunden (404) – sie ist noch nicht bereitgestellt. In Lovable einmal „Publish“ bzw. die Funktion deployen.";
+    if (status === 404) return "Server-Funktion nicht gefunden (404) – sie ist auf dem Mythos-Server noch nicht bereitgestellt.";
     if (status === 401) return "Nicht angemeldet (401) – bitte neu einloggen.";
     return (msg || e?.message || "Unbekannter Fehler") + (status ? ` (HTTP ${status})` : "");
   }

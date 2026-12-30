@@ -494,7 +494,7 @@ final class ConnectorStore: ObservableObject {
     }
 
     /// Anmeldung im Browser-Fenster von iOS. Danach ist der Connector auf allen Geräten verbunden.
-    static let cimdURL = "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-ios.json"
+    static let cimdURL = "https://ai.mythoscraft.net/oauth/mythos-ios.json"
 
     func login(_ url: String) async {
         guard let c = items.first(where: { $0.url == url }), let mcp = URL(string: url), let origin = mcp.host.map({ "https://" + $0 }) else { return }

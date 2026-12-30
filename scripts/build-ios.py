@@ -101,6 +101,6 @@ def assemble(destination: Path, site: str):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--site", default="https://mythos-ai-final-versionolololo.lovable.app")
+    parser.add_argument("--site", default="https://ai.mythoscraft.net")
     args = parser.parse_args()
     print(f"Mythos AI iOS {assemble(args.destination, args.site)} prepared")

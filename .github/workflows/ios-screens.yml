@@ -36,7 +36,7 @@ jobs:
       - name: App vorbereiten
         run: |
           python -m pip install 'Pillow==11.3.0'
-          python scripts/build-ios.py build/ios --site "https://mythos-ai-final-versionolololo.lovable.app"
+          python scripts/build-ios.py build/ios --site "https://ai.mythoscraft.net"
       - name: Neuestes Xcode wählen
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)

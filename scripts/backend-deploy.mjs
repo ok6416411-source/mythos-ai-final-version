@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const token = process.env.SUPABASE_ACCESS_TOKEN, ref = process.env.REF || JSON.parse(fs.readFileSync(path.join(root, "backend.json"), "utf8")).projectId;
-const API = process.env.SUPABASE_API || "https://api.supabase.com", SITE = process.env.SITE || "https://mythos-ai-final-versionolololo.lovable.app";
+const API = process.env.SUPABASE_API || "https://api.supabase.com", SITE = process.env.SITE || "https://ai.mythoscraft.net";
 if (!token || !/^[a-z0-9]{20}$/.test(ref || "")) { console.error("SUPABASE_ACCESS_TOKEN oder projectId in backend.json fehlt."); process.exit(1); }
 
 async function api(method, p, body) {

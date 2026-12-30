@@ -63,7 +63,7 @@ export default function SystemStatusAdmin() {
         {!!rows.length && !ok && (
           <div className="mt-4 rounded-xl bg-muted/60 p-4">
             <p className="text-sm font-medium">So bringst du es live</p>
-            <p className="mt-1 text-sm text-muted-foreground">Kopiere den Text, füge ihn in Lovable in den Chat ein und schick ihn ab. Danach hier neu prüfen.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Kopiere den Text und gib ihn weiter, wo du an Mythos arbeiten lässt (zum Beispiel Claude Code). Danach hier neu prüfen.</p>
             <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-background p-3 font-sans text-sm">{text}</pre>
             <Button size="sm" className="mt-3" onClick={async () => { await copyText(text); toast.success("Kopiert"); }}><Copy className="mr-2 h-4 w-4" /> Text kopieren</Button>
           </div>

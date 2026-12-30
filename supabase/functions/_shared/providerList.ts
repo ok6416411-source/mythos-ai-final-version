@@ -24,7 +24,7 @@ export const PROVIDERS: Provider[] = [
     strong: [/^z-ai\/glm-[5-9][\d.]*:free/i, /kimi-k[2-9]/i, /deepseek[^/]*(v[4-9]|r[1-9])/i, /nemotron-[3-9][^/]*ultra/i, /qwen[^/]*(coder|[4-9])/i, /gpt-oss-120b/i, /gemma-[4-9]-31b/i, /nemotron-[3-9][^/]*super/i],
     fast: [/nemotron-[3-9][^/]*lightning/i, /gemma-[4-9]-\d+b/i, /glm-[4-9][^/]*flash/i, /gpt-oss-20b/i, /mistral[^/]*small/i],
     fallback: { strong: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"], fast: ["nvidia/nemotron-3.5-lightning:free", "google/gemma-4-26b-a4b-it:free"] },
-    headers: { "HTTP-Referer": "https://mythos-ai-final-versionolololo.lovable.app", "X-Title": "Mythos AI" },
+    headers: { "HTTP-Referer": "https://ai.mythoscraft.net", "X-Title": "Mythos AI" },
   },
   {
     // Der Katalog von Z.ai nennt keine Preise, deshalb nur die offiziell kostenlosen Modelle.

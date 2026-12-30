@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mythos AI — Browser Control",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Lass Mythos AI deinen Browser steuern: Seiten öffnen, klicken, tippen, lesen — per Chat.",
   "permissions": ["activeTab", "tabs", "scripting", "storage", "alarms"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
@@ -19,7 +19,7 @@
     },
     {
       "matches": [
-        "https://mythos-ai-final-versionolololo.lovable.app/*",
+        "https://ai.mythoscraft.net/*",
         "https://*.lovable.app/*",
         "http://localhost/*",
         "http://localhost:*/*"

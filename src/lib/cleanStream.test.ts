@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cleanStream } from "../../supabase/functions/_shared/nvidia.ts";
+// Als Variable, damit die Typprüfung der Website nicht in die Server-Datei hineinläuft (Deno).
+const file = "../../supabase/functions/_shared/nvidia.ts";
+const { cleanStream } = await import(/* @vite-ignore */ file) as { cleanStream: (s: ReadableStream<Uint8Array>) => ReadableStream<Uint8Array> };
 
 const ev = (delta: unknown) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`;
 /** Jedes Stück kommt einzeln an, wie im Netz. */

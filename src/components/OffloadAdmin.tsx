@@ -96,7 +96,7 @@ function MoreProviders() {
     <div className="space-y-3 border-t pt-5">
       <h3 className="font-semibold">Weitere Anbieter</h3>
       <p className="text-sm text-muted-foreground">Fällt Offload aus, fragt Mythos von selbst diese Anbieter. Je mehr eingetragen sind, desto seltener bleibt eine Antwort aus.</p>
-      {old && <p className="text-sm text-muted-foreground">Dieser Bereich braucht die neuen Server-Funktionen. Bitte „offload-config“ in Lovable neu bereitstellen.</p>}
+      {old && <p className="text-sm text-muted-foreground">Dieser Bereich braucht die neuen Server-Funktionen. Bitte „offload-config“ auf dem Mythos-Server neu bereitstellen.</p>}
       <ul className="divide-y rounded-xl border empty:hidden">
         {list.map((s) => (
           <li key={s.id} className="space-y-2 p-3">

@@ -5,4 +5,4 @@ Disallow: /admin
 Disallow: /cli-auth
 Disallow: /mcp-callback
 
-Sitemap: https://mythos-ai-final-versionolololo.lovable.app/sitemap.xml
+Sitemap: https://ai.mythoscraft.net/sitemap.xml

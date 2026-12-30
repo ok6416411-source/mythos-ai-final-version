@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { McpServer, McpToken } from "@/lib/chatPrefs";
 
 const PROTOCOL = "2025-06-18";
-export const CIMD_URL = "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-web.json";
+export const CIMD_URL = "https://ai.mythoscraft.net/oauth/mythos-web.json";
 export const redirectUri = () => `${window.location.origin}/mcp-callback`;
 /** Lokale Rückleitung (RFC 8252) für Anbieter, die nur bekannte Apps oder 127.0.0.1 zulassen (z. B. Canva).
  *  Im Browser lauscht dort nichts: Man kopiert die Adresse aus dem Anmeldefenster zurück in Mythos. */

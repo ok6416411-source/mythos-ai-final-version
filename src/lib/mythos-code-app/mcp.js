@@ -75,7 +75,7 @@ async function probe(mcpUrl, headers) {
   return { auth: needsAuth ? "now" : oauth ? "ondemand" : "none", client, oauth };
 }
 // Öffentliche Client-Beschreibung (CIMD) von Mythos Code und feste Rückleitungsadresse für eigene OAuth-Clients.
-const CIMD_URL = "https://mythos-ai-final-versionolololo.lovable.app/oauth/mythos-code.json";
+const CIMD_URL = "https://ai.mythoscraft.net/oauth/mythos-code.json";
 const REDIRECT_PORT = 33418;
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function tokenRequest(o, params) {
@@ -147,7 +147,7 @@ async function oauthLogin(mcpUrl, openExternal, opts) {
       if (!meta.registration_endpoint && !canCimd) throw new Error("Dieser Server erlaubt keine automatische Registrierung – wähle „Eigenen OAuth-Client verwenden“.");
       const reg = meta.registration_endpoint ? await fetch(meta.registration_endpoint, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ client_name: "Mythos Code", client_uri: "https://mythos-ai-final-versionolololo.lovable.app", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", ...(scope ? { scope } : {}) }),
+        body: JSON.stringify({ client_name: "Mythos Code", client_uri: "https://ai.mythoscraft.net", redirect_uris: [redirect], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none", ...(scope ? { scope } : {}) }),
       }).catch(() => null) : null;
       if (reg && reg.ok) rj = await reg.json();
       // Keine Registrierung erlaubt (z. B. Dropbox), aber Client-Dokumente: veröffentlichte Identität von Mythos Code.
