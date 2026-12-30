@@ -35,6 +35,9 @@ describe("Werkzeug-Aufrufe im Format des Anbieters", () => {
     expect((await run([`data: ${JSON.stringify({ error: { message: "overloaded" } })}\n\n`])).text).toBe("");
     expect(rescueError('{"error":"HTTP 429"}')).toBe("");
   });
+  it("packt doppelt verpackte Aufrufe aus", async () => {
+    expect((await run([ev({ tool_calls: [{ function: { name: "repo__baum", arguments: '{"name":"repo__baum","arguments":{"pfad":""}}' } }] }, "tool_calls")])).text).toBe(CALL);
+  });
   it("versteht das Harmony-Format und Antworten ohne Stream", () => {
     expect(rescued('<|channel|>commentary to=functions.repo__baum <|constrain|>json<|message|>{"pfad":""}<|call|>')).toBe(CALL);
     const m: any = { content: null, tool_calls: [{ function: { name: "repo__baum", arguments: '{"pfad":""}' } }] };

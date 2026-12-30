@@ -10,6 +10,9 @@ function callText(name: string, args: unknown): string {
   const clean = name.replace(/^functions?\./, "").replace(/<\|.*$/s, "").trim();
   let a: unknown = args;
   for (let i = 0; i < 2 && typeof a === "string"; i++) { try { a = JSON.parse(a || "{}"); } catch { break; } }
+  // Manche Modelle packen den ganzen Aufruf noch einmal in die Argumente.
+  const inner = a as { name?: unknown; arguments?: unknown } | null;
+  if (inner && typeof inner === "object" && typeof inner.name === "string" && "arguments" in inner && Object.keys(inner).length === 2) return callText(inner.name, inner.arguments);
   return clean ? `<tool_call>${JSON.stringify({ name: clean, arguments: a ?? {} })}</tool_call>` : "";
 }
 
