@@ -92,7 +92,7 @@ async function openGithub(off) {
   githubSay = (m) => { live.textContent = m.text; code.hidden = !m.code; code.textContent = m.code || ""; code.onclick = () => navigator.clipboard.writeText(m.code).then(() => { live.textContent = "Kopiert. Füg den Code bei GitHub ein und bestätige."; if (m.url) window.mythos.open(m.url); }); };
   const go = chip("Mit GitHub anmelden", async () => {
     go.disabled = true; err.textContent = ""; live.textContent = "Verbindet …";
-    const r = await window.mythos.github.login(); if (!wrap.isConnected) return;
+    const r = await window.mythos.github.login(CFG.fn); if (!wrap.isConnected) return;
     go.disabled = false; code.hidden = true; live.textContent = "";
     if (r.login) return joined(r.login);
     err.textContent = r.error; if (r.need === "git") { more.open = true; if (!acts.querySelector(".gh-git")) { const g = chip("Git für Windows laden", () => window.mythos.open("https://git-scm.com/download/win")); g.classList.add("gh-git"); acts.append(g); } }

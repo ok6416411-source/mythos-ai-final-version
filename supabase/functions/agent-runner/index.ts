@@ -25,6 +25,8 @@ async function ask(system: string, user: string): Promise<string> {
 async function research(prompt: string, today: string): Promise<string> {
   const said = await ask("Du formulierst Suchanfragen. Antworte nur mit den Anfragen, eine je Zeile, höchstens zwei. Braucht die Aufgabe nichts Aktuelles aus dem Internet, antworte nur mit KEINE.", `Heute ist ${today}.\nAufgabe: ${prompt}`).catch(() => "");
   const queries = said.split("\n").map((l) => l.replace(/^[\s\-*\d.)„"]+|["“”]+$/g, "").trim()).filter((l) => l.length > 2 && !/^KEINE\b/i.test(l)).slice(0, 2);
+  // Bleibt die Suchfrage aus, obwohl es klar um Aktuelles geht, wird trotzdem nachgesehen.
+  if (!queries.length && /nachricht|\bnews\b|aktuell|heute|neueste|bundesliga|wetter|kurse?\b|today|latest/i.test(prompt)) queries.push(prompt.slice(0, 120));
   const hits = (await Promise.all(queries.map((q) => webSearch(q, 5)))).flat().filter((h, i, a) => a.findIndex((x) => x.url === h.url) === i).slice(0, 8);
   const pages = await Promise.all(hits.slice(0, 4).map((h) => Promise.race([readPage(h.url, 2500), new Promise<null>((r) => setTimeout(() => r(null), 5000))])));
   return hits.map((h, i) => `### ${h.title}\n${h.url}\n${h.snippet}${pages[i]?.text ? `\nAuszug: ${pages[i]!.text}` : ""}`).join("\n\n");

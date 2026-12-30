@@ -11,6 +11,8 @@ describe("Firebase-Anmeldung", () => {
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: ios })?.iosClientId).toBe(ios);
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", googleAgentClientId: ios })?.googleAgentClientId).toBe(ios);
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", googleAgentClientId: "https://boese.example" })?.googleAgentClientId).toBeUndefined();
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", githubClientId: "Ov23liAbCdEf01234567" })?.githubClientId).toBe("Ov23liAbCdEf01234567");
+    expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", githubClientId: "x\"><script>" })?.githubClientId).toBeUndefined();
     expect(readConfig({ apiKey: key, projectId: "mythos-ai-123", iosClientId: "https://boese.example" })?.iosClientId).toBeUndefined();
     for (const bad of [null, "", "kein json", {}, { apiKey: "x", projectId: "mythos-ai-123" }, { apiKey: key, projectId: "../a" }]) expect(readConfig(bad)).toBeNull();
   });

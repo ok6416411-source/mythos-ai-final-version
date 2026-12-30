@@ -42,8 +42,11 @@ final class Backend: ObservableObject {
     /// Eigene Kennung für Gmail, Kalender und Drive (bei Google als KI-Agent markiert). nil = noch nicht freigeschaltet.
     @Published private(set) var googleAgent: String?
 
+    /// Öffentliche Kennung von Mythos bei GitHub (Anmeldung per Kurz-Code). nil = noch nicht eingerichtet, dann bleibt der Token.
+    @Published private(set) var githubClient: String?
+
     func loadLoginConfig() async {
-        guard firebaseKey == nil, !Demo.on else { return }
+        guard firebaseKey == nil || githubClient == nil, !Demo.on else { return }
         var req = URLRequest(url: Config.api("/functions/v1/firebase-login"))
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.timeoutInterval = 12
@@ -52,6 +55,7 @@ final class Backend: ObservableObject {
               let config = json["firebase"] as? [String: Any], let key = config["apiKey"] as? String else { return }
         googleClient = config["iosClientId"] as? String
         googleAgent = config["googleAgentClientId"] as? String
+        githubClient = config["githubClientId"] as? String
         firebaseKey = key
     }
 

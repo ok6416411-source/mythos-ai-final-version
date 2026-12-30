@@ -785,6 +785,9 @@ final class WebLogin {
             if !session.start() { cont.resume(throwing: APIError(message: "Das Anmeldefenster konnte nicht geöffnet werden.")) }
         }
     }
+
+    /// Fenster schließen, sobald die App die Bestätigung auf anderem Weg bekommen hat.
+    func close() { running?.cancel() }
 }
 
 final class LoginPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {

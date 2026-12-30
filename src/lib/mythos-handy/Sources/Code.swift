@@ -119,6 +119,81 @@ enum GitHub {
     }
 }
 
+// MARK: - Anmeldung bei GitHub (Kurz-Code, ohne Token zum Kopieren)
+
+@MainActor
+final class GitHubLogin: ObservableObject {
+    @Published private(set) var code: String?
+    @Published private(set) var busy = false
+    @Published private(set) var error: String?
+    private var page: URL?
+    private var poll: Task<Void, Never>?
+
+    /// Kurz-Code holen, in die Zwischenablage legen, GitHub öffnen und auf die Bestätigung warten.
+    func start(client: String, done: @escaping () -> Void) {
+        poll?.cancel()
+        error = nil; code = nil; busy = true
+        poll = Task {
+            do {
+                let d = try await Self.post("https://github.com/login/device/code", ["client_id": client, "scope": "repo workflow"])
+                guard let device = d["device_code"] as? String, let short = d["user_code"] as? String,
+                      let url = URL(string: d["verification_uri"] as? String ?? ""), url.host == "github.com" else {
+                    throw APIError(message: "GitHub antwortet gerade nicht. Bitte versuch es noch einmal.")
+                }
+                code = short; page = url
+                openPage()
+                var gap = (d["interval"] as? Double) ?? 5
+                let end = Date().addingTimeInterval((d["expires_in"] as? Double) ?? 900)
+                while Date() < end {
+                    try await Task.sleep(nanoseconds: UInt64(gap * 1_000_000_000))
+                    guard let t = try? await Self.post("https://github.com/login/oauth/access_token",
+                        ["client_id": client, "device_code": device, "grant_type": "urn:ietf:params:oauth:grant-type:device_code"]) else { continue }
+                    if let token = t["access_token"] as? String {
+                        GitHub.setToken(token)
+                        WebLogin.shared.close()
+                        code = nil; busy = false
+                        Haptics.success()
+                        return done()
+                    }
+                    switch t["error"] as? String {
+                    case "authorization_pending": continue
+                    case "slow_down": gap += 5
+                    case "access_denied": throw APIError(message: "Du hast die Anmeldung bei GitHub abgelehnt.")
+                    default: throw APIError(message: "Der Code ist abgelaufen. Bitte versuch es noch einmal.")
+                    }
+                }
+                throw APIError(message: "Der Code ist abgelaufen. Bitte versuch es noch einmal.")
+            } catch is CancellationError {
+                return
+            } catch {
+                if Task.isCancelled { return }
+                self.error = (error as? APIError)?.message ?? "Keine Verbindung zu GitHub. Bitte versuch es noch einmal."
+                code = nil; busy = false
+            }
+        }
+    }
+
+    /// Der Code liegt beim Öffnen in der Zwischenablage: auf der Seite nur noch einsetzen und erlauben.
+    func openPage() {
+        guard let page, let code else { return }
+        UIPasteboard.general.string = code
+        Task { _ = try? await WebLogin.shared.open(page) }
+    }
+
+    func stop() { poll?.cancel(); code = nil; busy = false }
+
+    private static func post(_ url: String, _ body: [String: String]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: url)!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+}
+
 // MARK: - Werkzeuge für die KI
 
 enum RepoTools {
@@ -612,6 +687,9 @@ struct RepoPickerView: View {
     @State private var query = ""
     @State private var tokenInput = ""
     @State private var hasToken = GitHub.token != nil
+    @StateObject private var login = GitHubLogin()
+    @ObservedObject private var backend = Backend.shared
+    @State private var byToken = false
 
     private var filtered: [GitHubRepo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -642,6 +720,33 @@ struct RepoPickerView: View {
                     Section {
                         Button(role: .destructive) { GitHub.setToken(nil); hasToken = false; repos = [] } label: { Label("GitHub trennen", systemImage: "xmark.circle") }
                     }
+                } else if let client = backend.githubClient, !byToken {
+                    Section {
+                        if let code = login.code {
+                            VStack(spacing: 6) {
+                                Text(code).font(.system(.largeTitle, design: .monospaced).weight(.semibold)).textSelection(.enabled)
+                                Text("Der Code ist schon kopiert. Setz ihn bei GitHub ein und tippe auf Erlauben.")
+                                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            Button { login.openPage() } label: { Label("GitHub noch einmal öffnen", systemImage: "safari") }
+                            HStack { ProgressView(); Text("Wartet auf deine Bestätigung …").foregroundStyle(.secondary) }
+                        } else {
+                            Button {
+                                login.start(client: client) { hasToken = true; Task { await loadRepos() } }
+                            } label: {
+                                HStack {
+                                    Label("Mit GitHub anmelden", systemImage: "person.crop.circle.badge.checkmark")
+                                    if login.busy { Spacer(); ProgressView() }
+                                }
+                            }
+                            .disabled(login.busy)
+                        }
+                        if let error = login.error { Text(error).font(.footnote).foregroundStyle(.red) }
+                    } footer: {
+                        Text("Mythos darf danach in deinen Repos lesen und schreiben, wenn du es darum bittest. Der Zugang bleibt nur auf diesem iPhone.")
+                    }
+                    Section { Button("Lieber mit einem Token verbinden") { login.stop(); byToken = true }.font(.footnote) }
                 } else {
                     Section {
                         Link(destination: URL(string: "https://github.com/settings/tokens/new?scopes=repo,workflow&description=Mythos%20AI")!) {
@@ -669,7 +774,8 @@ struct RepoPickerView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } } }
             .refreshable { await loadRepos() }
         }
-        .task { if hasToken { await loadRepos() } }
+        .task { if hasToken { await loadRepos() } else { await backend.loadLoginConfig() } }
+        .onDisappear { login.stop() }
     }
 
     private func repoRow(_ r: GitHubRepo) -> some View {

@@ -261,9 +261,9 @@ function readGithub() { try { const b = fs.readFileSync(GITHUB_FILE()); return (
 const saveGithub = (t) => fs.writeFileSync(GITHUB_FILE(), canEncrypt() ? safeStorage.encryptString(t) : Buffer.from(t, "utf8"), { mode: 0o600 });
 // Anmeldung im Browser: Die Oberfläche bekommt nur den Stand und den Kurz-Code, nie den Token.
 let githubLogin = null;
-ipcMain.handle("github:login", async (e) => {
+ipcMain.handle("github:login", async (e, fn) => {
   if (githubLogin) githubLogin.abort(); const ctl = githubLogin = new AbortController();
-  const r = await ghLogin({ app: globalThis.MythosKit.GITHUB_APP, signal: ctl.signal, open: (u) => /^https:\/\/github\.com\//.test(u) && shell.openExternal(u), say: (x) => { if (!e.sender.isDestroyed()) e.sender.send("github-login", x); } });
+  const r = await ghLogin({ app: globalThis.MythosKit.GITHUB_APP, server: /^https:\/\/[\w.-]+(?::\d+)?\/functions\/v1$/.test(String(fn || "")) ? fn : "", signal: ctl.signal, open: (u) => /^https:\/\/github\.com\//.test(u) && shell.openExternal(u), say: (x) => { if (!e.sender.isDestroyed()) e.sender.send("github-login", x); } });
   if (githubLogin === ctl) githubLogin = null;
   if (r.token) saveGithub(r.token);
   return { login: r.login || "", error: r.error || "", need: r.need || "" };

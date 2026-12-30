@@ -1,5 +1,5 @@
 // Regeln für die Firebase-Anmeldung, ohne Deno-Abhängigkeit, damit testbar.
-export type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string; appId?: string; iosClientId?: string; googleAgentClientId?: string };
+export type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string; appId?: string; iosClientId?: string; googleAgentClientId?: string; githubClientId?: string };
 
 /** Öffentliche Web-Einstellungen eines Firebase-Projekts prüfen; unbrauchbar = null. */
 export function readConfig(raw: unknown): FirebaseConfig | null {
@@ -14,7 +14,7 @@ export function readConfig(raw: unknown): FirebaseConfig | null {
   const ios = s("iosClientId"), iosOk = GOOGLE_ID.test(ios);
   // Eigene öffentliche Kennung für Gmail, Kalender und Drive: Google verlangt dort die Markierung „KI-Agent“.
   const agent = s("googleAgentClientId");
-  return { apiKey, authDomain, projectId, ...(s("appId") ? { appId: s("appId") } : {}), ...(iosOk ? { iosClientId: ios } : {}), ...(GOOGLE_ID.test(agent) ? { googleAgentClientId: agent } : {}) };
+  return { apiKey, authDomain, projectId, ...(s("appId") ? { appId: s("appId") } : {}), ...(iosOk ? { iosClientId: ios } : {}), ...(GOOGLE_ID.test(agent) ? { googleAgentClientId: agent } : {}), ...(/^(?:Ov|Iv)[\w.]{10,40}$/.test(s("githubClientId")) ? { githubClientId: s("githubClientId") } : {}) };
 }
 
 export type Person = { uid: string; email: string; name: string };

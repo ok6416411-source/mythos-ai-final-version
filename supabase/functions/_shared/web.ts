@@ -1,4 +1,4 @@
-// Kleine Internet-Recherche für Server-Funktionen: suchen (DuckDuckGo-HTML) und Seiten als Text lesen.
+// Kleine Internet-Recherche für Server-Funktionen: suchen (DuckDuckGo, Google News, Tagesschau, Wikipedia) und Seiten als Text lesen.
 export type WebHit = { url: string; title: string; snippet: string };
 
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; MythosAI/1.0)", "Accept-Language": "de,en;q=0.8" };
@@ -15,22 +15,57 @@ export function safeUrl(u: string): string | null {
   } catch { return null; }
 }
 
+const plain = (s: string) => decode(decode(s).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const load = async (url: string, ms: number) => { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(String(r.status)); return await r.text(); };
+
+/** Schlanke Suchseite: die große antwortet Servern oft gar nicht mehr. */
+export function parseLite(html: string, max = 5): WebHit[] {
+  const out: WebHit[] = [];
+  for (const part of html.split(/(?=<a\b[^>]*class=['"]result-link['"])/).slice(1)) {
+    const a = /^<a\b([^>]*)>([\s\S]*?)<\/a>/.exec(part), href = a && /href=["']([^"']+)["']/.exec(a[1])?.[1];
+    if (!a || !href) continue;
+    let url = decode(href);
+    if (/\/y\.js\?|ad_domain=/.test(url)) continue; // Werbung
+    const uddg = /[?&]uddg=([^&]+)/.exec(url);           // DuckDuckGo leitet über eine eigene Adresse um
+    if (uddg) url = decodeURIComponent(uddg[1]);
+    if (url.startsWith("//")) url = "https:" + url;
+    const ok = safeUrl(url); if (!ok || out.some((h) => h.url === ok)) continue;
+    out.push({ url: ok, title: plain(a[2]), snippet: plain(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/.exec(part)?.[1] || "") });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+/** Nachrichten-Feed (RSS): Titel, Adresse, Zeit. */
+export function parseFeed(xml: string, max = 6, source = ""): WebHit[] {
+  const out: WebHit[] = [], get = (t: string, k: string) => (new RegExp(`<${k}\\b[^>]*>([\\s\\S]*?)</${k}>`).exec(t)?.[1] || "").replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, "");
+  for (const m of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)) {
+    const url = safeUrl(decode(get(m[1], "link")).trim()), title = plain(get(m[1], "title")); if (!url || !title) continue;
+    const when = new Date(get(m[1], "pubDate")), text = source ? plain(get(m[1], "description")).slice(0, 300) : "";
+    out.push({ url, title: source && !title.includes(source) ? `${title} – ${source}` : title, snippet: (isNaN(+when) ? "" : when.toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "medium", timeStyle: "short" }) + " Uhr. ") + text });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+const NEWSY = /nachricht|\bnews\b|schlagzeil|headline|aktuell|\bheute\b|gestern|\btoday\b|latest|neuigkeit|ergebnis|spieltag|bundesliga|börse|aktie/i;
+/** Fragt jemand nur nach „den Nachrichten“, zählen die Schlagzeilen des Tages statt einer Wortsuche. */
+const JUST_NEWS = (q: string) => !q.toLowerCase().replace(/\b(?:die|der|des|das|den|aus|in|und|von|vom|für|am|zu|mit|the|of|in|and|top|wichtigsten?|wichtige|aktuellen?|aktuelle|neuesten?|neueste|letzten?|heutigen?|heute|gestern|tages|tag|tagesschau|nachrichten?|news|schlagzeilen?|headlines?|meldungen|überblick|zusammenfassung|deutschland|deutsche|germany|german|today|latest|welt|weltweit|politik|januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember|\d+)\b/g, " ").replace(/[^\p{L}]/gu, "");
+
 export async function webSearch(query: string, max = 5): Promise<WebHit[]> {
+  const q = encodeURIComponent(query), de = !/^[\x20-\x7e]*\b(?:the|today|latest|best|how|what|in|of)\b[\x20-\x7e]*$/i.test(query) || /\b(?:der|die|das|und|heute)\b/i.test(query);
+  const edition = de ? "hl=de&gl=DE&ceid=DE:de" : "hl=en-US&gl=US&ceid=US:en", none = () => [] as WebHit[];
+  if (NEWSY.test(query) && JUST_NEWS(query)) {
+    const [own, all] = await Promise.all([
+      de ? load("https://www.tagesschau.de/index~rss2.xml", 7000).then((x) => parseFeed(x, max, "tagesschau.de")).catch(none) : Promise.resolve(none()),
+      load(`https://news.google.com/rss?${edition}`, 7000).then((x) => parseFeed(x, max)).catch(none)]);
+    const top = [...own, ...all].slice(0, max + 3); if (top.length) return top;
+  }
+  const [lite, news] = await Promise.all([
+    load(`https://lite.duckduckgo.com/lite/?q=${q}`, 7000).then((x) => parseLite(x, max)).catch(none),
+    NEWSY.test(query) ? load(`https://news.google.com/rss/search?q=${q}+when:7d&${edition}`, 7000).then((x) => parseFeed(x, 4)).catch(none) : Promise.resolve(none())]);
+  const hits = [...lite, ...news]; if (hits.length) return hits.slice(0, max + 3);
   try {
-    const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, { headers: UA, signal: AbortSignal.timeout(12000) });
-    const html = await r.text();
-    const out: WebHit[] = [];
-    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(html)) !== null && out.length < max) {
-      let url = decode(m[1]);
-      const uddg = /[?&]uddg=([^&]+)/.exec(url);           // DuckDuckGo leitet über eine eigene Adresse um
-      if (uddg) url = decodeURIComponent(uddg[1]);
-      if (url.startsWith("//")) url = "https:" + url;
-      const ok = safeUrl(url); if (!ok) continue;
-      out.push({ url: ok, title: decode(m[2].replace(/<[^>]+>/g, "")).trim(), snippet: decode(m[3].replace(/<[^>]+>/g, "")).trim() });
-    }
-    return out;
+    const lang = de ? "de" : "en", j = JSON.parse(await load(`https://${lang}.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=${max}&srsearch=${q}`, 7000));
+    return (j?.query?.search ?? []).map((w: { title: string; snippet: string }) => ({ url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(w.title.replace(/ /g, "_"))}`, title: w.title, snippet: plain(w.snippet) }));
   } catch { return []; }
 }
 

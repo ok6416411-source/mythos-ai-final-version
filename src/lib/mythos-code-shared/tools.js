@@ -1230,7 +1230,9 @@ function ghAsk(cmd, args, input, env, ms, signal) {
 }
 /** Bei GitHub anmelden, ohne einen Token zu kopieren. say({ text, code, url }) zeigt den Stand, open(url) öffnet den Browser.
  *  Mit eigener GitHub-App (kit.GITHUB_APP) per Kurz-Code; sonst über die Anmeldung, die GitHub CLI oder Git für Windows mitbringen. */
-async function ghLogin({ app: appId, say = () => {}, open = () => {}, signal } = {}) {
+async function ghLogin({ app: appId, server, say = () => {}, open = () => {}, signal } = {}) {
+  // Die öffentliche Kennung kommt vom Mythos-Server: so braucht eine neue Kennung keine neue Version.
+  if (!appId && server) appId = await Promise.race([new Promise((r) => { const t = setTimeout(() => r(""), 8000); if (t.unref) t.unref(); }), fetch(server + "/firebase-login").then((r) => r.json()).then((j) => { const c = (j.firebase || {}).githubClientId; return typeof c === "string" ? c : ""; }).catch(() => "")]);
   const off = () => !!(signal && signal.aborted);
   const rest = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
   const check = async (token) => { try { return { token, login: (await ghApi("/user", token)).login }; } catch (e) { return { error: e.message }; } };
