@@ -602,11 +602,7 @@ body.light .sic.k-green{--k:#1f8a4c}body.light .sic.k-amber{--k:#a86a08}body.lig
 .mlogo{position:relative;flex-shrink:0;width:29px;height:29px;display:grid;place-items:center;color:var(--acc-hi)}
 .mlogo svg{position:relative;width:28px;height:28px;display:block;overflow:visible}
 .mlogo .p{--o:1;opacity:var(--o)}.mlogo .p.b{--o:.6}
-.mlogo.live svg{animation:mlBreath 2.4s ease-in-out infinite}
-.mlogo.live .p{animation:mlWave 1.8s linear infinite;animation-delay:calc(var(--i)*.15s - 1.8s)}
 body.light .mlogo{color:var(--acc)}
-@keyframes mlWave{0%{opacity:var(--o)}70%,92%{opacity:calc(var(--o)*.28)}100%{opacity:var(--o)}}
-@keyframes mlBreath{0%,100%{transform:scale(.94)}50%{transform:scale(1.05)}}
 @keyframes mlHalo{0%,100%{opacity:.3;transform:scale(.82)}50%{opacity:.8;transform:scale(1.08)}}
 .liveline{display:flex;align-items:center;gap:11px;min-height:29px;font-size:14.5px;min-width:0}
 .liveline .lbox{min-width:0;overflow:hidden}

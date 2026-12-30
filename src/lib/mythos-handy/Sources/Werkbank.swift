@@ -273,16 +273,19 @@ struct BankStepLine: View {
     }
 }
 
-/// Bestandene Regeln als kleiner Balken, je Regel ein Strich.
+/// Bestandene Regeln: ein Ring, der sich füllt und am Ende zum Haken wird.
 struct BankRules: View {
     let pass: Int
     let all: Int
 
     var body: some View {
-        let shown = min(all, 24), filled = Int((Double(pass) / Double(max(all, 1)) * Double(shown)).rounded())
-        HStack(spacing: 2) {
-            ForEach(0..<shown, id: \.self) { index in
-                Capsule().fill(index < filled ? Color.accentColor : Color.secondary.opacity(0.3)).frame(width: 3, height: 12)
+        Group {
+            if pass >= all {
+                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
+            } else {
+                Circle().stroke(Color.secondary.opacity(0.28), lineWidth: 2)
+                    .overlay(Circle().trim(from: 0, to: Double(pass) / Double(max(all, 1))).stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90)))
+                    .frame(width: 14, height: 14)
             }
         }
         .accessibilityHidden(true)

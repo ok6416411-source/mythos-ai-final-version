@@ -5,6 +5,7 @@ import SwiftUI
 struct LogoPetal: Shape {
     /// 0–11 im Uhrzeigersinn; jedes dritte Blatt ist eines der vier hinteren.
     let index: Int
+    var pose = LogoPose()
     var isBack: Bool { index % 3 == 0 }
 
     private static let back: [(CGFloat, CGFloat)] = [
@@ -28,8 +29,8 @@ struct LogoPetal: Shape {
         let quarter = CGFloat(index % 3 == 2 ? index / 3 + 1 : index / 3) * .pi / 2
         let source: [(CGFloat, CGFloat)] = isBack ? Self.back : Self.front
         let points: [CGPoint] = source.map { point in
-            let x = mirrored ? -point.0 : point.0
-            let y = point.1
+            let bent = pose.bend(CGPoint(x: mirrored ? -point.0 : point.0, y: point.1), axis: isBack ? 0 : mirrored ? 0.459 : -0.459)
+            let x = bent.x, y = bent.y
             return CGPoint(x: rect.midX + (x * cos(quarter) - y * sin(quarter)) * r,
                            y: rect.midY + (x * sin(quarter) + y * cos(quarter)) * r)
         }
@@ -43,8 +44,39 @@ struct LogoPetal: Shape {
     }
 }
 
-/// Mythos-Logo einfarbig in der Akzentfarbe. Solange gearbeitet wird, leuchten die Blätter nacheinander auf,
-/// das Logo atmet leicht; danach steht es ruhig.
+/// Haltung eines Blatts. Die Blüte verwandelt sich, solange gearbeitet wird; Formen und Zeiten wie in mythos-code-shared/steps.js.
+struct LogoPose {
+    var long: Double = 1
+    var wide: Double = 1
+    var curl: Double = 0
+
+    /// Länge und Breite der vier hinteren Blätter, Länge und Breite der acht vorderen, Drall.
+    static let forms: [[Double]] = [[1, 1, 1, 1, 0], [0.6, 1.7, 0.72, 1.35, 0.55], [0.96, 1.3, 1.04, 1.1, 1.2], [1.1, 0.6, 0.6, 0.85, 0], [0.82, 2.1, 0.94, 1.55, -0.4], [1, 0.85, 0.92, 0.95, -1.35]]
+
+    static func at(_ time: Double, petal: Int) -> LogoPose {
+        let count = Double(forms.count)
+        let raw = (time - Double(petal) * 0.028) / 1.15
+        let turn = raw - floor(raw / count) * count
+        let from = min(Int(turn), forms.count - 1)
+        let a = forms[from], b = forms[(from + 1) % forms.count]
+        let q = min(1, max(0, (turn - Double(from) - 0.12) / 0.88))
+        let ease = q * q * q * (q * (6 * q - 15) + 10)
+        let back = petal % 3 == 0
+        func mix(_ i: Int) -> Double { a[i] + (b[i] - a[i]) * ease }
+        return LogoPose(long: mix(back ? 0 : 2), wide: mix(back ? 1 : 3), curl: mix(4))
+    }
+
+    func bend(_ point: CGPoint, axis: Double) -> CGPoint {
+        let x = Double(point.x), y = Double(point.y)
+        let ax = sin(axis), ay = -cos(axis), px = cos(axis), py = sin(axis)
+        let u = (x * ax + y * ay) * long, v = (x * px + y * py) * wide
+        let r = hypot(u, v), w = atan2(v, u) + curl * r
+        return CGPoint(x: r * (ax * cos(w) + px * sin(w)), y: r * (ay * cos(w) + py * sin(w)))
+    }
+}
+
+/// Mythos-Logo einfarbig in der Akzentfarbe. Solange gearbeitet wird, wechselt die Blüte fließend ihre Form
+/// und dreht sich langsam; danach steht sie ruhig.
 struct MythosMark: View {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,31 +84,19 @@ struct MythosMark: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { ctx in
             let moving = active && !reduceMotion
-            let now = moving ? ctx.date.timeIntervalSinceReferenceDate : 0
-            let breath: Double = 0.5 - 0.5 * cos(now / 2.4 * 2 * Double.pi)
+            let now: Double = moving ? ctx.date.timeIntervalSinceReferenceDate : 0
             ZStack {
-                ZStack {
-                    ForEach(0..<12, id: \.self) { i in
-                        LogoPetal(index: i)
-                            .fill(Theme.accent)
-                            .opacity((i % 3 == 0 ? 0.6 : 1) * (moving ? Self.wave(now, i) : 1))
-                    }
+                ForEach(0..<12, id: \.self) { i in
+                    LogoPetal(index: i, pose: moving ? LogoPose.at(now, petal: i) : LogoPose())
+                        .fill(Theme.accent)
+                        .opacity(i % 3 == 0 ? 0.6 : 1)
                 }
-                .frame(width: 26, height: 26)
-                .scaleEffect(moving ? 0.94 + 0.11 * breath : 1)
             }
+            .frame(width: 26, height: 26)
+            .rotationEffect(.degrees(moving ? (now / 16 * 360).truncatingRemainder(dividingBy: 360) : 0))
         }
         .frame(width: 28, height: 28)
         .accessibilityHidden(true)
-    }
-
-    /// Helligkeit eines Blatts: leuchtet auf und klingt ab, das nächste folgt 0,15 s später.
-    private static func wave(_ now: Double, _ index: Int) -> Double {
-        let turn = now / 1.8 - Double(index) / 12
-        let phase = turn - floor(turn)
-        if phase < 0.7 { return 1 - 0.72 * phase / 0.7 }
-        if phase < 0.92 { return 0.28 }
-        return 0.28 + 0.72 * (phase - 0.92) / 0.08
     }
 }
 

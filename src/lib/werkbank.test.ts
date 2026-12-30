@@ -120,3 +120,13 @@ describe("Arbeitsschritte zum Aufklappen", () => {
     expect(acts[1]).toMatchObject({ pass: 3, all: 4, ok: false }); expect(acts[1].out).toContain("Suche"); expect(bank.sum(acts)).toBe("index.html geschrieben, 1 Zeile · 3 von 4 Regeln");
   });
 });
+
+describe("Blüte beim Nachdenken", () => {
+  it("wechselt auf Website, Mythos Code und iPhone durch dieselben Formen", async () => {
+    await import("@/lib/mythos-code-shared/steps.js"); const { readFileSync } = await import("node:fs");
+    const s = (globalThis as unknown as { MythosSteps: { FORMS: number[][]; pose(t: number, i: number): { long: number; wide: number; curl: number }; bend(p: number[], i: number, q: object): number[] } }).MythosSteps;
+    const swift = /forms: \[\[Double\]\] = (\[\[.*\]\])/.exec(readFileSync("src/lib/mythos-handy/Sources/Steps.swift", "utf8"))![1]; expect(JSON.parse(swift)).toEqual(s.FORMS);
+    const still = s.bend([12, 0.57, 15.91, 4.09], 0, { long: 1, wide: 1, curl: 0 }); [12, 0.57, 15.91, 4.09].forEach((v, i) => expect(still[i]).toBeCloseTo(v, 6));
+    expect(s.pose(0, 0)).toEqual({ long: 1, wide: 1, curl: 0 }); expect(s.pose(1.15 * 2, 0).curl).toBeCloseTo(1.2);
+  });
+});

@@ -1,6 +1,6 @@
 // Bau-Schritte und fertige Projekte im Chat: Dateien, Vorschau, Vollbild und ein Link, der überall im Browser läuft.
 import { useMemo, useState } from "react";
-import { Copy, Link2, Loader2, Maximize2, Play, Plus } from "lucide-react";
+import { Check, Copy, Link2, Loader2, Maximize2, Play, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import FileViewer, { type ViewFile } from "@/components/chat/FileViewer";
@@ -13,9 +13,10 @@ const asFile = (name: string, content: string): ViewFile => ({ name, content, ba
 
 const ICONS: Record<BankAct["kind"], string> = { write: "file", edit: "pencil", run: "terminal" };
 
-/** Bestandene Regeln als kleiner Balken, je Regel ein Strich. */
+/** Bestandene Regeln: ein Ring, der sich füllt und am Ende zum Haken wird. */
 function Rules({ pass, all }: { pass: number; all: number }) {
-  return <span className="flex shrink-0 gap-[2px]" aria-hidden>{Array.from({ length: Math.min(all, 30) }, (_, i) => <span key={i} className={`h-3 w-[3px] rounded-full ${i < Math.round((pass / all) * Math.min(all, 30)) ? "bg-primary" : "bg-border"}`} />)}</span>;
+  if (pass >= all) return <Check className="h-4 w-4 shrink-0 text-primary" strokeWidth={2.5} aria-hidden />;
+  return <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 -rotate-90" fill="none" strokeWidth="2" aria-hidden><circle cx="8" cy="8" r="6" className="stroke-border" /><circle cx="8" cy="8" r="6" pathLength={100} strokeDasharray={`${(pass / all) * 100} 100`} strokeLinecap="round" className="stroke-primary" /></svg>;
 }
 
 function Output({ title, text }: { title: string; text: string }) {
