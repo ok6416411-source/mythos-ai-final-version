@@ -21,7 +21,7 @@ enum Demo {
         ("Physik: Schwarze Löcher erklärt", 80), ("Steam-Spiel Ideen", 130), ("Rezept für Pasta", 200),
     ].enumerated().map { i, item -> Conversation in
         let date = Date().addingTimeInterval(-item.1 * 3600)
-        return Conversation(id: "demo-\(i)", title: item.0, updated_at: ISO8601DateFormatter().string(from: date))
+        return Conversation(id: "demo-\(i)", title: item.0, updated_at: ISO8601DateFormatter().string(from: date), mode: [1, 4].contains(i) ? "code" : "general")
     }
 
     static var messages: [ChatMessage] {

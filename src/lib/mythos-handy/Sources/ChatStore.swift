@@ -50,12 +50,22 @@ final class ChatStore: ObservableObject {
     @Published var goal: Goal?
     /// Code-Bereich: Dieser Chat arbeitet in einem GitHub-Repo (nil = normaler Chat).
     @Published var repo: RepoBinding?
-    private var repoBindings: [String: RepoBinding] = {
-        guard let data = UserDefaults.standard.data(forKey: "mythos.repoBindings"),
-              let list = try? JSONDecoder().decode([String: RepoBinding].self, from: data) else { return [:] }
-        return list
-    }() {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(repoBindings), forKey: "mythos.repoBindings") }
+    private var repoBindings = RepoBindings.all
+
+    /// Mehrere Chats arbeiten gleichzeitig: immer in den aktuellen Stand schreiben, nie eine alte Liste zurücklegen.
+    private func remember(_ binding: RepoBinding, for id: String) {
+        var all = RepoBindings.all
+        all[id] = binding
+        RepoBindings.all = all
+        repoBindings = all
+        Task { await SettingsSync.run() }
+    }
+
+    /// Angepinntes und Code-Sitzungen kamen gerade aus dem Konto (andere Geräte).
+    func reloadAccountLists() {
+        repoBindings = RepoBindings.all
+        let pins = UserDefaults.standard.stringArray(forKey: ChatPins.key) ?? []
+        if pins != pinned { pinned = pins } else { objectWillChange.send() }
     }
 
     struct Goal: Equatable {
@@ -72,8 +82,8 @@ final class ChatStore: ObservableObject {
     @Published var model: String = UserDefaults.standard.string(forKey: "mythos.model") ?? "v1:normal" {
         didSet { if !worker { UserDefaults.standard.set(model, forKey: "mythos.model") } }
     }
-    @Published private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: "mythos.pinned") ?? [] {
-        didSet { UserDefaults.standard.set(pinned, forKey: "mythos.pinned") }
+    @Published private(set) var pinned: [String] = UserDefaults.standard.stringArray(forKey: ChatPins.key) ?? [] {
+        didSet { UserDefaults.standard.set(pinned, forKey: ChatPins.key) }
     }
 
     /// Unsichtbarer Arbeiter: erledigt einen Auftrag aus dem Sprachmodus, ohne den offenen Chat zu stören.
@@ -87,6 +97,7 @@ final class ChatStore: ObservableObject {
     func adopt(from other: ChatStore) {
         conversations = other.conversations
         pinned = other.pinned
+        repoBindings = RepoBindings.all
         model = other.model
         connectors = other.connectors
         parked = false
@@ -125,8 +136,8 @@ final class ChatStore: ObservableObject {
         guard let id = currentId else { return "Neuer Chat" }
         return conversations.first { $0.id == id }?.displayTitle ?? "Chat"
     }
-    var pinnedChats: [Conversation] { pinned.compactMap { id in conversations.first { $0.id == id } } }
-    var recentChats: [Conversation] { conversations.filter { !pinned.contains($0.id) } }
+    /// Sitzung in einem Repo statt normaler Chat.
+    func isCode(_ c: Conversation) -> Bool { c.mode == "code" || repoBindings[c.id] != nil }
 
     // MARK: Laden
 
@@ -137,9 +148,8 @@ final class ChatStore: ObservableObject {
         loadingList = conversations.isEmpty
         defer { loadingList = false }
         do {
-            let data = try await backend.rest("conversations?select=id,title,updated_at&order=updated_at.desc&limit=300")
+            let data = try await backend.rest("conversations?select=id,title,updated_at,mode&order=updated_at.desc&limit=300")
             conversations = try JSONDecoder().decode([Conversation].self, from: data)
-            pinned = pinned.filter { id in conversations.contains { $0.id == id } }
             ChatCache.saveList(data)
             prefetch()
         } catch {
@@ -392,7 +402,7 @@ final class ChatStore: ObservableObject {
     /// Repo-Werkzeuge haben z. B. einen Arbeits-Branch angelegt: für diesen Chat merken.
     func setRepo(_ binding: RepoBinding) {
         repo = binding
-        if let id = currentId { repoBindings[id] = binding }
+        if let id = currentId { remember(binding, for: id) }
     }
 
     /// Chats, die in einem Repo arbeiten (für die Liste im Code-Bereich).
@@ -425,6 +435,7 @@ final class ChatStore: ObservableObject {
     func togglePin(_ id: String) {
         Haptics.tap()
         if pinned.contains(id) { pinned.removeAll { $0 == id } } else { pinned.insert(id, at: 0) }
+        Task { await SettingsSync.run() }
     }
 
     /// Ganzen Chat als Text (zum Teilen).
@@ -704,12 +715,12 @@ final class ChatStore: ObservableObject {
                 convId = id
             } else {
                 let data = try await backend.rest("conversations", method: "POST",
-                                                  json: ["user_id": userId, "title": fallbackTitle(text), "mode": "general"],
+                                                  json: ["user_id": userId, "title": fallbackTitle(text), "mode": repo == nil ? "general" : "code"],
                                                   prefer: "return=representation")
                 guard let created = try JSONDecoder().decode([Conversation].self, from: data).first else { throw APIError(message: "Chat konnte nicht angelegt werden.") }
                 convId = created.id
                 currentId = created.id
-                if let repo { repoBindings[created.id] = repo }
+                if let repo { remember(repo, for: created.id) }
                 if let p = ProjectStore.shared.activeId { ProjectStore.shared.assign(created.id, to: p) }
                 conversations.insert(created, at: 0)
             }

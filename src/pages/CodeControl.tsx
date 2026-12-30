@@ -6,7 +6,7 @@ import TopNav from "@/components/TopNav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Folder, Loader2, MessageSquare, MonitorSmartphone, Send, Unlink } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { RELAY, open, relayKeys, send as relaySend, type RelayKeys } from "@/lib/mythosRelay";
@@ -75,6 +75,16 @@ const CodeControl = () => {
     const t = setInterval(() => { if (!document.hidden) void load(); }, 30000);
     return () => { off = true; clearInterval(t); };
   }, []);
+
+  // Aus der Chatliste geöffnet (/code?project=…&chat=…): Nachrichten gehen gleich an diesen Chat.
+  const [params] = useSearchParams();
+  const wantProject = params.get("project"), wantChat = params.get("chat");
+  useEffect(() => {
+    const p = wantProject && projects.find((x) => x.path === wantProject);
+    if (!p) return;
+    const c = p.chats?.find((x) => x.id === wantChat);
+    setTarget({ project: p.path, chat: c?.id, label: p.name + " · " + (c?.title || "neuer Chat") });
+  }, [wantProject, wantChat, projects.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Angemeldet? Dann den Schlüssel des Kontos holen – PC und Browser finden sich ohne Link (wie bei Claude).
   useEffect(() => {

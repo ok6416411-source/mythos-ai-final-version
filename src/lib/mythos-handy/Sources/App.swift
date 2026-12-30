@@ -165,6 +165,7 @@ struct MainView: View {
             nav.show(.chat)
             chat.newChat().send(q)
         }
+        .onReceive(NotificationCenter.default.publisher(for: ChatPins.synced).receive(on: RunLoop.main)) { _ in chat.reloadAccountLists() }
         .onChange(of: remote.pairRequestCount) { _, _ in nav.show(.remote) }
         // Mitteilung „Antwort fertig“ angetippt: genau diesen Chat öffnen.
         .onReceive(Notifier.shared.$openChat.compactMap { $0 }) { id in

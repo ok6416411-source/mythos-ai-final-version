@@ -1,13 +1,60 @@
 // Seitenleiste wie bei Claude und ChatGPT: Bereiche oben, angepinnte und letzte Chats, unten Einstellungen und „Chat“.
 import SwiftUI
 
+/// Eine Zeile der Liste: normaler Chat, Sitzung in einem Repo oder Chat aus Mythos Code am PC.
+struct ChatEntry: Identifiable {
+    let id: String, title: String, date: Date
+    let isCode: Bool
+    var conversation: Conversation?
+    var pc: RemoteTarget?
+    /// Projekt am PC, steht klein unter dem Titel in der Suche.
+    var place: String?
+
+    @MainActor
+    static func all(_ chat: ChatStore, _ remote: RemoteStore) -> [ChatEntry] {
+        let own = chat.conversations.map { c in
+            ChatEntry(id: c.id, title: c.displayTitle, date: c.updatedDate ?? .distantPast, isCode: chat.isCode(c), conversation: c)
+        }
+        let pc = remote.projects.flatMap { p in
+            p.chats.map { c in
+                ChatEntry(id: "pc:" + p.path + "|" + c.id, title: c.title, date: c.updated, isCode: true,
+                          pc: .init(project: p.path, chat: c.id, label: p.name + " · " + c.title), place: p.name)
+            }
+        }
+        return pc.isEmpty ? own : (own + pc).sorted { $0.date > $1.date }
+    }
+
+    @MainActor
+    func open(_ chat: ChatStore, _ remote: RemoteStore, _ nav: Navigator) {
+        if let pc {
+            remote.target = pc
+            nav.show(.remote)
+        } else {
+            nav.show(.chat)
+            if id != chat.currentId { Task { await chat.open(id) } }
+        }
+    }
+}
+
+/// Das Zeichen für alles, was Code ist.
+struct CodeMark: View {
+    var body: some View {
+        Image(systemName: "chevron.left.forwardslash.chevron.right")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Code")
+    }
+}
+
 struct DrawerView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var hub: ChatHub
     @EnvironmentObject private var nav: Navigator
     @EnvironmentObject private var remote: RemoteStore
     @ObservedObject private var projects = ProjectStore.shared
-    @State private var pinnedOpen = true
+    @AppStorage("mythos.pinnedOpen") private var pinnedOpen = true
+    @AppStorage("mythos.drawerFilter") private var filter = "all"
+    @State private var shown = 60
     @State private var renaming: Conversation?
     @State private var newTitle = ""
 
@@ -15,15 +62,10 @@ struct DrawerView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text("Mythos")
-                            .font(.system(size: 24, weight: .semibold))
-                        Spacer()
-                        GlassIconButton(systemImage: "magnifyingglass", size: 40, label: "Chats durchsuchen") {
-                            nav.sheet = .search
-                        }
-                    }
-                    .padding(.top, 8)
+                    Text("Mythos")
+                        .font(.system(size: 26, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
                     .padding(.bottom, 18)
 
                     VStack(spacing: 2) {
@@ -39,75 +81,115 @@ struct DrawerView: View {
 
                     Divider().padding(.vertical, 14)
 
-                    if !chat.pinnedChats.isEmpty {
+                    let entries = ChatEntry.all(chat, remote)
+                    let pins = chat.pinned.compactMap { id in entries.first { $0.id == id } }
+                    let recent = entries.filter { e in !chat.pinned.contains(e.id) && (filter == "all" || e.isCode == (filter == "code")) }
+
+                    if !entries.isEmpty {
                         Button {
                             withAnimation(.snappy) { pinnedOpen.toggle() }
                         } label: {
                             HStack {
                                 Text("Angepinnt")
                                 Spacer()
-                                Image(systemName: "chevron.up").rotationEffect(.degrees(pinnedOpen ? 0 : 180))
+                                Image(systemName: "chevron.up").rotationEffect(.degrees(pinnedOpen ? 0 : 180)).frame(width: 24)
                             }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .sectionTitle()
                         }
                         .buttonStyle(.plain)
                         if pinnedOpen {
-                            ForEach(chat.pinnedChats) { row($0, pinned: true) }
+                            if pins.isEmpty {
+                                Text("Halte einen Chat gedrückt, um ihn hier anzupinnen.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 12).padding(.bottom, 6)
+                            }
+                            ForEach(pins) { row($0, pinned: true) }
                         }
                         Spacer().frame(height: 14)
                     }
 
-                    Text("Zuletzt verwendet")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                    HStack {
+                        Text("Zuletzt verwendet")
+                        Spacer()
+                        Menu {
+                            Picker("Zeigen", selection: $filter) {
+                                Label("Alle", systemImage: "tray.full").tag("all")
+                                Label("Nur Chats", systemImage: "bubble.left").tag("chat")
+                                Label("Nur Code", systemImage: "chevron.left.forwardslash.chevron.right").tag("code")
+                            }
+                        } label: {
+                            Image(systemName: filter == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                                .foregroundStyle(filter == "all" ? Color.secondary : Theme.accent)
+                                .frame(width: 24, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Liste filtern")
+                    }
+                    .sectionTitle()
 
                     if chat.loadingList {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
-                    } else if chat.recentChats.isEmpty {
-                        Text("Noch keine Chats. Schreib einfach los.")
+                    } else if recent.isEmpty {
+                        Text(filter == "code" ? "Noch keine Code-Chats. Starte einen unter „Code“." : "Noch keine Chats. Schreib einfach los.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 12)
                     }
-                    ForEach(chat.recentChats.prefix(60)) { row($0, pinned: false) }
+                    ForEach(recent.prefix(shown)) { row($0, pinned: false) }
+                    if recent.count > shown {
+                        Button("Mehr anzeigen") { shown += 60 }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 12)
+                            .frame(height: 44)
+                    }
                     Spacer().frame(height: 110)
                 }
                 .padding(.horizontal, 14)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await chat.loadConversations() }
+            .refreshable { await chat.loadConversations(); await remote.loadProjects() }
             .mask(
                 LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.86), .init(color: .clear, location: 0.97)],
                                startPoint: .top, endPoint: .bottom)
             )
 
-            HStack {
-                GlassIconButton(systemImage: "gearshape", size: 46, label: "Einstellungen") { nav.sheet = .settings }
-                Spacer()
+            HStack(spacing: 10) {
+                GlassIconButton(systemImage: "gearshape", size: 48, label: "Einstellungen") { nav.sheet = .settings }
+                Button { nav.sheet = .search } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
+                        Text("Suchen").font(.body)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .frame(height: 48)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .glass(Capsule(), interactive: true)
+                .accessibilityLabel("Chats durchsuchen")
                 Button {
                     chat.newChat()
                     nav.show(.chat)
                     Haptics.tap()
                 } label: {
-                    Label("Chat", systemImage: "square.and.pencil")
-                        .font(.body.weight(.medium))
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(Theme.onAccent)
-                        .padding(.horizontal, 20)
-                        .frame(height: 46)
-                        .contentShape(Capsule())
+                        .frame(width: 48, height: 48)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(PressStyle())
-                .glass(Capsule(), tint: Theme.accent, interactive: true)
+                .glass(Circle(), tint: Theme.accent, interactive: true)
                 .accessibilityLabel("Neuer Chat")
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
+        .onChange(of: nav.drawerOpen) { _, open in if open { Task { await remote.loadProjects() } } }
+        .task { await remote.loadProjects() }
         .background(Theme.drawer.ignoresSafeArea())
         .alert("Chat umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Titel", text: $newTitle)
@@ -141,30 +223,45 @@ struct DrawerView: View {
         .buttonStyle(PressStyle())
     }
 
-    private func row(_ c: Conversation, pinned: Bool) -> some View {
-        let active = c.id == chat.currentId && nav.screen == .chat
-        return Button {
-            nav.show(.chat)
-            if c.id != chat.currentId { Task { await chat.open(c.id) } }
-        } label: {
-            HStack(spacing: 10) {
-                Text(c.displayTitle)
+    private func isActive(_ e: ChatEntry) -> Bool {
+        if let pc = e.pc { return nav.screen == .remote && remote.target == pc }
+        return e.id == chat.currentId && nav.screen == .chat
+    }
+
+    /// Angepinnt: Zeichen vorn. Zuletzt verwendet: Code-Zeichen hinten, normale Chats ohne Zeichen.
+    private func row(_ e: ChatEntry, pinned: Bool) -> some View {
+        Button { e.open(chat, remote, nav) } label: {
+            HStack(spacing: 12) {
+                if pinned {
+                    Group { if e.isCode { CodeMark() } else { Image(systemName: "bubble.left").font(.system(size: 15)).foregroundStyle(.secondary) } }
+                        .frame(width: 24)
+                }
+                Text(e.title)
                     .font(.body)
                     .lineLimit(1)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
-                if hub.isWorking(c.id) { ProgressView().controlSize(.mini).accessibilityLabel("Mythos arbeitet hier") }
+                if hub.isWorking(e.id) {
+                    ProgressView().controlSize(.mini).frame(width: 24).accessibilityLabel("Mythos arbeitet hier")
+                } else if e.isCode, !pinned {
+                    CodeMark().frame(width: 24)
+                }
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
-            .background(active ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(isActive(e) ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { chat.togglePin(c.id) } label: {
+            Button { withAnimation(.snappy) { chat.togglePin(e.id) } } label: {
                 Label(pinned ? "Nicht mehr anpinnen" : "Anpinnen", systemImage: pinned ? "pin.slash" : "pin")
             }
+            if let c = e.conversation { chatActions(c) }
+        }
+    }
+
+    @ViewBuilder private func chatActions(_ c: Conversation) -> some View {
             Button {
                 newTitle = c.displayTitle
                 renaming = c
@@ -184,7 +281,13 @@ struct DrawerView: View {
             Button(role: .destructive) {
                 Task { await chat.delete(c) }
             } label: { Label("Löschen", systemImage: "trash") }
-        }
+    }
+}
+
+private extension View {
+    /// Überschrift eines Abschnitts in der Seitenleiste.
+    func sectionTitle() -> some View {
+        font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 36)
     }
 }
 
@@ -192,32 +295,46 @@ struct DrawerView: View {
 struct SearchChatsView: View {
     @EnvironmentObject private var chat: ChatStore
     @EnvironmentObject private var nav: Navigator
+    @EnvironmentObject private var remote: RemoteStore
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private var results: [Conversation] {
+    private var results: [ChatEntry] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty ? chat.conversations : chat.conversations.filter { $0.displayTitle.localizedCaseInsensitiveContains(q) }
+        let all = ChatEntry.all(chat, remote)
+        return q.isEmpty ? all : all.filter { $0.title.localizedCaseInsensitiveContains(q) || ($0.place ?? "").localizedCaseInsensitiveContains(q) }
     }
 
     var body: some View {
         NavigationStack {
-            List(results) { c in
+            List(results) { e in
                 Button {
                     dismiss()
-                    nav.show(.chat)
-                    Task { await chat.open(c.id) }
+                    e.open(chat, remote, nav)
                 } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(c.displayTitle).foregroundStyle(.primary).lineLimit(1)
-                        if let d = c.updatedDate {
-                            Text(ISODate.relative(d)).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(e.title).foregroundStyle(.primary).lineLimit(1)
+                            if e.date != .distantPast {
+                                Text([e.place, ISODate.relative(e.date)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
+                        Spacer(minLength: 0)
+                        if e.isCode { CodeMark() }
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .swipeActions(edge: .leading) {
+                    Button { chat.togglePin(e.id) } label: {
+                        Label(chat.pinned.contains(e.id) ? "Lösen" : "Anpinnen", systemImage: chat.pinned.contains(e.id) ? "pin.slash" : "pin")
+                    }
+                    .tint(Theme.accent)
+                }
                 .swipeActions {
-                    Button(role: .destructive) { Task { await chat.delete(c) } } label: { Label("Löschen", systemImage: "trash") }
+                    if let c = e.conversation {
+                        Button(role: .destructive) { Task { await chat.delete(c) } } label: { Label("Löschen", systemImage: "trash") }
+                    }
                 }
             }
             .matteList()

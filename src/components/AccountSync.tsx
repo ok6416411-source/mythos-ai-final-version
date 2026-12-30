@@ -9,6 +9,7 @@ import { TEXT_SIZES, getTextSize, setTextSize, type TextSize } from "@/lib/appea
 import { VOICES, getVoice, setVoice } from "@/lib/mythosVoice";
 import { getInstructions, getProjects, setInstructions, setProjects } from "@/lib/chatPrefs";
 import { getSkills, mergeSkills, onSkillsChange, packSkills, parseSkills, setSkills } from "@/lib/userSkills";
+import { clearChatList, getPins, mergePins, packPins, parsePins, setPins, takePcProjects, takeRepoChats } from "@/lib/chatList";
 import { mergeInstructions, mergeProjects, outgoing, packProjects, parseProjects, takeRemote, type Entry } from "@/lib/accountPrefs";
 
 const SEEN = "mythos.sync.seen", USER = "mythos.sync.user";
@@ -27,17 +28,18 @@ export default function AccountSync() {
       try {
         // Anderes Konto in diesem Browser: persönliche Texte des vorigen Kontos nicht übernehmen.
         const uid = s.session.user.id, before = localStorage.getItem(USER);
-        if (before && before !== uid) { writeSeen({}); setInstructions(""); setProjects([]); setSkills([]); }
+        if (before && before !== uid) { writeSeen({}); setInstructions(""); setProjects([]); setSkills([]); clearChatList(); }
         localStorage.setItem(USER, uid);
 
-        const own = getInstructions(), proj = packProjects(getProjects()), skills = packSkills(getSkills());
+        const own = getInstructions(), proj = packProjects(getProjects()), skills = packSkills(getSkills()), pins = packPins(getPins());
         const local: Record<string, unknown> = {
           theme: theme === "light" || theme === "dark" ? theme : undefined, colorTheme: getColorTheme(), textSize: getTextSize(), voice: getVoice(),
-          instructions: own, chatProjects: proj, skills,
+          instructions: own, chatProjects: proj, skills, pinnedChats: pins,
         };
         const seen = readSeen(), out = outgoing(local, seen, Date.now());
         const { data, error } = await supabase.functions.invoke("remote", { body: { kind: "state_put", settings: out } });
         if (error || !data?.settings || off) return;
+        takePcProjects(data.projects);
         const next: Record<string, Entry> = { ...out };
         for (const [k, r] of Object.entries(data.settings as Record<string, Entry>)) {
           if (!takeRemote(r, out[k], seen[k])) continue;
@@ -63,11 +65,21 @@ export default function AccountSync() {
             setSkills(seen[k] ? list : mergeSkills(list, getSkills()));
             next[k] = { value: packSkills(list), at: r.at };
             continue;
+          } else if (k === "pinnedChats") {
+            const list = parsePins(r.value);
+            if (!list) continue;
+            if (packPins(getPins()) !== pins) { delete next[k]; if (seen[k]) next[k] = seen[k]; continue; }
+            setPins(seen[k] ? list : mergePins(list, getPins()));
+            next[k] = { value: packPins(list), at: r.at };
+            continue;
+          } else if (k === "repoChats") {
+            takeRepoChats(r.value);
+            continue;
           } else continue;
           next[k] = r;
         }
         // Noch nie abgeglichen und im Konto nichts da: als bekannt merken, damit spätere Änderungen zählen.
-        for (const k of ["instructions", "chatProjects", "skills"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
+        for (const k of ["instructions", "chatProjects", "skills", "pinnedChats"]) if (!next[k]) next[k] = { value: local[k], at: 1 };
         writeSeen(next);
         window.dispatchEvent(new Event("mythos-synced"));
       } catch { /* nächstes Mal */ } finally { busy = false; }

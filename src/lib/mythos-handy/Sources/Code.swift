@@ -19,6 +19,22 @@ struct RepoBinding: Codable, Hashable {
     var readBranch: String { directPush ? defaultBranch : (workBranch ?? defaultBranch) }
 }
 
+/// Welcher Chat in welchem Repo arbeitet. Liegt auf dem Gerät und wird mit dem Konto abgeglichen („repoChats“).
+enum RepoBindings {
+    static let key = "mythos.repoBindings"
+    static var all: [String: RepoBinding] {
+        get { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: RepoBinding].self, from: $0) } ?? [:] }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+    }
+    static var packed: String { pack(all) }
+    static func pack(_ list: [String: RepoBinding]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(list)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+    static func decode(_ text: String) -> [String: RepoBinding]? { try? JSONDecoder().decode([String: RepoBinding].self, from: Data(text.utf8)) }
+}
+
 struct RepoSession: Identifiable {
     let conversation: Conversation
     let binding: RepoBinding

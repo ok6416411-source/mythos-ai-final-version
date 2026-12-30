@@ -5,6 +5,8 @@ struct Conversation: Codable, Identifiable, Equatable {
     let id: String
     var title: String?
     var updated_at: String?
+    /// „code“: Sitzung in einem Repo – bekommt in den Listen das Code-Zeichen (auch auf der Website).
+    var mode: String?
 
     var displayTitle: String {
         let t = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,6 +1,7 @@
 import { uploadFast } from "@/lib/fastUpload";
+import { chatRows, getChatFilter, getPcProjects, getPins, getRepoChats, setChatFilter, setPins, togglePin, type ChatFilter, type ChatRow } from "@/lib/chatList";
 import { STILLS_NOTE, videoStills } from "@/lib/videoStills";
-import { BookOpen, Settings2, ArrowDown, Keyboard } from "lucide-react";
+import { BookOpen, Settings2, ArrowDown, Keyboard, Pin, PinOff, ListFilter, ChevronDown, Check } from "lucide-react";
 import { detectClientCommand } from "@/lib/commandIntent";
 import ShortcutsDialog from "@/components/chat/ShortcutsDialog";
 import { copyText } from "@/lib/copyText";
@@ -239,7 +240,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   // Neu angelegter Chat, der nach der ersten Antwort noch seinen KI-Titel bekommt (temp = vorläufiger Titel).
   const pendingTitleRef = useRef<{ id: string; temp: string } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<Conv | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<Pick<Conv, "id" | "title"> | null>(null);
   const sub = useSubscription();
   const [paywall, setPaywall] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [convs, setConvs] = useState<Conv[]>([]);
@@ -347,6 +348,10 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   // Seitenleiste wie bei Claude
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projects, setProjectsState] = useState<Project[]>(() => getProjects());
+  const [pins, setPinsState] = useState<string[]>(() => getPins());
+  const [accountLists, setAccountLists] = useState(() => ({ pc: getPcProjects(), repos: getRepoChats() }));
+  const [chatFilter, setChatFilterState] = useState<ChatFilter>(() => getChatFilter());
+  const [pinsOpen, setPinsOpen] = useState(true);
   const skillRef = useRef<string | null>(null);
   const [customizeTab, setCustomizeTab] = useState<"connectors" | "skills">("connectors");
   const [dialog, setDialog] = useState<null | "projects" | "artifacts" | "customize">(null);
@@ -379,9 +384,12 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   useEffect(() => { localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? "1" : "0"); }, [sidebarCollapsed]);
   useEffect(() => { localStorage.setItem("mythos.model", mythosId); mythosRef.current = mythosId; }, [mythosId]);
   useEffect(() => {
-    const sync = () => setProjectsState(getProjects());
+    const sync = () => { setProjectsState(getProjects()); setPinsState(getPins()); };
+    // PC-Chats und Code-Sitzungen kommen mit dem Kontoabgleich.
+    const synced = () => { sync(); setAccountLists({ pc: getPcProjects(), repos: getRepoChats() }); };
     window.addEventListener("mythos-prefs", sync);
-    return () => window.removeEventListener("mythos-prefs", sync);
+    window.addEventListener("mythos-synced", synced);
+    return () => { window.removeEventListener("mythos-prefs", sync); window.removeEventListener("mythos-synced", synced); };
   }, []);
   // downgrade silently if the stored choice is not covered by the current plan
   useEffect(() => {
@@ -475,7 +483,9 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     const { data: conv, error } = await supabase.from("conversations").select("id,mode").eq("id", id).maybeSingle();
     if (epoch !== loadEpochRef.current) return;
     if (!conv) { toast.error(error ? "Chat derzeit nicht erreichbar. Gesicherter Verlauf bleibt erhalten." : "Chat nicht gefunden"); return; }
-    setMode((conv as { mode: string }).mode);
+    // „code“ kennzeichnet nur Sitzungen vom iPhone im Repo; hier läuft der Chat ganz normal weiter.
+    const m = (conv as { mode: string }).mode;
+    setMode(m === "code" ? "general" : m);
     const { data: rows } = await supabase.from("messages").select("*").eq("conversation_id", id).order("created_at");
     // Rohtext eines Bauschritts, den der Server nach einem Abriss gespeichert hat: gehört nicht in den Chat.
     const data = rows?.filter(m => !(m.role === "assistant" && /<tool name="(?:write|edit)" path=/.test(m.content || "")));
@@ -563,6 +573,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     window.dispatchEvent(new CustomEvent(CHAT_STOP, { detail: id }));
     if (pendingTitleRef.current?.id === id) pendingTitleRef.current = null;
     setConvs(prev => prev.filter(c => c.id !== id));
+    if (getPins().includes(id)) setPins(getPins().filter(x => x !== id));
     if (getProjects().some(p => p.chatIds.includes(id))) setProjects(getProjects().map(p => ({ ...p, chatIds: p.chatIds.filter(x => x !== id) })));
     if (activeId === id) { setActiveId(null); setMessages([]); nav("/app", { replace: true }); }
     toast.success("Chat gelöscht");
@@ -1782,6 +1793,73 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   const activeProject = projects.find(p => p.id === projectId) || null;
   const sidebarConvs = activeProject ? filteredConvs.filter(c => activeProject.chatIds.includes(c.id)) : filteredConvs;
 
+  const rows = chatRows(sidebarConvs, activeProject ? { repos: accountLists.repos } : {
+    repos: accountLists.repos, pins: convSearch ? [] : pins, filter: chatFilter,
+    pc: convSearch ? accountLists.pc.map(p => ({ ...p, chats: p.chats.filter(c => (c.title + " " + p.name).toLowerCase().includes(convSearch.toLowerCase())) })) : accountLists.pc,
+  });
+  const recentRows = rows.recent;
+  const pickFilter = (f: ChatFilter) => { setChatFilter(f); setChatFilterState(f); };
+
+  const chatRow = (c: ChatRow, pinned: boolean) => (
+            <div
+              key={c.id}
+              className={`group flex items-center gap-2 rounded-lg pl-3 pr-1 py-2 text-sm cursor-pointer transition-colors ${
+                activeId === c.id ? "bg-white/10 text-foreground" : "hover:bg-white/5 text-foreground/80"
+              }`}
+              onClick={() => renaming?.id !== c.id && (c.pc ? nav(`/code?project=${encodeURIComponent(c.pc.project)}&chat=${encodeURIComponent(c.pc.chat)}`) : openChat(c.id))}
+              title={c.pc ? `Mythos Code · ${c.pc.name}` : undefined}
+            >
+              {pinned && (c.code ? <Code2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-label="Code" /> : <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />)}
+              {renaming?.id === c.id ? (
+                <input
+                  autoFocus
+                  value={renaming.value}
+                  maxLength={80}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setRenaming({ id: c.id, value: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") renameChat(c.id, renaming.value);
+                    if (e.key === "Escape") setRenaming(null);
+                  }}
+                  onBlur={() => renameChat(c.id, renaming.value)}
+                  className="flex-1 min-w-0 bg-white/10 rounded px-1.5 py-0.5 text-sm outline-none ring-1 ring-primary/50"
+                  aria-label="Neuer Chatname"
+                />
+              ) : (
+                <span className="truncate flex-1" onDoubleClick={(e) => { e.stopPropagation(); if (!c.pc) setRenaming({ id: c.id, value: c.title }); }}>{c.title}</span>
+              )}
+              {(working.includes(c.id) || (sending && activeId === c.id)) && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-foreground/50" aria-label="Mythos arbeitet hier" />}
+              {c.code && !pinned && renaming?.id !== c.id && <Code2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Code" />}
+              {renaming?.id !== c.id && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      onClick={(e) => e.stopPropagation()}
+                      className="md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100 transition-opacity p-1 rounded hover:bg-white/10"
+                      aria-label="Chat-Optionen"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                    <DropdownMenuItem onSelect={() => togglePin(c.id)}>
+                      {pinned ? <PinOff className="h-4 w-4 mr-2" /> : <Pin className="h-4 w-4 mr-2" />} {pinned ? "Nicht mehr anpinnen" : "Anpinnen"}
+                    </DropdownMenuItem>
+                    {!c.pc && <>
+                    <DropdownMenuItem onSelect={() => setTimeout(() => setRenaming({ id: c.id, value: c.title }), 0)}>
+                      <Pencil className="h-4 w-4 mr-2" /> Umbenennen
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setConfirmDelete({ id: c.id, title: c.title })} className="text-destructive focus:text-destructive">
+                      <Trash2 className="h-4 w-4 mr-2" /> Löschen
+                    </DropdownMenuItem>
+                    </>}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+  );
+
   const NavItem = ({ icon: Icon, label, onClick, badge, active }: { icon: typeof Plus; label: string; onClick: () => void; badge?: string; active?: boolean }) => (
     <button
       onClick={onClick}
@@ -1861,74 +1939,47 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       </div>
 
       {/* Chats */}
-      <div className="px-4 pt-5 pb-1 flex items-center gap-1 text-[13px] text-muted-foreground">
-        {activeProject ? (
-          <>
-            <button onClick={() => setProjectId(null)} className="hover:text-foreground">Chats</button>
-            <ChevronRight className="h-3.5 w-3.5" />
-            <span className="truncate text-foreground/80">{activeProject.name}</span>
-          </>
-        ) : <span>Chats</span>}
-      </div>
-      <div className="flex-1 px-2 md:min-h-0 md:overflow-y-auto">
+      <div className="flex-1 px-2 pt-4 md:min-h-0 md:overflow-y-auto">
+        {!activeProject && !convSearch && rows.pinned.length > 0 && (
+          <div className="mb-3">
+            <button type="button" onClick={() => setPinsOpen(o => !o)} aria-expanded={pinsOpen}
+              className="flex w-full items-center justify-between px-2.5 py-1 text-[13px] text-muted-foreground hover:text-foreground">
+              <span>Angepinnt</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${pinsOpen ? "rotate-180" : ""}`} />
+            </button>
+            {pinsOpen && <div className="space-y-0.5">{rows.pinned.map(r => chatRow(r, true))}</div>}
+          </div>
+        )}
+        <div className="flex items-center gap-1 px-2.5 py-1 text-[13px] text-muted-foreground">
+          {activeProject ? (
+            <>
+              <button onClick={() => setProjectId(null)} className="hover:text-foreground">Chats</button>
+              <ChevronRight className="h-3.5 w-3.5" />
+              <span className="truncate text-foreground/80">{activeProject.name}</span>
+            </>
+          ) : (
+            <>
+              <span className="flex-1">{convSearch ? "Treffer" : "Zuletzt verwendet"}</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" aria-label="Liste filtern" className={`-mr-1 rounded p-1 hover:bg-white/10 ${chatFilter === "all" ? "" : "text-primary"}`}><ListFilter className="h-3.5 w-3.5" /></button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {([["all", "Alle"], ["chat", "Nur Chats"], ["code", "Nur Code"]] as const).map(([f, label]) => (
+                    <DropdownMenuItem key={f} onSelect={() => pickFilter(f)}><Check className={`h-4 w-4 mr-2 ${chatFilter === f ? "" : "opacity-0"}`} /> {label}</DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+        </div>
         <div className="space-y-0.5 pb-2">
           {!convsLoaded && Array.from({ length: 9 }).map((_, i) => <div key={i} className="mx-2.5 my-2 h-4 rounded-full bg-white/[0.06] animate-pulse" style={{ width: `${55 + ((i * 37) % 40)}%` }} />)}
-          {convsLoaded && sidebarConvs.length === 0 && (
+          {convsLoaded && recentRows.length === 0 && (
             <p className="text-xs text-muted-foreground p-3 text-center">
-              {convSearch ? "Keine Treffer" : activeProject ? "Noch keine Chats in diesem Projekt – klick auf „Neu“." : "Noch keine Chats"}
+              {convSearch ? "Keine Treffer" : activeProject ? "Noch keine Chats in diesem Projekt – klick auf „Neu“." : chatFilter === "code" ? "Noch keine Code-Chats" : "Noch keine Chats"}
             </p>
           )}
-          {sidebarConvs.map(c => (
-            <div
-              key={c.id}
-              className={`group flex items-center gap-2 rounded-lg pl-3 pr-1 py-2 text-sm cursor-pointer transition-colors ${
-                activeId === c.id ? "bg-white/10 text-foreground" : "hover:bg-white/5 text-foreground/80"
-              }`}
-              onClick={() => renaming?.id !== c.id && openChat(c.id)}
-            >
-              {renaming?.id === c.id ? (
-                <input
-                  autoFocus
-                  value={renaming.value}
-                  maxLength={80}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setRenaming({ id: c.id, value: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") renameChat(c.id, renaming.value);
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                  onBlur={() => renameChat(c.id, renaming.value)}
-                  className="flex-1 min-w-0 bg-white/10 rounded px-1.5 py-0.5 text-sm outline-none ring-1 ring-primary/50"
-                  aria-label="Neuer Chatname"
-                />
-              ) : (
-                <span className="truncate flex-1" onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: c.id, value: c.title }); }}>{c.title}</span>
-              )}
-              {(working.includes(c.id) || (sending && activeId === c.id)) && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-foreground/50" aria-label="Mythos arbeitet hier" />}
-              {renaming?.id !== c.id && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      onClick={(e) => e.stopPropagation()}
-                      className="md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100 transition-opacity p-1 rounded hover:bg-white/10"
-                      aria-label="Chat-Optionen"
-                    >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                    <DropdownMenuItem onSelect={() => setTimeout(() => setRenaming({ id: c.id, value: c.title }), 0)}>
-                      <Pencil className="h-4 w-4 mr-2" /> Umbenennen
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setConfirmDelete(c)} className="text-destructive focus:text-destructive">
-                      <Trash2 className="h-4 w-4 mr-2" /> Löschen
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-          ))}
+          {recentRows.map(r => chatRow(r, false))}
         </div>
       </div>
 

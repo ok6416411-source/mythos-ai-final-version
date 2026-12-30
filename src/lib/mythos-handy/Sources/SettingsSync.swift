@@ -1,5 +1,18 @@
 import Foundation
 
+/// Angepinnte Chats: Kennungen der Unterhaltungen, Chats am PC als „pc:<Projekt>|<Chat>“ (gleiches Format wie src/lib/chatList.ts).
+enum ChatPins {
+    static let key = "mythos.pinned"
+    static let synced = Notification.Name("mythos.synced")
+    static var packed: String { pack(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+    static func pack(_ list: [String]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return (try? encoder.encode(Array(list.prefix(100)))).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+    static func decode(_ text: String) -> [String]? { try? JSONDecoder().decode([String].self, from: Data(text.utf8)) }
+}
+
 /// Einstellungen über das Konto abgleichen (iPhone ↔ Web ↔ Mythos Code ↔ CLI): Design, Farbe, Textgröße, Stimme,
 /// eigene Anweisungen und Projekte. Je Einstellung gewinnt die neueste Änderung – wie im Web
 /// (src/components/AccountSync.tsx und src/lib/accountPrefs.ts).
@@ -22,6 +35,8 @@ enum SettingsSync {
         out["instructions"] = Instructions.text
         out["chatProjects"] = ProjectStore.shared.packed
         out["skills"] = SkillStore.shared.packed
+        out["pinnedChats"] = ChatPins.packed
+        out["repoChats"] = RepoBindings.packed
         return out
     }
 
@@ -37,6 +52,8 @@ enum SettingsSync {
             Instructions.text = ""
             ProjectStore.shared.replace([])
             SkillStore.shared.replace([])
+            defaults.removeObject(forKey: ChatPins.key)
+            RepoBindings.all = [:]
         }
         defaults.set(user, forKey: userKey)
 
@@ -48,7 +65,7 @@ enum SettingsSync {
             if let s = seen[k] {
                 let at = (s["at"] as? Double) ?? 0
                 out[k] = (s["value"] as? String) == v ? s : ["value": v, "at": max(now, at + 1)]
-            } else if !v.isEmpty, v != "[]" {
+            } else if !v.isEmpty, v != "[]", v != "{}" {
                 // Leere Werte beim allerersten Mal weglassen, sonst überschreiben sie das Konto.
                 out[k] = ["value": v, "at": 1.0]
             }
@@ -91,12 +108,24 @@ enum SettingsSync {
                 guard SkillStore.shared.packed == mine[k] else { next[k] = seen[k]; continue }
                 SkillStore.shared.replace(first ? SkillStore.merge(account: list, device: SkillStore.shared.items) : list)
                 applied = SkillStore.encode(list)
+            case "pinnedChats":
+                guard let list = ChatPins.decode(value) else { continue }
+                guard ChatPins.packed == mine[k] else { next[k] = seen[k]; continue }
+                let own = defaults.stringArray(forKey: ChatPins.key) ?? []
+                defaults.set(first ? list + own.filter { !list.contains($0) } : list, forKey: ChatPins.key)
+                applied = ChatPins.pack(list)
+            case "repoChats":
+                guard let list = RepoBindings.decode(value) else { continue }
+                // Beide Seiten behalten: Eine Zuordnung geht nie verloren, weil zwei Geräte gleichzeitig arbeiten.
+                RepoBindings.all = RepoBindings.all.merging(list) { mineNow, account in at > mineAt ? account : mineNow }
+                applied = RepoBindings.pack(list)
             default: continue
             }
             next[k] = ["value": applied, "at": at]
         }
-        for k in ["instructions", "chatProjects", "skills"] where next[k] == nil { next[k] = ["value": mine[k] ?? "", "at": 1.0] }
+        for k in ["instructions", "chatProjects", "skills", "pinnedChats", "repoChats"] where next[k] == nil { next[k] = ["value": mine[k] ?? "", "at": 1.0] }
         defaults.set(next, forKey: seenKey)
+        NotificationCenter.default.post(name: ChatPins.synced, object: nil)
     }
 
     private static func merged(account: String, device: String) -> String {
