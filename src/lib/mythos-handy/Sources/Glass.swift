@@ -59,7 +59,7 @@ extension View {
                 .frame(height: 18)
                 .background {
                     LinearGradient(stops: [.init(color: Theme.background, location: 0),
-                                           .init(color: Theme.background.opacity(0.97), location: 0.8),
+                                           .init(color: Theme.background, location: 0.86),
                                            .init(color: Theme.background.opacity(0), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .ignoresSafeArea(.container, edges: .top)

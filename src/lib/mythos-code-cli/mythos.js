@@ -708,17 +708,33 @@ function saveRun(history) {
 }
 const clearRun = () => { try { fs.unlinkSync(RUNFILE); } catch { /* keine da */ } };
 function lastRun() { try { const r = JSON.parse(fs.readFileSync(RUNFILE, "utf8")); return Date.now() - r.at < 7 * 864e5 && Array.isArray(r.history) && r.history.length ? r : null; } catch { return null; } }
+// Zwischennachricht während der Arbeit: einfach tippen und Enter. Ein kleines schnelles Modell antwortet sofort, die Arbeit läuft weiter.
+let inbox = [], sideWishText = "", sideDone = [];
+async function sideTalk(q) {
+  const direct = kit.sideWish(q); if (direct) inbox.push(q);
+  const c = new AbortController(), to = setTimeout(() => c.abort(), 10000); let out = "";
+  try {
+    const r = await fetch(API, { method: "POST", signal: c.signal, headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01", "x-mythos-client": "cli" },
+      body: JSON.stringify({ model: "v1:instant", effort: "low", max_tokens: 400, system: kit.sideRules({ wish: sideWishText, doing: activity, done: sideDone }), messages: [{ role: "user", content: q }] }) });
+    if (r.ok) out = ((await r.json()).content || []).map((x) => x.text || "").join("");
+  } catch { /* dann die kurze feste Antwort */ } finally { clearTimeout(to); }
+  const said = kit.sideSplit(out, q); if (said.task && !direct) inbox.push(q);
+  say(C.b + "Mythos: " + C.x + said.text);
+}
+rl.on("line", (l) => { const q = l.trim(); if (working && !stopped && q && !q.startsWith("/")) sideTalk(q); });
+const takeInbox = (history) => { const l = inbox; inbox = []; if (l.length) history.push({ role: "user", content: kit.sideNote(l).trim() }); return l.length; };
 async function turnInner(history) {
   const max = goal ? 4000 : 1000;
   let nudges = 0, rounds = 0, left = [], proof = {}, fresh = 0, queue = [], batch = 0, out = ""; goalSeen = { step: 1, tools: 0, image: false, before: [], weak: 0, claims: 0 };
-  const tracker = verifyTracker();
-  const question = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
+  const tracker = verifyTracker(); inbox = []; sideDone = [];
+  const question = sideWishText = String((history.filter((m) => m.role === "user").pop() || {}).content || "");
   if (!/^(?:Werkzeug-Ergebnis|Bevor du fertig)/.test(question)) autoSkills(question);
   for (let i = 0; i < max && !stopped; i++) {
     skillSteps = i; if (i) saveRun(history);
     let pb; const queued = queue.length > 0;
     if (queued) pb = Object.assign({ text: "" }, queue.shift());
     else {
+      if (i) takeInbox(history);
       foldResults(history);
       const pr = streamPrinter();
       let think = null;
@@ -731,11 +747,12 @@ async function turnInner(history) {
       if (stopped) break;
       const all = parseToolBlocks(kit.closeTool(raw)); out = all.said;
       history.push({ role: "assistant", content: out });
-      pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length;
+      pb = Object.assign({ tool: null, error: "" }, all.calls[0], { text: all.text }); queue = all.calls.slice(1); batch = all.calls.length; if (all.text) sideDone = sideDone.concat(all.text).slice(-4);
     }
     const label = (t) => "Werkzeug-Ergebnis" + (batch > 1 && t ? " [" + (batch - queue.length) + "/" + batch + " " + t.name + " " + String(t.path || t.cmd || t.url || "").slice(0, 60) + "]" : "") + ":\n";
     const drop = () => { const n = queue.length; queue = []; return n ? "\n(Die " + n + " weiteren Schritte aus deiner Antwort sind deshalb NICHT gelaufen. Behebe zuerst das hier und schick sie danach neu.)" : ""; };
     if (!pb.tool && !pb.error) {
+      if (takeInbox(history)) continue;
       const nudge = tracker.nudge(out, question, rounds < 3 && kit.auditNeeded(kit.auditWish(history), tracker.lines()) ? 1 : 6);
       if (nudge) { say(C.d + "🔎 Mythos prüft seine Arbeit …" + C.x); history.push({ role: "user", content: nudge + (tracker.projectDir() ? "\nDein Projektordner ist „" + tracker.projectDir() + "“ – verify mit {\"path\":\"" + tracker.projectDir() + "\"}." : "") + "\nWICHTIG: check ✓ heißt nur „lädt ohne Fehler“ – ob es gut aussieht und funktioniert, siehst du am Screenshot und Tastatur-Test. Danach KEIN neuer langer Abschlussbericht, nur 1–3 Sätze, was sich geändert hat." }); continue; }
       const due = tracker.promised || tracker.lines().length ? "" : kit.promised(question, out);
@@ -814,6 +831,7 @@ async function turn(history, input, images) {
   console.log((stopped ? C.r + "■ Gestoppt nach " + took : C.g + "✓ Mythos hat " + took + " gearbeitet") + C.x +
     C.d + "  · " + fmtTokens(tokens.in + tokens.out - tok0) + " MythosAI Tokens (Sitzung " + fmtTokens(tokens.in + tokens.out) + ")" + (tokens.unknown ? " · Anbieterwerte teils unbekannt" : "") + C.x + "\n");
   if (!stopped && status !== "error") await maybeAd();
+  if (inbox.length && !stopped) { const more = inbox; inbox = []; return turn(history, more.join("\n")); }
   if (status === "reached") { console.log(C.g + "🎯 Ziel erreicht: " + wasGoal + C.x + "\n"); goal = ""; }
   // Handy-Benachrichtigung bei /goal oder längeren Aufgaben.
   if (cfg.notify && (wasGoal || Date.now() - T0 > 60000)) {

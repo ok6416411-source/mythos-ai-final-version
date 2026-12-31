@@ -155,7 +155,7 @@ const kitTools = (tools: Awaited<ReturnType<typeof collectTools>>) => tools.map(
 // auto: Mythos hat selbst entschieden, dass die Aufgabe mehrere Schritte braucht ([WEITER: …] am Ende der Antwort).
 type GoalState = { text: string; step: number; status: "läuft" | "erreicht" | "gestoppt" | "limit"; auto?: boolean; weak?: boolean };
 type MythosUsage = { input_tokens?: number; output_tokens?: number; total_tokens?: number; measured: boolean };
-type StreamResult = { full: string; image?: GeneratedImage; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
+type StreamResult = { full: string; image?: GeneratedImage; weather?: WeatherData; agents?: AgentStatus[]; thinking: string; thinkingMs?: number; steps?: string[]; aborted: boolean; usage?: MythosUsage; interrupted?: boolean; rewrite?: boolean; videoNotes?: { name: string; text: string }[]; workMs?: number };
 
 /** Nachricht aus dem Verlauf so umwandeln, wie das Modell sie bekommt. */
 const toApi = (m: Msg): ApiMsg =>
@@ -995,14 +995,16 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       const lastProject = [...messages].reverse().find(m => m.metadata?.projekt)?.metadata?.projekt as BankProject | undefined;
       const plain = !goalText && !ownSkill && !viaConnector && !attachments.length && !text.startsWith("/");
       const bigBuild = plain && kit.bankWish(text);
+      const file = plain && !bigBuild && !lastProject && !loadBank(convId) ? kit.adoptFile(history, text) : null;
       const goesOn = plain && !bigBuild && (lastProject || loadBank(convId)) && kit.projectTalk(text);
-      if (convId && (bigBuild || goesOn)) {
-        const S: BankState = goesOn && !lastProject ? loadBank(convId)! : bank.begin(goesOn ? lastProject!.wish : text);
-        if (goesOn && lastProject) Object.assign(S, { files: { ...lastProject.files }, good: { ...lastProject.files }, log: [...lastProject.log], n: 4 });
-        if (goesOn) { S.wish += "\n\nNEUE NACHRICHT DES NUTZERS (hat jetzt Vorrang): " + text; S.report = "Das Projekt lief zuletzt ohne Fehler. Setz jetzt die neue Nachricht um."; }
+      lastUserTextRef.current = text;
+      if (convId && (bigBuild || goesOn || file)) {
+        const S: BankState = lastProject && goesOn ? continueProject(lastProject, text) : goesOn ? loadBank(convId)! : file ? continueProject(file, text) : bank.begin(text);
+        if (goesOn && !lastProject) { S.wish += "\n\nNEUE NACHRICHT DES NUTZERS (hat jetzt Vorrang): " + text; S.report = "Das Projekt lief zuletzt ohne Fehler. Setz jetzt die neue Nachricht um."; }
         autoTitle(convId, text, "Projekt").catch(() => {});
-        await runBuild(convId, S);
+        await runBuild(convId, S, !!file);
       } else if (convId) await runAgent(convId, history, ownSkill || viaConnector ? String(ownSkill?.task || viaConnector?.prompt || "Los geht's") : text, goalText);
+      if (convId) await workOff(convId);
     } catch (e) {
       console.error(e);
       toast.error("Verbindungsfehler");
@@ -1036,7 +1038,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   };
 
   /** Ein Modell-Aufruf mit Streaming in die letzte (leere) Assistent-Nachricht. null = fehlgeschlagen. */
-  const streamOnce = async (apiMessages: ApiMsg[], convId: string, prefix = "", modelOverride?: string, build = false): Promise<StreamResult | null> => {
+  const streamOnce = async (apiMessages: ApiMsg[], convId: string, prefix = "", modelOverride?: string, build = false, bench?: BankState): Promise<StreamResult | null> => {
     const chosenModel = (profile as any)?.ai_model as string | undefined;
     const modelForCall = isPuterModel(chosenModel) ? chosenModel : undefined;
     // Bild-Wünsche laufen immer über die Chat-Funktion (dort sitzen Erkennung und Backup-Kette).
@@ -1215,6 +1217,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
               full += c;
               // Das Modell hängt in einer Schleife: aufhören und den brauchbaren Teil behalten.
               const good = kit.runaway(full); if (good != null) { full = good; sawDone = true; reader.cancel().catch(() => {}); }
+              if (bench && bank.heavy(bench, full)) { reader.cancel().catch(() => {}); heard(); return { full: "", thinking: "", aborted: false, rewrite: true }; }
               if (!expectImage || pendingImage || imageData) paintText(prefix ? kit.joinCut(prefix, full) : full);
             }
           } catch { /* Ignore malformed events rather than blocking every later token. */ }
@@ -1336,7 +1339,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
 
   /** Arbeitet so lange weiter, wie Werkzeug-Aufrufe oder ein /goal es verlangen. */
   /** Werkbank: großer Bauwunsch in echten Schritten. Jeder Schritt ist eine eigene Nachricht, danach läuft das Projekt und wird geprüft. */
-  const runBuild = async (convId: string, S: BankState) => {
+  const runBuild = async (convId: string, S: BankState, adopted = false) => {
     stopRef.current = false; taskIdRef.current = crypto.randomUUID(); skillRef.current = null;
     const t0 = Date.now(), model = mythosId.replace(/:(?:instant|low)$/, ":normal");
     const put = (patch: Partial<Msg>) => setMessages(prev => [...prev.slice(0, -1), { ...prev[prev.length - 1], role: "assistant", ...patch } as Msg]);
@@ -1348,8 +1351,16 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       await save(say, { projekt: project, workMs: Date.now() - t0 }); dropBank(convId);
       await supabase.from("conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId); loadConvs();
     };
+    // Datei aus dem Chat übernommen: erst laufen lassen, damit Mythos den echten Fehler samt Zeile sieht, statt zu raten.
+    if (adopted) {
+      put({ content: "", status: "Startet die Datei und sucht den Fehler …" });
+      const ctrl = new AbortController(); abortRef.current = ctrl;
+      const run = await runBank(S, null, ctrl.signal);
+      if (ctrl.signal.aborted) stopRef.current = true; else { bank.report(S, run, []); if (run.errors.length) S.good = null; }
+    }
     for (let steps = 0; ; steps++) {
       let text = "";
+      bank.hear(S, takeInbox());
       // Nie aufgeben: Pause, anderes Modell, weiter. Nur „Stopp“ beendet den Bau.
       for (let n = 0; !text && !stopRef.current; n++) {
         const next = n ? kit.noAnswerNext(n - 1, model, true) : null;
@@ -1358,7 +1369,9 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
           for (const until = Date.now() + next.wait; Date.now() < until && !stopRef.current;) await new Promise(r => setTimeout(r, 200));
           if (stopRef.current) break;
         }
-        const res = await streamOnce([{ role: "system", content: bank.system(S) }, { role: "user", content: bank.next(S) }], convId, "", next?.model || model, true).catch(() => null);
+        const res = await streamOnce([{ role: "system", content: bank.system(S) }, { role: "user", content: bank.next(S) }], convId, "", next?.model || model, true, S).catch(() => null);
+        // Wollte eine große Datei komplett neu schreiben: gestoppt, gleich noch einmal, nur mit den Änderungen.
+        if (res?.rewrite) { put({ content: "", status: "Ändert nur die nötigen Stellen …" }); n = -1; continue; }
         if (res?.aborted) { stopRef.current = true; break; }
         if (!res) setMessages(prev => prev[prev.length - 1]?.role === "assistant" && !prev[prev.length - 1].content && !prev[prev.length - 1].metadata ? prev : [...prev, { role: "assistant", content: "" }]);
         else if (!kit.noAnswer(res.full)) text = res.full;
@@ -1366,6 +1379,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       if (stopRef.current) { saveBank(convId, S); setMessages(prev => prev[prev.length - 1]?.role === "assistant" && !prev[prev.length - 1].metadata ? prev : [...prev, { role: "assistant", content: "" }]); await finish(S.good ? "Angehalten. Das ist der letzte Stand, der ohne Fehler lief. Schreib einfach, wie es weitergehen soll." : "Angehalten, bevor etwas Lauffähiges fertig war."); return; }
       const step = bank.take(S, text);
       const early = step.done && (S.n < 4 || /^FEHLER/m.test(S.report)) && ++S.idle < 3;
+      if (step.done && !early && inboxRef.current.length) { put({ content: step.say || "", status: undefined }); if (step.say) await save(step.say, {}); setMessages(prev => [...prev, { role: "assistant", content: "" }]); continue; }
       if (step.done && !early) { await finish(step.say || "Fertig."); return; }
       const changed: BankMeta["changed"] = step.changed.map(c => ({ path: c.path, kind: c.kind, lines: c.lines, n: c.n }));
       put({ content: step.say, status: "Startet das Projekt und schaut, was zu sehen ist …", metadata: { bank: { n: S.n, changed } } });
@@ -1381,6 +1395,55 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
       setMessages(prev => [...prev, { role: "assistant", content: "" }]);
     }
   };
+
+  // ---------- Zwischennachrichten: sofort beantworten, während die Arbeit daneben weiterläuft ----------
+  const inboxRef = useRef<string[]>([]);
+  const messagesRef = useRef<Msg[]>(messages);
+  messagesRef.current = messages;
+  /** Was der Nutzer dazwischen geschrieben hat und jetzt in die Arbeit muss. */
+  const takeInbox = () => inboxRef.current.splice(0);
+  /** Nachricht während der Arbeit: Ein kleines schnelles Modell antwortet sofort, ein Wunsch geht an die laufende Aufgabe. */
+  const sendSide = async (text: string) => {
+    const id = crypto.randomUUID(), list = messagesRef.current, live = list[list.length - 1], convId = activeIdRef.current!;
+    const direct = kit.sideWish(text); if (direct) inboxRef.current.push(text);
+    // Immer vor die laufende Nachricht: Die bleibt die letzte und wird weiter gefüllt.
+    setMessages(prev => [...prev.slice(0, -1), { role: "user", content: text }, { role: "assistant", content: "", metadata: { side: id } }, prev[prev.length - 1]]);
+    const save = (role: "user" | "assistant", content: string) => supabase.from("messages").insert({ conversation_id: convId, role, content, metadata: { side: true } as never }).then(({ error }) => { if (error) console.warn("Nachricht nicht gespeichert", error.message); });
+    void save("user", text);
+    const from = list.map(m => m.role === "user" && !m.metadata?.auto && !m.metadata?.side).lastIndexOf(true);
+    const done = list.slice(from + 1, -1).filter(m => m.role === "assistant" && m.content && !m.metadata?.side).map(m => m.content.replace(/```[\s\S]*?(?:```|$)/g, "").trim());
+    const wish = lastUserTextRef.current || list[from]?.content || "";
+    const answer = await Promise.race([
+      askAI(kit.sideRules({ wish, doing: live?.status || live?.steps?.slice(-1)[0] || "", done }), [{ role: "user", content: text }], "v1:instant").catch(() => ""),
+      new Promise<string>(r => setTimeout(() => r(""), 10_000)),
+    ]);
+    const said = kit.sideSplit(answer, text);
+    if (said.task && !direct && !stopRef.current) inboxRef.current.push(said.task);
+    setMessages(prev => prev.map(m => m.metadata?.side === id ? { ...m, content: said.text } : m));
+    await save("assistant", said.text);
+    // Die Arbeit war inzwischen fertig: den Wunsch gleich noch umsetzen.
+    if (!sendingRef.current && inboxRef.current.length && !stopRef.current) {
+      sendingRef.current = true; setSending(true);
+      try { await workOff(convId); } catch (e) { console.error(e); toast.error("Verbindungsfehler"); }
+      finally { abortRef.current = null; sendingRef.current = false; setSending(false); }
+    }
+  };
+  /** Wünsche von unterwegs, die nach dem Ende der Aufgabe noch offen sind. */
+  const workOff = async (convId: string) => {
+    while (inboxRef.current.length && !stopRef.current) {
+      await new Promise(r => setTimeout(r, 60)); // letzten Stand der Nachrichten abwarten
+      const tasks = takeInbox(), text = tasks.join("\n"), list = messagesRef.current.filter(m => !(m as { ad?: boolean }).ad);
+      const project = [...list].reverse().find(m => m.metadata?.projekt)?.metadata?.projekt as BankProject | undefined;
+      setMessages(prev => [...prev, { role: "assistant", content: "" }]);
+      if (project && kit.projectTalk(text)) { await runBuild(convId, continueProject(project, text)); continue; }
+      await runAgent(convId, [...list.map(toApi), { role: "user", content: kit.sideNote(tasks).trim() }], text);
+    }
+  };
+  /** Fertiges Projekt weiterbauen: gleicher Stand, neuer Wunsch zuerst. */
+  const continueProject = (project: BankProject, text: string): BankState => Object.assign(bank.begin(project.wish), {
+    files: { ...project.files }, good: { ...project.files }, log: [...project.log], n: 4,
+    wish: project.wish + "\n\nNEUE NACHRICHT DES NUTZERS (hat jetzt Vorrang): " + text, report: "Das Projekt lief zuletzt ohne Fehler. Setz jetzt die neue Nachricht um.",
+  });
 
   const runAgent = async (convId: string, history: ApiMsg[], userText: string, goalText?: string) => {
     stopRef.current = false;
@@ -1408,6 +1471,8 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
     let auto = 0;
     const stopped = () => { if (goalText || auto) setGoal(g => g && { ...g, status: "gestoppt" }); };
     for (let turn = 0; turn < MAX_TURNS; turn++) {
+      const news = turn ? takeInbox() : [];
+      if (news.length) history.push({ role: "user", content: kit.sideNote(news).trim() });
       const hints = buildHints(tools, goalText ? { text: goalText, step } : null, convId, history, usedServers);
       // Hinweise als eigene System-Nachricht direkt vor der letzten Nutzer-Nachricht – so bleiben Slash-Befehle unverändert.
       const apiMessages = hints && !/^\//.test(userText)
@@ -1651,7 +1716,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   };
 
   const stop = () => {
-    stopRef.current = true;
+    stopRef.current = true; inboxRef.current = [];
     abortRef.current?.abort();
     // Wartende Nachrichten bleiben stehen (wie bei Claude) – sie gehen raus, sobald du sie abschickst.
     queuePausedRef.current = true;
@@ -1795,7 +1860,8 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
   const submitOrQueue = () => {
     const text = input.trim();
     if (!text) return;
-    if (sending) { enqueue(text); setInput(""); return; }
+    // Mythos arbeitet: sofort beantworten, die Arbeit läuft weiter. Nur Befehle und Anhänge warten, bis er fertig ist.
+    if (sending) { setInput(""); if (activeId && !text.startsWith("/") && !attachments.length) { followRef.current = true; void sendSide(text); } else enqueue(text); return; }
     queuePausedRef.current = false;
     send();
   };
@@ -2565,7 +2631,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitOrQueue(); }
                   }}
                   placeholder={
-                    sending ? "Nachricht schreiben – wartet und geht raus, sobald Mythos fertig ist" :
+                    sending ? "Schreib ruhig weiter, Mythos antwortet sofort" :
                     mode === "support" ? "Frage Mythos AI…" :
                     mode === "agent" ? "Was soll der Agent tun?" : "Frag mich alles…"
                   }
@@ -2639,7 +2705,7 @@ const ChatRoom = ({ chatId, visible, working, onBusy, onCreated }: RoomProps) =>
                     <button
                       onClick={submitOrQueue}
                       disabled={!input.trim() && !sending}
-                      aria-label={sending ? "In die Warteschlange" : "Senden"}
+                      aria-label="Senden"
                       className="flex h-10 w-10 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:bg-white/10 disabled:text-muted-foreground transition-colors"
                     >
                       <ArrowUp className="h-5 w-5" />

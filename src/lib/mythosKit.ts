@@ -56,6 +56,12 @@ type Kit = {
   bigWish(text: string): boolean;
   projectTalk(text: string): boolean;
   bankWish(text: string): boolean;
+  adoptFile(messages: unknown[], text: string): { title: string; files: Record<string, string>; wish: string; log: string[] } | null;
+  params(schema: unknown, max?: number): string;
+  sideRules(o: { wish: string; doing?: string; done?: string[] }): string;
+  sideSplit(answer: string, asked: string): { text: string; task: string };
+  sideWish(text: string): boolean;
+  sideNote(tasks: string[]): string;
   /** Welche Anleitungen und Werkzeuge braucht genau diese Frage? */
   brief(o: { text: string; recent?: string; ui?: string; work?: string; files?: string; tools?: KitTool[]; used?: string[]; busy?: boolean; edit?: boolean }): { ui: string; work: string; files: string; tools: string; about: boolean; servers: boolean };
   showTools(tools: KitTool[], name: string): { server: string; text: string };

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { offloadBody, offloadBusy, offloadFailed, offloadPause, quotaPause, offloadFirst, offloadPlan, requestTokens } from "../../supabase/functions/_shared/offload";
+import { offloadBody, offloadBusy, offloadFailed, offloadPause, quotaPause, offloadFirst, offloadPlan, requestTokens, recentMedia, withoutMedia } from "../../supabase/functions/_shared/offload";
 
 import { KEY_SLOTS, pauseFor, pickFrom, PROVIDERS } from "../../supabase/functions/_shared/providerList";
 
@@ -92,5 +92,18 @@ describe("Leere Kontingente", () => {
   it("übernimmt die Pause einer anderen Instanz, aber keine unbekannten Namen", () => {
     offloadPause("cerebras", Date.now() + 60_000); offloadPause("fremd", Date.now() + 60_000);
     expect(offloadBusy("cerebras")).toBe(true); expect(offloadBusy("fremd")).toBe(false);
+  });
+});
+
+describe("Bilder ohne freies Bild-Modell", () => {
+  const pic = { type: "image_url", image_url: { url: "https://x/y.png" } }, ask = (text: string, img = true) => ({ role: "user", content: img ? [{ type: "text", text }, pic] : text });
+  it("schickt alte Bilder nicht mehr mit und antwortet notfalls ohne Bild", () => {
+    const old = { messages: [ask("a"), { role: "assistant", content: "ok" }, ask("b", false), { role: "assistant", content: "ok" }, ask("c", false)] };
+    expect(JSON.stringify(recentMedia(old))).not.toContain("image_url");
+    const now = { messages: [ask("a"), { role: "assistant", content: "ok" }, ask("b")] };
+    expect(JSON.stringify(recentMedia(now)).match(/"type":"image_url"/g)).toHaveLength(1);
+    const plain = withoutMedia(now)!;
+    expect(typeof plain.messages[2].content).toBe("string"); expect(plain.messages[2].content).toContain("nicht ansehen");
+    expect(withoutMedia({ messages: [ask("a", false)] })).toBeNull();
   });
 });

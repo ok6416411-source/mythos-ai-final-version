@@ -56,6 +56,20 @@ enum Kit {
 
     /// „Baut dein cooles Snake-Puzzle …“ – leer, wenn nichts gebaut werden soll.
     static func bankWish(_ message: String) -> Bool { (call("bankWish", [message]) as? Bool) ?? false }
+    /// Große HTML-Datei aus dem Chat als Projekt, damit Änderungen in kleinen Schritten laufen.
+    static func adoptFile(_ messages: [[String: Any]], _ text: String) -> BankProject? {
+        guard let d = dict("adoptFile", [messages, text]), let files = d["files"] as? [String: String] else { return nil }
+        return BankProject(title: d["title"] as? String ?? "Projekt", files: files, wish: d["wish"] as? String ?? "", log: d["log"] as? [String] ?? [])
+    }
+    static func params(_ schema: Any) -> String { text("params", [schema]) }
+    // Zwischennachrichten: sofort antworten, die Arbeit läuft weiter
+    static func sideRules(wish: String, doing: String, done: [String]) -> String { text("sideRules", [["wish": wish, "doing": doing, "done": done] as [String: Any]]) }
+    static func sideWish(_ message: String) -> Bool { (call("sideWish", [message]) as? Bool) ?? false }
+    static func sideSplit(_ answer: String, asked: String) -> (text: String, task: String) {
+        let d = dict("sideSplit", [answer, asked])
+        return (d?["text"] as? String ?? "Alles klar, das nehme ich beim nächsten Schritt mit auf.", d?["task"] as? String ?? asked)
+    }
+    static func sideNote(_ tasks: [String]) -> String { text("sideNote", [tasks]) }
     static func projectTalk(_ message: String) -> Bool { (call("projectTalk", [message]) as? Bool) ?? false }
     static func buildStatus(_ message: String) -> String { text("buildStatus", [message]) }
 

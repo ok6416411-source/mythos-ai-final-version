@@ -123,6 +123,8 @@ struct ChatMessage: Identifiable, Equatable {
     var failed = false
     /// Nachbesserung, die noch im Hintergrund entsteht: Sie ersetzt danach die gezeigte Fassung.
     var hidden = false
+    /// Zwischennachricht und ihre schnelle Antwort, während Mythos an etwas anderem arbeitet.
+    var side = false
 
     init(id: String = UUID().uuidString, role: Role, content: String, weather: WeatherData? = nil,
          steps: [String] = [], imageURL: String? = nil, attachments: [ChatAttachment] = [], toolName: String? = nil) {

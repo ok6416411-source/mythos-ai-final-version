@@ -35,6 +35,23 @@ export function requestTokens(body: Record<string, unknown>): number {
   return Math.ceil(chars / 3.2);
 }
 
+const isMedia = (c: Record<string, unknown>) => !!c && c.type !== "text";
+/** Bilder aus dem Verlauf: nur die der neuesten Nachricht mit Bild mitschicken, und nur, wenn sie zu den letzten beiden gehört. */
+export function recentMedia<T extends Record<string, any>>(body: T): T {
+  const msgs = Array.isArray(body.messages) ? body.messages as Array<Record<string, any>> : [];
+  const users = msgs.map((m, i) => (m?.role === "user" ? i : -1)).filter((i) => i >= 0);
+  const keep = users.slice(-2).filter((i) => Array.isArray(msgs[i].content) && msgs[i].content.some(isMedia)).pop() ?? -1;
+  if (!msgs.some((m, i) => i !== keep && Array.isArray(m?.content) && m.content.some(isMedia))) return body;
+  return { ...body, messages: msgs.map((m, i) => i === keep || !Array.isArray(m?.content) ? m : { ...m, content: m.content.map((c: Record<string, unknown>) => isMedia(c) ? { type: "text", text: "[Bild aus einer früheren Nachricht]" } : c) }) };
+}
+/** Ohne Bilder: Kann gerade kein Anbieter sehen, antwortet Mythos trotzdem und sagt ehrlich, was fehlt. null = es waren keine da. */
+export function withoutMedia<T extends Record<string, any>>(body: T): T | null {
+  const msgs = Array.isArray(body.messages) ? body.messages as Array<Record<string, any>> : [];
+  if (!msgs.some((m) => Array.isArray(m?.content) && m.content.some(isMedia))) return null;
+  const note = "[Hier hängt ein Bild. Du kannst es gerade nicht ansehen, weil kein Bild-Modell frei ist. Sag das in einem kurzen Satz, erfinde nichts über den Inhalt, und hilf mit allem, was im Text steht.]";
+  return { ...body, messages: msgs.map((m) => Array.isArray(m?.content) ? { ...m, content: m.content.map((c: Record<string, any>) => isMedia(c) ? note : String(c.text ?? "")).join("\n") } : m) };
+}
+
 export type OffloadTry = { model: string; maxTokens?: number };
 
 /** Reihenfolge der Anbieter für diese Anfrage. `have` = Anbieter mit Schlüssel (leer = unbekannt, dann nur „auto“). */

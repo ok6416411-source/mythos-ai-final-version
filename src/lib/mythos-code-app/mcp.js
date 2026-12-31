@@ -417,8 +417,7 @@ function mcpPrompt(all, where) {
     "\nFragt der Nutzer, womit du verbunden bist oder welche MCPs du hast, nenne genau diese Liste mit Stand. Ältere Aussagen im Chat über Connectoren können veraltet sein." +
     (all.some((s) => s.status !== "connected") ? " Nicht verbundene kannst du nicht benutzen – sag dem Nutzer, dass er sie " + where + " anmelden oder prüfen kann." : "");
   if (!tools.length) return list + "\nNutze kein mcp-Werkzeug.";
-  const args = (t) => (t.inputSchema && t.inputSchema.properties
-    ? " · args: " + JSON.stringify(Object.fromEntries(Object.entries(t.inputSchema.properties).map(([k, v]) => [k, (v && v.type) || "any"]))).slice(0, 200) : "");
+  const args = (t) => (t.inputSchema && t.inputSchema.properties ? " · args: " + globalThis.MythosKit.params(t.inputSchema, 260) : "");
   return list + '\n\nMCP-Werkzeuge – Aufruf: <tool>{"name":"mcp","server":"<Connector-Name>","tool":"...","args":{...}}</tool>\n' +
     tools.slice(0, 80).map((t) => "- " + t.server + " / " + t.name + ": " + (t.description || "").replace(/\s+/g, " ").slice(0, 160) + args(t)).join("\n");
 }

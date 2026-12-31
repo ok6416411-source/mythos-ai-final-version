@@ -59,6 +59,6 @@ describe("Anleitung nach Bedarf", () => {
     expect(lean).toHaveLength(1);
   });
   it("beschreibt Parameter in einer Zeile", () => {
-    expect(paramLine({ properties: { b: { type: "number" }, a: { type: "string", description: "Titel" } }, required: ["a"] })).toBe("a* (string): Titel; b (number)");
+    expect(paramLine({ properties: { b: { type: "number" }, a: { type: "string", description: "Titel" } }, required: ["a"] })).toBe("a*: Titel · außerdem möglich: b");
   });
 });

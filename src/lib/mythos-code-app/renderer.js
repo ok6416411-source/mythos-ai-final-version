@@ -697,8 +697,29 @@ async function send() { follow = true;
   attach = []; renderFiles();
   // Mythos arbeitet noch: Nachricht wartet sichtbar über dem Eingabefeld. Beim nächsten Arbeitsschritt
   // liest Mythos sie (wie bei Claude); ist er vorher fertig, wird sie danach ganz normal abgeschickt.
-  if (isBusy(chat)) { item.at = Date.now(); (chat.queue = chat.queue || []).push(item); renderQueue(); return; }
+  if (isBusy(chat)) {
+    if (runOf(chat) && !item.att.length && !q.startsWith("/")) return sideTalk(chat, q);
+    item.at = Date.now(); (chat.queue = chat.queue || []).push(item); renderQueue(); return;
+  }
   submit(chat, item.q, item.att);
+}
+/** Zwischennachricht: Ein kleines schnelles Modell antwortet sofort, die Arbeit läuft daneben weiter. Ein Wunsch geht beim nächsten Schritt an den Coder. */
+async function sideTalk(c, q) {
+  const main = runOf(c), direct = kit.sideWish(q); addTo(c, "u", q);
+  if (direct) (main.inject = main.inject || []).push({ q: q, att: [], side: true });
+  const users = c.view.map((v, i) => (v.cls === "u" ? i : -1)).filter((i) => i >= 0), from = users.length > 1 ? users[0] : -1;
+  const done = c.view.slice(from + 1).filter((v) => (v.cls === "a" || v.cls === "interim") && v.text && !v.side).slice(-4).map((v) => v.text);
+  const wish = String((c.history.filter((m) => m.role === "user" && !/^\s*(?:Werkzeug-Ergebnis|ARBEITSWEISE|ZWISCHENNACHRICHT|\()/.test(String(m.content))).pop() || {}).content || "");
+  const run = { chat: c, model: "v1:instant", voice: true, stopped: false }; let out = "";
+  try {
+    out = await Promise.race([once(run, [{ role: "user", content: q }], kit.sideRules({ wish: wish, doing: main.phase || "", done: done }), () => {}).then((r) => r.text, (e) => e.partial || ""), new Promise((r) => setTimeout(() => r(""), 10000))]);
+  } catch (e) { out = ""; }
+  if (run.ctl) run.ctl.abort();
+  const said = kit.sideSplit(out, q), before = main.lastText; addTo(c, "a", said.text, { side: true }); main.lastText = before;
+  const live = runOf(c);
+  if (said.task && !direct) { if (live && !live.stopped) (live.inject = live.inject || []).push({ q: q, att: [], side: true }); else if (!isBusy(c) && !main.stopped) { c.history.push({ role: "user", content: q }); runAgent(c, { fresh: true }); } }
+  else if (direct && !live && !main.stopped && (main.inject || []).some((it) => it.q === q)) { main.inject = []; c.history.push({ role: "user", content: q }); runAgent(c, { fresh: true }); }
+  saveChat(c);
 }
 function submit(c, q, att, opts) {
   if (kitSubmit(c, q, att || [])) return;
@@ -836,7 +857,7 @@ async function runAgent(c, opts) {
     const inj = run.inject || []; run.inject = [];
     if (inj.length) autoSkills(run, c, inj.map((it) => it.q || "").join("\n"));
     inj.forEach((it) => { const files = (it.att || []).filter((f) => !f.image);
-      c.history.push({ role: "user", content: "ZWISCHENNACHRICHT DES NUTZERS (hat Vorrang): Beginne deine nächste Antwort mit einer direkten Antwort darauf – beantworte die Frage bzw. sag in 1–2 Sätzen, was du jetzt änderst. Erst danach weiterarbeiten (mit angepasstem Plan). Nicht stillschweigend übergehen.\n\nNachricht: " + it.q + (files.length ? "\n\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : "") }); });
+      c.history.push({ role: "user", content: it.side ? kit.sideNote([it.q]).trim() : "ZWISCHENNACHRICHT DES NUTZERS (hat Vorrang): Beginne deine nächste Antwort mit einer direkten Antwort darauf – beantworte die Frage bzw. sag in 1–2 Sätzen, was du jetzt änderst. Erst danach weiterarbeiten (mit angepasstem Plan). Nicht stillschweigend übergehen.\n\nNachricht: " + it.q + (files.length ? "\n\n" + files.map((f) => "### " + f.name + "\n" + f.content).join("\n\n") : "") }); });
     return inj.length; };
   const ask = async () => {
     const sys = await systemPrompt(run);

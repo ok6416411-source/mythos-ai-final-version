@@ -113,6 +113,13 @@ final class Bench {
         return kit.invokeMethod("bundle", withArguments: [files, eyes + go])?.toString()
     }
 
+    /// Neues vom Nutzer während der Arbeit.
+    func hear(_ tasks: [String]) { if !tasks.isEmpty { _ = kit.invokeMethod("hear", withArguments: [state, tasks]) } }
+    /// Schreibt Mythos gerade eine große fertige Datei komplett neu? Dann abbrechen und nur die Änderung holen.
+    func heavy(_ partial: String) -> Bool { !(kit.invokeMethod("heavy", withArguments: [state, partial])?.toString() ?? "").isEmpty }
+    /// Die übernommene Datei lief gar nicht: kein letzter guter Stand.
+    func forgetGood() { state.setValue(NSNull(), forProperty: "good") }
+
     /// Während der Text ankommt: die Sätze zeigen, den Code nur als Statuszeile.
     static func view(_ answer: String) -> (say: String, status: String) {
         let cut = answer.range(of: "<tool|```", options: .regularExpression)
@@ -198,66 +205,31 @@ final class BenchRun: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 struct BankStepLine: View {
     let step: BankStepInfo
     @State private var open = false
-    @State private var pick: Int?
 
     private var acts: [BankStepInfo.Act] { step.acts ?? [] }
     private var run: BankStepInfo.Act? { acts.first { $0.kind == "run" } }
 
     var body: some View {
         if !line.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    Haptics.tap()
-                    withAnimation(.snappy(duration: 0.25)) { open.toggle(); pick = acts.count == 1 ? 0 : nil }
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(line).lineLimit(1).truncationMode(.tail)
-                        if let run, let all = run.all, all > 0 { BankRules(pass: run.pass ?? 0, all: all) }
-                        if !acts.isEmpty { Image(systemName: "plus").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 45 : 0)) }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+            Button { Haptics.tap(); open = true } label: {
+                HStack(spacing: 10) {
+                    Text(line).lineLimit(1).truncationMode(.tail)
+                    if let run, let all = run.all, all > 0 { BankRules(pass: run.pass ?? 0, all: all) }
+                    if !acts.isEmpty { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                 }
-                .buttonStyle(.plain)
-                .disabled(acts.isEmpty)
-                .accessibilityHint(acts.isEmpty ? "" : "Klappt die einzelnen Arbeitsschritte auf")
-                if open {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(acts.enumerated()), id: \.offset) { index, act in item(index, act) }
-                    }
-                    .padding(.leading, 16)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 1) }
-                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        }
-    }
-
-    @ViewBuilder
-    private func item(_ index: Int, _ act: BankStepInfo.Act) -> some View {
-        Button { withAnimation(.snappy(duration: 0.25)) { pick = pick == index ? nil : index } } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon(act.kind)).font(.footnote).frame(width: 20)
-                Text(act.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .disabled(acts.isEmpty)
+            .accessibilityHint(acts.isEmpty ? "" : "Zeigt die einzelnen Arbeitsschritte")
+            .sheet(isPresented: $open) {
+                BankStepSheet(acts: acts)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
-            .font(.subheadline)
-            .foregroundStyle(pick == index ? .primary : .secondary)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        if pick == index {
-            if let code = act.code, !code.isEmpty { BankOutput(title: act.kind == "run" ? "Ausgeführt" : "Code", text: code) }
-            if let out = act.out, !out.isEmpty { BankOutput(title: "Was dabei herauskam", text: out) }
-        }
-    }
-
-    private func icon(_ kind: String) -> String {
-        switch kind {
-        case "run": return "terminal"
-        case "edit": return "pencil"
-        default: return "doc.text"
         }
     }
 
@@ -270,6 +242,69 @@ struct BankStepLine: View {
         var parts = step.changed.prefix(4).map { $0.path }
         if let note = step.note { parts.append(note) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Arbeitsschritte in Ruhe ansehen: Liste mit dünner Verbindungslinie, ein Tipp zeigt Code oder Befehl und Ausgabe.
+struct BankStepSheet: View {
+    let acts: [BankStepInfo.Act]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(acts.enumerated()), id: \.offset) { index, act in
+                        NavigationLink { BankActDetail(act: act) } label: { row(act) }
+                            .buttonStyle(.plain)
+                        if index < acts.count - 1 {
+                            Rectangle().fill(Color.secondary.opacity(0.3)).frame(width: 1.5, height: 16).padding(.leading, 15)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+            }
+            .background(Theme.background)
+            .navigationTitle(acts.count == 1 ? "1 Schritt" : "\(acts.count) Schritte")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Schließen")
+                }
+            }
+        }
+    }
+
+    private func row(_ act: BankStepInfo.Act) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: act.kind == "run" ? "terminal" : act.kind == "edit" ? "pencil" : "doc.text")
+                .foregroundStyle(.secondary)
+                .frame(width: 32)
+            Text(act.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+    }
+}
+
+struct BankActDetail: View {
+    let act: BankStepInfo.Act
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(act.title).fixedSize(horizontal: false, vertical: true)
+                if let code = act.code, !code.isEmpty { BankOutput(title: act.kind == "run" ? "Ausgeführt" : "Code", text: code) }
+                if let out = act.out, !out.isEmpty { BankOutput(title: "Ausgabe", text: out) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .background(Theme.background)
+        .navigationTitle(act.kind == "run" ? "Testlauf" : act.kind == "edit" ? "Änderung" : "Datei")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

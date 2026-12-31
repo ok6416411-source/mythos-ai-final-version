@@ -1464,6 +1464,8 @@ MythosGame({
     let guess = "";
     for (const t of said.slice(0, 12)) {
       const asked = askedLang(t); if (asked) return asked;
+      // Eine nackte Fehlermeldung ist nicht die Sprache des Nutzers: ältere Nachrichten oder das Gerät entscheiden.
+      if (errorTalk(t) && t.length < 600 && !langCount(t, base || "Deutsch")) { guess = guess || langOf(t); continue; }
       const all = langOf(t);
       if (t.length < 500 && t.indexOf(PASTE_MARK) < 0) {
         // Kurz, aber gemischt (Fehlermeldung mit deutschem Satz): die Wörter der eigenen Sprache zählen mehr.
@@ -1646,14 +1648,45 @@ MythosGame({
   const KNOWN = /spider-?\s?man|batman|superman|marvel|\bdc\b|disney|pixar|pok(?:é|e)mon|pikachu|\bmario\b|luigi|zelda|sonic|kirby|minecraft|fortnite|roblox|among us|brawl stars|clash (?:of|royale)|\bgta\b|grand theft|call of duty|\bcod\b|god of war|star ?wars|harry potter|naruto|dragon ?ball|one piece|sims|subway surfers|angry birds|geometry dash|hello kitty|squid game|red dead|elden ring|overwatch|league of legends|valorant/i;
   const likeKnown = (t) => KNOWN.test(str(t));
   /** Großer Bauwunsch, den Mythos an der Werkbank selbst baut (Spiel, 3D, App); Websites und Filme haben ihre eigene Engine. */
-  const bankWish = (t) => !!buildWish(t) && bigWish(t) && (gameWish(t) || /\b3-?d\b|\bapp\b|programm|tool\b|simulat|spider|\bgta\b|minecraft|fortnite/i.test(str(t))) && !siteWish(t) && !filmWish(t);
+  /** Lange Beschreibung eines Spiels oder Programms („Baue ein Spiel, in dem … Steuerung: … Level: …“): auch das ist ein großer Bauauftrag. */
+  const longBrief = (t) => { const s = str(t), h = s.slice(0, 400); return s.length > 400 && !/```|<html|<!doctype/i.test(s) && !TEXT_WORK.test(h) && /\b(?:bau\w*|erstell\w*|entwickl\w*|programmier\w*|mach\w*|build|create|develop|make|implement\w*|design)\b/i.test(s) && (gameWish(h) || (/\bapp\b|programm|simulat|\btool\b|rechner|editor/i.test(h) && !siteWish(h) && !filmWish(h))); };
+  const bankWish = (t) => longBrief(t) || !!buildWish(t) && bigWish(t) && (gameWish(t) || /\b3-?d\b|\bapp\b|programm|tool\b|simulat|spider|\bgta\b|minecraft|fortnite/i.test(str(t))) && !siteWish(t) && !filmWish(t);
   /** Gehört die Nachricht zum Projekt, das in diesem Chat gebaut wurde (weiterbauen, ändern, Fehler melden)? Fragen, Dank und andere Themen nicht. */
   function projectTalk(text) {
     const t = str(text).trim(); if (!t || t.length > 3000 || TEXT_WORK.test(t) || smallTalk(t)) return false;
+    if (errorTalk(t)) return true;
     if (/^(?:bau|bitte\s+)?\s*(?:weiter|mach weiter|bau weiter|continue|go on|keep going)\b/i.test(t)) return true;
     if (/^(?:was|wer|wie viel|wieso|warum|wann|wo|kannst du mir (?:sagen|erklären)|erklär|what|why|who|when|how much)(?=\s)/i.test(t) && !/geht nicht|klappt nicht|kaputt|schwarz|broken|doesn.t work/i.test(t)) return false;
-    return /(?:^|[^\p{L}])(?:geht nicht|klappt nicht|funktioniert nicht|kaputt|fehlt|fehler|bug|schwarz|ruckelt|hängt|zu (?:groß|klein|schnell|langsam|dunkel|hell|leise|laut|schwer|leicht)|mach(?:e|st)?|füg|änder|verbesser|beheb|reparier|fix|ersetz|entfern|noch (?:mehr|ein|eine)|statt|soll(?:en|te)?|spiel|figur|held|gegner|kamera|steuerung|level|welt|knopf|add|make|change|remove|broken|doesn.t work|should)(?=$|[^\p{L}]|[a-zäöü]{0,4}(?=$|[^\p{L}]))/iu.test(t);
+    return /(?:^|[^\p{L}])(?:geht nicht|klappt nicht|funktioniert nicht|kaputt|fehlt|fehler|bug|schwarz|ruckelt|hängt|zu (?:groß|klein|schnell|langsam|dunkel|hell|leise|laut|schwer|leicht)|mach(?:e|st)?|füg|änder|verbesser|beheb|reparier|korrigier|korrigiert|fix|ersetz|entfern|noch (?:mehr|ein|eine)|statt|soll(?:en|te)?|spiel|figur|held|gegner|kamera|steuerung|level|welt|knopf|add|make|change|remove|broken|doesn.t work|should)(?=$|[^\p{L}]|[a-zäöü]{0,4}(?=$|[^\p{L}]))/iu.test(t);
   }
+  /** Große Datei aus diesem Chat als Projekt für die Werkbank, damit Änderungen in kleinen Schritten laufen statt in einer Riesenantwort. null = passt nicht. */
+  function adoptFile(messages, text) {
+    if (!projectTalk(text)) return null;
+    const f = latestFiles(messages).find((x) => /<html[\s>]/i.test(x.code)); if (!f || f.code.length < 9000 || /src=["'][^"']*mythos-(?:spiel|film|web)\.js/i.test(f.code)) return null;
+    const first = (messages || []).find((m) => m && m.role === "user" && textOf(m).trim().length > 12), title = (/<title>([^<]{1,60})/i.exec(f.code) || [])[1] || "Projekt";
+    return { title: title.trim(), files: { "index.html": f.code }, wish: textOf(first).slice(0, 6000) || title, log: ["Bisheriger Stand aus dem Chat übernommen."] };
+  }
+  // ---------- Zwischennachrichten: Mythos antwortet sofort, der Bau läuft daneben weiter ----------
+  /** Regeln für die schnelle Antwort. o = {wish, doing, done: [letzte Schritte]} */
+  function sideRules(o) {
+    const x = o || {}, done = (x.done || []).filter(Boolean).slice(-4).map((s) => "- " + str(s).replace(/\s+/g, " ").slice(0, 220)).join("\n");
+    return "Du bist Mythos. Du arbeitest gerade an einer Aufgabe, und der Nutzer schreibt dir dazwischen. Antworte ihm sofort in 1 bis 3 kurzen Sätzen, locker wie ein Kollege, in seiner Sprache. Die Arbeit läuft währenddessen weiter.\n" +
+      "Fragt er etwas, beantworte es. Will er etwas ändern, ergänzen oder korrigieren, sag kurz, was du jetzt aufnimmst, und häng ganz ans Ende: [AUFTRAG: der Wunsch vollständig in seinen Worten]. Bei reinen Fragen, Lob oder Dank lässt du das weg.\n" +
+      "Kein Code, keine Listen. Sag nie, etwas sei schon geändert oder fertig, was unten nicht als erledigt steht, und nenn keine erfundenen Zeiten.\n\nDEINE AUFGABE:\n" + (str(x.wish).replace(/```[\s\S]*?(?:```|$)/g, "[Code]").trim().slice(0, 900) || "(steht im Chat)") +
+      (done ? "\n\nSCHON ERLEDIGT:\n" + done : "") + "\n\nGERADE DRAN:\n" + (str(x.doing).trim().slice(0, 200) || "Mythos arbeitet am nächsten Schritt.");
+  }
+  const SIDE_WISH = /(?:^|[^\p{L}])(?:mach|bau|änder|füg|nimm|entfern|lösch|ersetz|verbesser|benutz|nutz|verwend|achte|vergiss nicht|soll|sollen|sollte|muss|bitte|lieber|statt|nicht so|stopp|make|add|change|remove|use|should|instead|please|don.t)/iu;
+  /** Klar ein Auftrag (kein „?“ am Ende)? Dann geht er sofort an die laufende Arbeit, ohne auf die schnelle Antwort zu warten. */
+  const sideWish = (t) => SIDE_WISH.test(str(t)) && !/\?\s*$/.test(str(t));
+  /** Antwort zerlegen: Text für den Nutzer und (falls nötig) der Auftrag an die laufende Arbeit. Ein Wunsch geht nie verloren. */
+  function sideSplit(answer, asked) {
+    const raw = noAnswer(answer) ? "" : str(answer), i = raw.search(/\[\s*AUFTRAG\b/i), m = i < 0 ? null : raw.slice(i).match(/^\[\s*AUFTRAG\s*:?\s*([\s\S]*?)\]?\s*$/i), text = (i < 0 ? raw : raw.slice(0, i)).trim(), q = str(asked).trim();
+    const wish = !!m || (!text && !/\?\s*$/.test(q)) || sideWish(q);
+    if (!text && !wish) return { text: langOf(q) === "en" ? "I'm still on it. I'll answer that right after this step." : "Ich bin noch mittendrin. Das beantworte ich dir direkt nach diesem Schritt.", task: q };
+    return { text: text || (langOf(q) === "en" ? "Got it. I'll include that in the next step." : "Alles klar, das nehme ich beim nächsten Schritt mit auf."), task: wish ? q : "" };
+  }
+  /** So kommt die Nachricht bei der laufenden Arbeit an. */
+  const sideNote = (tasks) => { const l = [].concat(tasks || []).map((t) => str(t).trim()).filter(Boolean); return l.length ? "\n\nNEUE NACHRICHT DES NUTZERS WÄHREND DER ARBEIT (hat Vorrang, du hast sie ihm schon beantwortet; setz sie jetzt um und mach dann mit der Aufgabe weiter):\n" + l.map((t) => "- " + t).join("\n") : ""; };
   const OWN_NOTE = " (Wichtig: Es wird ein EIGENES Spiel. Vom Vorbild kommt nur das Spielgefühl. Neu erfunden sind Titel, Held, Kostüm, Farben, Zeichen, Ort, Gegner und Musik. Tabu sind Name und Kosename des Vorbilds, sein Tiermotiv oder Symbol, seine typische Farbkombination und seine typischen Gegenstände, auch als Anspielung im Titel, in Texten und Kommentaren. Der allererste Satz sagt das freundlich, z. B.: „Ich baue dir ein eigenes Spiel mit diesem Gefühl, aber mit neuem Helden und eigener Welt.“)";
   const PLAN_NOTE = "(Größerer Bauauftrag. Schreib zuerst wie ein erfahrener Kollege 3 bis 5 kurze Sätze: was genau entsteht, wie es sich spielt oder benutzt, welcher Teil am schwierigsten ist und wie du ihn löst. Konkret, mit Zahlen oder Namen, keine Überschriften, keine Funktionsliste, keine Namen von Funktionen, Dateien oder Technik der Engine, kein „out of the box“. So klingt es gut: „Du spielst Mika, eine Dachkurierin mit Seilwinde am Handgelenk. Drei Aufträge pro Runde, jeder bringt 20 Sekunden zurück, ab dem vierten jagen dich bessere Drohnen. Heikel ist das Schwingen mit zwei Daumen: Das Seil sucht sich deshalb selbst den besten Turm.“ Dann SOFORT das vollständige Ergebnis. Ein Spiel oder eine einzelne Seite ist eine HTML-Datei; ein Programm, Bot, Mod oder Projekt besteht aus mehreren Dateien, jede in einem eigenen Block mit Dateinamen. Danach 2 bis 4 Sätze: wie man es bedient, was noch fehlt oder einfacher ist als gewünscht, und EIN guter nächster Schritt. Versprich nichts, was nicht im Code steht, und behaupte keinen Test, den du nicht gemacht hast.)";
   const BUILD_NOTE = "(Bauauftrag: Beginne mit genau einem kurzen Satz wie „Ich baue dir ⟨…⟩.“ und schreib dann SOFORT das fertige, vollständige Ergebnis. Kein Plan, keine Funktionsliste, keine Erklärung davor. Danach höchstens zwei kurze Sätze zur Bedienung. Denk lieber über das Ergebnis selbst nach als über die Antwort.)";
@@ -1688,16 +1721,23 @@ MythosGame({
     [/\baufgaben?\b|to-?do|\btasks?\b/i, /asana|todoist|monday|clickup|linear|trello/], [/hotel|\bflug|unterkunft|flight/i, /booking|kayak|expedia|trip|kiwi/], [/fehlerbericht|crash|error log/i, /sentry/],
   ];
   const tokens = (t) => new Set((str(t).toLowerCase().match(/[\p{L}\d]{4,}/gu) || []));
+  // Was soll passieren? Die Werkzeuge heißen englisch, die Nutzer schreiben deutsch.
+  const INTENTS = [
+    [/\b(?:schick|schreib|send|sende|verschick|mail\s+an|poste)/i, /send|create_message|post_message|compose/], [/antwort|\breply|zurückschreib/i, /reply|respond|add_.*comment/],
+    [/weiterleit|leite\b.*weiter|forward/i, /forward/], [/entwurf|draft/i, /draft/], [/\b(?:such|find)|search|\bvon wem/i, /search|find|query/],
+    [/\bletzte|\bneue|zeig|\blies|was steht|zusammenfass|\bliste|show|\bread|latest|recent|summar/i, /search|list|get|read|fetch/], [/erstell|\bneue[rsn]?\b.*\b(?:issue|termin|datei|seite|repo)|leg\b.*\ban\b|anleg|create|\badd\b/i, /create|add|insert|write/],
+    [/änder|bearbeit|verschieb|aktualisier|update|edit|move/i, /update|edit|move|patch|write/], [/lösch|entfern|delete|remove/i, /delete|remove|trash/], [/kommentier|kommentar|comment/i, /comment/],
+  ];
   /** Werkzeuge auswählen: tools = [{key, server, name, description, params}], used = Dienste, die in dieser Aufgabe schon liefen. */
   function pickTools(tools, text, used, max) {
-    const t = str(text), low = t.toLowerCase(), words2 = tokens(t), by = {}, out = [];
+    const t = str(text), low = t.toLowerCase(), words2 = tokens(t), wants = INTENTS.filter(([a]) => a.test(t)), by = {}, out = [];
     for (const x of tools || []) (by[x.server] = by[x.server] || []).push(x);
     for (const server of Object.keys(by)) {
       const n = server.toLowerCase(), hot = (used || []).includes(server);
       const named = n.split(/[^a-z0-9äöüß]+/).some((w) => w.length > 2 && !/^(?:mcp|the|app|api|google|microsoft)$/.test(w) && low.includes(w)) || low.includes(n);
       const topic = SERVICE_WORDS.some(([a, b]) => a.test(t) && b.test(n));
       if (!hot && !named && !topic) continue;
-      const ranked = by[server].map((x, i) => { let p = 0; for (const w of tokens(x.name.replace(/[_-]/g, " ") + " " + x.description)) if (words2.has(w)) p++; return { x, i, p }; }).sort((a, b) => b.p - a.p || a.i - b.i);
+      const ranked = by[server].map((x, i) => { let p = 0; for (const w of tokens(x.name.replace(/[_-]/g, " ") + " " + x.description)) if (words2.has(w)) p++; for (const [a, b] of wants) if (b.test(x.name.toLowerCase())) p += 6; return { x, i, p }; }).sort((a, b) => b.p - a.p || a.i - b.i);
       out.push({ server, score: (named ? 4 : 0) + (hot ? 3 : 0) + (topic ? 2 : 0), list: ranked.map((r) => r.x) });
     }
     out.sort((a, b) => b.score - a.score);
@@ -1705,7 +1745,23 @@ MythosGame({
     for (const s of out.slice(0, 3)) chosen.push(...s.list.slice(0, Math.max(5, Math.ceil(limit / Math.min(3, out.length)))));
     return chosen.slice(0, limit);
   }
-  const toolLine = (x) => "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 220) + "\n  Parameter: " + str(x.params).slice(0, 420);
+  // Nicht jeder Dienst markiert Pflichtfelder (Gmail nennt gar keine). Deshalb: erst Pflicht, dann was man fast immer braucht,
+  // die übrigen Felder nur mit Namen. So fehlt nie wieder „to“ oder „subject“, nur weil die Beschreibung davor lang war.
+  const MAIN_FIELDS = ["to", "recipient", "recipients", "channel", "channel_id", "owner", "repo", "subject", "title", "name", "body", "text", "message", "content", "query", "q", "url", "id", "threadId", "messageId", "replyToMessageId", "issue_number", "path", "start", "end", "date"];
+  /** Felder eines Werkzeugs in einer Zeile: „to (Liste): …; subject; … · außerdem: cc, bcc“ (* = Pflicht). */
+  function params(schema, max) {
+    const o = schema || {}, props = o.properties || {}, need = o.required || [], all = Object.keys(props); if (!all.length) return "keine";
+    const rank = (k) => (need.includes(k) ? 0 : MAIN_FIELDS.includes(k) ? 1 + MAIN_FIELDS.indexOf(k) / 100 : 2), keys = all.map((k, i) => ({ k, i })).sort((a, b) => rank(a.k) - rank(b.k) || a.i - b.i).map((x) => x.k), room = max || 420, out = [], rest = [];
+    let used = 0;
+    for (const k of keys) {
+      const p = props[k] || {}, v = p.type ? p : (p.anyOf || p.oneOf || []).find((x) => x && x.type && x.type !== "null") || p, t = Array.isArray(v.type) ? v.type.find((x) => x !== "null") : v.type;
+      const type = v.enum && v.enum.length ? v.enum.slice(0, 6).join("|") : t === "array" ? "Liste" : t === "string" ? "" : str(t), d = str(p.description || v.description).replace(/\s+/g, " ").replace(/^(?:optional|required)\.\s*/i, "");
+      const head = k + (need.includes(k) ? "*" : "") + (type ? " (" + type + ")" : ""), line = head + (d ? ": " + (d.length > 70 ? d.slice(0, 69) + "…" : d) : "");
+      if (rank(k) < 2 && used + line.length < room) { out.push(line); used += line.length + 2; } else if (rank(k) < 2) { out.push(head); used += head.length + 2; } else rest.push(k);
+    }
+    return out.join("; ") + (rest.length ? (out.length ? " · " : "") + "außerdem möglich: " + rest.slice(0, 20).join(", ") : "");
+  }
+  const toolLine = (x) => "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 220) + "\n  Parameter: " + str(x.params).slice(0, 640);
   /** Fertiger Werkzeug-Teil der Anleitung: die passenden genau, die übrigen Dienste nur mit Namen. */
   function toolsPart(tools, text, used) {
     if (!(tools || []).length) return "";
@@ -1723,7 +1779,7 @@ MythosGame({
   function showTools(tools, name) {
     const n = str(name).toLowerCase().trim(), all = tools || [], hit = all.filter((x) => x.server.toLowerCase() === n), list = hit.length ? hit : all.filter((x) => n && (x.server.toLowerCase().includes(n) || n.includes(x.server.toLowerCase())));
     if (!list.length) return { server: "", text: "Diesen Dienst gibt es nicht. Verbunden sind: " + [...new Set(all.map((x) => x.server))].join(", ") + "." };
-    return { server: list[0].server, text: "Werkzeuge von " + list[0].server + ":\n" + list.slice(0, 60).map((x) => list.length > 25 ? "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 110) + " | " + str(x.params).slice(0, 160) : toolLine(x)).join("\n").slice(0, 12000) };
+    return { server: list[0].server, text: "Werkzeuge von " + list[0].server + ":\n" + list.slice(0, 60).map((x) => list.length > 25 ? "- " + x.key + ": " + str(x.description).replace(/\s+/g, " ").slice(0, 110) + " | " + str(x.params).replace(/: [^;·]*/g, "").slice(0, 260) : toolLine(x)).join("\n").slice(0, 12000) };
   }
   /** Alles auf einmal: o = {text, recent, ui, work, files, tools, used, busy, edit}. Liefert die Teile, die mitgehen. */
   function brief(o) {
@@ -1796,11 +1852,19 @@ MythosGame({
   const MAKE_ASK = rx(L + "(?:mach|bau|erstell|schreib|programmier|entwirf|gestalt|generier|zeichne|schneid|entwickel|füg|änder|make|build|create|write|code|design|generate|draw|develop|add|change|cook|drop)\\p{L}*" + R);
   const PROMISE = rx(L + "(?:(?:i['’]ll|i will|i['’]m going to|i am going to|let me|let['’]s|now i|time to)" + R + "[^.!?\\n]{0,90}" + L + "(?:build|create|make|write|design|generate|code|craft|put|draw|prepare|cut|edit|develop|start|get started|whip)|ich (?:baue|erstelle|mache|schreibe|programmiere|entwerfe|gestalte|zeichne|schneide|entwickle|beginne|starte|lege|setze|fange)|(?:baue|erstelle|schreibe|programmiere|entwerfe|gestalte|schneide|entwickle) ich|ich werde|lass mich|los geht)" + R);
   const PROMISE_NOT = rx(L + "(?:wenn du|sobald du|falls du|schick mir|sag mir|gib mir|sag einfach|schreib mir|möchtest du|willst du|soll ich|if you|once you|when you|send me|tell me|let me know|just say|would you|do you want|shall i|can['’]?t|cannot|kann (?:ich )?(?:leider )?(?:nicht|kein)|leider)" + R);
+  /** Eine Fehlermeldung aus dem Browser oder dem Terminal: heißt immer „reparier das“, auch ohne ein Wort dazu. */
+  const ERROR_TEXT = /\b(?:Syntax|Type|Reference|Range|Eval|URI|Runtime|Name|Value|Key|Index|Attribute|Import|Indentation|Zero\w*)(?:Error|Exception)\b|\bUncaught\b|Unexpected (?:token|identifier|end of)|is not (?:defined|a function|an object)|Can(?:not|['’]t) (?:read|find) |undefined is not|Traceback \(most recent|\bat line \d+|(?:Fehler|Error) in Zeile/i;
+  const errorTalk = (t) => str(t).length < 3000 && ERROR_TEXT.test(str(t));
+  // Angekündigte Reparatur oder Änderung: „I'll fix the syntax error and provide the corrected file.“
+  const FIX_PROMISE = rx(L + "(?:(?:i['’]ll|i will|i['’]m going to|let me)" + R + "[^.!?\\n]{0,60}" + L + "(?:fix|correct|repair|update|provide|rewrite|adjust|change|add|resolve|improve|look|check|analy[sz]e|deliver)|ich (?:behebe|korrigiere|repariere|passe|ändere|ergänze|füge|verbessere|überarbeite|liefere|schaue|prüfe|sehe|analysiere|ersetze|entferne)|(?:behebe|korrigiere|repariere|ändere|ergänze|verbessere|überarbeite|liefere) ich)" + R);
+  const DUE = (q) => "Du hast es bisher nur angekündigt, geliefert ist noch nichts. Mach es jetzt sofort, zu dieser Nachricht: „" + q.slice(0, 600) + "“. Hast du Werkzeuge, benutz sie jetzt. Sonst ändere die Datei aus diesem Chat und gib genau die geänderten Stellen oder die vollständige Datei aus. Danach ein kurzer Satz: was war kaputt, was geht jetzt. Keine neue Ankündigung, keine Rückfrage, wiederhole deinen Satz nicht. Schreib in der Sprache, in der der Nutzer sonst schreibt.";
   /** Hat die Antwort ein Ergebnis nur versprochen? Gibt den Auftrag zurück, es jetzt zu liefern, sonst „“. */
   function promised(ask, answer) {
     const q = str(ask), t = str(answer).trim();
     if (!t || t.length > 900 || /```|<tool|<svg|<!doctype|!\[|https?:/i.test(t) || /\?["“”*_)\s]*$/.test(t) || ideaWish(q)) return "";
-    if (!MAKE_ASK.test(q) || !PROMISE.test(t) || PROMISE_NOT.test(t)) return "";
+    if (PROMISE_NOT.test(t)) return "";
+    if (t.length < 500 && FIX_PROMISE.test(t) && !TEXT_WORK.test(q) && (errorTalk(q) || projectTalk(q))) return DUE(q);
+    if (!MAKE_ASK.test(q) || !PROMISE.test(t)) return "";
     // Nur bei Dingen, die eine Datei brauchen: Ein kurzes Gedicht ist schon das Ergebnis.
     if (!buildWish(q) && !filmWish(q) && !siteWish(q) && !gameWish(q)) return "";
     return "Du hast es bisher nur angekündigt, geliefert ist noch nichts. Schreib jetzt sofort das fertige, vollständige Ergebnis zu dieser Bitte: „" + q.slice(0, 600) + "“. Halte dich dabei an die Anleitung oben (Datei als Codeblock oder das passende Werkzeug). Keine neue Ankündigung, keine Rückfrage, wiederhole deinen Satz nicht. Bleib in derselben Sprache.";
@@ -2813,7 +2877,7 @@ if(document.readyState==="complete")setTimeout(go,500);else addEventListener("lo
     routineWish, routineRules, routineNext, routineAsk, routineFrom, routineWhen, routineSaid, ROUTINE_HELP, PC_TOOL, pcWish, pcPrompt, wrappedSeason,
     IMAGE_TOOL, SKILL_TOOL, toolsPrompt, goalPrompt, goalCheck, goalStep, goalNext, connectorCommands, connectorTask, slug,
     parseSkill, skillFile, githubRef, skillPaths, githubSkills, matchOwn, skillHints, skillCommand, SKILL_MAX,
-    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, promised, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, projectTalk, bankWish, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
+    SHOW_TOOL, NO_ANSWER_TEXT, noAnswer, noAnswerNext, dropBroken, buildWish, ideaWish, promised, errorTalk, buildStatus, fixStatus, fenceFix, bigWish, likeKnown, projectTalk, bankWish, adoptFile, params, sideRules, sideWish, sideSplit, sideNote, brief, leanTurn, pickTools, showTools, slimHistory, proseCut, smallTalk, GAME_FILE, sportPlan, gameWish, gamePrompt, usesGame, FILM_FILE, filmWish, filmPrompt, usesFilm, SITE_FILE, siteWish, sitePrompt, usesSite, siteServices, siteSql, enginePrompt, gameKind, gameTurn, lastTurn, langOf, chatLang, langNote, GAME_KINDS, VISTA_KINDS, GAME_3D_RE, inlineGame, PAGE_TEST, gameFix,
     parseEdits, editStarts, applyEdit, latestFiles, editNote, applyAnswer, editProse, editFix, rewriteOf, rewriteFix, editFilm, EDIT_LOOKS, editBackup,
     /** Geht es nur um eine Änderung an einer Datei aus dem Chat? */
     editing: (messages) => !!editNote(messages) };

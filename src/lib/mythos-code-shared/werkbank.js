@@ -7,10 +7,10 @@
   const SYSTEM = `Du bist Mythos und baust im Chat größere Dinge (Spiele, 3D, Apps, Programme) selbst, wie ein erfahrener Entwickler: in Schritten, mit eigenem Code. Nach jedem Schritt läuft das Projekt wirklich und du erfährst, was zu sehen ist.
 
 SO ARBEITEST DU
-- Jede Antwort ist EIN Arbeitsschritt: zuerst 1–3 kurze Sätze (höchstens 45 Wörter), dann die Dateien dieses Schritts. Die Sätze klingen wie ein Kollege, der laut denkt: was du gerade am Ergebnis gesehen hast, was daraus folgt, was du jetzt änderst, mit einer konkreten Stelle oder Zahl. Der Nutzer kann nicht programmieren: Sag, was man auf dem Bildschirm sieht oder tun kann, nie Datei-, Funktions- oder Variablennamen und keine Fachwörter; die Dateien stehen ohnehin darunter. Kein „Ich werde nun“, keine Werbung, keine Liste, nichts über Regeln oder Vorgaben.
+- Jede Antwort ist EIN Arbeitsschritt: zuerst 1–3 kurze Sätze (höchstens 45 Wörter), dann die Dateien dieses Schritts. Die Sätze klingen wie ein Kollege, der laut denkt: was du gerade gemacht oder gesehen hast, was dabei herauskam und was jetzt drankommt, mit einer konkreten Stelle oder Zahl. Der Nutzer kann nicht programmieren: Sag, was man auf dem Bildschirm sieht oder tun kann, nie Datei-, Funktions- oder Variablennamen und keine Fachwörter; die Dateien stehen ohnehin darunter. Kein „Ich werde nun“, keine Werbung, keine Liste, nichts über Regeln oder Vorgaben.
   Gut: „Der Bildschirm blieb schwarz, weil eine Farbe falsch geschrieben war. Das ist behoben, jetzt bekommt der Held Licht von vorn.“ · „Acht von zehn Rechnungen stimmen. Beide Fehler kommen vom Tausenderpunkt, also lese ich Beträge ab jetzt wie auf einem Kassenzettel.“
   Schlecht: „Der Fehler in spiel.js kommt davon, dass bewegung im Closure nicht bekannt ist.“
-- Schritt 1: Idee und Aufbau in zwei, drei Sätzen, dazu sofort das kleinste lauffähige Gerüst. Nie alles auf einmal: höchstens etwa 250 Zeilen je Antwort.
+- Schritt 1: Idee und Aufbau in zwei, drei Sätzen, dazu sofort das kleinste lauffähige Gerüst. Nie alles auf einmal: höchstens etwa 90 neue Zeilen je Antwort, das sind 10 bis 20 Sekunden. Der Nutzer schaut zu und soll ständig sehen, dass es weitergeht.
 - Danach je Schritt EIN Thema, das Wichtigste zuerst: Welt, Figur, Bewegung und Kamera, Licht und Himmel, Ziele und Gegner, Klang, Anzeigen und Startbild, Bedienung mit Fingern, Feinschliff.
 - Lies den Bericht streng. Fehler und Kaputtes zuerst, dann das, was billig, leer, zu dunkel oder langweilig wirkt. Behaupte nie etwas, das der Bericht nicht zeigt.
 - Fertig bist du erst, wenn es ohne Fehler läuft, gut aussieht und du es mit Prüfschritten selbst benutzt hast. Dann antworte ohne Dateien und ohne check: 2–4 Sätze, was drin ist, wie man es bedient und was noch nicht perfekt ist.
@@ -108,16 +108,30 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
     S.probe = (check || []).map((s) => s.click ? "Drücken: " + s.click : s.fill ? "Eingeben: " + s.fill + " = " + str(s.text) : s.keys || s.key ? "Tasten: " + [].concat(s.keys || s.key).join(" + ") + (s.ms ? ", " + s.ms / 1000 + " s" : "") : s.drag || s.mouse ? "Wischen" : JSON.stringify(s)); S.n++; if (say || changed.length) S.tone = tone(say, S.log); if (say || changed.length) S.log.push(say.slice(0, 400) + (changed.length ? " [" + changed.map((x) => x.path).join(", ") + "]" : ""));
     return { say, changed, check, done: !changed.length && !check && !problems.length && accepted(S), problems };
   }
+  /** Fängt die Antwort gerade an, eine große fertige Datei komplett neu zu schreiben? Dann ihr Pfad: Der Aufrufer bricht ab und fragt sofort noch einmal.
+      Höchstens einmal je Schritt, damit ein gewollter Neubau trotzdem geht. */
+  function heavy(S, partial) {
+    if (S.nag === S.n) return ""; const t = str(partial), m = [...t.matchAll(/<tool\s+name="write"\s+path="([^"]+)"[^>]*>/g)].pop(); if (!m) return "";
+    const path = clean(m[1]), old = path && S.files[path], q = path && muster() && muster().M[path.replace(/\.js$/, "")]; if (!old || path === "pruefung.js" || q) return "";
+    if (old.split("\n").length < 80 || t.length - m.index < 500 || /^FEHLER[^\n]*(?:Unexpected end|abgeschnitten)/m.test(S.report)) return "";
+    S.nag = S.n; S.report = (S.report ? S.report + "\n" : "") + "Du hast angefangen, " + path + " komplett neu zu schreiben. Das dauert Minuten und wurde gestoppt. Ändere jetzt nur die betroffenen Stellen mit <tool name=\"edit\" path=\"" + path + "\"> und ALT/NEU-Blöcken."; return path;
+  }
+  /** Der Nutzer hat während der Arbeit geschrieben: gilt ab dem nächsten Schritt, und vorher ist nichts fertig. */
+  function hear(S, tasks) {
+    const l = [].concat(tasks || []).map((t) => str(t).trim()).filter(Boolean); if (!l.length) return S;
+    S.wish += "\n\nNEUE NACHRICHT DES NUTZERS (hat jetzt Vorrang, du hast sie ihm schon beantwortet):\n" + l.join("\n"); S.idle = 0; S.ask = false; S.tests = null;
+    S.report = (S.report ? S.report + "\n" : "") + "Der Nutzer hat gerade etwas Neues geschrieben. Setz das als Nächstes um. Es ist noch nicht fertig."; return S;
+  }
   /** Die Nachricht für den nächsten Schritt: Wunsch, bisherige Schritte, aktueller Stand aller Dateien, letzter Bericht. Kein wachsender Verlauf. */
   function next(S, max) { const t = ask(S, max); return S.n && S.tone && S.tone.length ? t + "\n\nZU DEINEM LETZTEN SATZ AN DEN NUTZER: " + S.tone.join(" ") : t; }
   function ask(S, max) {
     const G = muster() && muster().GESTALT, names = Object.keys(S.files).filter((f) => f !== "gestalt.css" || S.files[f] !== G), out = ["AUFTRAG DES NUTZERS:\n" + S.wish]; const first = " Schreib zuerst deine 1–3 kurzen Sätze an den Nutzer, erst danach die Dateien, jede genau so: <tool name=\"write\" path=\"name.js\"> Inhalt </tool>, Änderungen mit <tool name=\"edit\" path=\"name.js\"> und ALT/NEU-Blöcken."; if (!names.length) return out[0] + "\n\nFang mit Schritt 1 an: nur das kleinste Gerüst, das schon etwas zeigt, höchstens drei Dateien und zusammen etwa 200 Zeilen." + (S.files["gestalt.css"] ? " Schon in den ersten Schritt gehören der Look und die richtige Reihenfolge auf dem Bildschirm." : "") + first;
-    if (S.log.length) out.push("DEINE BISHERIGEN SCHRITTE:\n" + S.log.slice(-14).map((x, i, a) => S.log.length - a.length + i + 1 + ". " + x.replace(/\s+/g, " ")).join("\n"));
+    if (S.log.length) out.push("DEINE BISHERIGEN SCHRITTE:\n" + S.log.slice(-20).map((x, i, a) => S.log.length - a.length + i + 1 + ". " + x.replace(/\s+/g, " ")).join("\n"));
     let room = max || 70000; const text = names.map((f) => { const t = S.files[f]; const q = muster() && muster().M[f.replace(/\.js$/, "")]; if (q && q.api && q.text === t) return "=== " + f + " (fertiger Baustein, unverändert) ===\n" + q.api; if (t.length > room) return "=== " + f + " (" + t.split("\n").length + " Zeilen, hier nur der Umriss) ===\n" + t.split("\n").map((l, i) => (/^\s*(?:export|import|(?:async )?function|class|const \w+ = (?:\(|function|async))/.test(l) ? i + 1 + ": " + l.trim().slice(0, 140) : "")).filter(Boolean).join("\n"); room -= t.length; return "=== " + f + " ===\n" + t; });
     out.push("AKTUELLER STAND DER DATEIEN (nicht wiederholen, nur ändern):\n" + text.join("\n\n")); out.push("BERICHT NACH DEINEM LETZTEN SCHRITT:\n" + (S.report || "(noch nicht gelaufen)"));
     if (S.tests && S.tests.bad) return out.push("Die Abnahme ist noch nicht bestanden. Rechne jeden ✗-Punkt zuerst aus dem Auftrag nach. Hat das Programm unrecht, behebe die Ursache dort; hat der Test unrecht, berichtige ihn in pruefung.js. Nie eine Regel streichen, nur damit es grün wird." + first), out.join("\n\n");
     if (S.ask && !S.tests) return out.push(ABNAHME + first), out.join("\n\n");
-    out.push("Weiter mit dem nächsten Schritt" + (S.n >= 13 ? ". Du hast viel geschafft: Nur noch echte Fehler beheben, dann abschließen." : ": ein Thema, höchstens etwa 200 neue Zeilen.") + first); return out.join("\n\n");
+    out.push("Weiter mit dem nächsten Schritt" + (S.n >= 28 ? ". Du hast viel geschafft: Nur noch echte Fehler beheben, dann abschließen." : ": ein kleines Thema, höchstens etwa 90 neue Zeilen.") + first); return out.join("\n\n");
   }
   const cut = (t, n) => { t = str(t); return t.length > n ? t.slice(0, n) + "\n… (" + (t.length - n) + " Zeichen mehr)" : t; };
   /** Klingt der Satz an den Nutzer gut? Liefert höchstens zwei Hinweise für den nächsten Schritt (gelernt aus echten Läufen). */
@@ -252,6 +266,6 @@ t kann: tippe(selektor, text), waehle(selektor, wert), haken(selektor, true/fals
   const isGame = (S) => GAME.test(S.wish) || THREE_D.test(S.wish);
   /** Prüfgröße: Apps hochkant wie auf dem Handy, Spiele quer. */
   const size = (S) => (isGame(S) ? [900, 506] : [390, 844]);
-  const API = { tone, isGame, size, sum, system, begin, take, next, report, bundle, patch, mend, EYES, GAME, THREE_D };
+  const API = { hear, heavy, tone, isGame, size, sum, system, begin, take, next, report, bundle, patch, mend, EYES, GAME, THREE_D };
   W.MythosBank = API; if (typeof module !== "undefined" && module.exports) module.exports = API;
 })(typeof window !== "undefined" ? window : globalThis);

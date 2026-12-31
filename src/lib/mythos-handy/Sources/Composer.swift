@@ -307,7 +307,7 @@ struct Composer: View {
 
     @ViewBuilder
     private var actionButton: some View {
-        if chat.busy {
+        if chat.busy, !canSend, !uploading {
             circle("stop.fill", size: 14, filled: true, label: "Stoppen") { chat.stop() }
         } else if canSend || uploading {
             // Während des Uploads schon abschicken: Die Nachricht wartet, nochmal antippen hält sie zurück.

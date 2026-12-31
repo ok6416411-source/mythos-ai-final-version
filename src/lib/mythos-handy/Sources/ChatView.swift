@@ -70,7 +70,6 @@ struct ChatView: View {
                 .animation(.snappy(duration: 0.25), value: chat.messages.count)
                 // Klicks in intelligenten Oberflächen (Rückfragen, Quiz, „Mehr dazu“ …) schicken eine neue Nachricht.
                 .environment(\.smartSend) { text in
-                    guard !chat.busy else { Haptics.warning(); return }
                     chat.send(text)
                 }
             }
@@ -126,7 +125,7 @@ struct ChatView: View {
                 .onChange(of: pending) { _, items in
                     guard waitingForUpload else { return }
                     if items.contains(where: { $0.failed != nil }) { waitingForUpload = false; return }
-                    if !items.contains(where: \.uploading), !chat.busy { waitingForUpload = false; send(draft) }
+                    if !items.contains(where: \.uploading) { waitingForUpload = false; send(draft) }
                 }
                 .onChange(of: chat.currentId) { _, _ in waitingForUpload = false }
                 // „Nach unten“ schwebt über der weichen Kante, ohne die Leiste höher zu machen.
@@ -270,7 +269,8 @@ struct ChatView: View {
             draft = ""
             return
         }
-        guard !chat.busy else { return }
+        // Während Mythos arbeitet, gehen normale Nachrichten sofort raus. KI-Befehle warten auf das Ende.
+        if chat.busy, t.hasPrefix("/") { Haptics.warning(); return }
         // Upload läuft noch: vormerken, die Nachricht geht danach von selbst raus .
         if pending.contains(where: \.uploading) {
             Haptics.tap()

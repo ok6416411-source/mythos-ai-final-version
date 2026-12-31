@@ -19,12 +19,12 @@ export type BankAct = { kind: "write" | "edit" | "run"; title: string; code?: st
 export type BankProject = { title: string; files: BankFiles; wish: string; log: string[] };
 
 type Bank = {
-  system(s: BankState | string): string; begin(wish: string): BankState; take(s: BankState, reply: string): BankStep; next(s: BankState, max?: number): string;
+  system(s: BankState | string): string; begin(wish: string): BankState; hear(s: BankState, tasks: string[]): BankState; heavy(s: BankState, partial: string): string; take(s: BankState, reply: string): BankStep; next(s: BankState, max?: number): string;
   report(s: BankState, r: BankRun, problems?: string[]): string; bundle(files: BankFiles, extra?: string): string; isGame(s: { wish: string }): boolean; size(s: { wish: string }): [number, number]; sum(acts: BankAct[]): string; EYES: string;
 };
 export const bank = (globalThis as unknown as { MythosBank: Bank }).MythosBank;
 
-export const MAX_STEPS = 16;
+export const MAX_STEPS = 32;
 
 /** Projekt starten, bedienen und beschreiben lassen, ohne Zugriff auf die Website. */
 export function runBank(state: BankState, steps: unknown[] | null, signal?: AbortSignal, ms = 45_000): Promise<BankRun> {

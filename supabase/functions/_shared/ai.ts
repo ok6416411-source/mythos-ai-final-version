@@ -9,7 +9,7 @@ import { geminiUsageToOpenAi } from "./usageParse.ts";
 import { cleanStream, nvidiaChat, nvidiaCanHandle, nvidiaKeys, type Tier } from "./nvidia.ts";
 import { freeChat, freeProvidersReady } from "./freeProviders.ts";
 import { messageCalls, rescueError, textCalls } from "./nativeCalls.ts";
-import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPause, offloadPlan } from "./offload.ts";
+import { OFFLOAD_BASE, OFFLOAD_GRACE_MS, OFFLOAD_HEDGE_MS, OFFLOAD_SILENT_MS, offloadBody, offloadBusy, offloadFailed, offloadPause, offloadPlan, recentMedia, withoutMedia } from "./offload.ts";
 import { resilientStream } from "./failover.ts";
 import { firstWordVariants, waitUnlessAborted } from "./firstWord.ts";
 import { rankedRace, strongWindow, type Runner } from "./race.ts";
@@ -355,7 +355,17 @@ const outerWindow = strongWindow(6_000), innerWindow = strongWindow(5_000);
 /** Bei schweren Aufgaben starten die starken Anbieter kurz nach Offload mit. */
 const STRONG_JOIN_MS = 300;
 
-export async function aiChat(
+export async function aiChat(body: Record<string, any>, lovableKey?: string): Promise<Response> {
+  if (body.modalities?.includes("image")) return await askProviders(body, lovableKey);
+  body = recentMedia(body);
+  const resp = await askProviders(body, lovableKey);
+  const plain = resp.ok ? null : withoutMedia(body);
+  if (!plain) return resp;
+  console.warn("[ai] kein Anbieter für Bilder frei, antwortet ohne Bild");
+  return await askProviders(plain, lovableKey);
+}
+
+async function askProviders(
   body: Record<string, any>,
   lovableKey?: string,
 ): Promise<Response> {

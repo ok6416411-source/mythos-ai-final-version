@@ -445,9 +445,72 @@ final class ChatStore: ObservableObject {
         }.joined(separator: "\n\n")
     }
 
+    // MARK: Zwischennachrichten
+
+    /// Was der Nutzer während der Arbeit wollte und beim nächsten Schritt drankommt.
+    private var inbox: [String] = []
+    private func takeInbox() -> [String] { let all = inbox; inbox = []; return all }
+
+    /// Nachricht während der Arbeit: Ein kleines schnelles Modell antwortet sofort, ein Wunsch geht an die laufende Aufgabe.
+    private func sendSide(_ text: String, attachments: [ChatAttachment]) {
+        let shown = text.isEmpty ? "Schau dir das an." : text
+        let task = shown + attachments.map { "\n[Anhang: \($0.name) (\($0.mime)) — \($0.url)]" }.joined()
+        let direct = !attachments.isEmpty || Kit.sideWish(shown)
+        if direct { inbox.append(task) }
+        // Vor die laufende Nachricht: Die bleibt unten und wird weiter gefüllt.
+        var mine = ChatMessage(role: .user, content: shown, attachments: attachments)
+        mine.side = true
+        var reply = ChatMessage(role: .assistant, content: "")
+        reply.side = true
+        reply.streaming = true
+        reply.startedAt = Date()
+        let from = messages.lastIndex { $0.role == .user && !$0.side && !$0.isAutoStep }
+        let doing = messages.last { $0.streaming && !$0.side }?.status ?? ""
+        let done = messages[(from.map { $0 + 1 } ?? messages.count)...]
+            .filter { $0.role == .assistant && !$0.side && !$0.streaming && !$0.content.isEmpty }
+            .map { $0.content.replacingOccurrences(of: "```[\\s\\S]*?(```|$)", with: "", options: .regularExpression) }
+        let place = messages.lastIndex { $0.streaming && !$0.side } ?? messages.count
+        messages.insert(contentsOf: [mine, reply], at: place)
+        Haptics.tap()
+        let rules = Kit.sideRules(wish: askText, doing: doing, done: Array(done))
+        Task { [weak self] in
+            let answer = await self?.quickAnswer(rules, shown) ?? ""
+            guard let self else { return }
+            let said = Kit.sideSplit(answer, asked: shown)
+            self.update(reply.id) { $0.content = said.text; $0.streaming = false; $0.status = nil }
+            Haptics.tap()
+            if !direct, !said.task.isEmpty { self.inbox.append(task) }
+            // Ganz neuer Chat: warten, bis er angelegt ist.
+            for _ in 0..<40 where self.currentId == nil { try? await Task.sleep(nanoseconds: 250_000_000) }
+            if let convId = self.currentId {
+                var meta: [String: Any] = ["side": true]
+                if !attachments.isEmpty { meta["attachments"] = attachments.map { ["url": $0.url, "name": $0.name, "mime": $0.mime] } }
+                _ = await self.insert(["conversation_id": convId, "role": "user", "content": shown, "metadata": meta])
+                let saved = await self.insert(["conversation_id": convId, "role": "assistant", "content": said.text, "metadata": ["client": "ios", "side": true] as [String: Any]])
+                self.update(reply.id) { $0.serverId = saved }
+            }
+            // Die Arbeit war inzwischen fertig: den Wunsch gleich noch umsetzen.
+            if !self.busy, !self.inbox.isEmpty { self.busy = true; self.start {} }
+        }
+    }
+
+    /// Wünsche von unterwegs, die nach dem Ende der Aufgabe noch offen sind.
+    private func workOff() async {
+        while !inbox.isEmpty, !Task.isCancelled, let userId = backend.session?.userId {
+            let tasks = takeInbox(), text = tasks.joined(separator: "\n")
+            askText = text
+            if repo == nil, let project = messages.last(where: { $0.projekt != nil })?.projekt, Kit.projectTalk(text), let bench = Bench(wish: text, project: project) {
+                await build(bench, userId: userId, display: text, saveQuestion: false)
+            } else {
+                await run(text: Kit.sideNote(tasks).trimmingCharacters(in: .whitespacesAndNewlines), attachments: [], history: historyForModel(), userId: userId, voice: false, search: false, saveQuestion: false)
+            }
+        }
+    }
+
     // MARK: Senden
 
     func stop() {
+        inbox = []
         if goal?.status == .running { goal?.status = .stopped }
         sendTask?.cancel()
     }
@@ -456,7 +519,11 @@ final class ChatStore: ObservableObject {
     /// `display`: was im Chat steht, wenn ein Befehl aus normaler Sprache erkannt wurde (z. B. „Erstelle mir ein Widget …“).
     func send(_ raw: String, attachments: [ChatAttachment] = [], voice: Bool = false, display: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty, !busy, let userId = backend.session?.userId else { return }
+        guard !text.isEmpty || !attachments.isEmpty, let userId = backend.session?.userId else { return }
+        if busy {
+            if !voice { sendSide(text, attachments: attachments) }
+            return
+        }
         var shown = text.isEmpty ? "Was siehst du hier?" : text
         // /goal <ziel>: Ziel merken, dann läuft die Antwort-Schleife weiter, bis es erreicht ist.
         if let m = text.range(of: "^/goal\\b\\s*", options: [.regularExpression, .caseInsensitive]) {
@@ -530,8 +597,10 @@ final class ChatStore: ObservableObject {
         if goal == nil, repo == nil, !voice, !search, forModel == nil, attachments.isEmpty, !text.hasPrefix("/") {
             let project = messages.last { $0.projekt != nil }?.projekt
             let fresh = Kit.bankWish(text) && WidgetSpec.prompt(for: text) == nil
-            if fresh || (project != nil && Kit.projectTalk(text)), let bench = Bench(wish: text, project: fresh ? nil : project) {
-                start { [weak self] in await self?.build(bench, userId: userId, display: visible) }
+            // Große Datei aus dem Chat: ab jetzt in kleinen Schritten ändern statt alles neu zu schreiben.
+            let file = fresh || project != nil ? nil : Kit.adoptFile(history + [["role": "user", "content": text]], text)
+            if fresh || file != nil || (project != nil && Kit.projectTalk(text)), let bench = Bench(wish: text, project: fresh ? nil : project ?? file) {
+                start { [weak self] in await self?.build(bench, userId: userId, display: visible, adopted: file != nil) }
                 return
             }
         }
@@ -570,7 +639,7 @@ final class ChatStore: ObservableObject {
         guard goal == nil || goal?.auto == true else { return }
         var step = 1
         while !Task.isCancelled {
-            guard let last = messages.last(where: { $0.role == .assistant }), !last.failed,
+            guard let last = messages.last(where: { $0.role == .assistant && !$0.side }), !last.failed,
                   let next = SmartUI.workNext(last.content) else {
                 if goal?.auto == true, goal?.status == .running { goal?.status = .done; Haptics.success() }
                 return
@@ -601,7 +670,7 @@ final class ChatStore: ObservableObject {
         var before: [String] = [], idle = 0
         while let g = goal, g.status == .running {
             guard !Task.isCancelled else { goal?.status = .stopped; return }
-            let last = messages.last(where: { $0.role == .assistant })
+            let last = messages.last(where: { $0.role == .assistant && !$0.side })
             if last == nil || last?.failed == true { goal?.status = .stopped; return }
             // Hat der Schritt wirklich etwas gebracht? Leere Ankündigungen und Wiederholungen gehen mit klarer Ansage zurück.
             let answer = last?.content ?? ""
@@ -663,6 +732,7 @@ final class ChatStore: ObservableObject {
         sendTask = Task { [weak self] in
             // Hintergrund-Zeit holt sich jede einzelne Antwort selbst (BackgroundWork in answer()).
             await work()
+            await self?.workOff()
             if let open = OpenTask.load(), open.convId == self?.currentId { OpenTask.clear() }
             self?.busy = false
             self?.sendTask = nil
@@ -951,6 +1021,12 @@ final class ChatStore: ObservableObject {
         let rounds = repo != nil ? 400 : goal?.status == .running ? 40 : 12
         for round in 0..<rounds {
             guard !Task.isCancelled else { break }
+            if round > 0 {
+                let news = Kit.sideNote(takeInbox())
+                if !news.isEmpty {
+                    if let q = question as? String { question = q + news } else if let parts = question as? [[String: Any]] { question = parts + [["type": "text", "text": news]] }
+                }
+            }
             let outcome = await answer(convId: convId, history: forModel, question: question, userId: userId, voice: voice, lastText: text, status: fixing, hidden: card != nil)
             fixing = ""
             // Eine Nachbesserung ersetzt die gezeigte Fassung. Kam nichts Brauchbares, bleibt die alte stehen.
@@ -965,7 +1041,7 @@ final class ChatStore: ObservableObject {
                 forModel.append(["role": "user", "content": question])
                 forModel.append(["role": "assistant", "content": outcome.raw])
                 question = fix
-                if card == nil, outcome.raw.contains("```"), let id = messages.last(where: { $0.role == .assistant })?.id {
+                if card == nil, outcome.raw.contains("```"), let id = messages.last(where: { $0.role == .assistant && !$0.side })?.id {
                     card = id
                     update(id) { $0.streaming = true; $0.status = "Bessert eine Stelle nach …" }
                 }
@@ -975,7 +1051,7 @@ final class ChatStore: ObservableObject {
             let brokenCall = outcome.toolCall == nil && (outcome.raw.range(of: "<tool_call|<tool_use|<tool>|```tool_call", options: .regularExpression) != nil)
             if outcome.toolCall == nil, outcome.text.isEmpty || brokenCall, !nudged, round < rounds - 1, !Task.isCancelled {
                 nudged = true
-                if let i = messages.lastIndex(where: { $0.role == .assistant && $0.failed }) { messages.remove(at: i) }
+                if let i = messages.lastIndex(where: { $0.role == .assistant && $0.failed && !$0.side }) { messages.remove(at: i) }
                 forModel.append(["role": "user", "content": question])
                 forModel.append(["role": "assistant", "content": outcome.raw.isEmpty ? "…" : outcome.raw])
                 question = brokenCall
@@ -985,7 +1061,7 @@ final class ChatStore: ObservableObject {
             }
             // Fertige Seite, Spiel oder Widget wirklich ausprobieren. Klappt etwas nicht, bessert Mythos still nach:
             // Der Nutzer sieht die ganze Zeit eine Karte und bekommt am Ende genau eine Fassung.
-            if outcome.toolCall == nil, !voice, Self.testable(outcome.raw), let id = card ?? messages.last(where: { $0.role == .assistant })?.id {
+            if outcome.toolCall == nil, !voice, Self.testable(outcome.raw), let id = card ?? messages.last(where: { $0.role == .assistant && !$0.side })?.id {
                 card = id
                 update(id) { $0.streaming = true; $0.status = "Testet das Ergebnis …" }
                 let widget = outcome.raw.contains("```" + WidgetSpec.language)
@@ -1085,17 +1161,8 @@ final class ChatStore: ObservableObject {
     /// Werkzeug-Ergebnis für das Modell – klar abgegrenzt, damit es nicht als eigener Text nachgeplappert wird.
     /// Kompakte Parameterliste aus dem JSON-Schema: Pflichtfelder mit *, Typ, kurze Beschreibung.
     static func paramSignature(_ schema: Any?) -> String {
-        guard let obj = schema as? [String: Any], let props = obj["properties"] as? [String: Any], !props.isEmpty else { return "keine" }
-        let required = Set((obj["required"] as? [String]) ?? [])
-        let keys = props.keys.sorted { (required.contains($0) ? 0 : 1, $0) < (required.contains($1) ? 0 : 1, $1) }
-        return keys.prefix(14).map { key -> String in
-            let p = props[key] as? [String: Any] ?? [:]
-            var type = (p["type"] as? String) ?? ((p["type"] as? [String])?.first ?? "")
-            if let e = p["enum"] as? [Any], !e.isEmpty { type = e.prefix(6).map { "\($0)" }.joined(separator: "|") }
-            let desc = ((p["description"] as? String) ?? "").replacingOccurrences(of: "\n", with: " ")
-            let short = desc.count > 90 ? String(desc.prefix(90)) + "…" : desc
-            return "\(key)\(required.contains(key) ? "*" : "")\(type.isEmpty ? "" : " (\(type))")\(short.isEmpty ? "" : ": \(short)")"
-        }.joined(separator: "; ")
+        guard let schema else { return "keine" }
+        return Kit.params(schema)
     }
 
     /// „polling_policy.wait_seconds“ aus einem Ergebnis (höchstens 20 s, nur wenn der Auftrag noch läuft).
@@ -1656,7 +1723,7 @@ final class ChatStore: ObservableObject {
             }
         }
         defer { watch.cancel() }
-        var full = "", painted = Date.distantPast
+        var full = "", painted = Date.distantPast, rewriting = false
         do {
             for try await line in bytes.lines {
                 guard line.hasPrefix("data: ") else { continue }
@@ -1670,6 +1737,11 @@ final class ChatStore: ObservableObject {
                 guard Date().timeIntervalSince(painted) > 0.25 else { continue }
                 painted = Date()
                 if let good = Kit.runaway(full) { full = good; break }
+                if bench.heavy(full) {
+                    rewriting = true
+                    bytes.task.cancel()
+                    break
+                }
                 let view = Bench.view(full)
                 update(replyId) { $0.content = view.say; $0.status = view.status }
             }
@@ -1677,12 +1749,17 @@ final class ChatStore: ObservableObject {
             if Task.isCancelled { throw CancellationError() }
         }
         try Task.checkCancellation()
+        // Wollte eine große Datei komplett neu schreiben: gleich noch einmal fragen, nur nach den Änderungen.
+        if rewriting {
+            update(replyId) { $0.content = ""; $0.status = "Ändert nur die nötigen Stellen …" }
+            return try await benchAnswer(bench, convId: convId, userId: userId, replyId: replyId, model: model)
+        }
         // Ein abgerissener Schritt mit ganzen Dateien ist besser als gar keiner; die Werkbank meldet, was fehlt.
         return full.isEmpty || Kit.noAnswer(full) ? nil : full
     }
 
-    private func build(_ bench: Bench, userId: String, display: String) async {
-        guard let (convId, isNew) = await prepare(text: display, attachments: [], userId: userId, saveQuestion: true) else { return }
+    private func build(_ bench: Bench, userId: String, display: String, saveQuestion: Bool = true, adopted: Bool = false) async {
+        guard let (convId, isNew) = await prepare(text: display, attachments: [], userId: userId, saveQuestion: saveQuestion) else { return }
         let model = self.model.replacingOccurrences(of: ":(instant|low)$", with: ":normal", options: .regularExpression)
         let began = Date()
         func bubble() -> String {
@@ -1702,8 +1779,17 @@ final class ChatStore: ObservableObject {
             await touch(convId)
         }
         if isNew { Task { [weak self] in await self?.autoTitle(convId, display, "Projekt") } }
-        for step in 1...16 {
+        for step in 1...32 {
             let id = bubble()
+            // Erst laufen lassen, damit Mythos den echten Fehler samt Zeile sieht, statt zu raten.
+            if adopted, step == 1 {
+                update(id) { $0.status = "Startet die Datei und sucht den Fehler …" }
+                let first = await BenchRun.run(bench)
+                if Task.isCancelled { messages.removeAll { $0.id == id }; return }
+                bench.report(first, unfinished: false)
+                if !first.errors.isEmpty { bench.forgetGood() }
+            }
+            bench.hear(takeInbox())
             var answer: String?
             var tries = 0
             do {
@@ -1728,6 +1814,15 @@ final class ChatStore: ObservableObject {
                 return
             }
             let done = bench.take(answer ?? "")
+            if done.finished, !inbox.isEmpty {
+                // Vor dem Schluss kam noch ein Wunsch: gleich weiter.
+                if done.say.isEmpty { messages.removeAll { $0.id == id } } else {
+                    update(id) { $0.content = done.say; $0.streaming = false; $0.status = nil }
+                    let saved = await insert(["conversation_id": convId, "role": "assistant", "content": done.say])
+                    update(id) { $0.serverId = saved }
+                }
+                continue
+            }
             if done.finished { Haptics.success(); await finish(id, done.say.isEmpty ? "Fertig." : done.say); return }
             update(id) { $0.content = done.say; $0.bank = done.info; $0.status = "Startet das Projekt und schaut, was zu sehen ist …" }
             let run = await BenchRun.run(bench)
@@ -1743,7 +1838,7 @@ final class ChatStore: ObservableObject {
                 let saved = await insert(["conversation_id": convId, "role": "assistant", "content": done.say, "metadata": ["bank": info.json]])
                 update(id) { $0.serverId = saved }
             }
-            if step == 16 {
+            if step == 32 {
                 await finish(bubble(), run.errors.isEmpty ? "Das ist der Stand nach \(step) Schritten, er läuft ohne Fehlermeldung. Sag mir, was als Nächstes besser werden soll." : "Ich habe alle Schritte dieses Laufs verbraucht. Schreib „weiter“, dann mache ich genau hier weiter.")
                 return
             }
